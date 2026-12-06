@@ -422,9 +422,12 @@ mod tests {
     fn quick_check_rolls_back_a_repair_when_the_upgraded_store_is_invalid() {
         let conn = Connection::open_in_memory().unwrap();
         seed(&conn);
+        // Corrupt a table the upgrade leaves in place so the final check,
+        // rather than a constraint during a table copy, detects the damage.
         conn.execute_batch(
             "PRAGMA ignore_check_constraints=ON;
-             UPDATE tasks SET planning_rank=-1 WHERE id='task_11111111111111111111111111111111';
+             INSERT INTO provider_accounts(provider,account_id,credential_state,created_at,updated_at)
+             VALUES('codex','invalid','invalid',0,0);
              PRAGMA ignore_check_constraints=OFF;",
         )
         .unwrap();

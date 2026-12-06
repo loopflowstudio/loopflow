@@ -80,18 +80,16 @@ pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
     use crate::sqlite::plan_carriers::NotTaken;
-    let repository = local.repository_id(local_repo).unwrap().unwrap();
-    let held = local
-        .select_carrier(local_repo, &repository, "hub")
-        .unwrap();
+    let scope = local.plan_scope(local_repo).unwrap().unwrap();
+    let held = local.select_carrier(local_repo, &scope, "hub").unwrap();
     let pull = |since: Option<i64>| {
         let page = hub
-            .plan_records_since(hub_repo, since.unwrap_or(0), usize::MAX)
+            .plan_records_since(hub_repo, &scope, since.unwrap_or(0), usize::MAX)
             .unwrap();
         local
             .import_hub_records(
                 local_repo,
-                &repository,
+                &scope,
                 &page.records,
                 page.seq,
                 &Default::default(),
@@ -102,7 +100,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     if !held.may_upload() {
         let skipped = pull(held.seen_seq);
         if !local
-            .plan_sync_carrier(local_repo, &repository)
+            .plan_sync_carrier(local_repo, &scope)
             .unwrap()
             .unwrap()
             .may_upload()
@@ -110,7 +108,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
             local
                 .record_carrier_exchange(
                     local_repo,
-                    &repository,
+                    &scope,
                     &held.peer,
                     Ok(NotTaken::of(&skipped).as_ref()),
                 )
@@ -120,7 +118,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     }
     let mut skipped = Vec::new();
     if let Some((request, _)) = local
-        .stage_plan_upload(local_repo, &repository, &held.peer, None, usize::MAX)
+        .stage_plan_upload(local_repo, &scope, &held.peer, None, usize::MAX)
         .unwrap()
     {
         skipped = hub
@@ -129,7 +127,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         local
             .acknowledge_plan_upload(
                 local_repo,
-                &request.repository,
+                &request.scope,
                 &held.peer,
                 request.sender_seq,
                 &skipped,
@@ -141,7 +139,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     local
         .record_carrier_exchange(
             local_repo,
-            &repository,
+            &scope,
             &held.peer,
             Ok(NotTaken::of(&skipped).as_ref()),
         )
@@ -158,9 +156,7 @@ pub fn upload(
         repo,
         &loopflow_model::plan::PlanApplyRequest {
             protocol_version: loopflow_model::plan::PLAN_PROTOCOL_VERSION,
-            repository: store
-                .repository_id(repo)?
-                .ok_or(crate::StoreError::NotFound)?,
+            scope: store.plan_scope(repo)?.ok_or(crate::StoreError::NotFound)?,
             sender_machine: loopflow_model::durable::MachineId::new(),
             sender_seq: 1,
             records,

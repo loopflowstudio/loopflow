@@ -12,11 +12,11 @@ Every term the docs use, in one plain sentence.
 | **Breakpoint** | A `- breakpoint` or `- breakpoint: <name>` in a Graph. A Task stops there with the preceding step’s result ready to discuss in its conversation. Auto and `-b` follow the proposed continuation. |
 | **Loopflow** | A graph that can go back and try again. Exactly: a graph with at least one backward edge. |
 | **Deciding step** | The final Skill of a `loop:` block, returning `advance`, `iterate`, or `blocked`. |
-| **Work** | A node with an immutable ID, title, and direct parent in a repository tree. The repository root (`repo_…`) has no parent. |
+| **Work** | A node with an immutable ID, title, and direct parent in one recursive tree rooted at `My Work` (your Personal Root), above optional Org Areas, repositories (`repo_…`), areas, and Tasks. |
 | **Task** | The name Desktop uses for a deliverable in the Work tree. Work keeps its ID when it acquires a checkout, Graph, or pull request. |
 | **Parent** / **child** | A Work relationship set with `--parent`. Settings, memory, and tracker links inherit along it, and spend rolls up through it. |
-| **Area** | Work with a flat `short_name`, addressable by a name such as `sync` or a path such as `platform/sync`. Desktop calls these Waves. |
-| **Plan** | A repository's Work tree, settings, tracker links, comments, and memory, synced through your hub. |
+| **Area** | Work with a flat `short_name`, addressable by a name such as `sync` or a path such as `platform/sync` (or an Org Area grouping repositories under `My Work`). Desktop calls repository areas Waves. |
+| **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and daily usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
 | **Project** | A Linear or Asana container attached by a link. Descendants inherit the closest Project linked for that tracker. |
 | **Memory** | Notes attached to Work with `lf memory`, inherited by descendants and synced across your Machines. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |

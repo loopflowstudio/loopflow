@@ -91,8 +91,12 @@ fn work_get_matches_cli_and_server_without_local_history() {
     assert_eq!(cli.strip_suffix('\n').unwrap(), served.to_string());
     let detail: WorkDetail = serde_json::from_value(served.clone()).unwrap();
     assert_eq!(detail.work.id.as_str(), work);
-    assert_eq!(detail.lineage.len(), 2);
-    assert!(detail.lineage[0].repository_id.is_some());
+    assert_eq!(detail.lineage.len(), 3);
+    assert_eq!(
+        detail.lineage[0].id,
+        loopflow_model::id::WorkId::personal_root()
+    );
+    assert!(detail.lineage[1].repository_id.is_some());
     assert_eq!(detail.lineage.last(), Some(&detail.work));
     assert_eq!(detail.brief, "No checkout");
     let [machine] = served["spend"]["machines"].as_array().unwrap().as_slice() else {

@@ -7,13 +7,77 @@ use serde_json::Value;
 use crate::durable::{DurableDataError, MachineId, MemoryId, RepositoryId};
 use crate::id::WorkId;
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 2;
+pub use crate::contract::SyncScope;
+
+pub const PLAN_PROTOCOL_VERSION: u32 = 3;
+
+impl SyncScope {
+    pub fn personal_root() -> Self {
+        Self::PersonalRoot {
+            work_id: WorkId::personal_root(),
+        }
+    }
+
+    pub fn repository(repository_id: RepositoryId) -> Self {
+        Self::Repository { repository_id }
+    }
+
+    pub fn repository_id(&self) -> Option<&RepositoryId> {
+        match self {
+            Self::Repository { repository_id } => Some(repository_id),
+            Self::PersonalRoot { .. } => None,
+        }
+    }
+
+    pub fn channel_id(&self) -> &str {
+        match self {
+            Self::Repository { repository_id } => repository_id.as_str(),
+            Self::PersonalRoot { work_id } => work_id.as_str(),
+        }
+    }
+}
+
+pub fn valid_setting_key(key: &str) -> bool {
+    !key.split('.').any(str::is_empty) && !key.chars().any(char::is_control)
+}
+
+/// The Hub and local Work writer both enforce the Machine boundary, even
+/// when a declaration did not go through the CLI catalogue.
+pub fn host_local_setting(key: &str) -> bool {
+    let parts: Vec<_> = key.split('.').collect();
+    let mut path = parts.as_slice();
+    loop {
+        path = match path {
+            ["skill" | "skills" | "wave" | "waves", _, rest @ ..] => rest,
+            ["graphs", _, "steps", _, rest @ ..] => rest,
+            _ => break,
+        };
+    }
+    matches!(
+        path,
+        [
+            "chrome" | "paste" | "hub" | "repo_root" | "workspaces_dir" | "portfolio" | "stream",
+            ..
+        ] | [
+            "pools"
+                | "forward"
+                | "ondemands"
+                | "connections"
+                | "approvers"
+                | "scratch"
+                | "session"
+                | "logs",
+            ..
+        ] | ["context", "paste", ..]
+            | ["machine", "jobs", ..]
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanApplyRequest {
     pub protocol_version: u32,
-    pub repository: RepositoryId,
+    pub scope: SyncScope,
     pub sender_machine: MachineId,
     /// The sender's sequence for this page. A retry keeps the same sequence and records.
     pub sender_seq: i64,
@@ -31,7 +95,7 @@ pub struct PlanApplyResponse {
 #[serde(deny_unknown_fields)]
 pub struct PlanChangesRequest {
     pub protocol_version: u32,
-    pub repository: RepositoryId,
+    pub scope: SyncScope,
     /// The last hub sequence applied here. Null starts at the beginning.
     #[serde(deserialize_with = "Option::deserialize")]
     pub since: Option<i64>,
@@ -60,8 +124,10 @@ pub struct PlanRecord {
 pub enum PlanRecordKind {
     Work,
     WorkLink,
+    WorkSetting,
     WorkMemory,
     Comment,
+    UsageDailyRollup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,13 +168,84 @@ impl CommentId {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RollupKey {
+    pub machine: MachineId,
+    pub day: String,
+    pub work: String,
+    pub skill: String,
+    pub agent: String,
+}
+
+impl RollupKey {
+    pub fn parts(&self) -> [&str; 5] {
+        [
+            self.machine.as_str(),
+            &self.day,
+            &self.work,
+            &self.skill,
+            &self.agent,
+        ]
+    }
+
+    pub fn record_id(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(&self.parts())
+    }
+
+    pub fn parse(id: &str) -> Result<Self, DurableDataError> {
+        let invalid = || DurableDataError::InvalidId("invalid usage rollup ID".into());
+        let [machine, day, work, skill, agent]: [String; 5] =
+            serde_json::from_str(id).map_err(|_| invalid())?;
+        let machine = MachineId::parse(&machine)?;
+        let key = Self {
+            machine,
+            day,
+            work,
+            skill,
+            agent,
+        };
+        key.validate()?;
+        if key.record_id().map_err(|_| invalid())? != id {
+            return Err(invalid());
+        }
+        Ok(key)
+    }
+
+    pub fn validate(&self) -> Result<(), DurableDataError> {
+        if time::Date::parse(
+            &self.day,
+            &time::format_description::well_known::Iso8601::DATE,
+        )
+        .is_err()
+            || (!self.work.is_empty()
+                && !WorkId::parse(&self.work).is_ok_and(|id| id.as_str() == self.work))
+            || !portable_usage_dimension(&self.skill)
+            || !portable_usage_dimension(&self.agent)
+        {
+            return Err(DurableDataError::InvalidId(
+                "invalid usage rollup dimensions".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+// Skill/model names may be namespaced, but never carry a local path or URL.
+pub fn portable_usage_dimension(value: &str) -> bool {
+    !value.split(':').any(|part| part.starts_with(['/', '~']))
+        && !value.split('/').any(|part| matches!(part, "." | ".."))
+        && !value.chars().any(|c| c.is_control() || matches!(c, '\\'))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PlanRecordId {
     Work(WorkId),
     WorkLink(WorkLinkId),
+    WorkSetting(String),
     WorkMemory(MemoryId),
     Comment(CommentId),
+    UsageDailyRollup { id: String, key: RollupKey },
 }
 
 impl PlanRecordId {
@@ -118,8 +255,21 @@ impl PlanRecordId {
                 .map(Self::Work)
                 .map_err(|error| DurableDataError::InvalidId(error.to_string())),
             PlanRecordKind::WorkLink => WorkLinkId::parse(value).map(Self::WorkLink),
+            PlanRecordKind::WorkSetting => {
+                let invalid = || DurableDataError::InvalidId("invalid Work setting ID".into());
+                let (owner, key) = value.split_once(':').ok_or_else(invalid)?;
+                let owner = WorkId::parse(owner).map_err(|_| invalid())?;
+                if !valid_setting_key(key) {
+                    return Err(invalid());
+                }
+                Ok(Self::WorkSetting(format!("{owner}:{key}")))
+            }
             PlanRecordKind::WorkMemory => MemoryId::parse(value).map(Self::WorkMemory),
             PlanRecordKind::Comment => CommentId::parse(value).map(Self::Comment),
+            PlanRecordKind::UsageDailyRollup => Ok(Self::UsageDailyRollup {
+                key: RollupKey::parse(value)?,
+                id: value.to_owned(),
+            }),
         }
     }
 
@@ -129,6 +279,7 @@ impl PlanRecordId {
             Self::WorkLink(id) => id.as_str(),
             Self::WorkMemory(id) => id.as_str(),
             Self::Comment(id) => id.as_str(),
+            Self::WorkSetting(id) | Self::UsageDailyRollup { id, .. } => id,
         }
     }
 
@@ -138,6 +289,8 @@ impl PlanRecordId {
             Self::WorkLink(_) => PlanRecordKind::WorkLink,
             Self::WorkMemory(_) => PlanRecordKind::WorkMemory,
             Self::Comment(_) => PlanRecordKind::Comment,
+            Self::WorkSetting(_) => PlanRecordKind::WorkSetting,
+            Self::UsageDailyRollup { .. } => PlanRecordKind::UsageDailyRollup,
         }
     }
 }
@@ -342,6 +495,23 @@ pub struct LinkBinding {
     pub external_id: String,
 }
 
+/// One Machine's measurement for a UTC day, Work, Skill and agent.
+/// A zero-turn value retracts a bucket whose attributed turns moved.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageRollupState {
+    pub turn_count: i64,
+    pub priced_turns: i64,
+    pub metered_turns: i64,
+    pub input_tokens: i64,
+    pub cached_input_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub output_tokens: i64,
+    pub reasoning_tokens: i64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cost_usd: Option<f64>,
+}
+
 plan_fields! {
     PlanField;
     (Parent, "parent_id", Option<crate::id::WorkId>),
@@ -358,7 +528,10 @@ plan_fields! {
     (EndReason, "end_reason", Option<String>),
     (SupersededBy, "superseded_by_id", Option<crate::id::WorkId>),
     (PullRequest, "pull_request", PublishedPullRequest),
-    (Settings, "settings", std::collections::BTreeMap<String, Value>),
+    (RemoteUrl, "remote_url", Option<String>),
+    (SettingOwner, "setting_owner", WorkId),
+    (SettingValue, "value", Option<Value>),
+    (UsageRollup, "usage_rollup", UsageRollupState),
     (LinkOwner, "work_id", crate::id::WorkId),
     (Binding, "binding", LinkBinding),
     (ExternalIdentifier, "external_identifier", Option<String>),
@@ -381,7 +554,9 @@ impl PlanField {
         match self {
             Parent(_) | ShortName(_) | Title(_) | Description(_) | Rank(_) | Assignee(_)
             | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
-            | SupersededBy(_) | PullRequest(_) | Settings(_) => PlanRecordKind::Work,
+            | SupersededBy(_) | PullRequest(_) | RemoteUrl(_) => PlanRecordKind::Work,
+            SettingOwner(_) | SettingValue(_) => PlanRecordKind::WorkSetting,
+            UsageRollup(_) => PlanRecordKind::UsageDailyRollup,
             LinkOwner(_)
             | Binding(_)
             | ExternalIdentifier(_)
@@ -445,10 +620,25 @@ mod tests {
     };
 
     #[test]
+    fn usage_rollup_preserves_an_explicit_unpriced_cost_on_the_wire() {
+        let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/plan_usage_daily_rollup.json"
+        ))
+        .unwrap();
+        let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(record).unwrap(), wire);
+        wire["fields"][0]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("cost_usd");
+        assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+    }
+
+    #[test]
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
         let mut request = json!({
             "protocol_version": PLAN_PROTOCOL_VERSION,
-            "repository": "repo_33333333333333333333333333333333",
+            "scope": {"kind": "repository", "repository_id": "repo_33333333333333333333333333333333"},
             "since": null
         });
         assert!(serde_json::from_value::<PlanChangesRequest>(request.clone()).is_ok());

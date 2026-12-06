@@ -2025,7 +2025,8 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     let local_db = rusqlite::Connection::open(root.join("local/loopflow.db")).unwrap();
     local_db
         .execute(
-            "UPDATE plan_carriers SET tracker_read_at=unixepoch()-600 WHERE carrier='hub'",
+            "UPDATE plan_carriers SET tracker_read_at=unixepoch()-600
+             WHERE carrier='hub' AND tracker_read_at IS NOT NULL",
             [],
         )
         .unwrap();
@@ -3161,7 +3162,16 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
         let page = plan
             .remote
-            .plan_records_since(plan.remote_path.to_str().unwrap(), 0, usize::MAX)
+            .plan_records_since(
+                plan.remote_path.to_str().unwrap(),
+                &plan
+                    .remote
+                    .plan_scope(plan.remote_path.to_str().unwrap())
+                    .unwrap()
+                    .unwrap(),
+                0,
+                usize::MAX,
+            )
             .unwrap();
         let record = page
             .records
@@ -3606,7 +3616,12 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     mini(&["memory", "edit", memory, "Mini edits before the retry"]);
     let written = plan
         .remote
-        .plan_records_since(remote_path, 0, usize::MAX)
+        .plan_records_since(
+            remote_path,
+            &plan.remote.plan_scope(remote_path).unwrap().unwrap(),
+            0,
+            usize::MAX,
+        )
         .unwrap()
         .seq;
     fs::remove_file(lost).unwrap();
@@ -3631,7 +3646,12 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     }
     assert_eq!(
         plan.remote
-            .plan_records_since(remote_path, 0, usize::MAX)
+            .plan_records_since(
+                remote_path,
+                &plan.remote.plan_scope(remote_path).unwrap().unwrap(),
+                0,
+                usize::MAX
+            )
             .unwrap()
             .seq,
         written
@@ -9600,8 +9620,8 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(latest.history > first.history);
 
     // Nothing on the origin can answer these reads, including after a server restart.
-    let lost = root.join("unreachable");
-    fs::rename(&remote, &lost).unwrap();
+    let offline = ssh.with_extension("offline");
+    fs::write(&offline, "").unwrap();
     let (server, socket) = served(&fixture);
     let history = fixture.json(&["session", "history", "show", id, "--json"]);
     assert_eq!(history["session"]["origin"], origin.as_str());
@@ -9766,7 +9786,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     drop(server);
 
     // Restore the route to exercise ordinary give-back on the same records.
-    fs::rename(lost, &remote).unwrap();
+    fs::remove_file(offline).unwrap();
     recovery::check(|_, _| Ok(())).unwrap();
     // The provider still runs it until the give-back deletes it.
     executable(

@@ -139,15 +139,30 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
     if let Some(profile) = incoming()? {
         return Ok(profile);
     }
-    let global_path = crate::store::lf_home_dir().join("config.yaml");
-    let global = _read_preferences(&global_path, SettingScope::Global)?;
+    let home = crate::store::lf_home_dir();
+    let global_path = home.join("config.yaml");
+    let mut global = _read_preferences(&global_path, SettingScope::Global)?;
+    if let Some(settings) = super::settings::personal_settings(&home)? {
+        let mut stored = serde_yaml_ng::to_value(settings.values)?;
+        super::settings::filter_file_preferences(
+            &mut stored,
+            &super::settings::work_locator(&settings.id),
+            ConfigSource::Personal,
+            SettingScope::Global,
+        );
+        super::files::overlay(&mut global, &project(&stored));
+        for key in settings.cleared {
+            let key = super::keys::typed_key(&key);
+            super::files::remove(&mut global, &key.split('.').collect::<Vec<_>>());
+        }
+    }
     let repository_path = repo.map(super::files::private_path).transpose()?;
     let repository_values = repository_path
         .as_deref()
         .map(|path| _read_preferences(path, SettingScope::Repository))
         .transpose()?
         .unwrap_or(Value::Mapping(Default::default()));
-    let metadata = crate::store::lf_home_dir().join("profile-outgoing.yaml");
+    let metadata = home.join("profile-outgoing.yaml");
     let revision = super::files::update(&metadata, |value| {
         let revision = value
             .get("revision")
@@ -515,6 +530,7 @@ pub(super) fn layers(
     home: &Path,
     repo: Option<&Path>,
     wave: Option<&str>,
+    repository: Option<&loopflow_model::id::WorkId>,
 ) -> Result<Vec<ConfigDeclarations>> {
     let profile = parse(profile)?;
     let global = home.join("config.yaml");
@@ -525,20 +541,20 @@ pub(super) fn layers(
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
-            depth: 0,
-            path: global.clone(),
+            position: super::Position::PersonalGlobal,
+            path: global,
             value: local,
         },
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
-            depth: 0,
+            position: super::Position::PersonalGlobal,
             path: PathBuf::from(format!(
                 "{}:{}",
                 profile.origin,
                 profile.global_path.display()
             )),
-            value: profile.global.clone(),
+            value: profile.global,
         },
     ];
     if let Some(repo) = repo.filter(|repo| {
@@ -552,24 +568,19 @@ pub(super) fn layers(
         super::files::filter_scratch_backup(&path, &mut local);
         let portable = project(&local);
         remove_projection(&mut local, &portable);
-        let mut value = profile.repository_values.clone();
         for (source, value) in [
-            (&path, &mut local),
+            (&path, local),
             (
                 profile.repository_path.as_ref().unwrap_or(&path),
-                &mut value,
+                profile.repository_values,
             ),
         ] {
-            let waves = super::private_wave_layers(repo, wave, source, value)?;
-            super::files::remove(value, &["waves"]);
-            layers.push(ConfigDeclarations {
-                source: ConfigSource::Personal,
-                scope: SettingScope::Repository,
-                depth: 0,
-                path: source.clone(),
-                value: value.clone(),
-            });
-            layers.extend(waves);
+            layers.extend(super::private_repository_layers(
+                source,
+                value,
+                repository,
+                super::PrivateWaves::Named(repo, wave),
+            )?);
         }
     }
     Ok(layers)
@@ -741,6 +752,43 @@ mod tests {
     }
 
     #[test]
+    fn forwarding_projects_my_work_without_resurrecting_cleared_file_keys() {
+        use crate::config::files::Destination;
+        use crate::engine::config::{destination_declaration, SettingEdit};
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        std::fs::write(
+            home.path().join("config.yaml"),
+            "agent: claude\ndefault_agent: pi\nchrome: true\ncontext: {diff: false}\n",
+        )
+        .unwrap();
+        let destination = Destination::PersonalGlobal {};
+        destination_declaration(&destination, "agent", SettingEdit::Unset).unwrap();
+        destination_declaration(&destination, "default_agent", SettingEdit::Set("codex")).unwrap();
+
+        let origin = super::outgoing(None, "laptop").unwrap();
+        assert_eq!(origin.global["default_agent"], "codex");
+        assert_eq!(origin.global["context"]["diff"], false);
+        assert!(origin.global.get("agent").is_none());
+        assert!(origin.global.get("chrome").is_none());
+
+        // The same snapshot drives the remote launch even if My Work on
+        // that Machine has a different saved value.
+        destination_declaration(&destination, "default_agent", SettingEdit::Set("opencode"))
+            .unwrap();
+        let _profile = crate::config::environment::EnvVarGuard::set(
+            super::PROFILE_ENV,
+            &serde_json::to_string(&origin).unwrap(),
+        );
+        let received = crate::config::resolved(None, None).unwrap();
+        assert_eq!(received.config.agent().unwrap(), "codex");
+        assert_eq!(received.config.chrome, Some(true));
+    }
+
+    #[test]
     fn origin_declarations_drive_launch_without_inspection_writing_files() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -763,7 +811,7 @@ mod tests {
                 .unwrap();
             let skill = crate::graph::load_skill("probe", repo.path()).unwrap();
             let inspection = crate::config::settings::resolve(&config, Some(&skill)).unwrap();
-            let prepared = crate::prompt::process::prepare_process_prompt(
+            let prepared = crate::prompt::process::preview_process_prompt(
                 &config,
                 crate::prompt::process::ProcessPromptInput {
                     repo_root: repo.path().to_owned(),
@@ -789,7 +837,7 @@ mod tests {
             super::receive(Some(repo.path())).unwrap();
             assert_eq!(selected(), "claude:shared");
         }
-        assert_eq!(selected(), "codex:executor");
+        assert_eq!(selected(), "claude:shared");
         // Explicit adoption saves authored fallback strength, not an effective CLI choice.
         let adopted = super::inspect(true, false).unwrap();
         assert_eq!(adopted[0]["saved"]["default_agent"], "codex:origin");

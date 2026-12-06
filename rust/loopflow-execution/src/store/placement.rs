@@ -55,7 +55,14 @@ fn resolved_placement(
     use crate::config::{ConfigDeclarations, ConfigSource};
 
     let chain = &saved.chain;
+    use crate::config::settings::Position;
+    use loopflow_model::id::WorkId;
     let mut layers = Vec::new();
+    let repo_depth = saved
+        .work_machines
+        .iter()
+        .find(|work| work.id.is_repository())
+        .map(|work| work.depth);
     for work in &saved.work_machines {
         let Some(machine) = &work.value else {
             continue;
@@ -64,14 +71,27 @@ fn resolved_placement(
         let machine =
             serde_yaml_ng::to_value(machine).map_err(|error| preference_error(error.into()))?;
         crate::config::settings::insert(&mut value, &["machine"], machine);
+        let (position, scope) = if work.id == WorkId::personal_root() {
+            (Position::PersonalGlobal, SettingScope::Global)
+        } else if repo_depth.is_some_and(|repo| work.depth >= repo) {
+            (
+                Position::Work(work.depth, Some(work.id.clone())),
+                if work.id.is_repository() {
+                    SettingScope::Repository
+                } else {
+                    SettingScope::Work
+                },
+            )
+        } else {
+            (
+                Position::OrgArea(work.depth, work.id.clone()),
+                SettingScope::Work,
+            )
+        };
         layers.push(ConfigDeclarations {
             source: ConfigSource::Personal,
-            scope: if work.depth == 1 {
-                SettingScope::Repository
-            } else {
-                SettingScope::Work
-            },
-            depth: work.depth,
+            scope,
+            position,
             path: work_locator(&work.id),
             value,
         });
@@ -102,7 +122,11 @@ fn resolved_placement(
         }
         layers.push(crate::config::ConfigDeclarations {
             source: ConfigSource::Personal,
-            depth,
+            position: if scope.is_some() {
+                crate::config::settings::Position::Work(depth, None)
+            } else {
+                crate::config::settings::Position::PersonalGlobal
+            },
             scope: match scope.map(|scope| &scope.scope) {
                 Some(DefaultScope::Wave(_)) => SettingScope::Work,
                 Some(DefaultScope::Repository(_)) => SettingScope::Repository,

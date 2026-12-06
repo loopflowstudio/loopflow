@@ -1298,7 +1298,7 @@ mod tests {
             .status
             .success());
         std::fs::create_dir_all(checkout.join(".lf")).unwrap();
-        std::fs::write(checkout.join(".lf/config.yaml"), "agent: claude\n").unwrap();
+        std::fs::write(checkout.join(".lf/config.yaml"), "default_agent: claude\n").unwrap();
 
         let (sender, wakes) = mpsc::channel();
         let reads = Arc::new(AtomicUsize::new(0));
@@ -1343,12 +1343,8 @@ mod tests {
         };
         agent("claude");
 
-        crate::engine::config::set(
-            &crate::config::files::Destination::from_cli(&checkout, None, true, false).unwrap(),
-            "agent",
-            "codex",
-        )
-        .unwrap();
+        crate::config::files::atomic_write(&home.path().join("config.yaml"), "agent: codex\n")
+            .unwrap();
         agent("codex");
         crate::engine::config::set(
             &crate::config::files::Destination::from_cli(&checkout, None, false, false).unwrap(),
@@ -1459,9 +1455,11 @@ mod tests {
 
         // A file that does not parse reads as it does for a bare command.
         std::fs::write(&shared, "agent: [\n").unwrap();
-        let bare = agent().unwrap();
-        assert_eq!(bare, "codex", "the only installed harness");
-        assert_eq!(next_frame(&subscription, &wakes)["body"], bare);
+        let bare = agent().unwrap_err().to_string();
+        assert!(bare.contains(".lf/config.yaml"), "{bare}");
+        let frame = next_frame(&subscription, &wakes);
+        assert_eq!(frame["unavailable"], bare);
+        assert!(frame["body"].is_null());
         std::fs::write(&shared, "agent: pi\n").unwrap();
         assert_eq!(next_frame(&subscription, &wakes)["body"], "pi");
         forced("pi");
@@ -1477,12 +1475,13 @@ mod tests {
         forced("pi");
         assert_eq!(resolutions(), resolved);
 
-        // Another home read through the same cache has its own settings.
+        // Another home gets a distinct resolution even when a repository
+        // declaration keeps the effective answer unchanged.
         let other = tempfile::tempdir().unwrap();
         std::fs::write(other.path().join("config.yaml"), "agent: opencode\n").unwrap();
         let other_home =
             crate::config::environment::EnvVarGuard::set("LF_HOME", other.path().to_str().unwrap());
-        forced("opencode");
+        forced("pi");
         drop(other_home);
         forced("pi");
         assert_eq!(resolutions(), resolved + 1);

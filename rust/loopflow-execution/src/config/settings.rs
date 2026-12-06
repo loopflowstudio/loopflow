@@ -2,6 +2,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use loopflow_model::contract::{ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue};
+use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::WorkId;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 
@@ -74,6 +77,65 @@ impl OccurrenceSettings {
     }
 }
 
+/// Position in the Work tree is independent of who authored a declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Position {
+    Builtin,
+    PersonalGlobal,
+    OrgArea(usize, WorkId),
+    RepoGit(usize, Option<RepositoryId>),
+    Work(usize, Option<WorkId>),
+    Invocation,
+}
+
+impl Position {
+    pub(crate) fn file(source: ConfigSource, scope: SettingScope, depth: usize) -> Self {
+        match (source, scope) {
+            (ConfigSource::Builtin, _) => Self::Builtin,
+            (ConfigSource::CommandLine | ConfigSource::Environment, _) => Self::Invocation,
+            (ConfigSource::Repository, scope) => Self::RepoGit(
+                if scope == SettingScope::Work {
+                    depth + 1
+                } else {
+                    0
+                },
+                None,
+            ),
+            (_, SettingScope::Global) => Self::PersonalGlobal,
+            (_, SettingScope::Repository) => Self::Work(0, None),
+            (_, SettingScope::Work) => Self::Work(depth + 1, None),
+        }
+    }
+
+    fn rank(&self) -> (u8, usize) {
+        match self {
+            Self::Builtin => (0, 0),
+            Self::PersonalGlobal => (1, 0),
+            Self::OrgArea(depth, _) => (2, *depth),
+            Self::RepoGit(depth, _) => (3, *depth),
+            Self::Work(depth, _) => (4, *depth),
+            Self::Invocation => (5, 0),
+        }
+    }
+
+    fn layer_source(&self) -> Option<ConfigLayerSource> {
+        Some(match self {
+            Self::Builtin => ConfigLayerSource::Builtin,
+            Self::PersonalGlobal => ConfigLayerSource::PersonalGlobal {
+                work_id: WorkId::personal_root(),
+            },
+            Self::OrgArea(_, id) | Self::Work(_, Some(id)) => ConfigLayerSource::WorkSetting {
+                work_id: id.clone(),
+            },
+            Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoGitConfig {
+                repository_id: id.clone(),
+            },
+            Self::Invocation => ConfigLayerSource::Invocation,
+            Self::RepoGit(_, None) | Self::Work(_, None) => return None,
+        })
+    }
+}
+
 /// All candidates are ordered from lowest to highest authority.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SettingCandidate {
@@ -109,6 +171,94 @@ pub struct ResolvedSettings {
     pub settings: BTreeMap<String, EffectiveSetting>,
 }
 
+impl ResolvedSettings {
+    /// Project the launch's effective value and candidates onto the stable
+    /// wire layers. Released file fallbacks share the position of their owner.
+    pub(crate) fn explain(
+        &self,
+        key: &str,
+        skill: Option<&Skill>,
+    ) -> Result<ConfigExplain, LoadError> {
+        let key = if key == "default_agent" { "agent" } else { key };
+        let setting = self.settings.get(key);
+        let value =
+            |value: &Value| serde_json::to_value(value).map_err(|error| invalid(error.to_string()));
+        let layers = self.config.setting_layers.as_deref().unwrap_or_default();
+        let repository = layers.iter().find_map(|layer| match &layer.position {
+            Position::RepoGit(_, Some(id)) => Some(id.clone()),
+            _ => None,
+        });
+        let mut wire = vec![Position::Builtin, Position::PersonalGlobal];
+        wire.extend(layers.iter().map(|layer| layer.position.clone()));
+        wire.push(Position::Invocation);
+        wire.sort_by_key(Position::rank);
+        let mut chain = Vec::<ConfigLayer>::new();
+        for source in wire.iter().rev().filter_map(Position::layer_source) {
+            if !chain.iter().any(|layer| layer.source == source) {
+                chain.push(ConfigLayer {
+                    source,
+                    value: ConfigValue::Inherited,
+                });
+            }
+        }
+        for candidate in setting.into_iter().flat_map(|setting| &setting.candidates) {
+            let position = layers
+                .iter()
+                .find(|layer| layer.path.to_string_lossy() == candidate.locator)
+                .map(|layer| layer.position.clone())
+                .unwrap_or_else(|| match candidate.source {
+                    ConfigSource::Repository => Position::RepoGit(0, repository.clone()),
+                    source => Position::file(source, candidate.scope, 0),
+                });
+            if let Some(layer) = position
+                .layer_source()
+                .and_then(|source| chain.iter_mut().find(|layer| layer.source == source))
+            {
+                let candidate_value = if key == "agent" && candidate.key == "agents" {
+                    candidate.value.as_sequence().and_then(|list| list.first())
+                } else {
+                    Some(&candidate.value)
+                };
+                if let Some(candidate_value) = candidate_value {
+                    layer.value = ConfigValue::Set {
+                        value: value(candidate_value)?,
+                    };
+                }
+            }
+        }
+        let path: Vec<_> = key.split('.').collect();
+        for layer in layers
+            .iter()
+            .filter(|layer| is_work_locator(&layer.path.to_string_lossy()))
+        {
+            let Some(wire) = layer.position.layer_source().and_then(|source| {
+                chain
+                    .iter_mut()
+                    .find(|wire| wire.source == source && wire.value == ConfigValue::Inherited)
+            }) else {
+                continue;
+            };
+            let mut document = layer.value.clone();
+            super::normalize_preferences(&mut document);
+            if targets(&document, skill).into_iter().any(|(_, value)| {
+                path.iter()
+                    .try_fold(value, |value, part| value.get(*part))
+                    .is_some_and(Value::is_null)
+            }) {
+                wire.value = ConfigValue::Cleared;
+            }
+        }
+        Ok(ConfigExplain {
+            key: key.to_owned(),
+            value: setting
+                .filter(|setting| !setting.value.is_null())
+                .map(|setting| value(&setting.value))
+                .transpose()?,
+            layers: chain,
+        })
+    }
+}
+
 fn invalid(message: impl Into<String>) -> LoadError {
     LoadError::InvalidSetting(message.into())
 }
@@ -126,20 +276,39 @@ pub(crate) fn stored_lineage(
     address: Option<&str>,
     home: &std::path::Path,
 ) -> Result<Vec<loopflow_storage::sqlite::WorkSettings>, LoadError> {
-    let database = home.join("loopflow.db");
-    if !crate::observe::database_exists(&database).map_err(|error| invalid(error.to_string()))? {
+    let Some(store) = settings_store(home)? else {
         return Ok(Vec::new());
-    }
+    };
     let repository =
         crate::repository::discover(repo).map_err(|error| invalid(error.to_string()))?;
-    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
-        &database,
-        crate::store::token_key::encryption_key,
-    )
-    .map_err(|error| invalid(error.to_string()))?;
     store
         .work_settings_lineage(&repository.to_string(), address)
         .map_err(|error| invalid(error.to_string()))
+}
+
+pub(crate) fn personal_settings(
+    home: &std::path::Path,
+) -> Result<Option<loopflow_storage::sqlite::WorkSettings>, LoadError> {
+    settings_store(home)?
+        .map(|store| store.personal_settings())
+        .transpose()
+        .map(Option::flatten)
+        .map_err(|error| invalid(error.to_string()))
+}
+
+fn settings_store(
+    home: &std::path::Path,
+) -> Result<Option<loopflow_storage::sqlite::SqliteStore>, LoadError> {
+    let database = home.join("loopflow.db");
+    if !crate::observe::database_exists(&database).map_err(|error| invalid(error.to_string()))? {
+        return Ok(None);
+    }
+    loopflow_storage::sqlite::SqliteStore::open_read_only(
+        &database,
+        crate::store::token_key::encryption_key,
+    )
+    .map(Some)
+    .map_err(|error| invalid(error.to_string()))
 }
 
 pub fn validate_scope(
@@ -836,7 +1005,7 @@ pub fn outside() -> Result<Outside, LoadError> {
     })
 }
 
-/// Resolve agent choices before fallbacks; within each key use source, scope, target.
+/// Resolve agent choices before fallbacks. Within each key, position beats target.
 pub fn resolve_layers(
     layers: &[ConfigDeclarations],
     skill: Option<&Skill>,
@@ -844,12 +1013,48 @@ pub fn resolve_layers(
     resolve_with(layers, skill, &outside()?)
 }
 
+fn targets<'a>(value: &'a Value, skill: Option<&Skill>) -> Vec<(SettingTarget, &'a Value)> {
+    let mut targets = vec![(SettingTarget::General, value)];
+    if let Some(skill) = skill {
+        let portable = loopflow_definitions::name::portable_name(&skill.name);
+        if let Some(value) = value
+            .get("skills")
+            .and_then(|skills| skills.get(&skill.name).or_else(|| skills.get(&portable)))
+        {
+            targets.push((
+                SettingTarget::Skill {
+                    name: skill.name.clone(),
+                },
+                value,
+            ));
+        }
+        if let Some(occurrence) = &skill.occurrence {
+            if let Some(step) = occurrence.id.as_ref().and_then(|id| {
+                value
+                    .get("graphs")?
+                    .get(&occurrence.graph)?
+                    .get("steps")?
+                    .get(id)
+            }) {
+                targets.push((
+                    SettingTarget::GraphOccurrence {
+                        graph: occurrence.graph.clone(),
+                        id: occurrence.id.clone(),
+                    },
+                    step,
+                ));
+            }
+        }
+    }
+    targets
+}
+
 pub(crate) fn resolve_with(
     layers: &[ConfigDeclarations],
     skill: Option<&Skill>,
     outside: &Outside,
 ) -> Result<ResolvedSettings, LoadError> {
-    // Each block shares provenance; specificity orders blocks within a source/scope.
+    // Each block shares provenance; specificity orders blocks within a position.
     let mut candidates = Vec::new();
     let mut defaults = serde_yaml_ng::to_value(Config::default()).expect("Config serializes");
     if let Some(agent) = outside.sole_harness {
@@ -868,7 +1073,7 @@ pub(crate) fn resolve_with(
         );
     }
     candidates.push((
-        0,
+        Position::Builtin,
         SettingCandidate {
             key: String::new(),
             reason: String::new(),
@@ -884,31 +1089,68 @@ pub(crate) fn resolve_with(
             super::definitions::candidates(skill)
                 .map_err(|error| invalid(error.to_string()))?
                 .into_iter()
-                .map(|candidate| (0, candidate)),
+                .map(|candidate| {
+                    (
+                        Position::file(candidate.source, candidate.scope, 0),
+                        candidate,
+                    )
+                }),
         );
     }
     let invocation = [
         ConfigDeclarations {
             source: ConfigSource::Environment,
             scope: SettingScope::Global,
-            depth: 0,
+            position: Position::Invocation,
             path: "environment".into(),
             value: outside.environment.clone(),
         },
         ConfigDeclarations {
             source: ConfigSource::CommandLine,
             scope: SettingScope::Global,
-            depth: 0,
+            position: Position::Invocation,
             path: "CLI".into(),
             value: outside.invocation.clone(),
         },
     ];
+    // The released global file is a fallback for each un-imported leaf, not
+    // another declaration that can resurrect a clear on My Work.
+    let global = layers.iter().find(|layer| {
+        layer.position == Position::PersonalGlobal && is_work_locator(&layer.path.to_string_lossy())
+    });
     for layer in layers.iter().chain(&invocation) {
         let mut layer = layer.clone();
         let file_filtered = matches!(
             layer.source,
             ConfigSource::Personal | ConfigSource::Repository
         );
+        if let Some(global) = global.filter(|global| {
+            layer.position == Position::PersonalGlobal && global.path != layer.path
+        }) {
+            fn remove_imported(fallback: &mut Value, stored: &Value) {
+                if let (Some(fallback), Some(stored)) =
+                    (fallback.as_mapping_mut(), stored.as_mapping())
+                {
+                    fallback.retain(|key, value| match stored.get(key) {
+                        Some(stored) if stored.is_mapping() && value.is_mapping() => {
+                            remove_imported(value, stored);
+                            true
+                        }
+                        Some(_) => false,
+                        None => true,
+                    });
+                }
+            }
+            let mut stored = global.value.clone();
+            for document in [&mut layer.value, &mut stored] {
+                super::normalize_preferences(document);
+                if let Some(machine) = document.get_mut("machine") {
+                    super::placement::expand_shorthand(machine)
+                        .map_err(|error| invalid(error.to_string()))?;
+                }
+            }
+            remove_imported(&mut layer.value, &stored);
+        }
         if file_filtered {
             filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
         } else {
@@ -930,74 +1172,41 @@ pub(crate) fn resolve_with(
                 }
             }
         }
-        // Scope orders scopes within one source; authored repo metadata shares repo scope.
-        let mut candidate = SettingCandidate {
-            key: String::new(),
-            reason: String::new(),
-            source: layer.source,
-            scope: layer.scope,
-            locator: layer.path.display().to_string(),
-            target: SettingTarget::General,
-            value: Value::Null,
-        };
-        if let Some(skill) = skill {
-            let portable = loopflow_definitions::name::portable_name(&skill.name);
-            if let Some(value) = layer
-                .value
-                .get("skills")
-                .and_then(|skills| skills.get(&skill.name).or_else(|| skills.get(&portable)))
-            {
-                candidates.push((
-                    layer.depth,
-                    SettingCandidate {
-                        target: SettingTarget::Skill {
-                            name: skill.name.clone(),
-                        },
-                        value: value.clone(),
-                        ..candidate.clone()
-                    },
-                ));
-            }
-            if let Some(occurrence) = &skill.occurrence {
-                if let Some(value) = occurrence.id.as_ref().and_then(|id| {
-                    layer
-                        .value
-                        .get("graphs")?
-                        .get(&occurrence.graph)?
-                        .get("steps")?
-                        .get(id)
-                }) {
-                    candidates.push((
-                        layer.depth,
-                        SettingCandidate {
-                            target: SettingTarget::GraphOccurrence {
-                                graph: occurrence.graph.clone(),
-                                id: occurrence.id.clone(),
-                            },
-                            value: value.clone(),
-                            ..candidate.clone()
-                        },
-                    ));
-                }
-            }
+        for (target, value) in targets(&layer.value, skill) {
+            candidates.push((
+                layer.position.clone(),
+                SettingCandidate {
+                    key: String::new(),
+                    reason: String::new(),
+                    source: layer.source,
+                    scope: layer.scope,
+                    locator: layer.path.display().to_string(),
+                    target,
+                    value: value.clone(),
+                },
+            ));
         }
-        candidate.value = layer.value.clone();
-        candidates.push((layer.depth, candidate));
     }
-    let priority = |depth, candidate: &SettingCandidate| {
+    let priority = |position: &Position, candidate: &SettingCandidate| {
         (
-            candidate.source,
-            candidate.scope,
-            depth,
+            position.rank(),
+            if *position == Position::Invocation {
+                candidate.source
+            } else {
+                ConfigSource::Builtin
+            },
             candidate.target.clone(),
-            !is_work_locator(&candidate.locator),
+            candidate.source,
+            // The released global file only fills gaps. Explicit checkout
+            // overrides still win over the matching position in the store.
+            (*position == Position::PersonalGlobal) == is_work_locator(&candidate.locator),
         )
     };
-    candidates.sort_by_key(|(depth, candidate)| priority(*depth, candidate));
+    candidates.sort_by_key(|(position, candidate)| priority(position, candidate));
     let mut explanations: BTreeMap<String, EffectiveSetting> = BTreeMap::new();
     let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
-    for (depth, mut candidate) in candidates {
+    for (position, mut candidate) in candidates {
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {
             if let Some(value) = map.get_mut("machine") {
@@ -1019,7 +1228,7 @@ pub(crate) fn resolve_with(
         leaves(&values, &mut Vec::new(), &mut flat);
         for (path, value) in flat {
             let key = path.join(".");
-            ranks.insert(key.clone(), priority(depth, &candidate));
+            ranks.insert(key.clone(), priority(&position, &candidate));
             let entry = explanations
                 .entry(key.clone())
                 .or_insert_with(|| EffectiveSetting {
@@ -1098,7 +1307,7 @@ pub(crate) fn resolve_with(
         }
     }
     // `default_agent` leads only a list that ranks no higher than it by
-    // source, scope, Wave depth and target: a higher `agents` is the whole order.
+    // Work position and target: a higher `agents` is the whole order.
     // The sole installed harness ranks below every authored list.
     let outranked = !config.agents.is_empty() && ranks.get("default_agent") < ranks.get("agents");
     if outranked {
@@ -1218,7 +1427,7 @@ pub fn resolve(config: &Config, skill: Option<&Skill>) -> Result<ResolvedSetting
         &[ConfigDeclarations {
             source: ConfigSource::Repository,
             scope: SettingScope::Repository,
-            depth: 0,
+            position: Position::RepoGit(0, None),
             path: PathBuf::from("configuration"),
             value,
         }],
@@ -1368,7 +1577,7 @@ mod tests {
 
     fn layer(kind: ConfigSource, scope: SettingScope, text: &str) -> ConfigDeclarations {
         ConfigDeclarations {
-            depth: 0,
+            position: super::Position::file(kind, scope, 0),
             source: kind,
             scope,
             path: format!("{kind:?}/{scope:?}").into(),
@@ -1402,7 +1611,7 @@ mod tests {
             SettingScope::Repository,
             "agents: [pi]",
         );
-        assert_eq!(order(&[personal.clone(), repo], None), ["codex", "claude"]);
+        assert_eq!(order(&[personal.clone(), repo], None), ["pi"]);
         let wave = layer(
             ConfigSource::Personal,
             SettingScope::Work,
@@ -1608,10 +1817,10 @@ mod tests {
         ];
         let resolved = resolve_layers(&layers, None).unwrap();
         assert_eq!(resolved.config.agent().unwrap(), "codex");
-        assert_eq!(resolved.config.claude.model.as_deref(), Some("opus"));
+        assert_eq!(resolved.config.claude.model.as_deref(), Some("sonnet"));
         assert_eq!(
             resolved.settings["claude.model"].value.as_str(),
-            Some("opus")
+            Some("sonnet")
         );
         let mut skill = Skill::named("kickoff");
         skill.agent = Some("claude:fable".into());
@@ -1680,13 +1889,13 @@ mod tests {
             layer(
                 ConfigSource::Personal,
                 SettingScope::Repository,
-                "codex: {service_tier: fast}",
+                "codex: {service_tier: default}",
             ),
         ];
         for (count, expected) in [
             (1, CodexServiceTier::Priority),
-            (2, CodexServiceTier::Default),
-            (3, CodexServiceTier::Priority),
+            (2, CodexServiceTier::Priority),
+            (3, CodexServiceTier::Default),
         ] {
             assert_eq!(
                 resolve_layers(&layers[..count], None)
@@ -1722,12 +1931,15 @@ mod tests {
     }
 
     #[test]
-    fn choices_precede_fallbacks_before_source_scope_and_target() {
+    fn choices_precede_fallbacks_before_position_and_target() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let mut skill = occurrence();
         skill.occurrence.as_mut().unwrap().values =
             serde_yaml_ng::from_str("agent: claude:occurrence").unwrap();
-        for (key, expected) in [("agent", "codex"), ("default_agent", "claude:occurrence")] {
+        for (key, expected) in [
+            ("agent", "claude:occurrence"),
+            ("default_agent", "claude:occurrence"),
+        ] {
             let personal = layer(
                 ConfigSource::Personal,
                 SettingScope::Global,
@@ -1766,11 +1978,41 @@ mod tests {
             "graphs: {release: {steps: {write-code: {default_agent: claude}}}}",
         );
         let resolved = resolve_layers(&[personal, repo], Some(&skill)).unwrap();
-        assert_eq!(resolved.config.agent().unwrap(), "codex");
+        assert_eq!(resolved.config.agent().unwrap(), "claude");
         assert!(resolved.config.agent.is_none());
         assert_eq!(
             resolved.settings["agent"].candidates.last().unwrap().key,
             "default_agent"
+        );
+    }
+
+    #[test]
+    fn my_work_only_inherits_unimported_global_file_keys() {
+        use loopflow_model::contract::ConfigValue;
+        use loopflow_model::id::WorkId;
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let file = layer(
+            ConfigSource::Personal,
+            SettingScope::Global,
+            "agent: claude\nagents: [claude, pi]\nchrome: true",
+        );
+        let mut my_work = layer(
+            ConfigSource::Personal,
+            SettingScope::Global,
+            "agent: null\ndefault_agent: codex",
+        );
+        my_work.path = super::work_locator(&WorkId::personal_root());
+        let resolved = resolve_layers(&[file.clone(), my_work.clone()], None).unwrap();
+        assert_eq!(resolved.config.agent_order(), ["codex", "claude", "pi"]);
+        assert_eq!(resolved.config.chrome, Some(true));
+
+        my_work.value = serde_yaml_ng::from_str("yolo: null").unwrap();
+        let fallback = layer(ConfigSource::Personal, SettingScope::Global, "yolo: false");
+        let resolved = resolve_layers(&[fallback, my_work], None).unwrap();
+        assert!(resolved.config.yolo);
+        assert_eq!(
+            resolved.explain("yolo", None).unwrap().layers[1].value,
+            ConfigValue::Cleared
         );
     }
 
@@ -1958,7 +2200,7 @@ mod tests {
     }
 
     #[test]
-    fn source_precedes_scope_and_target_for_each_preference() {
+    fn work_position_precedes_target_for_each_preference() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let skill = occurrence();
         let layers = vec![
@@ -1974,7 +2216,7 @@ mod tests {
         assert_eq!(source.locator, "Personal/Repository");
         assert_eq!(source.target, super::SettingTarget::General);
         let revealed = resolve_layers(&layers[..2], Some(&skill)).unwrap();
-        assert_eq!(revealed.config.agent().unwrap(), "claude:sonnet");
+        assert_eq!(revealed.config.agent().unwrap(), "claude");
         assert!(revealed.config.yolo);
     }
     #[test]
@@ -2035,10 +2277,10 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(resolved.config.context.docs, ["a.md", "b.md"]);
+        assert_eq!(resolved.config.context.docs, ["b.md", "a.md"]);
         assert_eq!(
             resolved.settings["context.budgets.memory_tokens"].value,
-            Value::from(50)
+            Value::from(100)
         );
         assert_eq!(
             resolved.settings["context.budgets.memory_bytes"].value,
@@ -2047,7 +2289,7 @@ mod tests {
         let mut layers = resolved.config.setting_layers.unwrap();
         layers.push(layer(
             ConfigSource::Personal,
-            SettingScope::Global,
+            SettingScope::Repository,
             "docs: []",
         ));
         assert!(resolve_layers(&layers, None)
@@ -2160,7 +2402,7 @@ mod tests {
             ".lf/graphs/outer.yaml",
             "- graph: release\n- graph: release\n",
         );
-        std::fs::write(home.path().join("config.yaml"), "skills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}\n").unwrap();
+        std::fs::write(crate::config::files::private_path(repo.path()).unwrap(), "skills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}\n").unwrap();
         let config = crate::config::load_config(Some(repo.path()))
             .unwrap()
             .unwrap();
@@ -2178,7 +2420,7 @@ mod tests {
             };
             let inspected = super::resolve(&config, Some(&step.skill)).unwrap();
             assert_eq!(inspected.config.agent().unwrap(), expected);
-            let prepared = crate::prompt::process::prepare_process_prompt(
+            let prepared = crate::prompt::process::preview_process_prompt(
                 &config,
                 crate::prompt::process::ProcessPromptInput {
                     repo_root: repo.path().to_owned(),

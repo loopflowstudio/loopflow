@@ -114,6 +114,17 @@ FORBIDDEN_CONTRACT_SUFFIXES = (
     "Summary",
 )
 OPS_SEAMS = {"work": ("git", "linear"), "workspace": ("linear",), "run": ("linear",)}
+WORK_STORE_WRITES = {
+    "add_memory",
+    "append_task_comment",
+    "edit_memory",
+    "edit_work_settings",
+    "promote_memory",
+    "retire_memory",
+    "save_work",
+    "set_work_pin",
+    "update_work",
+}
 CRATE_BOUNDARIES = {
     "loopflow-model": {"loopflow-storage", "loopflow-execution", "loopflow"},
     "loopflow-storage": {"loopflow-execution", "loopflow"},
@@ -140,10 +151,6 @@ UNPRODUCED_CONTRACTS = {
     "CheckpointOption",
     "CheckpointReplyRequest",
     "CheckpointReplyResult",
-    "ConfigExplain",
-    "ConfigLayer",
-    "ConfigLayerSource",
-    "ConfigValue",
     "FlowSource",
     "MachineState",
     "ReadyItem",
@@ -158,14 +165,10 @@ UNPRODUCED_CONTRACTS = {
     "SkillUsage",
     "Steer",
     "SteerTarget",
-    "SyncChannelStatus",
-    "SyncScope",
-    "SyncStatus",
     "TaskSpend",
     "Usage",
     "UsageReport",
     "Viewers",
-    "WorkList",
     "WorkState",
     "WorkspaceList",
 }
@@ -620,6 +623,13 @@ def _ops_seams(sources: dict[Path, str], errors: list[str]) -> list[OpsSeam]:
             used.update(re.findall(rf"({words.pattern})\s*::", code))
             for dependency in sorted(used):
                 errors.append(f"ops/{name} seam forbids {dependency}/: {path}")
+        if name == "work":
+            writers = _words(WORK_STORE_WRITES)
+            calls = re.compile(rf"\.\s*({writers.pattern})\s*\(")
+            for path, source in sources.items():
+                if path not in files and path.parts[1] in {"loopflow", "loopflow-execution"}:
+                    for writer in sorted(set(calls.findall(_rust_code(source)))):
+                        errors.append(f"route {writer} through ops/work: {path}")
         status = "PENDING" if not files else "PASS" if len(errors) == before else "FAIL"
         seams.append(OpsSeam(f"ops/{name}", len(files), forbidden, status))
     return seams

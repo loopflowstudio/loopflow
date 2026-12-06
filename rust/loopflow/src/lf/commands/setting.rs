@@ -14,7 +14,7 @@ pub struct DestinationArgs {
     /// Keep the declaration on this Machine in .lf/config.local.yaml
     #[arg(long, conflicts_with_all = ["global", "config_shared"])]
     pub local: bool,
-    /// Edit the committed repository configuration explicitly
+    /// Read the committed repository configuration
     #[arg(long, id = "config_shared", conflicts_with = "global")]
     pub shared: bool,
 }
@@ -23,20 +23,6 @@ impl DestinationArgs {
     pub fn destination(self, repo: &Path, wave: Option<&str>) -> anyhow::Result<Destination> {
         Destination::from_cli(repo, wave, self.global, self.shared)
     }
-}
-
-/// `lf config set` with a value, `lf config unset` without one.
-pub(super) fn declare(
-    destination: &Destination,
-    key: &str,
-    value: Option<&str>,
-    json: bool,
-) -> anyhow::Result<()> {
-    let saved = match value {
-        Some(value) => loopflow_execution::engine::config::set(destination, key, value)?,
-        None => loopflow_execution::engine::config::unset(destination, key)?,
-    };
-    print_saved(&saved, key, value, json)
 }
 
 pub(super) fn print_saved(
@@ -64,11 +50,6 @@ pub(super) fn print_saved(
     Ok(())
 }
 
-pub(super) fn get(destination: &Destination, key: &str, json: bool) -> anyhow::Result<()> {
-    let declared = loopflow_execution::engine::config::get(destination, key)?;
-    print_declared(&declared, key, json)
-}
-
 pub(super) fn print_declared(
     declared: &loopflow_execution::engine::config::Declaration,
     key: &str,
@@ -81,13 +62,6 @@ pub(super) fn print_declared(
     } else {
         print!("{}", serde_yaml_ng::to_string(&declared.value)?);
     }
-    Ok(())
-}
-
-/// The explanation is a source table; text and JSON print the same value.
-pub(super) fn explain(destination: &Destination, key: &str) -> anyhow::Result<()> {
-    let explained = loopflow_execution::engine::config::explain(destination, key)?;
-    println!("{}", serde_json::to_string_pretty(&explained)?);
     Ok(())
 }
 

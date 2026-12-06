@@ -4505,25 +4505,17 @@ exit 3
 }
 
 #[test]
-fn sigterm_drains_plan_apply_without_accepting_another() {
+fn sigterm_drains_personal_plan_apply_without_accepting_another() {
     use loopflow::server::wire::{
         ClientIdentity, ClientMessage, Hello, Operation, MACHINE_CLIENT, REVISION,
     };
     use loopflow_model::durable::MachineId;
-    use loopflow_model::plan::{PlanApplyRequest, PLAN_PROTOCOL_VERSION};
+    use loopflow_model::plan::{PlanApplyRequest, SyncScope, PLAN_PROTOCOL_VERSION};
 
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
     let socket = fixture.endpoint("machine");
-    let store = loopflow_execution::store::opening::open_ephemeral(
-        &fixture.home.path().join("loopflow.db"),
-    )
-    .unwrap();
-    let repository = loopflow_execution::repository::location::ensure_repository(
-        &store,
-        fixture.repo.path().to_str().unwrap(),
-    )
-    .unwrap();
+    let scope = SyncScope::personal_root();
     let machine = MachineId::new();
     let stream = UnixStream::connect(&socket).unwrap();
     stream
@@ -4566,7 +4558,7 @@ fn sigterm_drains_plan_apply_without_accepting_another() {
         id: format!("upload-{seq}"),
         operation: Operation::Server(ServerOperation::PlanApply(PlanApplyRequest {
             protocol_version: PLAN_PROTOCOL_VERSION,
-            repository: repository.clone(),
+            scope: scope.clone(),
             sender_machine: machine.clone(),
             sender_seq: seq,
             records: vec![],
@@ -4617,7 +4609,7 @@ fn sigterm_drains_plan_apply_without_accepting_another() {
     let seq: i64 = sql
         .query_row(
             "SELECT seq FROM plan_received WHERE repository_id=?1 AND sender_machine=?2",
-            rusqlite::params![repository.as_str(), machine.as_str()],
+            rusqlite::params![scope.channel_id(), machine.as_str()],
             |row| row.get(0),
         )
         .unwrap();

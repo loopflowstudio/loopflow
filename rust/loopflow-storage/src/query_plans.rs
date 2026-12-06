@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 17] = [
+const GROWING: [&str; 19] = [
     "agent_sessions",
     "processes",
     "session_activity",
@@ -31,6 +31,8 @@ const GROWING: [&str; 17] = [
     "task_auto",
     "task_update_readings",
     "tasks",
+    "usage_daily_rollups",
+    "work_settings",
 ];
 
 /// `sqlite_stat1` as `ANALYZE` measured it on a Machine with 17,536
@@ -56,13 +58,18 @@ const GROWING: [&str; 17] = [
 /// of 22,643, on a store where 37 agents had not ended.
 /// The Work name indexes count 58 open names and 14 retired names after the
 /// December 4 upgrade.
+/// Daily rollup index statistics come from the laptop's December 5 history
+/// rehearsal (12,724 buckets).
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
-         'task_ownership','task_update_readings','session_activity');
+         'task_ownership','task_update_readings','session_activity','usage_daily_rollups');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('usage_daily_rollups','usage_daily_rollups','12724 12724 196 7 2 1'),
+         ('usage_daily_rollups','usage_daily_rollups_day_skill_agent','12724 196 11 7'),
+         ('usage_daily_rollups','usage_daily_rollups_work_day','12724 13 7'),
          ('agent_sessions','agent_sessions_agent_process','17171 1'),
          ('agent_sessions','agent_sessions_attached','117 1'),
          ('agent_sessions','agent_sessions_unended_agent','17 1'),
@@ -717,7 +724,11 @@ mod tests {
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             let _ = store.work_links(&work_id).unwrap();
-            let _ = store.work_settings_lineage(&repo, None).unwrap();
+            let _ = store
+                .work_settings_lineage(&repo, Some(task_id.as_str()))
+                .unwrap();
+            let _ = store.work_settings_for(&[&task_id]).unwrap();
+            let _ = store.personal_settings().unwrap();
         });
         assert!(
             traced

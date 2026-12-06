@@ -109,6 +109,16 @@ pub struct ResolvedDestination {
 }
 
 impl ResolvedDestination {
+    pub(crate) fn read(&self) -> Result<Value> {
+        if self.source == super::ConfigSource::Repository {
+            let mut document = parse_document(&read_text(&self.path)?, &self.path)?;
+            super::keys::fold(&mut document);
+            Ok(document)
+        } else {
+            read(&self.path)
+        }
+    }
+
     /// A graph name must resolve in the checkout where this declaration will live.
     pub(crate) fn parse_value(&self, key: &str, text: &str) -> Result<Value> {
         let value = super::settings::parse_value(key, text)?;
@@ -420,7 +430,7 @@ pub fn read(path: &Path) -> Result<Value> {
     Ok(document)
 }
 
-fn parse_document(text: &str, path: &Path) -> Result<Value> {
+pub(crate) fn parse_document(text: &str, path: &Path) -> Result<Value> {
     match serde_yaml_ng::from_str::<Value>(text)? {
         Value::Null => Ok(Value::Mapping(Default::default())),
         value if value.is_mapping() => Ok(value),
@@ -504,6 +514,72 @@ fn patch_node(node: &yaml_edit::YamlNode, before: &Value, after: &Value) -> Resu
 
 pub fn update<T>(path: &Path, change: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
     LockedFile::open(path)?.update(change)
+}
+
+/// Move released Machine-local Work settings into the checkout's private file.
+pub(crate) fn export_local_settings(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    repo: &Path,
+    identity: &loopflow_model::durable::RepositoryId,
+) -> Result<()> {
+    let pending = || -> Result<Vec<_>> {
+        Ok(store
+            .pending_local_settings(identity)?
+            .into_iter()
+            .filter(|setting| super::settings::preference_path(&setting.key).is_ok())
+            .collect())
+    };
+    if pending()?.is_empty() {
+        return Ok(());
+    }
+    let path = private_path(repo)?;
+    let document = LockedFile::open(&path)?;
+    let pending = pending()?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    document.update(|document| {
+        for setting in &pending {
+            let mut folded = document.clone();
+            super::normalize_preferences(&mut folded);
+            let typed = super::keys::typed_key(&setting.key);
+            let preference: Vec<_> = typed.split('.').collect();
+            if local_slot(&folded, &setting.owner).is_some_and(|owner| {
+                preference
+                    .iter()
+                    .try_fold(owner, |node, key| node.get(*key))
+                    .is_some()
+            }) {
+                continue;
+            }
+            let mut parts = if setting.owner.is_repository() {
+                Vec::new()
+            } else {
+                vec!["waves", setting.owner.as_str()]
+            };
+            parts.extend(preference);
+            edit_document(
+                document,
+                &parts,
+                Some(serde_json::from_str(&setting.value_json)?),
+                super::keys::Root::General,
+            )?;
+        }
+        Ok(())
+    })?;
+    store.finish_local_settings_export(&pending)?;
+    Ok(())
+}
+
+pub(super) fn local_slot<'a>(
+    document: &'a Value,
+    owner: &loopflow_model::id::WorkId,
+) -> Option<&'a Value> {
+    if owner.is_repository() {
+        Some(document)
+    } else {
+        document.get("waves")?.get(owner.as_str())
+    }
 }
 
 pub(crate) fn update_text<T>(
@@ -825,6 +901,72 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn local_settings_export_keeps_newer_files_and_retries_failure() {
+        use loopflow_model::{id::WorkId, plan::PlanField};
+        let home = tempfile::tempdir().unwrap();
+        let repo = loopflow_test_support::TestRepo::new();
+        let repo_path = repo.path().canonicalize().unwrap();
+        let db = home.path().join("loopflow.db");
+        let store = crate::store::open_sqlite(&db).unwrap();
+        let repo_str = repo_path.to_str().unwrap();
+        let identity = crate::repository::location::ensure_repository(&store, repo_str).unwrap();
+        let work = WorkId::new();
+        store
+            .save_work(
+                repo_str,
+                &work,
+                &[
+                    PlanField::Parent(Some(identity.as_str().parse().unwrap())),
+                    PlanField::ShortName(Some("migration".into())),
+                ],
+                None,
+            )
+            .unwrap();
+        let fixture = rusqlite::Connection::open(&db).unwrap();
+        for (owner, key) in [
+            (identity.as_str(), "context.paste"),
+            (work.as_str(), "chrome"),
+        ] {
+            fixture
+                .execute(
+                    "INSERT INTO local_work_settings VALUES (?1,?2,'true')",
+                    rusqlite::params![owner, key],
+                )
+                .unwrap();
+        }
+        let path = super::private_path(&repo_path).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "chrome: [broken\n").unwrap();
+        assert!(super::export_local_settings(&store, &repo_path, &identity).is_err());
+        assert_eq!(store.pending_local_settings(&identity).unwrap().len(), 2);
+
+        let current = format!("# Newer choice\nwaves:\n  {work}: {{chrome: false}}\n");
+        std::fs::write(&path, &current).unwrap();
+        let launch = || {
+            let layers = crate::config::file_layers(
+                Some(&repo_path),
+                Some(&repo_path),
+                Some(work.as_str()),
+                home.path(),
+                None,
+            )
+            .unwrap();
+            crate::config::settings::resolve_layers(&layers, None)
+                .unwrap()
+                .config
+        };
+        assert!(launch().context.paste);
+        assert_eq!(launch().chrome, Some(false));
+        super::export_local_settings(&store, &repo_path, &identity).unwrap();
+        assert!(store.pending_local_settings(&identity).unwrap().is_empty());
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Newer choice"));
+        assert!(launch().context.paste);
+        assert_eq!(launch().chrome, Some(false));
+    }
+
+    #[test]
     fn settings_polling_launches_no_git_in_main_or_linked_checkouts() {
         use crate::config::environment::EnvVarGuard;
         use std::os::unix::fs::PermissionsExt;
@@ -968,52 +1110,6 @@ mod tests {
     }
 
     #[test]
-    fn shared_edits_relocate_the_edited_group_to_its_canonical_key() {
-        let repo = tempfile::tempdir().unwrap();
-        let path = repo.path().join(".lf/config.yaml");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &path,
-            "# shared\nplanning:\n  provider: linear\nlinear:\n  team: released\nskills:\n  design:\n    agent: codex\n",
-        )
-        .unwrap();
-        let shared = super::Destination::SharedRepository {
-            repository: repo.path().to_owned(),
-        };
-        let declared = crate::engine::config::get(&shared, "linear.team").unwrap();
-        assert_eq!(declared.key, "repo.tracker.linear.team");
-        assert_eq!(declared.value, "released");
-        crate::engine::config::set(&shared, "planning", "{provider: linear, team: typed}").unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("# shared\n"), "{text}");
-        // Released `lf` reads this layout and silently ignores `repo:`.
-        assert!(text.contains("planning:\n"), "{text}");
-        assert!(!text.contains("repo:"), "{text}");
-        assert!(!text.contains("linear:"), "{text}");
-        assert!(text.contains("skills:\n  design:\n"), "{text}");
-        assert_eq!(
-            crate::config::load_repo_config(repo.path())
-                .unwrap()
-                .unwrap()
-                .planning_transport(),
-            Some(crate::config::TrackerConfig::Linear {
-                team: Some("typed".into())
-            })
-        );
-        let saved = crate::engine::config::set(&shared, "skills.design.agent", "claude").unwrap();
-        assert_eq!(saved.key, "skill.design.agent");
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("skills:\n  design:\n    agent: claude\n"),
-            "{text}"
-        );
-        assert!(crate::engine::config::unset(&shared, "wave.graph")
-            .unwrap()
-            .value
-            .is_null());
-    }
-
-    #[test]
     fn recovery_import_keeps_order_and_requires_explicit_replacement() {
         let dir = tempfile::tempdir().unwrap();
         let recovery = dir.path().join("recovery.yaml");
@@ -1087,24 +1183,22 @@ mod tests {
         // Zero is rejected.
         assert!(set(repo.path(), None, true, false, "machine.jobs", Some("0")).is_err());
 
-        // Setting machine.jobs after machine: mini expands shorthand and keeps both.
-        let path = set(repo.path(), None, true, false, "machine", Some("mini")).unwrap();
-        set(repo.path(), None, true, false, "machine.jobs", Some("4")).unwrap();
-        let read = || {
-            serde_yaml_ng::from_value::<crate::config::placement::Placement>(
-                super::read(&path).unwrap()["machine"].clone(),
-            )
-            .unwrap()
-        };
-        assert_eq!(read().tasks.as_deref(), Some("mini"));
-        assert_eq!(read().session.as_deref(), Some("mini"));
-        assert_eq!(read().jobs, Some(4));
+        // Released files can have the shorthand before the first Work edit.
+        std::fs::write(home.path().join("config.yaml"), "machine: mini\n").unwrap();
+        let path = set(repo.path(), None, true, false, "machine.jobs", Some("4")).unwrap();
+        let placement = serde_yaml_ng::from_value::<crate::config::placement::Placement>(
+            super::read(&path).unwrap()["machine"].clone(),
+        )
+        .unwrap();
+        assert_eq!(placement.tasks.as_deref(), Some("mini"));
+        assert_eq!(placement.session.as_deref(), Some("mini"));
+        assert_eq!(placement.jobs, Some(4));
 
-        // Setting machine: studio shorthand preserves the existing host-local machine.jobs.
         set(repo.path(), None, true, false, "machine", Some("studio")).unwrap();
-        assert_eq!(read().tasks.as_deref(), Some("studio"));
-        assert_eq!(read().session.as_deref(), Some("studio"));
-        assert_eq!(read().jobs, Some(4));
+        let resolved = crate::config::load_config(None).unwrap().unwrap();
+        assert_eq!(resolved.machine.tasks.as_deref(), Some("studio"));
+        assert_eq!(resolved.machine.session.as_deref(), Some("studio"));
+        assert_eq!(resolved.machine.jobs, Some(4));
 
         // Repo-level machine: worker shorthand does not wipe out global machine.jobs.
         set(repo.path(), None, false, false, "machine", Some("worker")).unwrap();

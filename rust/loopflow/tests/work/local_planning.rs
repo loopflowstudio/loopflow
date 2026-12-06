@@ -178,14 +178,15 @@ fn nested_work_inherits_settings_and_memory_and_lists_descendants() {
     let explain = |address| run(&["--work", address, "config", "explain", "agent", "--json"]);
     let explanation = explain("platform/sync");
     assert_eq!(explain("Sync"), explanation);
-    let agent = &explanation["inspections"][0]["settings"]["agent"];
-    assert_eq!(agent["value"], "codex");
-    let locator = format!("work_settings/{}", platform["task"]["id"].as_str().unwrap());
-    assert!(agent["candidates"]
+    assert_eq!(explanation["value"], "codex");
+    assert!(explanation["layers"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|candidate| { candidate["reason"] == "selected" && candidate["locator"] == locator }));
+        .any(|layer| {
+            layer["source"]["work_id"] == platform["task"]["id"]
+                && layer["value"] == serde_json::json!({"kind": "set", "value": "codex"})
+        }));
     let scope = run(&[
         "--work",
         "platform/sync",

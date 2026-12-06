@@ -102,7 +102,13 @@ pub fn ensure_repository(
     store: &SqliteStore,
     repo: &str,
 ) -> crate::store::StoreResult<RepositoryId> {
-    register(store, repo, None, false)
+    let identity = register(store, repo, None, false)?;
+    if let Err(error) =
+        crate::config::files::export_local_settings(store, Path::new(repo), &identity)
+    {
+        tracing::warn!(%error, %identity, "kept staged Machine-local settings after a failed export");
+    }
+    Ok(identity)
 }
 
 /// Explicitly select a repository identity, retaining prior IDs as local locators.
@@ -230,9 +236,20 @@ fn register(
     bind: Option<&RepositoryId>,
     locked: bool,
 ) -> crate::store::StoreResult<RepositoryId> {
+    let root = Path::new(repo);
+    let remote = (bind.is_none() && root.join(".git").exists())
+        .then(|| clone_origin(root))
+        .flatten();
     loop {
         let prepared = prepare_registration(store, repo, bind, locked)?;
-        if store.register_repository(repo, &prepared.inputs, &prepared.id, bind.is_some())? {
+        if crate::ops::work::register_repository(
+            store,
+            repo,
+            &prepared.inputs,
+            &prepared.id,
+            bind.is_some(),
+            remote.as_deref(),
+        )? {
             return Ok(prepared.id);
         }
     }
@@ -526,7 +543,7 @@ mod tests {
         let later = RepositoryId::new();
         bind_repository(&store, "/repo", &later).unwrap();
         assert!(!store
-            .register_repository("/repo", &inputs, &RepositoryId::new(), false)
+            .register_repository("/repo", &inputs, &RepositoryId::new(), false, None)
             .unwrap());
         assert_eq!(ensure_repository(&store, "/repo").unwrap(), later);
     }
@@ -547,7 +564,8 @@ mod tests {
                 "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
              SELECT printf('task_%032x',x),'{history}',printf('H-%d',x),1 FROM n;
-             INSERT INTO workspaces(work_id,repo_id,path,branch) SELECT id,repository_id,'/history/' || id,'main' FROM tasks;"
+             INSERT INTO workspaces(work_id,repo_id,path,branch)
+             SELECT id,repository_id,'/history/' || id,'main' FROM tasks WHERE repository_id='{history}';"
             ))
             .unwrap();
         let traced = statements(&store, || {

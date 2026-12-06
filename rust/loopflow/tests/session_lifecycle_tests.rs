@@ -2807,7 +2807,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
     let work: i64 = fixture
         .db()
         .query_row(
-            "SELECT COUNT(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            "SELECT COUNT(*) FROM tasks WHERE id <> repository_id",
             [],
             |row| row.get(0),
         )

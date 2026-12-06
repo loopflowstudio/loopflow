@@ -1,4 +1,4 @@
-//! A protocol-1 stand-in keeps real Unix connections and takes the released
+//! A legacy server stand-in keeps real Unix connections and takes the released
 //! admission flock. It has no receipt check or SIGTERM handler. The candidate
 //! rehearses an approved release with real SQLite migration and selection code,
 //! regardless of which migrations are still unmerged in this checkout. The same
@@ -9,9 +9,12 @@ use loopflow_execution::installation::{
     InstallationState, RecoveryOwner, SwitchPhase,
 };
 use loopflow_execution::machine::{client, socket_path_at};
+use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
+
+const PERSONAL_PLAN_BOUNDARY: &str = "personal_root_key_settings_usage_rollups";
 
 const SERVER: &str = r#"
 import fcntl, json, os, socket, sqlite3, threading
@@ -244,8 +247,8 @@ fn apply() -> serde_json::Value {
 }
 
 #[test]
-fn the_old_build_cannot_serve_between_migration_and_activation() {
-    let mut fixture = Rehearsal::new("unify_work_tree");
+fn the_old_build_is_stopped_before_v3_validation_and_migration() {
+    let mut fixture = Rehearsal::new(PERSONAL_PLAN_BOUNDARY);
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
     let mut reader = fixture.connect();
     let mut writer = fixture.connect();
@@ -254,14 +257,15 @@ fn the_old_build_cannot_serve_between_migration_and_activation() {
 
     let fence = fixture.stage();
     let root = &fixture.root;
+    // The real preflight only permits migrations already on main.
     let fence = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap(), |_| {
+        assert_eq!(
+            old.0.try_wait().unwrap().unwrap().signal(),
+            Some(libc::SIGTERM)
+        );
         Ok(Verdict::PromoteAndMigrate)
     })
     .unwrap();
-    assert_eq!(
-        old.0.try_wait().unwrap().unwrap().signal(),
-        Some(libc::SIGTERM)
-    );
     assert_eq!(
         installation::pending_planning_epoch(&fixture.receipt.target.store).unwrap(),
         None
@@ -299,29 +303,19 @@ fn the_old_build_cannot_serve_between_migration_and_activation() {
 }
 
 #[test]
-fn an_additive_migration_does_not_fence_the_server() {
-    let mut fixture = Rehearsal::new("workspace_run_admission");
+fn a_same_epoch_update_does_not_fence_the_server() {
+    let mut fixture = Rehearsal::new(PERSONAL_PLAN_BOUNDARY);
+    store::opening::open_for_promotion(&fixture.receipt.target.store).unwrap();
     let _old = fixture.start(&fixture.receipt.coordinator.sha256);
     let mut peer = fixture.connect();
     let fence = fixture.stage();
     assert!(fence.is_none());
     assert!(fixture.receipt.server_fence.is_none());
-    assert!(matches!(
-        read_store_evidence(&fixture.receipt.target.store),
-        Compatibility::AheadPending { .. }
-    ));
-    // The pinned candidate performs the additive migration with the server live.
+    let verdict = build_preview(&fixture.receipt.target.store).verdict;
+    assert_eq!(verdict, Verdict::Promote);
     let receipt = &mut fixture.receipt;
-    receipt.phase = SwitchPhase::Advancing;
-    receipt.recovery_owner = RecoveryOwner::Candidate;
-    receipt.target_store_advance_started = true;
-    installation::write_switch(&fixture.root, receipt).unwrap();
     assert_eq!(peer.query(changes()).unwrap().result, 0);
-    advance_published_store(&fixture.root, receipt).unwrap();
-    assert!(matches!(
-        read_store_evidence(&receipt.target.store),
-        Compatibility::Current { .. }
-    ));
+    advance_switch_store(&fixture.root, receipt, &verdict).unwrap();
     assert_eq!(peer.query(changes()).unwrap().result, 0);
 }
 
@@ -353,7 +347,7 @@ fn migration_failure_restores_the_prior_service() {
     assert_eq!(restored.query(changes()).unwrap().result, 0);
     assert_eq!(
         installation::pending_planning_epoch(&fixture.receipt.target.store).unwrap(),
-        Some(2)
+        Some(PLAN_PROTOCOL_VERSION)
     );
     assert_eq!(fixture.selected(), *fixture.receipt.prior.as_ref().unwrap());
 }

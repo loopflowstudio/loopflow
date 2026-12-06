@@ -62,7 +62,10 @@ include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 const INITIAL_PLANNING_EPOCH: u32 = 1;
 // In migration order. Add a boundary when a prior server would interpret the
 // migrated planning data under a different protocol.
-const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[("unify_work_tree", 2)];
+const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
+    ("unify_work_tree", 2),
+    ("personal_root_key_settings_usage_rollups", 3),
+];
 
 pub fn catalog_planning_epoch() -> u32 {
     PLANNING_EPOCH_MIGRATIONS
@@ -1763,7 +1766,7 @@ mod tests {
     }
 
     #[test]
-    fn planning_epoch_changes_with_the_applied_work_tree_boundary() {
+    fn planning_epoch_changes_with_the_applied_boundaries() {
         use super::store_planning_epoch;
 
         let empty_ledger = open();
@@ -1775,8 +1778,19 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), None);
         apply_before_migration(&observers(), &build(), &conn, "unify_work_tree");
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
-        upgrade_from_migration(&observers(), &build(), &conn, "unify_work_tree");
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(2));
+
+        let conn = open();
+        let boundary = "personal_root_key_settings_usage_rollups";
+        apply_before_migration(&observers(), &build(), &conn, boundary);
+        // If both boundaries ship in one batch, its ledger row marks both.
+        let before = if section("unify_work_tree").index < section(boundary).index {
+            2
+        } else {
+            1
+        };
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
+        upgrade_from_migration(&observers(), &build(), &conn, boundary);
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -1784,7 +1798,7 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(2));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
     }
 
     #[test]
@@ -2034,6 +2048,174 @@ mod tests {
         upgrade_from_migration(&observers(), &build(), &conn, slug);
         validate_foreign_keys(&conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn work_settings_cutover_requeues_frozen_intent_and_preserves_machine_local_values() {
+        use loopflow_model::plan::PlanField;
+        use serde_json::json;
+
+        let conn = open();
+        let slug = "personal_root_key_settings_usage_rollups";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        let repo = "repo_11111111111111111111111111111111";
+        conn.execute_batch(
+            r#"INSERT INTO repository_plans(id,repo,selected)
+                VALUES('repo_11111111111111111111111111111111','/repo',1);
+             INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES
+                ('repo_11111111111111111111111111111111','skills',
+                 '{"implement":{"agent":"pi","chrome":true}}',5),
+                ('repo_11111111111111111111111111111111','context',
+                 '{"diff":true,"docs":["a.md","b.md"],"paste":true}',6);
+             INSERT INTO plan_changes(seq,repo,owner_table,owner_id)
+                VALUES(99,'/repo','tasks','repo_11111111111111111111111111111111');
+             UPDATE sqlite_sequence SET seq=101 WHERE name='plan_changes';
+             INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+                VALUES('/repo','hub','hub',99,1);
+             INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES
+                ('repo_11111111111111111111111111111111','spoke',7,
+                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');"#,
+        )
+        .unwrap();
+        let frozen = json!({
+            "records": [{"kind":"work","id":repo,"fields":[
+                {"field":"settings","value":{"yolo":true,"skills":{"implement":{"agent":"codex"}}}}
+            ]}],"next":null
+        });
+        conn.execute(
+            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',7,?2)",
+            rusqlite::params![repo, frozen.to_string()],
+        )
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        validate_foreign_keys(&conn).unwrap();
+        let receipt: (i64, String) = conn
+            .query_row(
+                "SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine='spoke'",
+                [repo],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(receipt, (7, "[]".into()));
+        let local: Vec<String> = conn
+            .prepare("SELECT key FROM local_work_settings ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(local, ["context.paste", "skills.implement.chrome"]);
+        let store =
+            crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        assert_eq!(
+            store.plan_carrier("/repo").unwrap().unwrap().seen_seq,
+            Some(99)
+        );
+        let page = store
+            .plan_records_since(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                101,
+                usize::MAX,
+            )
+            .unwrap();
+        assert_eq!(page.records.len(), 4);
+        let (next, _) = store
+            .stage_plan_upload(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                "hub",
+                None,
+                usize::MAX,
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.sender_seq, 8);
+        let value = |key| {
+            let id = format!("{repo}:{key}");
+            next.records
+                .iter()
+                .find(|record| record.id == id)
+                .unwrap()
+                .fields
+                .iter()
+                .find_map(|field| {
+                    if let PlanField::SettingValue(value) = field {
+                        Some(value.clone())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap()
+        };
+        assert_eq!(value("skills.implement.agent"), Some(json!("pi")));
+        assert_eq!(value("context.docs"), Some(json!(["a.md", "b.md"])));
+        assert_eq!(value("yolo"), None);
+    }
+
+    #[test]
+    fn personal_root_upgrade_keeps_repository_tasks_and_checkout_owners() {
+        use loopflow_model::id::WorkId;
+
+        let conn = open();
+        let slug = "personal_root_key_settings_usage_rollups";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        let saved_repo = "repo_11111111111111111111111111111111";
+        let new_repo = "repo_22222222222222222222222222222222";
+        let task = "task_33333333333333333333333333333333";
+        let register = |id: &str, path: &str| {
+            conn.execute(
+                "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,?2,1)",
+                rusqlite::params![id, path],
+            )
+            .unwrap();
+        };
+        register(saved_repo, "/repo");
+        conn.execute(
+            "INSERT INTO tasks(rowid,id,repository_id,issue_identifier,created_at)
+             VALUES(42,?1,?2,'PROOF-1',1)",
+            rusqlite::params![task, saved_repo],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.proof','proof')",
+            [task],
+        )
+        .unwrap();
+
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        register(new_repo, "/new-repo");
+        let parent = |id: &str| -> Option<String> {
+            conn.query_row(
+                "SELECT parent_task_id FROM tasks WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let root = WorkId::personal_root();
+        assert_eq!(parent(root.as_str()), None);
+        let (repository, title): (Option<String>, String) = conn
+            .query_row(
+                "SELECT repository_id,issue_title FROM tasks WHERE id=?1",
+                [&root],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((repository, title.as_str()), (None, "My Work"));
+        assert_eq!(parent(saved_repo).as_deref(), Some(root.as_str()));
+        assert_eq!(parent(new_repo).as_deref(), Some(root.as_str()));
+        assert_eq!(parent(task).as_deref(), Some(saved_repo));
+        let checkout: (i64, String) = conn
+            .query_row(
+                "SELECT t.rowid,c.worktree FROM tasks t JOIN task_checkouts c ON c.task_id=t.id
+                 WHERE t.id=?1 AND t.repository_id=?2",
+                rusqlite::params![task, saved_repo],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(checkout, (42, "/repo.proof".into()));
+        validate_foreign_keys(&conn).unwrap();
     }
 
     #[test]
@@ -2344,7 +2526,14 @@ mod tests {
             .seen_seq
             .unwrap();
         assert_eq!(seen, 25);
-        let page = store.plan_records_since("/repo", seen, usize::MAX).unwrap();
+        let page = store
+            .plan_records_since(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                seen,
+                usize::MAX,
+            )
+            .unwrap();
         assert!(!page
             .records
             .iter()
@@ -2362,13 +2551,21 @@ mod tests {
             .fields
             .contains(&PlanField::Branch(Some("branch-without-a-checkout".into()))));
 
-        let repository = store.repository_id("/repo").unwrap().unwrap();
         let (upload, _) = store
-            .stage_plan_upload("/repo", &repository, "hub", None, usize::MAX)
+            .stage_plan_upload(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                "hub",
+                None,
+                usize::MAX,
+            )
             .unwrap()
             .unwrap();
         assert_eq!(upload.sender_seq, 8);
-        assert_eq!(upload.protocol_version, 2);
+        assert_eq!(
+            upload.protocol_version,
+            loopflow_model::plan::PLAN_PROTOCOL_VERSION
+        );
         assert_eq!(
             upload
                 .records
@@ -2636,7 +2833,9 @@ mod tests {
                 .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
         };
         let before = counters();
-        apply_pending_migrations(&observers(), &build(), &conn);
+        // Later migrations can legitimately move these counters as they add Work.
+        conn.execute_batch(&migration_section_sql("task_update_revision"))
+            .unwrap();
         assert_eq!(counters(), before);
         assert_eq!(
             conn.query_row(

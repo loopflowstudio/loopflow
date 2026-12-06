@@ -860,7 +860,7 @@ writes! {
     )?,
 
     /// `lf config set <key> <value> <destination flags> --json`: declare a
-    /// setting in the destination's file; `value` is YAML.
+    /// setting at the destination. The value is YAML.
     #[serde(rename = "config.set")]
     ConfigSet {
         destination: loopflow_execution::config::files::Destination,

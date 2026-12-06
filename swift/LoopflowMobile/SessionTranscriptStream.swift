@@ -172,7 +172,7 @@ public final class SessionTranscriptStream {
             return
         }
         isLive = true
-        if case .unreadable(let reason, _) = page.sourceState {
+        if case .unreadable(let reason, _) = page.conversation?.content {
             // This Machine can still receive a steer. Don't replace or re-date
             // the available rows with an unreadable provider source.
             model.apply(.available(ChatTranscript(source: .unreadable(reason: reason))))
@@ -205,7 +205,7 @@ public final class SessionTranscriptStream {
             confirmed = frame.answers ?? 0
             unavailable = frame.unavailable
             page = frame.body
-            if let page, unavailable == nil, case .unreadable = page.sourceState {
+            if let page, unavailable == nil, case .unreadable = page.conversation?.content {
                 cacheBytes = nil
             } else if let page, unavailable == nil {
                 cacheBytes = try? JSONEncoder().encode(SessionTranscriptCache.Tail(receivedAt: receivedAt, page: page))

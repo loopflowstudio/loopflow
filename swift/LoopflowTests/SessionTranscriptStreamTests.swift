@@ -419,14 +419,15 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
 
 private func page(generation: String = "gen", before: String? = nil, items: [[String: Any]]) throws -> SessionTranscriptPage {
     let page: [String: Any] = [
-        "session_id": sessionID, "harness": "codex", "agent_session_id": "active",
-        "source_state": ["kind": "read"],
-        "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
-        "window": ["source_gen": generation, "older": before as Any? ?? NSNull(), "trailing_partial": false,
-                   "source_bytes": NSNull(), "last_written_at": NSNull()],
-        "turns": [["key": items[0]["key"] as Any,
-                   "id": "turn", "state": "running", "started_at": NSNull(), "ended_at": NSNull(),
-                   "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]],
+        "session_id": sessionID, "conversation": [
+            "harness": "codex", "agent_session_id": "active",
+            "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
+            "window": ["source_gen": generation, "older": before as Any? ?? NSNull(), "trailing_partial": false,
+                       "source_bytes": NSNull(), "last_written_at": NSNull()],
+            "content": ["kind": "read", "turns": [["key": items[0]["key"] as Any,
+                        "id": "turn", "state": "running", "started_at": NSNull(), "ended_at": NSNull(),
+                        "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]]],
+        ],
     ]
     return try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: page))
 }

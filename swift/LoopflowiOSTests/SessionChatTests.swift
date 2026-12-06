@@ -223,14 +223,18 @@ final class SessionChatTests: XCTestCase {
                 .url(forResource: "session_transcript_answer", withExtension: "json", subdirectory: "server"))
             let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
             var page = try XCTUnwrap(answer["result"] as? [String: Any])
-            var ended = try XCTUnwrap((page["turns"] as? [[String: Any]])?.last)
+            var conversation = try XCTUnwrap(page["conversation"] as? [String: Any])
+            var content = try XCTUnwrap(conversation["content"] as? [String: Any])
+            var ended = try XCTUnwrap((content["turns"] as? [[String: Any]])?.last)
             let items = try XCTUnwrap(ended["items"] as? [[String: Any]])
             var reply = try XCTUnwrap(items.first { ($0["content"] as? [String: Any])?["kind"] as? String == "message" })
             reply["content"] = ["kind": "message", "phase": NSNull(), "body": [
                 "text": message, "total_bytes": message.utf8.count, "more": NSNull(),
             ]]
             ended["items"] = [reply]
-            page["turns"] = [ended]
+            content["turns"] = [ended]
+            conversation["content"] = content
+            page["conversation"] = conversation
             page["session_id"] = sessionID
             return try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: page))
         }

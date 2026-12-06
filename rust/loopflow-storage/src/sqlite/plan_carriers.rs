@@ -44,7 +44,9 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
 pub struct PlanCarrier {
     /// The hub’s Machine id.
     pub peer: String,
+    /// The first read has finished, so imports preserve unsent edits.
     pub bootstrapped: bool,
+    pub replay_before_upload: bool,
     /// The last hub sequence imported in full.
     pub seen_seq: Option<i64>,
     pub error: Option<String>,
@@ -53,6 +55,12 @@ pub struct PlanCarrier {
     /// What its last read brought that could not be written here; `None`
     /// when it took everything.
     pub not_taken: Option<NotTaken>,
+}
+
+impl PlanCarrier {
+    pub fn may_upload(&self) -> bool {
+        self.bootstrapped && !self.replay_before_upload
+    }
 }
 
 /// What the selected hub last reported, and why a refresh failed, if it did.
@@ -215,14 +223,16 @@ pub(super) fn has_carrier(conn: &Connection, repo: &str) -> StoreResult<bool> {
 
 fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
-        .query_row(
-            "SELECT peer,bootstrapped,seen_seq,error,failing_since,not_taken,not_taken_reason
+        .prepare_cached(
+            "SELECT peer,bootstrapped,seen_seq,error,failing_since,not_taken,not_taken_reason,replay_before_upload
              FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
-            [repo],
+        )?
+        .query_row([repo],
             |row| {
                 Ok(PlanCarrier {
                     peer: row.get(0)?,
                     bootstrapped: row.get(1)?,
+                    replay_before_upload: row.get(7)?,
                     seen_seq: row.get(2)?,
                     error: row.get(3)?,
                     failing_since: row.get(4)?,
@@ -236,6 +246,20 @@ fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>>
             },
         )
         .optional()?)
+}
+
+fn ensure_upload_allowed(conn: &Connection, repo: &str, hub: &str) -> StoreResult<()> {
+    if let Some(held) = carrier_in(conn, repo)? {
+        if held.peer != hub {
+            return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
+        }
+        if held.replay_before_upload {
+            return Err(StoreError::InvalidAuthority(
+                "local uploads are held until this hub's plan replay finishes".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
@@ -362,7 +386,7 @@ impl SqliteStore {
                 "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)
                  ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,
                    bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL,
-                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL",
+                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL,replay_before_upload=0",
                 params![repo, peer],
             )?;
             super::tracker_actions::retire_replica_actions(&tx, repo)?;
@@ -497,20 +521,23 @@ impl SqliteStore {
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
-        if let Some(upload) = staged_upload(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repository,
-            hub,
-        )? {
-            return Ok(Some(upload));
+        {
+            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let snapshot = conn.savepoint()?;
+            ensure_upload_allowed(&snapshot, repo, hub)?;
+            if let Some(upload) = staged_upload(&snapshot, repository, hub)? {
+                return Ok(Some(upload));
+            }
         }
         let page = self.pending_plan_records(repo, after, budget)?;
         if page.records.is_empty() {
             return Ok(None);
         }
         let encoded = serde_json::to_string(&page)?;
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let seq = conn
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure_upload_allowed(&tx, repo, hub)?;
+        let seq = tx
             .prepare_cached(
                 "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,?2,1,?3)
                  ON CONFLICT(repository_id) DO UPDATE SET hub_id=excluded.hub_id,seq=seq+1,page=excluded.page
@@ -519,10 +546,12 @@ impl SqliteStore {
             )?
             .query_row(params![repository.as_str(), hub, encoded], |row| row.get(0))
             .optional()?;
-        match seq {
-            Some(seq) => Ok(Some((seq, page))),
-            None => staged_upload(&conn, repository, hub),
-        }
+        let upload = match seq {
+            Some(seq) => Some((seq, page)),
+            None => staged_upload(&tx, repository, hub)?,
+        };
+        tx.commit()?;
+        Ok(upload)
     }
 
     fn pending_plan_records(
@@ -755,10 +784,17 @@ impl SqliteStore {
         records: &[PlanRecord],
         seq: i64,
         names: &MachineNames,
+        hub: &str,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        if held.peer != hub {
+            return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
+        }
+        if held.seen_seq.is_some_and(|seen| seen > seq) {
+            return Ok(Vec::new());
+        }
         let skipped = import_hub_page(&mut tx, repo, &held, records, seq, true, names)?;
         tx.commit()?;
         Ok(skipped)
@@ -777,10 +813,10 @@ impl SqliteStore {
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         if held.peer != hub {
-            return Err(StoreError::InvalidData("the plan hub changed".into()));
+            return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
         }
         if held.seen_seq.is_some_and(|seen| seen > page.seq)
-            || (held.bootstrapped && page.records.is_empty() && held.seen_seq == Some(page.seq))
+            || (held.may_upload() && page.records.is_empty() && held.seen_seq == Some(page.seq))
         {
             return Ok(Vec::new());
         }
@@ -909,7 +945,9 @@ fn import_hub_page(
         }
     }
     tx.execute(
-        "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
+        "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,
+             seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END,
+             replay_before_upload=CASE WHEN ?3 AND ?4 THEN 0 ELSE replay_before_upload END
          WHERE repo=?1 AND carrier='hub'",
         params![repo, seq, skipped.is_empty(), final_page],
     )?;
@@ -1420,7 +1458,7 @@ mod tests {
             let repository = laptop.repository_id(REPO).unwrap().unwrap();
             let held = laptop.select_carrier(REPO, "hub").unwrap();
             laptop
-                .import_hub_records(REPO, &[], 0, &Default::default())
+                .import_hub_records(REPO, &[], 0, &Default::default(), &held.peer)
                 .unwrap();
 
             let (_, task) = task(&laptop, "Offline task");
@@ -1737,6 +1775,120 @@ mod tests {
     }
 
     #[test]
+    fn repair_replay_requires_a_clean_final_page_from_the_selected_hub() {
+        use loopflow_model::plan::{PlanRecord, PlanRecordKind, PLAN_PROTOCOL_VERSION};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (hub, spoke) = (machine(&dir, "hub"), machine(&dir, "spoke"));
+        let (_, id) = task(&hub, "shared task");
+        exchange(&spoke, &hub);
+        retitle(&spoke, &id, "local title");
+        retitle(&hub, &id, "hub title");
+        let repository = spoke.repository_id(REPO).unwrap().unwrap();
+        let queued = TaskId::new();
+        spoke
+            .create_task(&NewTask {
+                id: queued.clone(),
+                repository_id: repository.clone(),
+                parent_task_id: None,
+                project_id: None,
+                title: "unrelated queued task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+
+        let assert_held = |spoke: &SqliteStore| {
+            let carrier = spoke.select_carrier(REPO, "hub").unwrap();
+            assert!(carrier.bootstrapped && !carrier.may_upload());
+            assert!(matches!(
+                spoke.stage_plan_upload(REPO, &repository, "hub", None, usize::MAX),
+                Err(crate::StoreError::InvalidAuthority(_))
+            ));
+        };
+        {
+            let conn = spoke.conn.lock().unwrap();
+            // Even if a frozen page is already present, staging must not return it.
+            conn.execute(
+                r#"INSERT INTO plan_outgoing(repository_id,hub_id,seq,page)
+                   VALUES(?1,'hub',17,'{"records":[],"next":null}')"#,
+                [repository.as_str()],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE plan_carriers SET seen_seq=NULL,replay_before_upload=1 WHERE repo=?1 AND carrier='hub'",
+                [REPO],
+            ).unwrap();
+        }
+        assert_held(&spoke);
+        {
+            let conn = spoke.conn.lock().unwrap();
+            assert_eq!(
+                conn.query_row(
+                    "SELECT seq FROM plan_outgoing WHERE repository_id=?1 AND page IS NOT NULL",
+                    [repository.as_str()],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+                17
+            );
+            conn.execute("UPDATE plan_outgoing SET page=NULL", [])
+                .unwrap();
+        }
+
+        let mut first = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        first.more = true;
+        assert!(spoke
+            .apply_replica_page(REPO, &first, &Default::default(), "hub")
+            .unwrap()
+            .is_empty());
+        assert_eq!(title(&spoke, &id), "local title");
+        assert_eq!(
+            spoke.plan_carrier(REPO).unwrap().unwrap().seen_seq,
+            Some(first.seq)
+        );
+        assert_held(&spoke);
+        drop(spoke);
+        let spoke = machine(&dir, "spoke");
+        assert_held(&spoke);
+
+        let mut last = PlanChangesResponse {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            records: vec![PlanRecord {
+                kind: PlanRecordKind::Work,
+                id: "invalid-work-id".into(),
+                fields: vec![PlanField::Title(Some("refused".into()))],
+            }],
+            seq: first.seq,
+            more: false,
+        };
+        assert!(!spoke
+            .apply_replica_page(REPO, &last, &Default::default(), "hub")
+            .unwrap()
+            .is_empty());
+        assert_held(&spoke);
+        last.records.clear();
+        assert!(spoke
+            .apply_replica_page(REPO, &last, &Default::default(), "another hub")
+            .is_err());
+        assert!(spoke
+            .import_hub_records(REPO, &[], last.seq, &Default::default(), "another hub")
+            .is_err());
+        assert_held(&spoke);
+        // A final page with no changes at the current cursor still closes the gate.
+        assert!(spoke
+            .apply_replica_page(REPO, &last, &Default::default(), "hub")
+            .unwrap()
+            .is_empty());
+        assert!(spoke.plan_carrier(REPO).unwrap().unwrap().may_upload());
+        let upload = stage_upload(&spoke);
+        assert_eq!(upload.sender_seq, 18);
+        for id in [&id, &queued] {
+            assert!(upload.records.iter().any(|record| record.id == id.as_str()));
+        }
+    }
+
+    #[test]
     fn a_follow_up_reaches_another_machine_under_its_parent() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
@@ -1803,7 +1955,13 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         let refused = rental
-            .import_hub_records(REPO, &without_parent, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &without_parent,
+                page.seq,
+                &Default::default(),
+                hub_id.as_str(),
+            )
             .unwrap();
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].id, child.as_str());
@@ -1812,7 +1970,13 @@ mod tests {
         assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
 
         let refused = rental
-            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &page.records,
+                page.seq,
+                &Default::default(),
+                hub_id.as_str(),
+            )
             .unwrap();
         assert!(refused.is_empty());
         let received = rental.task(&child).unwrap().unwrap();
@@ -2114,7 +2278,7 @@ mod tests {
         let work = WorkId::parse(id.as_str()).unwrap();
         let carrier = store.select_carrier(REPO_PATH, "hub").unwrap();
         store
-            .import_hub_records(REPO_PATH, &[], 0, &Default::default())
+            .import_hub_records(REPO_PATH, &[], 0, &Default::default(), &carrier.peer)
             .unwrap();
         crate::test_fixture::edit(
             &store,
@@ -2403,7 +2567,7 @@ mod tests {
             .unwrap();
         let page = hub.plan_records_since(REPO, seen, usize::MAX).unwrap();
         laptop
-            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .import_hub_records(REPO, &page.records, page.seq, &Default::default(), "hub")
             .unwrap();
         assert_eq!(title(&laptop, &task), "edited again");
         exchange(&laptop, &hub);
@@ -2695,7 +2859,7 @@ mod tests {
             .clone();
         let arrival = |records: &[PlanRecord]| {
             laptop
-                .import_hub_records(REPO, records, page.seq, &Default::default())
+                .import_hub_records(REPO, records, page.seq, &Default::default(), "hub")
                 .unwrap()
         };
         assert!(arrival(&[new]).is_empty());

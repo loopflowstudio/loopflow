@@ -717,9 +717,12 @@ fn exchange_pages(
     hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<Vec<NotTakenRecord>> {
-    if !held.bootstrapped {
+    if !held.may_upload() {
         // Establish the hub’s copy before offering any local records.
-        pull(store, client, repo, repository, held.seen_seq)?;
+        let skipped = pull(store, client, repo, repository, hub, held.seen_seq)?;
+        if !carrier(store, repo)?.may_upload() {
+            return Ok(skipped);
+        }
     }
     let (mut skipped, sent) = send(store, client, repo, repository, hub)?;
     skipped.extend(pull(
@@ -727,6 +730,7 @@ fn exchange_pages(
         client,
         repo,
         repository,
+        hub,
         carrier(store, repo)?.seen_seq,
     )?);
     if !sent {
@@ -757,6 +761,7 @@ fn pull(
     client: &mut impl PlanCarrierClient,
     repo: &str,
     repository: &RepositoryId,
+    hub: &MachineId,
     mut since: Option<i64>,
 ) -> Result<Vec<NotTakenRecord>> {
     let mut records = Vec::new();
@@ -787,6 +792,7 @@ fn pull(
         &records,
         seq,
         &store::ownership::machine_names(store)?,
+        hub.as_str(),
     )?)
 }
 
@@ -909,7 +915,7 @@ pub(super) fn replica_here(
             let held = store.select_carrier(&repo, hub.as_str())?;
             PlanReplicaAnswer::Cursor {
                 since: held.seen_seq,
-                bootstrapped: held.bootstrapped,
+                bootstrapped: held.may_upload(),
             }
         }
         Import { repository, page } => {
@@ -927,7 +933,7 @@ pub(super) fn replica_here(
             let repo = checkout(store, &repository)?;
             let held = carrier(store, &repo)?;
             anyhow::ensure!(
-                held.peer == hub.as_str() && held.bootstrapped,
+                held.peer == hub.as_str() && held.may_upload(),
                 "the replica has not read this hub's plan"
             );
             let upload = store.stage_plan_upload(&repo, &repository, hub.as_str(), None, BUDGET)?;

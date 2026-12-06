@@ -55,7 +55,7 @@ struct AtlasFixtureView: View {
         .task {
             guard store == nil, error == nil else { return }
             do {
-                let transport = try AtlasFixtureTransport(fixturesAt: AtlasFixtureTransport.fixturesDirectory)
+                let transport = try AtlasFixtureTransport()
                 store = AtlasStore(transport: transport, directory: Self.directory)
             } catch {
                 self.error = error.localizedDescription

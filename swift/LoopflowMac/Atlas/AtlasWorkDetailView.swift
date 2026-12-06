@@ -98,7 +98,7 @@ struct AtlasWorkDetailView: View {
                 runFacet(report)
             }
             ForEach(report.value.workspaces, id: \.id) { workspace in
-                workspaceFacet(report.map { _ in workspace })
+                workspaceFacet(report.withValue(workspace))
             }
             if !report.value.sessions.isEmpty {
                 AtlasFacet("Sessions") {
@@ -338,7 +338,7 @@ struct AtlasBindSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Bind to Work").serif(.title)
             SearchBox { TextField("Filter by title, ID, or Area", text: $query).textFieldStyle(.plain) }
-            List(store.projection.entries(.all, open: [], search: query.trimmingCharacters(in: .whitespacesAndNewlines)),
+            List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)
                     .padding(.leading, CGFloat(entry.depth) * Spacing.md)

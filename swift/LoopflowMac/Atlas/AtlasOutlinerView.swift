@@ -98,7 +98,7 @@ struct AtlasOutlinerView: View {
             let workspaces = filter == .all ? store.projection.unboundWorkspaces :
                 store.projection.unboundWorkspaces.filter { $0.cachedAt == nil && $0.value.endedAt == nil }
             let sessions = filter == .all ? store.projection.unboundSessions :
-                store.projection.unboundSessions.filter { $0.cachedAt == nil && ($0.value.state == .active || $0.value.state == .detached) }
+                store.projection.unboundSessions.filter { $0.cachedAt == nil && AtlasTreeProjection.isAttachable($0.value) }
             ForEach(workspaces.indices, id: \.self) { index in
                 let report = workspaces[index]
                 if let machine = report.machine.id, matches(report.value.branch, report.value.id.rawValue, report.value.path) {

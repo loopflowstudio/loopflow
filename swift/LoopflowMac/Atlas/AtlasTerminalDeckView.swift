@@ -77,18 +77,10 @@ struct AtlasPage: View {
             }
             let panes = current.map { PaneState(id: $0.paneId, content: .session(id: $0.id)) }
             guard let first = panes.first else { return }
-            let entry = workspace ?? SessionsWorkspace(key: workspaceKey, title: workspaceTitle, location: nil,
+            let entry = workspace ?? SessionsWorkspace(key: .atlas(selection), title: workspaceTitle, location: nil,
                 localMachineId: nil, layout: .leaf(first))
             entry.multiplexer.reconcileSessionPanes(panes)
             workspace = entry
-        }
-    }
-
-    private var workspaceKey: SessionsWorkspace.Key {
-        switch selection {
-        case .work(let id): .work(id)
-        case .workspace(_, let id): .workspace(id)
-        case .session(let machine, let id): .session(id, machineId: machine)
         }
     }
 

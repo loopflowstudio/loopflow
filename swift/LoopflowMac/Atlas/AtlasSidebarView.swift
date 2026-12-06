@@ -73,7 +73,7 @@ private struct AtlasOpenRow: View {
 
     private var location: String {
         let chain = store.projection.ancestors(of: entry.id)
-            .prefix { $0.id != parent?.id }
+            .prefix { !store.preferences.openWork.contains($0.id) }
             .filter { $0.parentId != nil }
             .reversed()
         return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")

@@ -12,20 +12,14 @@ struct AtlasTreeProjection {
         let cachedAt: Int64?
         let value: Value
 
-        func map<Other>(_ transform: (Value) -> Other) -> Report<Other> {
-            Report<Other>(machine: machine, cachedAt: cachedAt, value: transform(value))
+        func withValue<Other>(_ value: Other) -> Report<Other> {
+            Report<Other>(machine: machine, cachedAt: cachedAt, value: value)
         }
     }
 
     struct SessionAddress: Hashable, Sendable {
         let machine: String
         let id: String
-    }
-
-    struct Row: Identifiable {
-        let work: Work
-        let children: [Row]
-        var id: WorkId { work.id }
     }
 
     struct Entry: Identifiable {
@@ -42,12 +36,6 @@ struct AtlasTreeProjection {
 
         let id: ID
         var reports: [Report<ReadyItem>]
-    }
-
-    struct ActivityCounts {
-        var running = 0
-        var workspaces = 0
-        var sessions = 0
     }
 
     struct SteerReach {
@@ -89,20 +77,21 @@ struct AtlasTreeProjection {
         for id in machines.keys.sorted() {
             if let state = Self.report(machineStates[id], machine: machines[id]) {
                 for work in state.value.works {
-                    states[work.workId, default: []].append(state.map { _ in work })
+                    states[work.workId, default: []].append(state.withValue(work))
                     for workspace in work.workspaces {
-                        workspaces[id, default: [:]][workspace.id] = state.map { _ in workspace }
+                        workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
                     }
                 }
-                unboundWorkspaces += state.value.unboundWorkspaces.map { workspace in state.map { _ in workspace } }
                 for workspace in state.value.unboundWorkspaces {
-                    workspaces[id, default: [:]][workspace.id] = state.map { _ in workspace }
+                    let report = state.withValue(workspace)
+                    unboundWorkspaces.append(report)
+                    workspaces[id, default: [:]][workspace.id] = report
                 }
-                unboundSessions += state.value.unboundSessions.map { session in state.map { _ in session } }
+                unboundSessions += state.value.unboundSessions.map(state.withValue)
             }
             guard let list = Self.report(readyLists[id], machine: machines[id]) else { continue }
             for item in list.value.items {
-                let report = list.map { _ in item }
+                let report = list.withValue(item)
                 switch item.kind {
                 case .checkpoint, .landingBlocked:
                     if let work = item.workId, self.works[work] != nil {
@@ -138,8 +127,7 @@ struct AtlasTreeProjection {
         return unboundSessions.first { $0.machine.id == machine && $0.value.id == id }
     }
 
-    /// Nearest first. A Repo is the node that declares the selected remote,
-    /// irrespective of its depth or what kind of work it contains.
+    /// Nearest parent first.
     func ancestors(of id: WorkId) -> [Work] {
         var seen: Set<WorkId> = [id]
         var chain: [Work] = []
@@ -149,11 +137,6 @@ struct AtlasTreeProjection {
             next = work.parentId
         }
         return chain
-    }
-
-    func repository(for id: WorkId) -> Work? {
-        if let work = works[id], work.remoteUrl != nil { return work }
-        return ancestors(of: id).first { $0.remoteUrl != nil }
     }
 
     func openAncestor(of id: WorkId, in open: Set<WorkId>) -> Work? {
@@ -180,7 +163,7 @@ struct AtlasTreeProjection {
 
     func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
         (ready[id] ?? []).compactMap { report in
-            report.value.checkpoint.map { checkpoint in report.map { _ in checkpoint } }
+            report.value.checkpoint.map(report.withValue)
         }
     }
 
@@ -188,10 +171,11 @@ struct AtlasTreeProjection {
         worklessReady.count + ready.keys.reduce(0) { $0 + readyReports(for: $1, open: open).count }
     }
 
-    func rows(_ filter: AtlasFilter, open: Set<WorkId> = []) -> [Row] {
+    func entries(_ filter: AtlasFilter, open: Set<WorkId> = [], search: String = "") -> [Entry] {
         let matches: [WorkId]
         switch filter {
-        case .all, .notStarted: matches = []
+        case .notStarted: return []
+        case .all: matches = []
         case .ready: matches = ready.keys.filter { !readyReports(for: $0, open: open).isEmpty }
         case .running:
             matches = states.compactMap { id, reports in
@@ -203,7 +187,7 @@ struct AtlasTreeProjection {
                     report.cachedAt == nil && (
                         report.value.primaryRun?.state == .running ||
                         report.value.primaryRun?.state == .waiting ||
-                        report.value.sessions.contains { $0.state == .active || $0.state == .detached }
+                        report.value.sessions.contains(where: Self.isAttachable)
                     )
                 } ? id : nil
             }
@@ -215,26 +199,19 @@ struct AtlasTreeProjection {
                 next = works[work]?.parentId
             }
         }
-        func row(_ id: WorkId) -> Row? {
-            guard filter == .all || visible.contains(id), let work = works[id] else { return nil }
-            return Row(work: work, children: (childIds[id] ?? []).compactMap(row))
-        }
-        return rootIds.compactMap(row)
-    }
-
-    func entries(_ filter: AtlasFilter, open: Set<WorkId>, search: String = "") -> [Entry] {
         var result: [Entry] = []
-        func collect(_ row: Row, at depth: Int, ancestorMatches: Bool) {
-            let matches = ancestorMatches || row.work.title.localizedStandardContains(search)
-                || row.work.shortName?.localizedStandardContains(search) == true
+        func collect(_ id: WorkId, at depth: Int, ancestorMatches: Bool) {
+            guard filter == .all || visible.contains(id), let work = works[id] else { return }
+            let matches = ancestorMatches || work.title.localizedStandardContains(search)
+                || work.shortName?.localizedStandardContains(search) == true
             let index = result.count
-            result.append(Entry(work: row.work, depth: depth))
-            for child in row.children { collect(child, at: depth + 1, ancestorMatches: matches) }
-            if result.count == index + 1, !matches, !row.id.rawValue.localizedStandardContains(search) {
+            result.append(Entry(work: work, depth: depth))
+            for child in childIds[id] ?? [] { collect(child, at: depth + 1, ancestorMatches: matches) }
+            if result.count == index + 1, !matches, !id.rawValue.localizedStandardContains(search) {
                 result.removeLast()
             }
         }
-        for root in rows(filter, open: open) { collect(root, at: 0, ancestorMatches: search.isEmpty) }
+        for root in rootIds { collect(root, at: 0, ancestorMatches: search.isEmpty) }
         return result
     }
 
@@ -250,21 +227,6 @@ struct AtlasTreeProjection {
         }
         for root in rootIds { collect(root, at: 0) }
         return result
-    }
-
-    func rollup(for id: WorkId) -> [Report<ActivityCounts>] {
-        var counts: [String: Report<ActivityCounts>] = [:]
-        for work in subtree(id) {
-            for state in states[work] ?? [] {
-                guard let machine = state.machine.id else { continue }
-                var value = counts[machine]?.value ?? ActivityCounts()
-                value.running += state.value.primaryRun?.state == .running ? 1 : 0
-                value.workspaces += state.value.workspaces.count
-                value.sessions += state.value.sessions.count
-                counts[machine] = state.map { _ in value }
-            }
-        }
-        return counts.keys.sorted().compactMap { counts[$0] }
     }
 
     func steerReach(for id: WorkId) -> SteerReach {
@@ -315,7 +277,7 @@ struct AtlasTreeProjection {
                       let checkpoint = report.value.checkpoints.first(where: {
                           $0.runStepId == step && $0.answeredAt == nil
                       }) else { continue }
-                return report.map { _ in checkpoint }
+                return report.withValue(checkpoint)
             }
         }
         return nil
@@ -323,7 +285,7 @@ struct AtlasTreeProjection {
 
     private func workSessions(_ id: WorkId) -> [Report<SessionStatus>] {
         (states[id] ?? []).flatMap { report in
-            report.value.sessions.map { session in report.map { _ in session } }
+            report.value.sessions.map(report.withValue)
         }
     }
 

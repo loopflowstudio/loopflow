@@ -11,8 +11,12 @@ struct AtlasDesktopTests {
 
     @Test func outlinerPagesDoNotOpenWorkAndClosingHandsBackToTheOpenParent() async throws {
         try await withFixture { store, _ in
-            let task = try #require(store.projection.entries(.all, open: [], search: "record-run")
-                .first { $0.work.title == "Record one Run" })
+            let matches = store.projection.entries(.all, search: "record-run")
+            #expect(matches.map(\.work.title) == ["My Work", "Studio", "Delivery", "Record one Run"])
+            #expect(matches.map(\.depth) == [0, 1, 2, 3])
+            let task = try #require(matches.last)
+            #expect(store.projection.entries(.all, search: task.id.rawValue).map(\.id) == matches.map(\.id))
+            #expect(store.projection.entries(.ready, search: "Delivery").map(\.id) == matches.map(\.id))
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = AtlasWorkRow(store: store, entry: task)
             let sidebar = AtlasSidebarView(store: store, search: {})
@@ -82,12 +86,12 @@ struct AtlasDesktopTests {
                 defer { group.cancelAll() }
                 let studio = try #require(store.machines.values.first { $0.label == "Studio Mac" }?.id)
                 let laptop = try #require(store.machines.values.first { $0.label == "Laptop" }?.id)
-                #expect(store.projection.rows(.active).isEmpty)
+                #expect(store.projection.entries(.active).isEmpty)
                 try await awaitAtlasChange {
                     if case .live = store.readyLists[studio], case .live = store.readyLists[laptop] { return true }
                     return false
                 }
-                let active = store.projection.entries(.active, open: []).map(\.work.title)
+                let active = store.projection.entries(.active).map(\.work.title)
                 #expect(active.contains("Fixture Work 4"))
                 await fixture.disconnect(studio)
                 try await awaitAtlasChange {
@@ -426,16 +430,10 @@ struct AtlasDesktopTests {
     private func withFixture(
         _ test: (AtlasStore, AtlasFixtureTransport) async throws -> Void
     ) async throws {
-        let fixture = try AtlasFixtureTransport(fixturesAt: AtlasFixtureTransport.fixturesDirectory)
+        let fixture = try AtlasFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let snapshot = await fixture.snapshot()
-        let cache = AtlasSnapshotCache(directory: directory)
-        if let work = snapshot.work { try await cache.saveWork(work) }
-        for (id, entry) in snapshot.machines {
-            if let state = entry.state { try await cache.saveState(state, machine: id) }
-            if let ready = entry.ready { try await cache.saveReady(ready, machine: id) }
-        }
+        try seedAtlasCache(await fixture.snapshot(), in: directory)
         let store = AtlasStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
         try await test(store, fixture)

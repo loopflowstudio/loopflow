@@ -166,9 +166,7 @@ final class SessionsWorkspace {
 
     enum Key: Hashable {
         case legacy(WorkWorkspaceKey)
-        case work(WorkId)
-        case workspace(WorkspaceId)
-        case session(String, machineId: String)
+        case atlas(AtlasSelection)
 
         var legacy: WorkWorkspaceKey? {
             if case .legacy(let key) = self { return key }

@@ -231,7 +231,7 @@ private struct AtlasRoutingScopeSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Routing scope").serif(.title)
             SearchBox { TextField("Filter by title, ID, or Area", text: $query).textFieldStyle(.plain) }
-            List(store.projection.entries(.all, open: [], search: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
+            List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
                 Button {
                     scope = entry.id
                     dismiss()

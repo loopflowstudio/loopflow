@@ -38,8 +38,8 @@ struct WorkspacePanesTests {
     @Test("Contract Work and Workspace can mount split Session panes without a WorkModel")
     func contractWorkspaceMountsSessionPanes() throws {
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Mounting panes does not open work") }
-        let key = SessionsWorkspace.Key.work(WorkId("scope"))
-        let unboundKey = SessionsWorkspace.Key.workspace(WorkspaceId(rawValue: "scope"))
+        let key = SessionsWorkspace.Key.atlas(.work(WorkId("scope")))
+        let unboundKey = SessionsWorkspace.Key.atlas(.workspace(machineId: location.machineId, id: WorkspaceId(rawValue: "scope")))
         #expect(key != unboundKey)
         let main = try session("main")
         let companion = try session("companion")

@@ -4,10 +4,6 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
-    static let fixturesDirectory = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("tests/fixtures/dto")
-
     private let list: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
@@ -19,13 +15,16 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var sessions: [String: [String: Session]]
     private var readings: [String: AtlasSnapshotCache.MachineSnapshot]
     private var feeds: [String: (UUID, AsyncThrowingStream<AtlasMachineUpdate, any Error>.Continuation)] = [:]
-    private var sessionsFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncStream<Steer>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: AtlasTerminalViewer, argv: [String], machine: String)] = []
     private(set) var callCount = 0
 
-    init(fixturesAt directory: URL) throws {
+    init() throws {
+        let directory = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("tests/fixtures/dto")
         func object(_ name: String) throws -> [String: Any] {
             let data = try Data(contentsOf: directory.appendingPathComponent("contract_\(name).json"))
             return try Self.cast(JSONSerialization.jsonObject(with: data))
@@ -282,7 +281,7 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     func disconnect(_ id: String) {
         feeds.removeValue(forKey: id)?.1.finish(throwing: FixtureError.offline)
-        let sessionReaders = sessionsFeeds.removeValue(forKey: id) ?? [:]
+        let sessionReaders = sessionFeeds.removeValue(forKey: id) ?? [:]
         for continuations in sessionReaders.values {
             for continuation in continuations.values { continuation.finish(throwing: FixtureError.offline) }
         }
@@ -467,7 +466,7 @@ extension AtlasFixtureTransport {
             return stream
         }
         let token = UUID()
-        sessionsFeeds[machine, default: [:]][id, default: [:]][token] = continuation
+        sessionFeeds[machine, default: [:]][id, default: [:]][token] = continuation
         continuation.yield(session)
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeSessionFeed(id, on: machine, token: token) }
@@ -476,14 +475,14 @@ extension AtlasFixtureTransport {
     }
 
     private func removeSessionFeed(_ id: String, on machine: String, token: UUID) {
-        sessionsFeeds[machine]?[id]?.removeValue(forKey: token)
-        if sessionsFeeds[machine]?[id]?.isEmpty == true { sessionsFeeds[machine]?.removeValue(forKey: id) }
+        sessionFeeds[machine]?[id]?.removeValue(forKey: token)
+        if sessionFeeds[machine]?[id]?.isEmpty == true { sessionFeeds[machine]?.removeValue(forKey: id) }
     }
 
     private func publishSession(_ session: Session, on machine: String) {
         let id = session.presence.id
         sessions[machine]?[id] = session
-        for continuation in sessionsFeeds[machine]?[id]?.values ?? [:].values { continuation.yield(session) }
+        for continuation in sessionFeeds[machine]?[id]?.values ?? [:].values { continuation.yield(session) }
     }
 
     func attachment(for session: String, on machine: String) throws -> AtlasTerminalAttachment? {

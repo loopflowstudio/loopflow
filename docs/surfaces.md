@@ -214,7 +214,8 @@ Steer Session
 ```
 
 Switching to **Chat** unmounts the terminal view while keeping its live surface
-pooled in memory; no attach, focus, resize, or keystroke frames reach the PTY.
+pooled in memory. The terminal gives up focus and receives no attach, resize,
+or keystroke frames while Chat is visible.
 **Chat** works even before a terminal is open in that pane.
 
 - **Toggle and peek.** Switch with `[Chat | TUI]` in the pane strip or **⌘⇧G**.
@@ -224,9 +225,10 @@ pooled in memory; no attach, focus, resize, or keystroke frames reach the PTY.
   to **TUI** shows the pane's pooled terminal immediately when one is already
   open, or the pane's existing placeholder with its open button — toggling
   never attaches or starts a terminal on its own.
-- **Keep your place.** Reading position, expanded rows, transcript detail
-  (**All**, **Compact**, **Zen**), composer draft, and steer receipts survive
-  Chat ↔ TUI switches, `` ` `` peeks, pane zoom or hide, and Work switches.
+- **Keep your place.** Reading position survives Chat ↔ TUI switches and
+  `` ` `` peeks in the same pane. Expanded rows, transcript detail
+  (**All**, **Compact**, **Zen**), composer draft, and steer receipts also
+  survive pane zoom or hide and Work switches.
   **Load earlier** walks backward through older pages (crossing earlier provider
   threads when present), and long message bodies or tool outputs expand in
   chunks on demand.

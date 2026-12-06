@@ -192,3 +192,6 @@ Retargeted `run_owners_carry_their_process_lifecycle_after_upgrade` to stop befo
 
 ## Pass 8 (Step 4) — ops/session
 Folded `ops/human_session*` into `ops/session/` (all callers, test support, log-target fixture) and one `locate` prelude for `existing_connection`/`select_connection` (questions.md 14). ops::session + adoption tests pass; loopflow and loopflow-execution `--tests` compile. Next: steers `origin_id`/`retracted_at`/`delivery_mode` (`sqlite/steers.rs`, `engine/steer.rs`), then `ops/work_move.rs` (absorbs `ops/session/moves*`), served reads/writes, `step4_single_writer_e2e`.
+
+## Pass 9 (Step 4) — steer retraction + delivery_mode
+Committed: `steers.retracted_at` / `delivery_mode` with SQL triggers (no retraction after a claim, no claim after a retraction), `applicable` drops retracted steers, mid-turn hook claims skip `after_turn`, `SqliteStore::retract_steer`, `lf steer --after-turn` (questions.md 15–17; `origin_id` deferred). `sqlite::steers` (27) and `query_plans` (21) pass. Not yet checked: `cargo check --tests` for loopflow-execution/loopflow after the 65 mechanical caller edits; storage `migration` tests pass (159). Next: run those checks, then `ops/work_move.rs`, served reads/writes (`steer.retract`, `session.steer` delivery field + wire fixture), `step4_single_writer_e2e`.

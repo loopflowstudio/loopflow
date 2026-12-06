@@ -16,20 +16,10 @@ struct ChatDraft: Equatable, Sendable {
         return sections.joined(separator: "\n\n")
     }
 
-    /// Pass raw pastes and small edits back to the native text editor for insertion.
-    mutating func attachPaste(_ text: String, raw: Bool) -> Bool {
-        guard !raw, text.utf8.count > 32_768 else { return false }
+    mutating func attachPaste(_ text: String) -> Bool {
+        guard text.utf8.count > 32_768 else { return false }
         attachments.append(.paste(text))
         return true
-    }
-
-    mutating func accept(_ candidate: ChatCompletionCandidate, for trigger: ChatCompletionTrigger) -> NSRange? {
-        guard ChatCompletionTrigger(in: text, caret: trigger.caret) == trigger,
-              let range = Range(trigger.range, in: text) else { return nil }
-        let suffix = range.upperBound == text.endIndex ? " " : ""
-        let replacement = candidate.token + suffix
-        text.replaceSubrange(range, with: replacement)
-        return NSRange(location: trigger.range.location + replacement.utf16.count, length: 0)
     }
 }
 
@@ -73,7 +63,6 @@ public struct ChatCompletionTrigger: Equatable, Sendable {
 
     public let kind: Kind
     public let query: String
-    let caret: Int
     let range: NSRange
 
     init?(in text: String, caret: Int) {
@@ -84,7 +73,6 @@ public struct ChatCompletionTrigger: Equatable, Sendable {
         guard let first = prefix.first, let kind = Kind(rawValue: first) else { return nil }
         let end = text[cursor...].firstIndex(where: Self.isBoundary) ?? text.endIndex
         self.kind = kind
-        self.caret = caret
         query = String(prefix.dropFirst())
         range = NSRange(start..<end, in: text)
     }
@@ -95,12 +83,13 @@ public struct ChatCompletionTrigger: Equatable, Sendable {
 }
 
 public struct ChatCompletions: Equatable, Sendable {
+    public static let limit = 8
     let candidates: [ChatCompletionCandidate]
     let note: String?
 
-    public init(_ candidates: [ChatCompletionCandidate], note: String? = nil) {
-        self.candidates = candidates
-        self.note = note
+    public init(_ candidates: some Sequence<ChatCompletionCandidate>, note: String? = nil) {
+        self.candidates = Array(candidates.prefix(Self.limit))
+        self.note = note ?? (self.candidates.isEmpty ? "No matches" : nil)
     }
 }
 

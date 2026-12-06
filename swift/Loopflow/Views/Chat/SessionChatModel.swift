@@ -233,10 +233,6 @@ public final class SessionChatModel {
         focusedTurn.flatMap(timeline.anchor(for:))
     }
 
-    func hasTurnFocus(_ row: ChatTimelineProjection.Row) -> Bool {
-        row.itemKey != nil && row.itemKey == focusedTurn
-    }
-
     public func toggleFocusedTurnDisclosures() {
         guard let index = focusedAnchor?.turnIndex else { return }
         var items: Set<ChatItemKey> = []

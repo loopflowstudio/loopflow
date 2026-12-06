@@ -6,17 +6,15 @@ struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     @Environment(\.palette) private var palette
-    @State private var inputFocused = false
-    @State private var caret: Int?
+    @State private var selection = ChatComposerInputMac.Selection(nil)
     @State private var dismissedTrigger: ChatCompletionTrigger?
-    @State private var completion: (CompletionRequest, ChatCompletions)?
+    @State private var completion: (request: CompletionRequest, result: ChatCompletions)?
     @State private var selectedCandidate = 0
-    @State private var completionEdit: ChatComposerInputMac.CompletionEdit?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if let trigger { completionList(for: trigger) }
-            editor.chatComposerField(focused: inputFocused, palette: palette)
+            if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
+            editor.chatComposerField(focused: selection.editor != nil, palette: palette)
             ChatComposerSubmitBar(title: submitLabel, enabled: canSubmit, submit: submit) {
                 if !model.isRunningShell, model.shellCommand != nil {
                     if actions.runShell == nil {
@@ -31,9 +29,8 @@ struct ChatComposerControls: View {
     }
 
     private var editor: some View {
-        ChatComposerInputMac(text: $model.draft, focusRequest: model.composeFocus, completionEdit: completionEdit,
-                             caretChanged: { updateCaret($0) }, focusChanged: { inputFocused = $0 },
-                             handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0, raw: false) })
+        ChatComposerInputMac(text: $model.draft, focusRequest: model.composeFocus, selectionChanged: updateSelection,
+                             handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
                     Text("Message")
@@ -79,7 +76,7 @@ struct ChatComposerControls: View {
     }
 
     private var trigger: ChatCompletionTrigger? {
-        guard let caret, actions.completions != nil, model.shellCommand == nil,
+        guard let caret = selection.caret, actions.completions != nil, model.shellCommand == nil,
               let trigger = ChatCompletionTrigger(in: model.draft, caret: caret),
               trigger != dismissedTrigger else { return nil }
         return trigger
@@ -94,25 +91,25 @@ struct ChatComposerControls: View {
         trigger.map { CompletionRequest(trigger: $0, checkout: actions.completionCheckout) }
     }
 
-    private func updateCaret(_ next: Int?) {
-        caret = next
-        if let dismissedTrigger, let next,
-           ChatCompletionTrigger(in: model.draft, caret: next) != dismissedTrigger {
+    private func updateSelection(_ next: ChatComposerInputMac.Selection) {
+        selection = next
+        if let dismissedTrigger, let caret = next.caret,
+           ChatCompletionTrigger(in: model.draft, caret: caret) != dismissedTrigger {
             self.dismissedTrigger = nil
         }
     }
 
-    private var candidates: ArraySlice<ChatCompletionCandidate> {
-        guard let completion, completion.0 == request else { return [] }
-        return completion.1.candidates.prefix(8)
+    private var currentResult: ChatCompletions? {
+        guard let completion, completion.request == request else { return nil }
+        return completion.result
     }
 
-    private func completionList(for trigger: ChatCompletionTrigger) -> some View {
-        let choices = candidates
-        let loaded = completion != nil && completion?.0 == request
+    private func completionList(for trigger: ChatCompletionTrigger, editor: ChatComposerInputMac.Editor) -> some View {
+        let result = currentResult
+        let choices = result?.candidates ?? []
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
-                Button { accept(choice, for: trigger) } label: {
+                Button { accept(choice, for: trigger, in: editor) } label: {
                     HStack(spacing: Spacing.sm) {
                         Text(verbatim: choice.token).font(Typography.mono)
                         if let detail = choice.detail {
@@ -130,7 +127,7 @@ struct ChatComposerControls: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(index == selectedCandidate ? .isSelected : [])
             }
-            if let note = loaded ? (completion?.1.note ?? (choices.isEmpty ? "No matches" : nil)) : "Finding matches…" {
+            if let note = result?.note ?? (result == nil ? "Finding matches…" : nil) {
                 Text(verbatim: note)
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
@@ -143,12 +140,16 @@ struct ChatComposerControls: View {
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 
-    private func accept(_ choice: ChatCompletionCandidate, for trigger: ChatCompletionTrigger) {
-        guard let selection = model.composerDraft.accept(choice, for: trigger) else { return }
-        completionEdit = .init(tokenRange: trigger.range, selection: selection, text: model.draft)
-        caret = selection.location
-        dismissedTrigger = ChatCompletionTrigger(in: model.draft, caret: selection.location)
-        if !inputFocused { model.focusComposer() }
+    private func accept(_ choice: ChatCompletionCandidate, for trigger: ChatCompletionTrigger, in editor: ChatComposerInputMac.Editor) {
+        let text = editor.string
+        guard editor.isEditable, text == model.draft, !editor.hasMarkedText(),
+              editor.selectedRange().length == 0,
+              ChatCompletionTrigger(in: text, caret: editor.selectedRange().location) == trigger else { return }
+        editor.window?.makeFirstResponder(editor)
+        let atEnd = NSMaxRange(trigger.range) == text.utf16.count
+        editor.breakUndoCoalescing()
+        editor.insertText(choice.token + (atEnd ? " " : ""), replacementRange: trigger.range)
+        dismissedTrigger = ChatCompletionTrigger(in: editor.string, caret: editor.selectedRange().location)
     }
 
     private func handleKey(_ key: ChatComposerInputMac.Key, editor: ChatComposerInputMac.Editor) -> Bool {
@@ -161,17 +162,14 @@ struct ChatComposerControls: View {
                 editor.window?.makeFirstResponder(nil) ?? false
             })
         }
-        if let trigger {
-            let choices = candidates
-            if !choices.isEmpty {
-                switch key {
-                case .up: selectedCandidate = (selectedCandidate + choices.count - 1) % choices.count
-                case .down: selectedCandidate = (selectedCandidate + 1) % choices.count
-                case .tab, .enter: accept(choices[min(selectedCandidate, choices.count - 1)], for: trigger)
-                case .escape: break
-                }
-                return true
+        if let trigger, let choices = currentResult?.candidates, !choices.isEmpty {
+            switch key {
+            case .up: selectedCandidate = (selectedCandidate + choices.count - 1) % choices.count
+            case .down: selectedCandidate = (selectedCandidate + 1) % choices.count
+            case .tab, .enter: accept(choices[selectedCandidate], for: trigger, in: editor)
+            case .escape: break
             }
+            return true
         }
         if key == .enter { submit(); return true }
         if key == .up { return model.recallLastPrompt() }
@@ -182,18 +180,23 @@ struct ChatComposerControls: View {
 struct ChatComposerInputMac: NSViewRepresentable {
     enum Key { case enter, tab, up, down, escape }
 
-    struct CompletionEdit {
-        let id = UUID()
-        let tokenRange: NSRange
-        let selection: NSRange
-        let text: String
+    struct Selection {
+        weak var editor: Editor?
+        let caret: Int?
+
+        @MainActor init(_ editor: Editor?) {
+            self.editor = editor
+            if let editor, editor.selectedRange().length == 0, !editor.hasMarkedText() {
+                caret = editor.selectedRange().location
+            } else {
+                caret = nil
+            }
+        }
     }
 
     @Binding var text: String
     let focusRequest: UUID
-    let completionEdit: CompletionEdit?
-    let caretChanged: (Int?) -> Void
-    let focusChanged: (Bool) -> Void
+    let selectionChanged: (Selection) -> Void
     let handleKey: (Key, Editor) -> Bool
     let attachPaste: (String) -> Bool
     @Environment(\.palette) private var palette
@@ -209,7 +212,6 @@ struct ChatComposerInputMac: NSViewRepresentable {
         scroll.autohidesScrollers = true
         let editor = Editor()
         editor.delegate = context.coordinator
-        context.coordinator.editor = editor
         editor.drawsBackground = false
         editor.isRichText = false
         editor.isAutomaticQuoteSubstitutionEnabled = false
@@ -232,9 +234,6 @@ struct ChatComposerInputMac: NSViewRepresentable {
         coordinator.input = self
         editor.isEditable = enabled
         editor.isSelectable = enabled
-        editor.handleKey = handleKey
-        editor.attachPaste = attachPaste
-        editor.focusChanged = { [weak coordinator] in coordinator?.focusChanged() }
         let font = NSFont(name: Typography.sansFace, size: Typography.textSize)
             ?? .systemFont(ofSize: Typography.textSize)
         if editor.font != font { editor.font = font }
@@ -242,23 +241,13 @@ struct ChatComposerInputMac: NSViewRepresentable {
         if editor.textColor != ink { editor.textColor = ink }
         editor.insertionPointColor = ink
 
-        coordinator.updating = true
-        let needsTextUpdate = editor.string != text
-        if let edit = completionEdit, coordinator.lastEdit != edit.id, edit.text == text {
-            coordinator.lastEdit = edit.id
-            if editor.string != text, NSMaxRange(edit.tokenRange) <= editor.string.utf16.count {
-                let inserted = NSRange(location: edit.tokenRange.location,
-                                       length: edit.selection.location - edit.tokenRange.location)
-                editor.insertText((text as NSString).substring(with: inserted), replacementRange: edit.tokenRange)
-            }
-            if editor.string == text { editor.setSelectedRange(edit.selection) }
-        }
         if editor.string != text {
+            coordinator.updating = true
             editor.string = text
             editor.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
+            coordinator.updating = false
+            coordinator.focusChanged(editor)
         }
-        coordinator.updating = false
-        if needsTextUpdate { coordinator.focusChanged() }
         if coordinator.lastFocusRequest != focusRequest {
             coordinator.lastFocusRequest = focusRequest
             Task { @MainActor [weak editor] in
@@ -286,7 +275,6 @@ struct ChatComposerInputMac: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var input: ChatComposerInputMac
         var lastFocusRequest: UUID
-        var lastEdit: UUID?
         var updating = false
 
         init(_ input: ChatComposerInputMac) {
@@ -297,47 +285,39 @@ struct ChatComposerInputMac: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard !updating, let editor = notification.object as? Editor else { return }
             input.text = editor.string
-            caretChanged(editor)
+            reportSelection(editor)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !updating, let editor = notification.object as? Editor else { return }
-            caretChanged(editor)
+            reportSelection(editor)
         }
 
-        func focusChanged() {
-            guard let editor = editor else { return }
+        func focusChanged(_ editor: Editor) {
             // A host can move focus during its own SwiftUI update.
             Task { @MainActor [weak self, weak editor] in
                 guard let self, let editor else { return }
-                input.focusChanged(editor.window?.firstResponder === editor)
-                caretChanged(editor)
+                reportSelection(editor)
             }
         }
 
-        weak var editor: Editor?
-
-        private func caretChanged(_ editor: Editor) {
-            let selection = editor.selectedRange()
-            let active = editor.window?.firstResponder === editor && selection.length == 0 && !editor.hasMarkedText()
-            input.caretChanged(active ? selection.location : nil)
+        private func reportSelection(_ editor: Editor) {
+            input.selectionChanged(Selection(editor.window?.firstResponder === editor ? editor : nil))
         }
     }
 
     final class Editor: NSTextView {
-        var handleKey: ((Key, Editor) -> Bool)?
-        var attachPaste: ((String) -> Bool)?
-        var focusChanged: (() -> Void)?
+        private var coordinator: Coordinator? { delegate as? Coordinator }
 
         override func becomeFirstResponder() -> Bool {
             let accepted = super.becomeFirstResponder()
-            if accepted { focusChanged?() }
+            if accepted { coordinator?.focusChanged(self) }
             return accepted
         }
 
         override func resignFirstResponder() -> Bool {
             let accepted = super.resignFirstResponder()
-            if accepted { focusChanged?() }
+            if accepted { coordinator?.focusChanged(self) }
             return accepted
         }
 
@@ -357,7 +337,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
                 case 126: .up
                 default: nil
                 }
-                if let key, handleKey?(key, self) == true { return }
+                if let key, coordinator?.input.handleKey(key, self) == true { return }
             }
             super.keyDown(with: event)
         }
@@ -379,7 +359,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         @discardableResult
         func paste(from pasteboard: NSPasteboard, raw: Bool) -> Bool {
             guard isEditable, let string = pasteboard.string(forType: .string) else { return false }
-            if raw || attachPaste?(string) != true {
+            if raw || coordinator?.input.attachPaste(string) != true {
                 insertText(string, replacementRange: selectedRange())
             }
             return true

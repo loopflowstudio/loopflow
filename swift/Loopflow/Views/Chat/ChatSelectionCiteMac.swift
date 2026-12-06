@@ -3,17 +3,14 @@ import AppKit
 import SwiftUI
 
 extension View {
-    func chatSelectionCitation(
-        source: ChatItemKey, selection: Binding<ChatCitationSelection?>, cite: @escaping (String, ChatItemKey) -> Void
-    ) -> some View {
-        modifier(ChatSelectionCiteMac(source: source, selection: selection, cite: cite))
+    func chatSelectionCitation(source: ChatItemKey, model: SessionChatModel) -> some View {
+        modifier(ChatSelectionCiteMac(source: source, model: model))
     }
 }
 
 private struct ChatSelectionCiteMac: ViewModifier {
     let source: ChatItemKey
-    @Binding var selection: ChatCitationSelection?
-    let cite: (String, ChatItemKey) -> Void
+    let model: SessionChatModel
     @Environment(\.palette) private var palette
     @Environment(\.isEnabled) private var enabled
 
@@ -23,10 +20,10 @@ private struct ChatSelectionCiteMac: ViewModifier {
                 if enabled { SelectionReader(changed: selectionChanged).allowsHitTesting(false) }
             }
             .overlay(alignment: .topTrailing) {
-                if let selection, selection.source == source {
+                if let selection = model.citation, selection.source == source {
                     Button {
-                        cite(selection.text, source)
-                        self.selection = nil
+                        model.cite(selection.text, source: source)
+                        model.citation = nil
                     } label: {
                         Text("Cite in composer")
                             .font(Typography.textStrong)
@@ -48,9 +45,9 @@ private struct ChatSelectionCiteMac: ViewModifier {
 
     private func selectionChanged(_ text: String?) {
         if let text {
-            selection = ChatCitationSelection(source: source, text: text)
-        } else if selection?.source == source {
-            selection = nil
+            model.citation = ChatCitationSelection(source: source, text: text)
+        } else if model.citation?.source == source {
+            model.citation = nil
         }
     }
 

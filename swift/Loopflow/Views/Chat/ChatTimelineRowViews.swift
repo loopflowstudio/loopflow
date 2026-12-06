@@ -5,14 +5,12 @@ struct ChatCitationSelection {
     let text: String
 }
 
-
 struct ChatTimelineRowView: View {
     let row: ChatTimelineProjection.Row
     let turn: ChatTurn
     let referencePrefixes: Set<String>
     let loadMore: (ChatItemKey) -> Void
     let model: SessionChatModel
-    @Binding var citation: ChatCitationSelection?
 
     @Environment(\.palette) private var palette
     @Environment(\.copyText) private var copyText
@@ -23,7 +21,7 @@ struct ChatTimelineRowView: View {
 
     var body: some View {
         content.overlay {
-            if model.hasTurnFocus(row) || model.flashedQuote.map({ $0 == row.itemKey }) == true {
+            if let key = row.itemKey, key == model.focusedTurn || key == model.flashedQuote {
                 RoundedRectangle(cornerRadius: CornerRadius.row)
                     .strokeBorder(palette.keyboardFocus)
                     .allowsHitTesting(false)
@@ -210,7 +208,7 @@ struct ChatTimelineRowView: View {
                                       referencePrefixes: referencePrefixes).equatable()
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             if selectableCitation {
-                markdown.chatSelectionCitation(source: key, selection: $citation, cite: model.cite)
+                markdown.chatSelectionCitation(source: key, model: model)
             } else {
                 markdown
             }

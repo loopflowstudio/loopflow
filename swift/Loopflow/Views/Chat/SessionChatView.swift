@@ -212,14 +212,12 @@ public struct SessionChatView: View {
     }
 
     private func timeline(hasOlder: Bool) -> some View {
-        @Bindable var model = model
-        return ScrollView {
+        ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
-                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore,
-                                        model: model, citation: $model.citation)
+                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model)
                 }
             }
             .scrollTargetLayout()

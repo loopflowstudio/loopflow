@@ -395,23 +395,12 @@ struct SessionChatModelTests {
         #expect(model.draft == "new text")
     }
 
-    @Test func completingAReferenceEditsOnlyTheTextAtTheCaret() throws {
-        let source = "🧭 compare @a with @b"
-        var draft = ChatDraft(text: source)
-        #expect(draft.wire == source)
-        let caret = "🧭 compare @a".utf16.count
-        let trigger = try #require(ChatCompletionTrigger(in: source, caret: caret))
+    @Test func completionUsesThePrefixAtTheCaretAndReplacesTheWholeToken() throws {
+        let text = "🧭 compare @another.swift with @b"
+        let trigger = try #require(ChatCompletionTrigger(in: text, caret: "🧭 compare @an".utf16.count))
         #expect(trigger.kind == .file)
-        #expect(trigger.query == "a")
-        let accepted = draft.accept(.init(token: "@a.swift"), for: trigger)
-        #expect(accepted == NSRange(location: "🧭 compare @a.swift".utf16.count, length: 0))
-        #expect(draft.wire == "🧭 compare @a.swift with @b")
-        #expect(draft.attachments.isEmpty)
-        #expect(draft.accept(.init(token: "@stale"), for: trigger) == nil)
-        let middle = try #require(ChatCompletionTrigger(in: draft.text, caret: caret))
-        let edited = draft.accept(.init(token: "@another.swift"), for: middle)
-        #expect(edited != nil)
-        #expect(draft.wire == "🧭 compare @another.swift with @b")
+        #expect(trigger.query == "an")
+        #expect((text as NSString).substring(with: trigger.range) == "@another.swift")
         #expect(ChatCompletionTrigger(in: "jack@example.com", caret: 16) == nil)
         #expect(ChatCompletionTrigger(in: "see #LO", caret: 7)?.kind == .work)
         #expect(ChatCompletionTrigger(in: "try $de", caret: 7)?.kind == .skill)
@@ -449,12 +438,10 @@ struct SessionChatModelTests {
     @Test func pasteMeasuresUTF8AndFencesTheOriginalText() {
         var draft = ChatDraft()
         let threshold = String(repeating: "é", count: 16_384)
-        let atThreshold = draft.attachPaste(threshold, raw: false)
+        let atThreshold = draft.attachPaste(threshold)
         let paste = threshold + "\n```\n"
-        let raw = draft.attachPaste(paste, raw: true)
-        let attached = draft.attachPaste(paste, raw: false)
+        let attached = draft.attachPaste(paste)
         #expect(!atThreshold)
-        #expect(!raw)
         #expect(attached)
         #expect(draft.attachments == [.paste(paste)])
         #expect(draft.text.isEmpty)

@@ -25,7 +25,7 @@ final class SessionChatCompletions {
                 try Task.checkCancellation()
             }
             let paths = TaskFilePicker.ranked(inventory.paths, matching: text)
-            return ChatCompletions(paths.prefix(8).map { ChatCompletionCandidate(token: "@" + $0) },
+            return ChatCompletions(paths.lazy.map { ChatCompletionCandidate(token: "@" + $0) },
                 note: inventory.truncated ? "Some paths aren’t listed. Keep typing to search the checkout." : nil)
         } catch {
             return ChatCompletions([], note: "Checkout files are unavailable.")
@@ -73,8 +73,8 @@ final class SessionChatCompletions {
             } else if token.contains(needle) || candidate.detail?.localizedCaseInsensitiveContains(text) == true {
                 if seen.insert(token).inserted { matches.append(candidate) }
             }
-            if prefix.count == 8 { break }
+            if prefix.count == ChatCompletions.limit { break }
         }
-        return ChatCompletions(Array((prefix + matches).prefix(8)))
+        return ChatCompletions(prefix + matches)
     }
 }

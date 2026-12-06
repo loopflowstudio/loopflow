@@ -232,61 +232,36 @@ keystrokes or resizes.
 
 #### Compose, cite, and run local commands
 
-Suppose you want to check a test failure and point the agent at a specific reply
-and file before steering:
+Press `Enter` to **Steer** during a turn or **Send** when idle. `Shift+Enter`
+inserts a newline. For example, type `Compare @README.md with #LOO-12 using $debug`.
+Each completed reference stays editable at the caret and travels as typed.
 
-```text
-!cargo test -p loopflow-execution --lib retry
-```
-
-Starting the draft with `!` flips **Send**/**Steer** to **Run** (and **Cancel**
-while running). Press `Enter` to run the command in the Session's local checkout
-without spending a turn; its exit code and output attach above the composer as a
-removable chip. Next, drag across a sentence in an agent reply and click **Cite
-in composer** (or press `c` on a focused turn), then type:
-
-```text
-Compare @rust/loopflow-execution/src/retry.rs with #LOO-12 using $debug
-```
-
-Press `Enter` (`Shift+Enter` inserts a newline) to submit **Steer** during a
-turn or **Send** when idle. Attachment chips travel ahead of your message—shell
-output as a fenced block and quotes as blockquotes—followed by your text with
-its `@`, `#`, and `$` tokens in order.
-
-- **Inline completion (`@`, `#`, `$`).** Typing `@` completes files in a Task
-  checkout (local or remote, using the same ranking as **⌘P**; repo and Wave
-  Sessions without a Task checkout note that file completion needs a Task
-  checkout, and hand-typed `@path` text still sends). Typing `#` completes
-  repository Work and PRs from the loaded roadmap, and `$` completes Skills in
-  a local checkout. On another Machine, type the skill name by hand. Move with
-  `↑`/`↓`, accept with `Tab` or `Enter`, and dismiss
-  with `Esc`. Accepted references insert plain text at the caret—delete the text
-  to remove them. Skill mentions are sent as typed.
-- **Local `!cmd` shell attachment.** Runs in the Session's local checkout with
-  `/dev/null` stdin, a 15-second timeout, and a 64 KiB combined output cap
-  (excess output is marked truncated; timeouts and non-zero exits still attach
-  their output and exit code). For a Task whose checkout lives on another
-  Machine, starting a draft with `!` names that Machine and points to the Shell
-  tab (**⌃\`**) without running anything locally.
-- **Cite replies.** Select prose in an agent turn to surface a floating **Cite
-  in composer** pill, press `c` on a focused turn, or choose **Cite** from a
-  turn's context menu. Click a quote chip to jump back to its source turn and
-  flash it once (respecting Reduce Motion). If the source turn has left the
-  loaded window, the chip stays attached as an unlinked quote.
-- **Stash, large pastes, and recall.** Press **⌘S** in a focused Chat pane to
-  park the current draft (text and attachment chips) behind a **Restore stash**
-  chip; restoring swaps the stash with anything typed in between so neither is
-  lost. Pasting more than 32 KiB attaches the paste in memory as a removable
-  chip and sends it inline as a fenced block without writing to the checkout;
-  press **⌘⇧V** to paste raw text inline instead. Press `↑` in an empty composer
-  to recall your last submitted prompt.
-- **Receipts and retries.** A saved steer shows its ID and delivery status.
-  **Steer failed** restores your draft—including attachment chips—and shows the
-  Machine's reason. For **Delivery unconfirmed**, **Resend** reuses the original
-  request ID. The Machine that saved the steer remembers its receipt for one
-  day; resending after the Task moves can save a second steer on the new
-  Machine.
+- **Complete a reference.** `@` searches files in a local or remote Task checkout
+  with the same ranking as **⌘P**. `#` searches Work and PRs in the loaded
+  roadmap. `$` searches Skills in a local checkout. You can type any reference
+  by hand. Use `↑` and `↓` to choose, `Tab` or `Enter` to accept, and `Esc`
+  to dismiss.
+- **Attach command output.** Start the draft with `!`, for example `!git status`.
+  `Enter` runs the command in the Session’s local checkout without spending an
+  agent turn. **Cancel** stops it. The shell reads from `/dev/null` and times out
+  after 15 seconds. Its removable chip includes the exit code and up to 64 KiB
+  of combined output, with truncation marked. For a remote checkout, the
+  composer names the owning Machine and points to the Shell tab.
+- **Quote a reply.** Select a passage and click **Cite in composer**, or choose
+  **Cite** from the turn’s context menu for the whole reply. Click the quote
+  chip to jump to its source while that turn is loaded.
+- **Park or recall a draft.** **⌘S** stashes text and attachments together.
+  **Restore stash** swaps the saved draft with whatever you have typed since.
+  In an empty composer, `↑` recalls your last prompt if its full text is loaded.
+- **Paste.** Text larger than 32 KiB becomes a removable attachment held in
+  memory. **⌘⇧V** inserts it inline. When you send, attachments precede your
+  text in order, with fences around pastes and shell output and blockquotes
+  around citations.
+- **Check delivery.** A saved steer shows its ID and delivery status.
+  **Steer failed** shows the Machine’s reason and restores the draft and chips
+  if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
+  original request ID. The Machine remembers its receipt for one day.
+  Resending after a Task moves can save a second steer on the new Machine.
 
 #### Find and navigate by keyboard
 
@@ -298,8 +273,7 @@ move on or close Find, leaving manually opened disclosures unchanged. When
 earlier pages or truncated outputs are not loaded yet, a miss reads **No matches
 in the loaded transcript**; only a complete window reads **No matches**.
 
-While reading the transcript (when the composer and Find bar are not focused),
-single-key bindings move and act without leaving the keyboard:
+With the transcript focused, use these shortcuts.
 
 | Key | Does |
 |---|---|

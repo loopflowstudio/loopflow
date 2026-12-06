@@ -314,7 +314,7 @@ struct SessionPaneChatTests {
         #expect(try !press("s", 1, .command)) // Leave the file's local save shortcut alone.
     }
 
-    @Test func paneCompletesRemoteTaskFilesAndRoadmapReferencesAtTheCaret() async throws {
+    @Test func paneOffersRemoteTaskFilesAndRoadmapReferences() async throws {
         let needles = Mutex<[String?]>([])
         let query = RegistryQuery(serve: { read in
             guard case .taskFilesFind("task", let needle, nil) = read else { throw RegistryQueryError("Fixture only") }
@@ -326,24 +326,16 @@ struct SessionPaneChatTests {
         }) { _, _ in throw RegistryQueryError("Fixture only") }
         let roadmap = try JSONDecoder().decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
         let remote = WorkspaceIdentity(machineId: "mini", worktree: location.worktree)
-        let (view, chat, _, _, _) = try chatFixture(at: remote, query: query, workItems: roadmap.tasks.items)
+        let (view, _, _, _, _) = try chatFixture(at: remote, query: query, workItems: roadmap.tasks.items)
         let sharedView = try view.inspect().find(SessionChatView.self).actualView()
         let complete = try #require(sharedView.actions.completions)
-        func choose(_ token: String, in text: String, after typed: String) async throws {
-            chat.draft = text
-            let trigger = try #require(ChatCompletionTrigger(in: text, caret: typed.utf16.count))
-            let result = await complete(trigger)
-            let first = try #require(result.candidates.first)
-            #expect(first.token == token)
-            #expect(chat.composerDraft.accept(first, for: trigger) != nil)
+        func firstCandidate(for text: String) async throws -> String? {
+            let trigger = try #require(ChatCompletionTrigger(in: text, caret: text.utf16.count))
+            return await complete(trigger).candidates.first?.token
         }
-        try await choose("@Sources/Chat.swift", in: "compare @Chat with @Draft.swift", after: "compare @Ch")
-        #expect(chat.draft == "compare @Sources/Chat.swift with @Draft.swift")
-        #expect(needles.withLock { $0 } == [nil, "Ch"])
-        try await choose("#899", in: "#89", after: "#89")
-        #expect(chat.draft == "#899 ")
-        try await choose("#W2-131", in: "#W2-13", after: "#W2-13")
-        #expect(chat.draft == "#W2-131 ")
+        #expect(try await firstCandidate(for: "@Ch") == "@Sources/Chat.swift")
+        #expect(try await firstCandidate(for: "#89") == "#899")
+        #expect(try await firstCandidate(for: "#W2-13") == "#W2-131")
         let skill = try #require(ChatCompletionTrigger(in: "$debug", caret: 6))
         #expect(await complete(skill) == ChatCompletions([], note: "Skill completion needs a local checkout."))
         #expect(needles.withLock { $0 } == [nil, "Ch"])

@@ -33,8 +33,6 @@ struct ChatComposerControls: View {
 }
 
 extension View {
-    func chatSelectionCitation(
-        source: ChatItemKey, selection: Binding<ChatCitationSelection?>, cite: @escaping (String, ChatItemKey) -> Void
-    ) -> some View { self }
+    func chatSelectionCitation(source: ChatItemKey, model: SessionChatModel) -> some View { self }
 }
 #endif

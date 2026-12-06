@@ -267,6 +267,11 @@ struct SessionChatViewTests {
         }
         #expect(sent.isEmpty)
         #expect(editor.selectedRange().location == "compare @second.swift".utf16.count)
+        let undo = try #require(editor.undoManager)
+        undo.undo()
+        #expect(model.draft == "compare @partial with @b.swift")
+        undo.redo()
+        #expect(model.draft == "compare @second.swift with @b.swift")
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
         #expect(model.draft.hasSuffix("\n"))
@@ -274,6 +279,14 @@ struct SessionChatViewTests {
         editor.keyDown(with: try terminalKeyEvent("\r", 36))
         try await settle(window, "native Enter sent the draft") { sent.count == 1 }
         #expect(sent == ["compare @second.swift with @b.swift\n"])
+
+        editor.insertText("@fir", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try await settle(window, "completion button at end of draft") {
+            completed.last == "fir" && element("@first.swift", in: window) != nil
+        }
+        try press("@first.swift", in: window)
+        #expect(model.draft == "@first.swift ")
+        #expect(window.firstResponder === editor)
     }
 
     @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
@@ -334,10 +347,7 @@ struct SessionChatViewTests {
         let agentEditor = try #require(agent.currentEditor() as? NSTextView)
         agentEditor.setSelectedRange(NSRange(location: 7, length: 4))
         try await settle(window, "Cite in composer pill") { element("Cite in composer", in: window) != nil }
-        let pill = try #require(element("Cite in composer", in: window))
-        let press = NSSelectorFromString("accessibilityPerformPress")
-        try #require(pill.responds(to: press))
-        pill.perform(press)
+        try press("Cite in composer", in: window)
         #expect(model.composerDraft.attachments == [.quote(text: "this", source: reply.key)])
     }
 
@@ -355,6 +365,13 @@ struct SessionChatViewTests {
     private func descendants<T: NSView>(_ view: NSView?, _ type: T.Type) -> [T] {
         guard let view else { return [] }
         return ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { descendants($0, type) }
+    }
+
+    private func press(_ label: String, in window: NSWindow) throws {
+        let button = try #require(element(label, in: window))
+        let press = NSSelectorFromString("accessibilityPerformPress")
+        try #require(button.responds(to: press))
+        button.perform(press)
     }
 
     private func element(_ label: String, in window: NSWindow) -> NSObject? {

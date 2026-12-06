@@ -10,7 +10,11 @@ personal global defaults (`My Work` / `~/.lf/config.yaml`). If a repository's
 committed `.lf/config.yaml` sets `agent`, it now takes precedence over your
 global `agents` or `skill.<name>.agent` preferences; override it for that
 repository with `lf config set skill.<name>.agent …` on the repository or a
-Work inside it, or remove the pin from `.lf/config.yaml`.
+Work inside it, or remove the pin from `.lf/config.yaml`. The same positional
+order applies to every other key, including Machine-local defaults: a committed
+`.lf/config.yaml` setting `yolo` or `chrome` now outranks `~/.lf/config.yaml`
+unless overridden at the repository/Work (or `--local` for `chrome`) or on the
+command line.
 
 `.lf/config.yaml` is now parsed strictly and fails on syntax errors or duplicate
 keys rather than falling back silently. Machine-local settings (`chrome`,

@@ -16,6 +16,7 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
 
 3. **What the repro does and does not show (concept review, 2026-12-06):** every one of the 15:24–15:48 moves was a real usage limit carrying the typed `usageLimitExceeded`. The label was right; the lost evidence (the reset time in Codex's own words) is what made it unbelievable. The classification and retry gaps in point 2 were found by reading code, not seen live.
 4. **The snapshot's own typed flag is never set:** all 132 snapshots at `used_percent: 100.0` in today's rollouts carry `rate_limit_reached_type: null` (Codex 0.174.0, plan `pro`). `usedPercent >= 100` is the only working snapshot signal; do not key on `rateLimitReachedType`.
+5. **A completed turn owns its outcome.** The headless fixture's 2% failure initially spent all four transport retries because the reader queued `codex_disconnected` just after `turn/completed`; `drive.rs` folded that trailing error into the already-settled failure. After the fix, the drain only records history. The same fixture now completes the typed refusal, saturated untyped refusal, 2% untyped stop and HTTP 401 stop cases in about 12 seconds total.
 
 ## Concepts (settled in concept review)
 
@@ -45,7 +46,7 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
 ## Source of Truth & Affected Surfaces
 
 - **Canonical error decode & classification:**
-  - `rust/loopflow-harness/src/codex_decode.rs`: decodes `CodexErrorInfo` (both string and object variants) into typed `ConversationEvent::Error` codes (`provider_usage_limit`, `provider_model_unavailable`, `provider_credential_invalidated`, `provider_capacity`, `provider_rate_limit`, `provider_unavailable`, `provider_transport`, or `codex_error`), and tracks the latest observed `account/rateLimits/updated` window saturation on `Notifications` so an untyped failed turn at `100%` emits `provider_usage_limit` — Codex's message kept whole, the window and its `usedPercent` appended as lf's reading — while never failing a turn on the snapshot alone.
+  - `rust/loopflow-harness/src/codex_decode.rs`: decodes `CodexErrorInfo` (both string and object variants) into typed `ConversationEvent::Error` codes (`provider_usage_limit`, `provider_model_unavailable`, `provider_credential_invalidated`, `provider_capacity`, `provider_rate_limit`, `provider_unavailable`, `provider_transport`, `codex_typed_error`, or `codex_error`), and tracks the latest observed `account/rateLimits/updated` window saturation on `Notifications` so an untyped failed turn at `100%` emits `provider_usage_limit` — Codex's message kept whole, the window and its `usedPercent` appended as lf's reading — while never failing a turn on the snapshot alone.
   - `rust/loopflow-harness/src/redact.rs`: expose `pub fn sanitize_error_message(&str) -> String` so `loopflow-execution` uses the same credential redactor on logged/printed provider errors.
   - `rust/loopflow-execution/src/agent/mod.rs`:
     - `AgentFailure::from_code` maps all seven codes (see Concepts); `"provider_rate_limited"` is gone from it, from `claude.rs`'s `TurnRejected` emitter and from every test and doc.
@@ -59,7 +60,7 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
   - `rust/loopflow-execution/src/harness/codex.rs`:
     - Share the stderr `diagnostic` buffer with `reader_task` so unexpected `codex_disconnected` includes any app-server stderr diagnostic.
     - Point `Codex::classify_failure` at `crate::agent::codex_failure(code, message)`.
-    - The startup failures a retry can cure are built with their type: `anyhow::Error::new(AgentFailure::Transport).context("Codex app-server did not open its socket within 15s")`, likewise `"timed out waiting for codex initialize response"`, `"codex initialize channel closed"`, and `codex_rpc.rs`'s `"timed out waiting for Codex app-server response"`.
+    - The startup failures a retry can cure are built with their type: `anyhow::Error::new(AgentFailure::Transport).context("Codex app-server did not open its socket within 15s")`, likewise `"timed out waiting for codex initialize response"` and `"codex initialize channel closed"`. Keep the type when attaching the stderr diagnostic (currently rebuilt as a string). The timeout in `codex_rpc.rs` is only for the native interactive `read_inherited_config` probe, so changing its `AuthError` cannot affect the headless demo. Leave that path alone.
   - `rust/loopflow-execution/src/harness/drive.rs`:
     - When `harness.start()` or `harness.send_input()` fails and `error.downcast_ref::<AgentFailure>()` is `Some(failure)`, return `Ok(AgentProcessResult)` (exit code 1, stderr `"{message}\n"`, `failure: Some(failure)`) instead of `Err(CoreError::ExecutionFailed)` so `_run_with_retries` retries it. Every other startup error and `process.timeout` stay `Err(CoreError::ExecutionFailed)`. No pseudo-code passes through `classify_failure`.
     - When `event_rx.recv()` yields `None`, `report(&launch, "provider_transport", &format!("{provider} event stream closed"), …)`. The code is typed, so this is `Transport` for every harness: a driver that died cannot retry itself. Assert it across `HarnessKind::ALL`; `a_transient_failure_is_lfs_to_retry_only_where_the_provider_does_not` (provider prose, `fixture_error`) stays as it is.
@@ -70,12 +71,12 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
 - **Downstream consumers checked (no wire/schema changes):**
   - `agent_limit_recoveries` (`rust/loopflow-storage/src/sqlite/graph_inventory.rs`), `ops/task_execution.rs` (`MOVED_TO`, `STOPPED`) and `ops/task/limit_recovery.rs` take `{reason}; continuing on {next}` as free text; no migration or DTO change. Stored reasons and history written before this change keep their `provider_rate_limited:` prefix; nothing parses it.
   - `machine/login.rs` reads any row of that table as a refusal (`unanswered_refusal` → `Refusal`, `lf machine login <provider> --refused`). That is why a transient move writes none. The cost: `lf task status` says nothing about a step that went on after a disconnect; the graph log and `lf.log` do (questions.md 4).
-  - Docs (updated in `write-docs`): `docs/config.md`, `docs/subscriptions.md`, and `docs/troubleshooting.md` (example fallback lines with provider evidence, transient retry-then-fallback behavior without usage-limit wait or refusal recording, and the seven typed error prefixes plus `codex_disconnected:` and `codex_error:` behavior).
+  - Docs (updated in `write-docs`): `docs/config.md`, `docs/subscriptions.md`, and `docs/troubleshooting.md` (example fallback lines with provider evidence, transient retry-then-fallback behavior without usage-limit wait or refusal recording, and the seven typed error prefixes plus `codex_disconnected:`, `codex_typed_error:`, and `codex_error:` behavior).
 
 ## Boundaries & Security
 
 - **Redaction & log bounds:** Every raw provider error printed to stderr or logged to `lf.log` passes through `loopflow_harness::redact::sanitize_error_message`, collapses newlines to single-line separators, and truncates safely on a UTF-8 char boundary at 400 chars (`…`) so multi-line errors cannot pollute logs or leak bearer/API tokens.
-- **Non-retryable auth/client errors:** `CodexErrorInfo` object variants (`httpConnectionFailed`, `responseStreamConnectionFailed`, `responseStreamDisconnected`, `responseTooManyFailedAttempts`) with `httpStatusCode` in `400..=499` other than `408` and `429` (notably `401` when never signed in) remain `"codex_error"` and do not spin in retry loops.
+- **Non-retryable auth/client errors:** `CodexErrorInfo` object variants (`httpConnectionFailed`, `responseStreamConnectionFailed`, `responseStreamDisconnected`, `responseTooManyFailedAttempts`) with `httpStatusCode` in `400..=499` other than `408` and `429` (notably `401` when never signed in) use `"codex_typed_error"`, so even text like `stream disconnected` cannot send them through a retry.
 - **Process deadlines:** `process.timeout` in `drive::run` stays a hard `Err(CoreError::ExecutionFailed)` and is never retried or fallen back.
 - **Security review:** No auth flow, credential forwarding, outbound telemetry, server auth, or release publishing changes; `lf security-review` is not required.
 
@@ -89,34 +90,23 @@ Inspecting local `~/.lf/loopflow.db`, `~/.lf/history.db`, and `~/.codex/sessions
 
 ## Passes
 
-### Pass 1: Strict Codex decoding & failure classification (de-risks classification first)
-- Make `loopflow_harness::redact::sanitize_error_message` `pub`.
-- In `rust/loopflow-harness/src/codex_decode.rs`:
-  - Map all `CodexErrorInfo` string and object variants (including `httpStatusCode` filtering for 4xx vs 408/429/5xx/null).
-  - Track `account/rateLimits/updated` `primary`/`secondary` `usedPercent >= 100.0` (sparse-update safe: `null` does not clear prior window state) on `Notifications`; upgrade an untyped failed turn (`codexErrorInfo` absent/`null`/`"other"`) to `"provider_usage_limit"` with snapshot evidence only when a window is at `100%`, never emitting an error on the snapshot itself.
-  - Add unit tests covering every `CodexErrorInfo` variant, `401` vs `503`/`null`/`429` object variants, `100%` snapshot + untyped failure -> `provider_usage_limit`, `2%` snapshot + untyped failure -> `codex_error`, and `100%` snapshot on succeeding turn -> no error.
-- In `rust/loopflow-execution/src/agent/mod.rs` and `rust/loopflow-execution/src/harness/codex.rs`:
-  - Give `AgentFailure::from_code` its seven codes, rename `provider_rate_limited` to `provider_usage_limit` at every writer and reader, and add `codex_failure` (no `subscription_limit_text` for Codex; `codex_disconnected` by code).
-  - Add `"stream disconnected"` to `classify_retryable_agent_failure`.
-  - Attach stderr `diagnostic` to `codex_disconnected` in `codex.rs`.
-  - Update `conformance_tests.rs` and `agent/mod.rs` unit tests (including proving untyped `codex_error` with `"rate_limit_reached"` or `"You’ve hit your usage limit"` is NOT `UsageLimit` on Codex, while real `provider_usage_limit` is, and Claude's untyped lines still work).
+### Pass 1: Strict Codex decoding and failure classification
+
+Done in `786b65dd25`. Decoder (21), focused classifier (5), and headless agent fixture (4 cases) passed. The headless fixture caught a post-completion disconnect contaminating the retry decision; keep `drive.rs`’s drain history-only.
 
 ### Pass 2: Startup/stream transient retries, fallback-after-retries, and evidence logging
 - In `rust/loopflow-execution/src/harness/drive.rs`:
-  - Turn a `start()`/`send_input()` error that carries an `AgentFailure` (`downcast_ref`) into an `AgentProcessResult` so `_run_with_retries` retries it; type Codex's startup and RPC timeouts where they are built.
-  - Report a closed `event_rx` as `provider_transport`.
+  - Turn a `start()`/`send_input()` error that carries an `AgentFailure` (`downcast_ref`) into an `AgentProcessResult` so `_run_with_retries` retries it; type Codex's headless startup timeouts where they are built. Ensure the failed driver is stopped before retrying (Codex deliberately retains its process group after a failed startup, see `failed_startup_retains_the_group_until_stop`).
+  - Report a closed `event_rx` as `provider_transport`. All current drivers retain a sender for future inputs, so an OS pipe or socket dying is ordinarily reported by that harness's own terminal event, not by channel EOF. Do not claim the EOF branch detects those disconnects or add a test-only driver to prove it.
 - In `rust/loopflow-execution/src/agent/mod.rs`:
   - On exhausted transient retries, fall back to `rungs[rung + 1]` if present (never waiting in `USAGE_LIMIT_WAITS`, writing no recovery row); reset `transient_failures` on every move.
   - Format sanitized single-line evidence helper; include evidence in `_record_agent_move` stderr output (`{agent}: {failure} ({evidence}); continuing on {next}` and `after N retries` for transient fallback) and structured `tracing::warn!` fields (`agent`, `failure`, `error`, `next`/`attempt`/`delay_ms`) across retry, fallback, wait, and stop paths.
   - Add unit tests in `agent/mod.rs` covering: transient retry -> recovery on same provider; transient retry exhaustion -> fallback to next agent with evidence; transient retry exhaustion with no fallback -> returns last failure without capacity wait; fallback stderr evidence formatting & credential redaction; a transient move writes no `agent_limit_recoveries` row while a usage-limit move does; a usage-limit move followed by transient failures on the next agent gets that agent's full four retries.
 
 ### Pass 3: End-to-end integration tests & docs
-- Update `refused_codex_script()` in `rust/loopflow-execution/tests/support/mod.rs` to set `"codexErrorInfo": "usageLimitExceeded"`.
-- Add integration tests in `rust/loopflow/tests/agent_tests.rs`:
-  - Codex `usageLimitExceeded` moves to Claude and stderr names the provider evidence.
+- Extend integration tests in `rust/loopflow/tests/agent_tests.rs`:
+  - The existing `codex_usage_limit_requires_a_provider_signal_before_moving` proves typed refusal and 100% untyped fallback, 2% untyped stop, and HTTP 401 stop even at 100%. Exercise the move line with provider evidence after Pass 2.
   - Codex transient disconnect (`codex_disconnected` / `responseStreamDisconnected`) retries Codex and succeeds on retry without falling back.
   - Persistent Codex disconnects exhaust retries on Codex, then fall back to Claude with transport evidence (never labelled `provider usage limit`).
-  - Untyped `codex_error` with routine `2%` rate-limit snapshot is not treated as `UsageLimit`.
-  - Untyped `codex_error` preceded by a `100%` `account/rateLimits/updated` snapshot IS treated as `UsageLimit` and moves to Claude.
 - Verify `docs/config.md`, `docs/subscriptions.md`, and `docs/troubleshooting.md` (drafted in `write-docs`) match the final fallback line format, transient fallback-after-retries behavior, and typed error prefixes.
 - Run the focused test suite (`loopflow-harness`, `loopflow-execution`, `agent_tests`, `commit_tests`, `pr_tests`, `session_launch_contract`, `documented_commands`) and `cargo fmt`.

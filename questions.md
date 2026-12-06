@@ -14,3 +14,9 @@
 
 5. **A closed event stream is retried for every harness, not only Claude and Codex.**
    Pi, OpenCode and Antigravity retry their own transient provider errors, but a driver whose stream closed is gone and retries nothing. Reversible.
+
+6. **Keep an unrouted typed Codex error distinct from an untyped one.**
+   Use `codex_typed_error` for typed causes without a retry or fallback, including connection variants with HTTP 401. If both used `codex_error`, the observed phrase `stream disconnected` would send a typed 401 back to retry. Both keep the original message. Reversible.
+
+7. **Wait for `turn/completed` before classifying an untyped Codex error notification.**
+   An untyped notification beside a full window is not yet evidence of a failed turn, and completion can name a typed cause. Retain the notification's message if the failed completion omits one. Typed notifications still report immediately. Reversible.

@@ -244,6 +244,13 @@ prefixed_uuid_id!(
     DurableDataError::InvalidId
 );
 
+prefixed_uuid_id!(
+    MoveId,
+    "move_",
+    DurableDataError,
+    DurableDataError::InvalidId
+);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnershipKind {

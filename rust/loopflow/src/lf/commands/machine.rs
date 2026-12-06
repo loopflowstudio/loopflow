@@ -13,8 +13,11 @@ use loopflow_execution::machine::connection::{
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
+use loopflow_execution::read_stream::{Subscription, Transport, Watch};
 use loopflow_execution::store::Store;
+use loopflow_model::contract::ReadyItemKind;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
+use loopflow_model::id::RunId;
 
 pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
@@ -23,6 +26,12 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
         MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
         MachineCommand::Prune { json } => return prune(*json),
+        MachineCommand::Ready {
+            subscribe: true, ..
+        } => return subscribe_ready(Transport::Stdio).map(drop),
+        MachineCommand::State {
+            subscribe: true, ..
+        } => return subscribe_state(Transport::Stdio).map(drop),
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Login { machines, .. } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
@@ -32,6 +41,38 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         _ => {}
     }
     loopflow_execution::runtime::block_on(run_async(cmd, batch))
+}
+
+/// `lf machine ready --subscribe`: [`ReadyList`] again whenever a Run stops
+/// or answers, a Work opens or closes, or a landing or quota limit changes.
+///
+/// [`ReadyList`]: loopflow_model::contract::ReadyList
+pub(crate) fn subscribe_ready(transport: Transport) -> anyhow::Result<Option<Subscription>> {
+    loopflow_execution::read_stream::start(
+        Watch::State,
+        (),
+        |store, ()| async move {
+            let store = loopflow_execution::read_stream::require_store(store)?;
+            loopflow_execution::ops::machine_state::ready_list(&store.sqlite)
+        },
+        transport,
+    )
+}
+
+/// `lf machine state --subscribe`: [`MachineState`] again whenever a Run,
+/// Work, Workspace or Session here changes.
+///
+/// [`MachineState`]: loopflow_model::contract::MachineState
+pub(crate) fn subscribe_state(transport: Transport) -> anyhow::Result<Option<Subscription>> {
+    loopflow_execution::read_stream::start(
+        Watch::State,
+        (),
+        |store, ()| async move {
+            let store = loopflow_execution::read_stream::require_store(store)?;
+            loopflow_execution::ops::machine_state::machine_state(&store.sqlite)
+        },
+        transport,
+    )
 }
 
 /// `lf machine prune`: store retention, as the Machine server runs it hourly.
@@ -211,6 +252,72 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         }
         MachineCommand::Credentials { cmd } => {
             return super::machine_credentials::receive(cmd).await
+        }
+        MachineCommand::Ready { json, .. } => {
+            let ready = loopflow_execution::ops::machine_state::ready()?;
+            if *json {
+                println!("{}", serde_json::to_string(&ready)?);
+                return Ok(());
+            }
+            if ready.items.is_empty() {
+                println!("Nothing waits for you on this Machine.");
+            }
+            let labels = loopflow_execution::ops::machine_state::work_labels(
+                ready.items.iter().filter_map(|item| item.work_id.as_ref()),
+            )?;
+            for item in &ready.items {
+                match item.work_id.as_ref().and_then(|work| labels.get(work)) {
+                    Some(label) => println!("{label}: {}", item.sentence),
+                    None => println!("{}", item.sentence),
+                }
+                if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
+                    let values = checkpoint
+                        .options
+                        .iter()
+                        .map(|option| option.value.as_str())
+                        .collect::<Vec<_>>()
+                        .join("|");
+                    println!(
+                        "  lf work reply {} {values} --generation {}",
+                        checkpoint.run_step_id, checkpoint.generation
+                    );
+                }
+            }
+            return Ok(());
+        }
+        MachineCommand::State { json, .. } => {
+            let state = loopflow_execution::ops::machine_state::machine()?;
+            if *json {
+                println!("{}", serde_json::to_string(&state)?);
+                return Ok(());
+            }
+            if state.works.is_empty() {
+                println!("No Work on this Machine.");
+            }
+            let labels = loopflow_execution::ops::machine_state::work_labels(
+                state.works.iter().map(|work| &work.work_id),
+            )?;
+            for work in &state.works {
+                let open = if work.open { " (open)" } else { "" };
+                let label = labels.get(&work.work_id).expect("labelled every Work");
+                println!("{label}{open}: {}", work.sentence);
+            }
+            return Ok(());
+        }
+        MachineCommand::Run { run_id, json } => {
+            let run = loopflow_execution::ops::machine_state::run(&RunId::from_raw(run_id))?;
+            if *json {
+                println!("{}", serde_json::to_string(&run)?);
+            } else {
+                println!("{}", run.sentence);
+                for step in &run.steps {
+                    println!(
+                        "{:>3}. {} ({:?})",
+                        step.execution_ordinal, step.name, step.state
+                    );
+                }
+            }
+            return Ok(());
         }
         MachineCommand::Self_ { json } => {
             let machine = local_machine().await?;
@@ -438,6 +545,9 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         | MachineCommand::Logins { .. }
         | MachineCommand::Credentials { .. }
         | MachineCommand::Self_ { .. }
+        | MachineCommand::Ready { .. }
+        | MachineCommand::Run { .. }
+        | MachineCommand::State { .. }
         | MachineCommand::Doctor { .. } => {
             unreachable!(
                 "credential, identity and doctor commands dispatch before opening the store"

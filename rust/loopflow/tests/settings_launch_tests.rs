@@ -868,9 +868,9 @@ def worker(task):
     graph = text.split('running as Graph run ')[1].split()[0]
     deadline = time.monotonic() + 90
     while True:
-        done, code = db.execute('SELECT ended_at, exit_code FROM graph_processes WHERE lf_process_id=?', (graph,)).fetchone()
+        done, code = db.execute('SELECT ended_at, exit_code FROM run_attempts WHERE lf_process_id=?', (graph,)).fetchone()
         if done:
-            assert code == 0, text + '\n' + str(list(db.execute('SELECT error FROM graph_process_steps WHERE graph_lf_process_id=?', (graph,))))
+            assert code == 0, text + '\n' + str(list(db.execute('SELECT error FROM run_steps WHERE graph_lf_process_id=?', (graph,))))
             return
         if time.monotonic() > deadline:
             raise TimeoutError(text)

@@ -496,7 +496,7 @@ fn build_cleanup_retains_unfinished_association_and_unknown_execution() {
     // reused pid.
     let run = loopflow_model::id::LfProcessId::new();
     conn.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,cwd)
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,cwd)
          VALUES(?1,'proof','{}',?2,?3,1,?4)",
         params![
             run,
@@ -516,7 +516,7 @@ fn build_cleanup_retains_unfinished_association_and_unknown_execution() {
     );
     assert!(fixture.checkout.join("target").exists());
     conn.execute(
-        "UPDATE graph_processes SET ended_at=2,exit_code=0,pid=NULL WHERE lf_process_id=?1",
+        "UPDATE run_attempts SET ended_at=2,exit_code=0,pid=NULL WHERE lf_process_id=?1",
         [run],
     )
     .unwrap();

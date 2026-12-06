@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::git::worktrees::{PlacementPlan, PlacementStrategy};
-use crate::ops::human_session::{checkout_scope, SessionTarget};
+use crate::ops::session::{checkout_scope, SessionTarget};
 use crate::ops::OpsResult;
 use crate::session::{LfSession, PrimaryScope};
 use crate::store::{PlanningLocks, SharedStore};
@@ -55,7 +55,7 @@ pub(super) async fn resolve_source(
 ) -> OpsResult<Source> {
     let selected = match &options.session {
         Some(id) => Some(
-            crate::ops::human_session::session_by_id(store, id)
+            crate::ops::session::session_by_id(store, id)
                 .await
                 .map_err(task_error)?
                 .ok_or_else(|| task_error(format!("Session {id} was not found on this Machine")))?,

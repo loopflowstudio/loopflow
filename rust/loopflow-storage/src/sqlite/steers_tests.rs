@@ -5,7 +5,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::{save_in, SqliteStore};
 use crate::execution::TaskState;
-use crate::steer::{NativeBoundary, Steer, SteerAdapter};
+use crate::steer::{NativeBoundary, Steer, SteerAdapter, SteerDeliveryMode, SteerRetraction};
 use crate::StoreError;
 use loopflow_model::durable::Author;
 use loopflow_model::id::LfProcessId;
@@ -43,7 +43,7 @@ fn terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal
     assert_eq!(
         retention_after(|conn, terminal| {
             conn.execute(
-                "INSERT INTO graph_processes(lf_process_id,graph,compiled,held_terminal_id,started_at)
+                "INSERT INTO run_attempts(lf_process_id,graph,compiled,held_terminal_id,started_at)
                  VALUES(?1,'fixture','{}',?2,1)",
                 params![LfProcessId::new(), terminal],
             )
@@ -168,7 +168,12 @@ fn saving_a_steer_wakes_tool_hooks() {
     let marker = crate::steer_markers::session_marker(home.path(), "session");
     assert!(!marker.exists());
     store
-        .save_session_steer("session", "Named author", "Change direction")
+        .save_session_steer(
+            "session",
+            "Named author",
+            "Change direction",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     assert!(marker.exists(), "a saved steer must reach gated tool hooks");
     assert!(
@@ -181,7 +186,12 @@ fn saving_a_steer_wakes_tool_hooks() {
 fn a_read_steer_is_not_replayed() {
     let (_home, store, adapter) = fixture();
     let steer = store
-        .save_session_steer("session", "Named author", "Change direction")
+        .save_session_steer(
+            "session",
+            "Named author",
+            "Change direction",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     assert_eq!(
         read(&store, &adapter, "native"),
@@ -193,13 +203,103 @@ fn a_read_steer_is_not_replayed() {
     assert!(read(&store, &adapter, "native").is_empty());
 }
 
+/// A hook fires mid-turn: an after-turn steer waits for the turn to end and
+/// reaches the conversation through its idle wake.
+#[test]
+fn an_after_turn_steer_waits_for_the_turn_to_end() {
+    let (_home, store, adapter) = fixture();
+    store
+        .record_native_turn(&adapter, "native", false, None)
+        .unwrap();
+    let held = store
+        .save_session_steer(
+            "session",
+            "Author",
+            "After this turn",
+            SteerDeliveryMode::AfterTurn,
+        )
+        .unwrap();
+    let now = store
+        .save_session_steer(
+            "session",
+            "Author",
+            "Right now",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    assert_eq!(read(&store, &adapter, "native"), [now]);
+    let (woken, _) = store
+        .claim_wake_steers(&adapter, Some("native"), true)
+        .unwrap();
+    assert!(woken.is_empty(), "the turn is still running");
+    store
+        .record_native_turn(&adapter, "native", true, Some(0))
+        .unwrap();
+    let (woken, remaining) = store
+        .claim_wake_steers(&adapter, Some("native"), true)
+        .unwrap();
+    assert_eq!((woken, remaining), (vec![held], 0));
+}
+
+/// Retraction withdraws a steer nobody claimed; once a Session has claimed
+/// it, the steer stands, and the store refuses to claim a withdrawn one.
+#[test]
+fn a_steer_retracts_only_before_any_session_claims_it() {
+    let (_home, store, adapter) = fixture();
+    let withdrawn = store
+        .save_session_steer(
+            "session",
+            "Author",
+            "Never mind",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    let kept = store
+        .save_session_steer(
+            "session",
+            "Author",
+            "Keep this",
+            SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    let Some(SteerRetraction::Retracted { at }) = store.retract_steer(&withdrawn.id).unwrap()
+    else {
+        panic!("an unclaimed steer retracts");
+    };
+    assert_eq!(
+        store.retract_steer(&withdrawn.id).unwrap(),
+        Some(SteerRetraction::AlreadyRetracted { at })
+    );
+    assert_eq!(
+        read(&store, &adapter, "native").as_slice(),
+        std::slice::from_ref(&kept)
+    );
+    assert_eq!(
+        store.retract_steer(&kept.id).unwrap(),
+        Some(SteerRetraction::Claimed)
+    );
+    let page = store.session_steers("session", 0, 32).unwrap();
+    assert_eq!((page.items.len(), page.pending), (1, 0));
+    assert_eq!(
+        store
+            .retract_steer(&loopflow_model::id::SteerId::new())
+            .unwrap(),
+        None
+    );
+    let claim = store.conn.lock().unwrap().execute(
+        "INSERT INTO steer_delivered(session_id,steer_id,claimed_at) VALUES('session',?1,1)",
+        [&withdrawn.id],
+    );
+    assert!(claim.is_err(), "a retracted steer is never claimed");
+}
+
 /// A foreground turn takes its own steer with every earlier unread one, and
 /// its hooks find nothing left to print.
 #[test]
 fn a_turn_takes_its_steer_with_the_unread_ones_before_it() {
     let (_home, store, adapter) = fixture();
     let earlier = store
-        .save_session_steer("session", "Author", "First")
+        .save_session_steer("session", "Author", "First", SteerDeliveryMode::Immediate)
         .unwrap();
     let taken = store
         .take_session_steers("session", "Graph", "Second")
@@ -224,7 +324,12 @@ fn a_turn_takes_its_steer_with_the_unread_ones_before_it() {
 fn an_unprinted_claim_hides_the_steer_then_lapses() {
     let (_home, store, adapter) = fixture();
     let steer = store
-        .save_session_steer("session", "Author", "Direction")
+        .save_session_steer(
+            "session",
+            "Author",
+            "Direction",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let (claimed, remaining) = store.claim_session_steers(&adapter, "native").unwrap();
     assert_eq!(
@@ -258,7 +363,12 @@ fn claims_take_bounded_pages_oldest_first() {
     let (_home, store, adapter) = fixture();
     for n in 0..20 {
         store
-            .save_session_steer("session", "Author", &format!("Direction {n}"))
+            .save_session_steer(
+                "session",
+                "Author",
+                &format!("Direction {n}"),
+                SteerDeliveryMode::Immediate,
+            )
             .unwrap();
     }
     let (first, remaining) = store.claim_session_steers(&adapter, "native").unwrap();
@@ -285,6 +395,7 @@ fn source_revisions_supersede_unread_ones_and_keep_complete_sources() {
             revision,
             &Author::Named("Author".into()),
             body,
+            SteerDeliveryMode::Immediate,
         )
         .unwrap()
     };
@@ -382,6 +493,7 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
             "1",
             &Author::Named("Author".into()),
             "Repository direction",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
         save_in(
@@ -391,6 +503,7 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
             "1",
             &Author::Named("Author".into()),
             "Parent direction",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
         save_in(
@@ -400,11 +513,17 @@ fn scopes_graph_downward_and_each_session_reads_for_itself() {
             "1",
             &Author::Named("Author".into()),
             "Task direction",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
     }
     store
-        .save_session_steer("session", "Author", "Direct direction")
+        .save_session_steer(
+            "session",
+            "Author",
+            "Direct direction",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     for (session, count) in [
         ("session", 4),
@@ -470,6 +589,7 @@ fn a_session_anywhere_inside_a_task_checkout_gets_its_steers() {
         "1",
         &Author::Named("Author".into()),
         "Task direction",
+        SteerDeliveryMode::Immediate,
     )
     .unwrap();
     // A Session that names no Task opens in the checkout holding its directory.
@@ -501,6 +621,7 @@ fn a_new_task_session_skips_steers_an_earlier_session_read() {
             "1",
             &Author::Named("Author".into()),
             text,
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
     };
@@ -609,7 +730,12 @@ fn selections(store: &SqliteStore) -> Vec<(Option<String>, String, String)> {
 fn a_cleared_conversation_becomes_the_selection_and_receives_steers() {
     let (_home, store, adapter) = fixture();
     store
-        .save_session_steer("session", "Named author", "After clear")
+        .save_session_steer(
+            "session",
+            "Named author",
+            "After clear",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     store
         .with_provider_context(&adapter, "cleared", CLEAR, || Ok(()))
@@ -737,6 +863,7 @@ fn a_hook_check_after_the_marker_waits_for_the_steer_commit() {
         "1",
         &Author::Named("writer".into()),
         "keep this",
+        SteerDeliveryMode::Immediate,
     )
     .unwrap();
     assert!(crate::steer_markers::session_marker(home.path(), "session").exists());
@@ -793,10 +920,10 @@ fn each_steer_wakes_the_session_it_names_once() {
     task_with_primary(&store, "primary", "worker");
     assert!(woken(&store).is_empty(), "nothing saved yet");
     store
-        .save_session_steer("worker", "Author", "Direct")
+        .save_session_steer("worker", "Author", "Direct", SteerDeliveryMode::Immediate)
         .unwrap();
     store
-        .save_session_steer("worker", "Author", "Again")
+        .save_session_steer("worker", "Author", "Again", SteerDeliveryMode::Immediate)
         .unwrap();
     {
         let conn = store.conn.lock().unwrap();
@@ -807,6 +934,7 @@ fn each_steer_wakes_the_session_it_names_once() {
             "1",
             &Author::Named("Author".into()),
             "Task direction",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
         save_in(
@@ -816,6 +944,7 @@ fn each_steer_wakes_the_session_it_names_once() {
             "1",
             &Author::Named("Loopflow".into()),
             "Task update",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
     }
@@ -831,7 +960,7 @@ fn each_steer_wakes_the_session_it_names_once() {
     assert!(woken(&store).is_empty(), "each steer is read once");
     // A running Session is named with its AgentProcess, for the caller to see.
     store
-        .save_session_steer("session", "Author", "Running")
+        .save_session_steer("session", "Author", "Running", SteerDeliveryMode::Immediate)
         .unwrap();
     store
         .conn
@@ -852,6 +981,7 @@ fn each_steer_wakes_the_session_it_names_once() {
             "1",
             &Author::Named("Author".into()),
             "Task direction",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
     }
@@ -879,6 +1009,7 @@ fn a_steer_its_start_would_not_take_starts_nothing() {
                 revision,
                 &Author::Named("Author".into()),
                 text,
+                SteerDeliveryMode::Immediate,
             )
             .unwrap();
         }
@@ -911,6 +1042,7 @@ fn a_starting_conversation_takes_its_steers_when_one_names_it() {
             "1",
             &Author::Named("Author".into()),
             "Task direction",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
     }
@@ -920,7 +1052,7 @@ fn a_starting_conversation_takes_its_steers_when_one_names_it() {
     );
     assert_eq!(store.session_steers("worker", 0, 32).unwrap().pending, 1);
     store
-        .save_session_steer("worker", "Author", "Direct")
+        .save_session_steer("worker", "Author", "Direct", SteerDeliveryMode::Immediate)
         .unwrap();
     let texts = |steers: Vec<Steer>| {
         steers
@@ -956,6 +1088,7 @@ fn a_task_steer_the_conversation_read_still_reaches_the_next_worker() {
             "1",
             &Author::Named("Author".into()),
             "USE_THE_FIXTURE",
+            SteerDeliveryMode::Immediate,
         )
         .unwrap();
     }
@@ -993,7 +1126,7 @@ fn reading_steers_for_starts_scans_nothing_growing() {
     let (_home, store, _adapter) = fixture();
     task_with_primary(&store, "primary", "worker");
     store
-        .save_session_steer("worker", "Author", "Direct")
+        .save_session_steer("worker", "Author", "Direct", SteerDeliveryMode::Immediate)
         .unwrap();
     crate::query_plans::assert_no_empty_writes(&store, || {
         store.take_steers_to_start("primary").unwrap()
@@ -1052,7 +1185,7 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET breakpoint=NULL,lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 params![task.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -1087,10 +1220,20 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
 
     // Sibling and worker never see the breakpoint steer; they still see their own.
     store
-        .save_session_steer("sibling", "Author", "Sibling only")
+        .save_session_steer(
+            "sibling",
+            "Author",
+            "Sibling only",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     store
-        .save_session_steer("worker", "Author", "Worker only")
+        .save_session_steer(
+            "worker",
+            "Author",
+            "Worker only",
+            SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     assert_eq!(store.session_steers("sibling", 0, 32).unwrap().pending, 1);
     assert_eq!(store.session_steers("worker", 0, 32).unwrap().pending, 1);
@@ -1176,7 +1319,7 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
             "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
                WHERE id='worker';
              UPDATE agent_sessions SET title='T-1 conversation' WHERE id='primary';
-             INSERT INTO task_graphs(task_id,graph,step,updated_at)
+             INSERT INTO runs(task_id,graph,step,updated_at)
                VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);",
         )
         .unwrap();
@@ -1188,6 +1331,7 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
         "1",
         &Author::Named("Author".into()),
         "Keep the API small",
+        SteerDeliveryMode::Immediate,
     )
     .unwrap();
     let traced = crate::query_plans::statements(&store, || {
@@ -1243,4 +1387,58 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
         .unwrap();
     let task = store.steer_recipients(&steer.id).unwrap().task.unwrap();
     assert_eq!(task.next_graph, None);
+}
+
+/// A move carries the person's Task steers no Session read, keeping their
+/// delivery, and the arriving Machine saves each once however often it retries.
+#[test]
+fn a_move_carries_the_task_steers_nobody_read() {
+    let (_home, store, _adapter) = fixture();
+    task_with_primary(&store, "primary", "worker");
+    let save = |source: &str, delivery| {
+        let conn = store.conn.lock().unwrap();
+        save_in(
+            &conn,
+            ("task", "task"),
+            source,
+            "1",
+            &Author::Named("Author".into()),
+            source,
+            delivery,
+        )
+        .unwrap()
+    };
+    save("read", SteerDeliveryMode::Immediate);
+    assert_eq!(store.take_steers_to_start("primary").unwrap().len(), 1);
+    save("pending", SteerDeliveryMode::AfterTurn);
+    let withdrawn = save("withdrawn", SteerDeliveryMode::Immediate);
+    store.retract_steer(&withdrawn.id).unwrap();
+    let task = loopflow_model::durable::TaskId::from_raw("task");
+    let pending = store.pending_task_steers(&task).unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|steer| (steer.source.as_str(), steer.delivery))
+            .collect::<Vec<_>>(),
+        [("pending", SteerDeliveryMode::AfterTurn)]
+    );
+
+    let (_target_home, target, _target_adapter) = fixture();
+    task_with_primary(&target, "primary", "worker");
+    for _ in 0..2 {
+        target.place_moved_task_steers(&task, &pending).unwrap();
+    }
+    assert_eq!(target.pending_task_steers(&task).unwrap(), pending);
+    let events: i64 = target
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM task_events WHERE task_id='task'
+             AND json_extract(kind_json,'$.kind')='steer'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(events, 1);
 }

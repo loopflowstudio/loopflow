@@ -162,8 +162,8 @@ fn ordered_tasks_in(
 ) -> StoreResult<Vec<SelectionTask>> {
     let mut query = conn.prepare(&format!(
         "SELECT t.id,t.planning_rank,{},t.planning_state,{},
-                EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id=t.id AND tg.run_start IS NULL AND tg.breakpoint IS NOT NULL),
-                EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=t.id)
+                EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id=t.id AND tg.run_start IS NULL AND tg.breakpoint IS NOT NULL),
+                EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=t.id AND p.paused_at IS NOT NULL)
          FROM tasks t
          WHERE t.repository_id=?1 AND {TASK_VISIBLE}",
         *NEAREST_AREA,
@@ -597,15 +597,15 @@ fn fill_task_contents_in(
     let mut query = conn.prepare_cached(
         "SELECT t.id,t.issue_title,s.id,c.path,(SELECT id FROM machines WHERE is_local=1),
                 g.step,g.run_start,a.state,
-                CASE WHEN g.run_start IS NOT NULL OR (h.task_id IS NULL AND t.id IN (SELECT value FROM json_each(?2)))
-                     THEN g.graph END, h.task_id IS NOT NULL
+                CASE WHEN g.run_start IS NOT NULL OR (h.paused_at IS NULL AND t.id IN (SELECT value FROM json_each(?2)))
+                     THEN g.graph END, h.paused_at IS NOT NULL
          FROM tasks t
          LEFT JOIN task_primary_sessions p ON p.task_id=t.id
          LEFT JOIN agent_sessions s ON s.id=p.session_id AND s.completed_at IS NULL
          LEFT JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
-         LEFT JOIN task_graphs g ON g.task_id=t.id
+         LEFT JOIN standing_runs g ON g.task_id=t.id
          LEFT JOIN task_auto a ON a.task_id=t.id
-         LEFT JOIN task_pauses h ON h.task_id=t.id
+         LEFT JOIN work_local h ON h.work_id=t.id
          WHERE t.id IN (SELECT value FROM json_each(?1))",
     )?;
     let ids = super::children::ids_json(tasks.keys().map(String::as_str));

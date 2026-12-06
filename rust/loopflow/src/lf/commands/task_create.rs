@@ -29,7 +29,7 @@ pub struct TaskCreated {
 pub(crate) fn answer(
     id: &str,
     receipt: creation::TaskCreateReceipt,
-    session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    session: Option<loopflow_execution::ops::session::SessionRecord>,
 ) -> Result<TaskCreated> {
     let _creation = tracing::info_span!(target: loopflow_execution::journal::START_TIMING_TARGET, "task_creation", request_id = id).entered();
     creation::step("row", || {
@@ -64,7 +64,7 @@ pub struct CreationAnswer<T> {
     pub session_id: Option<loopflow_model::id::LfSessionId>,
     pub milestone: String,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    pub session: Option<loopflow_execution::ops::session::SessionRecord>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<T>,
     pub worktree: Option<std::path::PathBuf>,
@@ -113,7 +113,7 @@ impl<T> CreationAnswer<T> {
         family: &super::waves::TaskFamily,
         task: &loopflow_storage::work::task::Task,
         receipt: Option<&creation::TaskCreateReceipt>,
-        session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+        session: Option<loopflow_execution::ops::session::SessionRecord>,
         record: impl Fn(RelatedWork) -> T,
     ) -> Self {
         let (graph, session_id, milestone) = match receipt {
@@ -150,7 +150,7 @@ impl WorkCreated {
     fn read(
         id: &TaskId,
         receipt: Option<&creation::TaskCreateReceipt>,
-        session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+        session: Option<loopflow_execution::ops::session::SessionRecord>,
     ) -> Result<Self> {
         loopflow_execution::runtime::block_on(async {
             let store = loopflow_execution::store::read_existing_registry()?
@@ -179,7 +179,7 @@ pub fn create(
     approve: bool,
     agent: Option<&str>,
 ) -> Result<()> {
-    let TaskCommand::Create {
+    let TaskCommand::Create(crate::lf::TaskCreateArgs {
         session,
         worktree,
         request,
@@ -194,7 +194,7 @@ pub fn create(
         graph,
         request_id,
         json,
-    } = command
+    }) = command
     else {
         bail!("expected work create");
     };

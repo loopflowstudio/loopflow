@@ -132,6 +132,7 @@ mod tests {
             graph: CapturedGraph {
                 name: "proof".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
             step: "implement".into(),
             run: Some((
@@ -223,6 +224,7 @@ mod tests {
             graph: CapturedGraph {
                 name: "proof".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
             step: "review".into(),
             run_start: Some(Default::default()),

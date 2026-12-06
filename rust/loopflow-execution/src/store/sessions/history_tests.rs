@@ -139,8 +139,8 @@ fn history_limits_precede_payload_reads_and_keep_unfinished_work_and_exact_calle
     store
         .execute_history(
             "INSERT INTO session_history(session_id,receipt_key,observed_at,payload,captured_event)
-             SELECT session_id,receipt_key||':events.jsonl:1',10,'{',seq FROM session_events
-             WHERE kind='captured' AND session_id='conversation-10'",
+             SELECT session_id,receipt_key||':events.jsonl:1',10,'{',seq FROM session_inputs
+             WHERE session_id='conversation-10'",
             [],
         )
         .unwrap();
@@ -501,8 +501,8 @@ fn history_windows_find_inputs_by_each_start_and_end() {
             )
             .unwrap();
             conn.execute(
-                "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload)
-                     VALUES(?1,'captured',?2,?3,json_object('artifact_key',?2))",
+                "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload)
+                     VALUES(?1,?2,?3,json_object('artifact_key',?2))",
                 params![id, input, captured],
             )
             .unwrap();
@@ -594,11 +594,11 @@ fn task_history_reads_every_row_naming_the_task() {
             )
             .unwrap();
             conn.execute(
-                    "INSERT INTO session_events(session_id,kind,receipt_key,task_id,observed_at,payload)
-                     VALUES(?1,'captured',?2,?3,10,json_object('artifact_key',?2))",
-                    params![id, input, capture.map(|task| task.as_str())],
-                )
-                .unwrap();
+                "INSERT INTO session_inputs(session_id,receipt_key,task_id,observed_at,payload)
+                     VALUES(?1,?2,?3,10,json_object('artifact_key',?2))",
+                params![id, input, capture.map(|task| task.as_str())],
+            )
+            .unwrap();
             let captured = conn.last_insert_rowid();
             conn.execute(
                 "UPDATE agent_sessions SET current_capture=?2 WHERE id=?1",

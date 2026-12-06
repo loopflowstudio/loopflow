@@ -924,9 +924,12 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "pool",
             "prune",
             "public",
+            "ready",
             "remove",
             "rename",
+            "run",
             "self",
+            "state",
             "status"
         ]
     );

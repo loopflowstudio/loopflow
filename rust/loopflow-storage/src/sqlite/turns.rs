@@ -403,10 +403,10 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT t.final_message FROM session_events c
+                "SELECT t.final_message FROM session_inputs c
                  JOIN history.turns t ON t.session_id=c.session_id
                    AND t.provider_thread=c.turn_thread AND t.provider_turn=c.turn_id
-                 WHERE c.kind='captured' AND c.receipt_key=?1 AND c.turn_status='completed'",
+                 WHERE c.receipt_key=?1 AND c.turn_status='completed'",
                 [input],
                 |row| row.get(0),
             )
@@ -620,9 +620,9 @@ fn convert_thread(
         let input = started.or(completed).and_then(|row| row.captured_event);
         if let (Some(input), Some(row)) = (input, completed) {
             conn.execute(
-                "UPDATE session_events SET turn_thread=?2,turn_id=?3,turn_ended_at=?4,
+                "UPDATE session_inputs SET turn_thread=?2,turn_id=?3,turn_ended_at=?4,
                     turn_status=?5
-                 WHERE seq=?1 AND kind='captured' AND (turn_ended_at IS NULL OR turn_ended_at<=?4)",
+                 WHERE seq=?1 AND (turn_ended_at IS NULL OR turn_ended_at<=?4)",
                 params![
                     input,
                     thread,
@@ -712,9 +712,9 @@ fn dispatch_grouping(
                     (SELECT json_extract(step.value,'$.label') FROM json_each(g.compiled,'$.steps') step
                      WHERE json_extract(step.value,'$.key')=gs.node)
              FROM agent_sessions s
-             LEFT JOIN session_events c ON c.seq=?2 AND c.kind='captured'
-             LEFT JOIN graph_process_steps gs ON gs.lf_process_id=c.lf_process_id
-             LEFT JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
+             LEFT JOIN session_inputs c ON c.seq=?2
+             LEFT JOIN run_steps gs ON gs.lf_process_id=c.lf_process_id
+             LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
              WHERE s.id=?1",
             params![session, captured, task],
             |row| {
@@ -967,7 +967,7 @@ mod tests {
             .lock()
             .unwrap()
             .query_row(
-                "SELECT observed_at FROM session_events WHERE seq=?1",
+                "SELECT observed_at FROM session_inputs WHERE seq=?1",
                 [session.captured],
                 |row| row.get(0),
             )
@@ -1085,11 +1085,7 @@ mod tests {
             .conn
             .lock()
             .unwrap()
-            .query_row(
-                "SELECT count(*) FROM session_events WHERE kind!='captured'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT count(*) FROM session_events", [], |row| row.get(0))
             .unwrap();
         assert_eq!(left, 0);
     }

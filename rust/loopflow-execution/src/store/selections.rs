@@ -185,7 +185,7 @@ fn prepare_plan(store: &SqliteStore, mut plan: ViewPlan) -> StoreResult<ViewPlan
     )?;
     for content in &mut plan.contents {
         if let (Some(session_id), Some(location)) = (&content.primary_session, &content.location) {
-            match crate::ops::human_session::human_session_argv(session_id) {
+            match crate::ops::session::session_argv(session_id) {
                 Ok(mut argv) => {
                     // Keep the existing resume command and data-selection fences.
                     let at = argv.len() - 3;

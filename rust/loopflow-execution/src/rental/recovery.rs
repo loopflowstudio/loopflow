@@ -1,7 +1,7 @@
 //! Read-triggered rental recovery and returning Machines after their work drains.
 use crate::git::{scratch, worktrees};
 use crate::machine_records::CopyCounts;
-use crate::ops::human_session::moves::{self, MovedCheckout};
+use crate::ops::work_move::packet::{self, MovedCheckout};
 use crate::rental::sandbox::Sandboxes;
 use crate::store::Store;
 use anyhow::{anyhow, Context};
@@ -418,7 +418,7 @@ pub(crate) fn place_checkout_scratch(
     } else if !scratch.is_empty() {
         let repo =
             repo.with_context(|| format!("no checkout for notes from {}", checkout.origin))?;
-        moves::check_out(sqlite, Path::new(&repo), checkout)?;
+        packet::check_out(sqlite, Path::new(&repo), checkout)?;
     }
     Ok(())
 }

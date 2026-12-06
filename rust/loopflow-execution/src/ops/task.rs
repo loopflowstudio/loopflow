@@ -105,6 +105,8 @@ pub struct TaskProcessOptions {
     pub reason: Option<String>,
     pub name: Option<String>,
     pub graph: Option<String>,
+    /// An ephemeral Flow taken up in place of any saved or named Graph.
+    pub flow: Option<crate::task_graph::CapturedGraph>,
     /// The step `lf work run --from` starts the Task's Graph at.
     pub from: Option<String>,
     pub at_arrival: Option<loopflow_model::id::LfProcessId>,
@@ -768,6 +770,18 @@ pub fn admit_task_run(
     })
 }
 
+/// `checkpoint.reply`: answer the exact waiting step and generation once.
+pub fn reply_checkpoint(
+    request: &loopflow_model::contract::CheckpointReplyRequest,
+    by: Option<&loopflow_model::id::LfSessionId>,
+    merges: fn(&[String]) -> bool,
+) -> anyhow::Result<super::run::checkpoint::CheckpointReply> {
+    crate::runtime::block_on(async {
+        let store = task_store().await?;
+        super::run::checkpoint::reply(&store, request, by, merges).await
+    })
+}
+
 /// Place the Task, record `reason` as a steer, and select where the run begins.
 /// Agent selection belongs to this execution only. A Task keeps the
 /// graph it took up; naming another takes that one up, and a Task with none
@@ -1068,7 +1082,9 @@ pub(super) fn select_task_run_at<'a>(
             )));
         }
     }
-    let row = current.filter(|row| requested.is_none_or(|name| row.graph.name == name));
+    let row = current.filter(|row| {
+        options.flow.is_none() && requested.is_none_or(|name| row.graph.name == name)
+    });
     let (selected, configured_auto) = match row {
         Some(row) => (SelectedGraph::Continue(Box::new(row)), None),
         None => {
@@ -1077,9 +1093,10 @@ pub(super) fn select_task_run_at<'a>(
             let config = || {
                 crate::config::resolved_for_task(definitions.path(), &repo, Some(task.id.as_str()))
             };
-            let (graph, resolved) = match requested {
-                Some(name) => (definitions.load(name, "")?, None),
-                None => {
+            let (graph, resolved) = match (&options.flow, requested) {
+                (Some(flow), _) => (flow.clone(), None),
+                (None, Some(name)) => (definitions.load(name, "")?, None),
+                (None, None) => {
                     let resolved = config()?;
                     let (name, source) = graph_default(&resolved);
                     let graph =
@@ -2043,11 +2060,9 @@ async fn creation_record(
     };
     let chosen = match (source.conversation(store, id)?, existing) {
         (Some(session), _) => Some(session),
-        (None, Some(task)) => {
-            crate::ops::human_session::primary::task_conversation(store, &task.id)
-                .await
-                .map_err(|error| task_error(format!("{error:#}")))?
-        }
+        (None, Some(task)) => crate::ops::session::primary::task_conversation(store, &task.id)
+            .await
+            .map_err(|error| task_error(format!("{error:#}")))?,
         (None, None) => None,
     };
     let session = match chosen {
@@ -2967,15 +2982,9 @@ pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {
         let store = task_store().await?;
         let worktree = task.worktree().map_err(task_error)?.clone();
-        crate::ops::human_session::primary::ensure_task(
-            &store,
-            &worktree,
-            task.id.as_str(),
-            None,
-            false,
-        )
-        .await
-        .map_err(task_error)?;
+        crate::ops::session::primary::ensure_task(&store, &worktree, task.id.as_str(), None, false)
+            .await
+            .map_err(task_error)?;
         Ok(())
     });
     if let Err(error) = prepared {

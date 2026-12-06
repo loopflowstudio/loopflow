@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness, WorkSpend};
+use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness, Usage, WorkSpend};
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::{portable_usage_dimension, RollupKey, UsageRollupState};
@@ -426,6 +426,38 @@ impl SqliteStore {
         })
     }
 
+    /// A Session's reported usage from history.db. Every count is null when
+    /// history is gone or no turn reported it; missing usage is never zero.
+    pub fn session_usage(&self, session: &str) -> StoreResult<Usage> {
+        let unreported = Usage {
+            input_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+        };
+        let Some(path) = self.path() else {
+            return Ok(unreported);
+        };
+        let mut conn = super::open_unmigrated(&path)?;
+        let snapshot = conn.savepoint()?;
+        let usage = optional_history(&snapshot, &path, || {
+            Ok(snapshot.query_row(
+                "SELECT CASE WHEN COUNT(input_tokens)>0 THEN SUM(input_tokens) END,
+                        CASE WHEN COUNT(output_tokens)>0 THEN SUM(output_tokens) END,
+                        SUM(cost_usd)
+                 FROM history.turns WHERE session_id=?1",
+                [session],
+                |row| {
+                    Ok(Usage {
+                        input_tokens: optional_tokens(row, 0)?,
+                        output_tokens: optional_tokens(row, 1)?,
+                        cost_usd: row.get(2)?,
+                    })
+                },
+            )?)
+        })?;
+        Ok(usage.unwrap_or(unreported))
+    }
+
     /// Measured spend across Machines, in the half-open UTC day range.
     pub fn skill_agent_spend(&self, from: Date, before: Date) -> StoreResult<Vec<SkillAgentSpend>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -516,6 +548,43 @@ mod tests {
                 ],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn session_usage_sums_reported_turns_and_is_null_without_history() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "laptop");
+        let unreported = Usage {
+            input_tokens: None,
+            output_tokens: None,
+            cost_usd: None,
+        };
+        assert_eq!(store.session_usage("fixture").unwrap(), unreported);
+        // A turn that reported nothing stays out of the counts, never zero.
+        store
+            .execute_history(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at)
+                 VALUES('fixture','native','silent',1796428800)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(store.session_usage("fixture").unwrap(), unreported);
+        turn(&store, "a", None, None);
+        turn(&store, "b", None, Some(0.5));
+        assert_eq!(
+            store.session_usage("fixture").unwrap(),
+            Usage {
+                input_tokens: Some(24),
+                output_tokens: Some(8),
+                cost_usd: Some(0.5),
+            }
+        );
+        assert_eq!(store.session_usage("other").unwrap(), unreported);
+        let history = crate::history::history_path(&store.path().unwrap());
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", history.display()));
+        }
+        assert_eq!(store.session_usage("fixture").unwrap(), unreported);
     }
 
     fn days() -> (Date, Date) {

@@ -106,7 +106,7 @@ fn session_rows_follow_their_provider_and_release_only_the_reader_on_eof_or_clos
     assert!(initialized.status.success(), "{initialized:?}");
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     db.execute("INSERT INTO agent_sessions(id,title,title_source,created_at,provider,provider_thread,cwd,input_published) VALUES(?1,'Subscription','generated',1577836800,'cat','fixture-thread',?2,1)", rusqlite::params![id,home.path().to_str().unwrap()]).unwrap();
-    db.execute("INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES(?1,'captured',?1,1577836800,?2)", rusqlite::params![id,serde_json::json!({"artifact_key":id,"cwd":home.path(),"provider":"cat"}).to_string()]).unwrap();
+    db.execute("INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES(?1,?1,1577836800,?2)", rusqlite::params![id,serde_json::json!({"artifact_key":id,"cwd":home.path(),"provider":"cat"}).to_string()]).unwrap();
     db.execute(
         "UPDATE agent_sessions SET current_capture=?2 WHERE id=?1",
         rusqlite::params![id, db.last_insert_rowid()],

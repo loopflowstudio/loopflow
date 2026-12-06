@@ -10,7 +10,7 @@ use super::waves::{
     Evidence, NextMove, PrSnapshot, RoadmapSnapshot, RoadmapTask, TaskConditionState, TaskSummary,
 };
 use loopflow_execution::durable::{GraphProcessDetail, TaskSection, TaskState};
-use loopflow_execution::ops::human_session::{SessionRecord, SessionState};
+use loopflow_execution::ops::session::{SessionRecord, SessionState};
 use loopflow_model::comment::TaskComments;
 use loopflow_storage::work::task::{CiCheck, CiState, Task};
 
@@ -239,7 +239,7 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
     let current_session = store
         .sqlite
         .task_primary(&id)?
-        .map(|session| loopflow_execution::ops::human_session::listed(&store, session.id.as_str()))
+        .map(|session| loopflow_execution::ops::session::listed(&store, session.id.as_str()))
         .transpose()?
         .flatten();
     let checks = pane
@@ -273,7 +273,7 @@ pub fn session_card(id: &str) -> Result<SessionCard> {
     let store = loopflow_execution::store::read_existing_registry()?
         .map(Arc::new)
         .context("no Loopflow store exists on this Machine")?;
-    let session = loopflow_execution::ops::human_session::listed(&store, id)?.ok_or_else(|| {
+    let session = loopflow_execution::ops::session::listed(&store, id)?.ok_or_else(|| {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
             format!("Session {id} is not recorded"),
@@ -295,7 +295,7 @@ pub fn print(read: super::read::Read) -> Result<()> {
 mod tests {
     use super::{PlanBoard, SessionCard, SessionLiveness, TaskDetail};
     use crate::lf::commands::waves::{Evidence, RoadmapSnapshot};
-    use loopflow_execution::ops::human_session::{SessionRecord, SessionState};
+    use loopflow_execution::ops::session::{SessionRecord, SessionState};
 
     #[test]
     fn board_keeps_sections_and_waiting_without_runtime_payload() {

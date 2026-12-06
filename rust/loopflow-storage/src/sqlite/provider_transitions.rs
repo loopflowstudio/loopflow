@@ -127,7 +127,7 @@ pub(crate) fn observe_in(
     let lineage: Option<String> = conn
         .query_row(
             "SELECT c.provider_lineage FROM agent_sessions s
-             JOIN session_events c ON c.seq=s.current_capture WHERE s.id=?1",
+             JOIN session_inputs c ON c.seq=s.current_capture WHERE s.id=?1",
             [session],
             |row| row.get(0),
         )
@@ -170,7 +170,7 @@ pub(crate) fn observe_in(
     )?;
     if lineage.is_some() {
         conn.execute(
-            "UPDATE session_events SET provider_lineage=NULL
+            "UPDATE session_inputs SET provider_lineage=NULL
              WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
             [session],
         )?;
@@ -234,7 +234,7 @@ impl SqliteStore {
                 .optional()?
                 .ok_or(crate::StoreError::NotFound)?;
             conn.execute(
-                "UPDATE session_events SET provider_lineage=?2 WHERE seq=?1 AND kind='captured'",
+                "UPDATE session_inputs SET provider_lineage=?2 WHERE seq=?1",
                 params![captured, payload],
             )?;
             captured

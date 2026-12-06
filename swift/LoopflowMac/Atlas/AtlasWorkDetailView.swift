@@ -155,7 +155,8 @@ struct AtlasWorkDetailView: View {
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                     if let answer = checkpoint.answeredValue {
-                        Text(["Answered \(answer)", checkpoint.answeredFrom].compactMap { $0 }.joined(separator: " · "))
+                        Text(["Answered \(answer)", checkpoint.answeredBy.map { "by \($0.answerer)" }, checkpoint.answeredFrom]
+                            .compactMap { $0 }.joined(separator: " · "))
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                 }

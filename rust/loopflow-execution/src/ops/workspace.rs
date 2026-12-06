@@ -32,17 +32,17 @@ use loopflow_storage::work::task::{
 
 use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace};
 use loopflow_model::id::WorkId;
-use loopflow_storage::sqlite::run_admission::AdmittedWorkspace;
+use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
-pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
-    let AdmittedWorkspace {
-        ids,
+/// A live Workspace as the wire shows it.
+pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
+    let WorkspaceFacts {
         workspace,
         pr,
         landing,
         incident,
-        ..
-    } = saved;
+        primary_run_id,
+    } = facts;
     let pull_request = pr.map(|pr| PullRequest {
         id: pr.id.clone(),
         phase: pr.phase(),
@@ -69,7 +69,7 @@ pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
         },
     );
     Ok(Workspace {
-        id: ids.workspace_id,
+        id: workspace.id,
         work_id: workspace
             .work_id
             .map(|work| WorkId::parse(work.as_str()))
@@ -86,7 +86,7 @@ pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
         pull_request,
         landing,
         ci_incident,
-        primary_run_id: Some(ids.run_id),
+        primary_run_id,
         ended_at: None,
     })
 }

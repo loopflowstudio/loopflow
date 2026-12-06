@@ -69,38 +69,17 @@ turn reported it, and `completeness: "partial"` when only some did.
 
 ## Steer delivery read
 
-`steer.delivery` is a served-only `Read` (no CLI subcommand) that supports both
-one-shot `request` and live `subscribe` frames:
+`steer.delivery` accepts one-shot reads and subscriptions. Its `SteerDelivery`
+answer uses the same finished sentence as the original `session.steer` receipt.
+A database commit that changes delivery sends an updated reading.
 
 ```json
 {"type":"subscribe","id":"sd-1","operation":{"kind":"steer.delivery","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
 ```
 
-Each `reading` carries a `SteerDelivery` with a finished, non-empty `sentence`
-matching `session.steer`'s `SteerReceipt.delivery.sentence`:
-
-```json
-{
-  "reached": "owner",
-  "runs_on": null,
-  "sentence": "Saved 11111111-1111-4111-8111-111111111111 · \"LOO-12\" already received it",
-  "sessions": [
-    {
-      "session": "session_00000000000000000000000000000001",
-      "sentence": "\"LOO-12\" already received it"
-    }
-  ]
-}
-```
-
-- `task` is required-nullable (`null` for local Session steers, or a Task ID to
-  route to the Machine running that Task). When `task` is non-null, a live
-  subscription follows Task moves and emits an `unavailable` frame naming the
-  peer Machine on outage.
-- Readings run with the server's held-terminal registry so idle wake/draft
-  readiness matches `session.steer`, and emit a new `reading` when a
-  database commit changes the delivery state (for example, from `is set to wake` to
-  `already received it`). Unchanged readings are suppressed.
+Send the original write’s `task` with the steer ID. A null Task reads locally.
+A Task ID follows the Task to its Machine. If that Machine goes offline, the
+subscription names it in an `unavailable` frame.
 
 ## Client contract invariants
 

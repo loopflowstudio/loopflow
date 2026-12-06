@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -600,8 +600,8 @@ struct Reader<A, F> {
     answers: Option<u64>,
     force: bool,
     read_at: Option<StoreRevisions>,
-    commits: Option<(Arc<AtomicU64>, StoreWaker)>,
-    read_commit: u64,
+    commit_waker: Option<StoreWaker>,
+    commit_pending: bool,
     read_on: Option<Instant>,
     cost: Duration,
     failures: u32,
@@ -615,7 +615,7 @@ impl<A, F> Drop for Reader<A, F> {
     fn drop(&mut self) {
         #[cfg(any(test, feature = "test-support"))]
         let _drop = Stage::new("reader_drop");
-        if let Some((_, waker)) = &self.commits {
+        if let Some(waker) = &self.commit_waker {
             lock(&self.shared).closed = true;
             waker.wake();
         }
@@ -644,12 +644,7 @@ where
         let database = crate::store::database_path_from_env()?;
         let inbox: Arc<dyn Inbox> = shared.clone();
         let watcher: Arc<dyn FactWatcher> = Arc::new(InboxWatcher(Arc::downgrade(&inbox)));
-        // Stdio uses the same observer to notice its parent exiting.
-        let commits = if watch != Watch::Files || parent.is_some() {
-            follow_store(&database, &inbox, watch, parent)
-        } else {
-            None
-        };
+        let commit_waker = follow_store(&database, &inbox, watch, parent);
         Ok(Self {
             shared,
             watcher,
@@ -665,8 +660,8 @@ where
             answers: None,
             force: true,
             read_at: None,
-            commits,
-            read_commit: 0,
+            commit_waker,
+            commit_pending: false,
             read_on: None,
             cost: Duration::ZERO,
             failures: 0,
@@ -685,6 +680,9 @@ where
             if let Some(error) = mailbox.error.take() {
                 anyhow::bail!(error);
             }
+            // Keep a delivery-only commit pending across throttled steps. Any
+            // wake during the snapshot stays in the mailbox for the next step.
+            self.commit_pending |= self.watch == Watch::Database && mailbox.look;
             mailbox.look = false;
             for request in std::mem::take(&mut mailbox.requests) {
                 if let Some(next) = request.args {
@@ -695,13 +693,6 @@ where
             }
             mailbox.closed
         };
-        // Capture before opening the snapshot so a later commit still has a
-        // chance to wake the next step, even if it races this reading.
-        let commit = self
-            .commits
-            .as_ref()
-            .map_or(0, |(epoch, _)| epoch.load(Ordering::Acquire));
-        let commit_changed = commit != self.read_commit;
         let store = if self.watch != Watch::Files && self.database.exists() {
             #[cfg(any(test, feature = "test-support"))]
             let _open = Stage::new("reader_store_open");
@@ -726,7 +717,7 @@ where
         let now = Instant::now();
         let observed_changes = self.dependencies.changed();
         let store_changed = revisions_moved(self.watch, self.read_at, revisions);
-        let pending_change = store_changed || commit_changed || observed_changes;
+        let pending_change = store_changed || self.commit_pending || observed_changes;
         let (due, throttled_until) = match (self.force, self.read_on) {
             (true, _) | (_, None) => (true, None),
             (false, Some(read_on)) => {
@@ -749,7 +740,7 @@ where
             #[cfg(any(test, feature = "test-support"))]
             let _projection = Stage::new("projection");
             if !self.force
-                && (commit_changed
+                && (self.commit_pending
                     || observed_changes
                     || (self.read_at.is_some() && self.read_at != revisions))
             {
@@ -808,7 +799,7 @@ where
             };
             self.sent = Some(identity);
             self.read_at = revisions;
-            self.read_commit = commit;
+            self.commit_pending = false;
             self.read_on = Some(began);
             self.force = false;
         }
@@ -976,7 +967,6 @@ struct ObserverEntry {
     followers: Vec<Follower>,
     revisions: Vec<RevisionSink>,
     waker: StoreWaker,
-    commit_epoch: Arc<AtomicU64>,
 }
 
 impl ObserverEntry {
@@ -1000,7 +990,6 @@ fn ensure_observer<'a>(
             followers: Vec::new(),
             revisions: Vec::new(),
             waker,
-            commit_epoch: Arc::default(),
         }
     })
 }
@@ -1074,7 +1063,11 @@ fn follow_store(
     inbox: &Arc<dyn Inbox>,
     watch: Watch,
     parent: Option<u32>,
-) -> Option<(Arc<AtomicU64>, StoreWaker)> {
+) -> Option<StoreWaker> {
+    // Stdio also uses the observer to notice its parent exiting.
+    if watch == Watch::Files && parent.is_none() {
+        return None;
+    }
     let initial = if watch == Watch::Files {
         None
     } else {
@@ -1092,7 +1085,7 @@ fn follow_store(
     if (existed && (watch == Watch::History || parent.is_some())) || watch == Watch::Database {
         entry.waker.wake();
     }
-    (watch == Watch::Database).then(|| (entry.commit_epoch.clone(), entry.waker.clone()))
+    (watch == Watch::Database).then(|| entry.waker.clone())
 }
 
 /// Keep one read-only connection per observed database: SQLite's data_version
@@ -1208,9 +1201,6 @@ fn observe(database: &Path, mut store: StoreChanges) {
             let entry = observers
                 .get_mut(database)
                 .expect("a store's followers outlive its observer");
-            if commit_changed {
-                entry.commit_epoch.fetch_add(1, Ordering::Release);
-            }
             entry.followers.retain_mut(|follower| {
                 let Some(inbox) = follower.inbox.upgrade() else {
                     return false;

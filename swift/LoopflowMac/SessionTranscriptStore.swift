@@ -77,19 +77,17 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
     @ObservationIgnored private var paging = false
-    @ObservationIgnored private var deliveryTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
     init(sessionID: String, task: String?, directory: String, query: RegistryQuery) {
         self.sessionID = sessionID
         self.task = task
         self.directory = directory
         self.query = query
-        model.onSavedSteersChanged = { [weak self] in self?.syncDeliveryWatches($0) }
     }
 
     deinit {
         readingTask?.cancel()
-        for task in deliveryTasks.values { task.cancel() }
     }
 
     private var visible: Bool { !hosts.isEmpty }
@@ -99,7 +97,7 @@ final class SessionTranscriptStore {
         hosts.insert(host)
         guard !wasVisible else { return }
         follow()
-        syncDeliveryWatches(model.savedSteerIDs)
+        delivery = SteerDeliverySubscriptions(model: model, query: query)
     }
 
     func deactivate(_ host: UUID) {
@@ -108,7 +106,7 @@ final class SessionTranscriptStore {
         paging = false
         readingTask?.cancel()
         readingTask = nil
-        syncDeliveryWatches([])
+        delivery = nil
         if let last = model.reading.current {
             model.apply(.unavailable(lastGood: last, reason: "Waiting for a fresh transcript", readAt: model.reading.readAt))
         } else if model.reading.failure != nil {
@@ -120,7 +118,7 @@ final class SessionTranscriptStore {
         guard visible else { return }
         readingTask?.cancel()
         follow()
-        syncDeliveryWatches(model.savedSteerIDs)
+        delivery?.refresh()
     }
 
     private func follow() {
@@ -242,34 +240,9 @@ final class SessionTranscriptStore {
         do {
             return try await query.steerSession(directory: directory, session: sessionID, task: task,
                                                 message: body, requestID: requestID)
-                .chatReceipt
+                .chatReceipt(task: task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
-        }
-    }
-
-    private func syncDeliveryWatches(_ saved: [String]) {
-        let wanted = visible ? Set(saved.suffix(SessionChatModel.deliveryWatchLimit)) : []
-        for id in deliveryTasks.keys where !wanted.contains(id) {
-            deliveryTasks.removeValue(forKey: id)?.cancel()
-        }
-        for id in wanted where deliveryTasks[id] == nil {
-            guard let stream = try? query.subscribeSteerDelivery(steerID: id, task: task) else { continue }
-            deliveryTasks[id] = Task { [weak self] in
-                do {
-                    for try await bytes in stream.lines {
-                        guard !Task.isCancelled else { break }
-                        if let frame = try? JSONDecoder().decode(SubscriptionFrame<SteerDelivery>.self, from: bytes),
-                           frame.unavailable == nil, let delivery = frame.body {
-                            self?.model.apply(delivery.sentence, forSteer: id)
-                        }
-                    }
-                } catch {
-                    // The last saved sentence survives a failed stream.
-                }
-                await stream.cancel()
-                if !Task.isCancelled { self?.deliveryTasks.removeValue(forKey: id) }
-            }
         }
     }
 }

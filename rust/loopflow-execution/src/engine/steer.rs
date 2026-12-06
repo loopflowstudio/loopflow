@@ -157,13 +157,7 @@ impl SteerDeliveryContext<'_> {
                 format!("{others} other Sessions: {counted}")
             });
         }
-        let clauses = clauses.join(" · ");
-        let next = if clauses.is_empty() {
-            "delivery status is unavailable"
-        } else {
-            &clauses
-        };
-        Ok(SteerDelivery::owner(steer, next, sessions))
+        Ok(SteerDelivery::owner(steer, &clauses.join(" · "), sessions))
     }
 
     /// Read a page and explain the pending input even when it is off this page.

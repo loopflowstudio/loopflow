@@ -208,10 +208,10 @@ struct SessionTranscriptStoreTests {
 
         await store.model.resend(submission.id, using: steer)
         #expect(operations.withLock { $0 } == [submission.id, submission.id])
-        #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt))
+        #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt(task: Self.task)))
 
         deliveryFrames.yield(frame(deliveredBytes))
-        let deliveredReceipt = ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered.sentence)
+        let deliveredReceipt = ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered.sentence, task: Self.task)
         try await eventually { store.model.submissions.first?.state == .saved(deliveredReceipt) }
 
         let stale = try JSONEncoder().encode(receipt.delivery)
@@ -246,7 +246,7 @@ struct SessionTranscriptStoreTests {
         for index in 1...9 {
             let id = "steer-\(index)"
             store.model.restoreUnconfirmed(id: id, body: "Try \(index)", reason: "Missing receipt")
-            store.model.apply(ChatSteerReceipt(steerID: id, sentence: "Saved \(id)"), forRequest: id)
+            store.model.apply(ChatSteerReceipt(steerID: id, sentence: "Saved \(id)", task: Self.task), forRequest: id)
         }
         let newest = Set((2...9).map { "steer-\($0)" })
         try await eventually { watched.withLock { $0 } == newest }

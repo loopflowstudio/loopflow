@@ -23,19 +23,7 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var watch: ServerWatch<RawJSON>?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var deadline: Task<Void, Never>?
-    private struct DeliveryWatch {
-        let subscription: ServerWatch<RawJSON>
-        let reader: Task<Void, Never>
-
-        func cancel() {
-            reader.cancel()
-            subscription.cancel()
-        }
-    }
-
-    @ObservationIgnored private var deliveryWatches: [String: DeliveryWatch] = [:]
-    // Delivery follows the route used to save the steer, including nil for pre-upgrade local steers.
-    @ObservationIgnored private var receiptTasks: [String: String?] = [:]
+    @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
     @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var requiredCheckpoint: Int?
@@ -48,7 +36,6 @@ public final class SessionTranscriptStream {
         self.task = task
         self.client = client
         self.cache = cache
-        model.onSavedSteersChanged = { [weak self] in self?.syncDeliveryWatches($0) }
         if let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a live transcript."),
@@ -61,7 +48,6 @@ public final class SessionTranscriptStream {
         reader?.cancel()
         deadline?.cancel()
         watch?.cancel()
-        for watch in deliveryWatches.values { watch.cancel() }
     }
 
     public func resume() {
@@ -75,7 +61,7 @@ public final class SessionTranscriptStream {
             self?.connecting(run)
         }
         self.watch = watch
-        syncDeliveryWatches(model.savedSteerIDs)
+        delivery = SteerDeliverySubscriptions(model: model, query: client.query)
         let (updates, continuation) = AsyncThrowingStream<TailUpdate, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let decoder = Task.detached {
             do {
@@ -128,7 +114,6 @@ public final class SessionTranscriptStream {
         forgotten = true
         stop()
         draft = nil
-        receiptTasks.removeAll()
         model.resetComposer()
     }
 
@@ -141,8 +126,7 @@ public final class SessionTranscriptStream {
         deadline = nil
         watch?.cancel()
         watch = nil
-        for watch in deliveryWatches.values { watch.cancel() }
-        deliveryWatches.removeAll()
+        delivery = nil
         pageRead = nil
     }
 
@@ -360,7 +344,6 @@ public final class SessionTranscriptStream {
 
     private func send(_ pending: PendingSessionSteer) async throws -> ChatSteerReceipt {
         let receipt = try await client.steerSession(pending)
-        if !forgotten { receiptTasks.updateValue(pending.task, forKey: receipt.steerID) }
         removePending(pending.id)
         return receipt
     }
@@ -370,38 +353,6 @@ public final class SessionTranscriptStream {
         saved.pending.removeAll { $0.id == id }
         saved.text = model.draft.isEmpty ? body ?? "" : model.draft
         saveDraft(saved)
-    }
-
-    private func syncDeliveryWatches(_ saved: [String]) {
-        let savedIDs = Set(saved)
-        for id in receiptTasks.keys where !savedIDs.contains(id) {
-            receiptTasks.removeValue(forKey: id)
-        }
-        guard active != nil else { return }
-        let wanted = Set(saved.suffix(SessionChatModel.deliveryWatchLimit))
-        for id in deliveryWatches.keys where !wanted.contains(id) {
-            deliveryWatches.removeValue(forKey: id)?.cancel()
-        }
-        for id in wanted where deliveryWatches[id] == nil {
-            guard let task = receiptTasks[id] else { continue }
-            let subscription = client.observe(.steerDelivery(steer: id, task: task))
-            let reader = Task { [weak self] in
-                do {
-                    for try await raw in subscription.updates {
-                        guard !Task.isCancelled else { break }
-                        if let frame = try? raw.decode(SubscriptionFrame<SteerDelivery>.self),
-                           frame.unavailable == nil, let delivery = frame.body {
-                            self?.model.apply(delivery.sentence, forSteer: id)
-                        }
-                    }
-                } catch {
-                    // The last saved sentence survives a failed stream.
-                }
-                subscription.cancel()
-                if !Task.isCancelled { self?.deliveryWatches.removeValue(forKey: id) }
-            }
-            deliveryWatches[id] = DeliveryWatch(subscription: subscription, reader: reader)
-        }
     }
 }
 

@@ -124,8 +124,8 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
     run(&["sync", "--plan"]);
     assert_eq!(repo.head_sha(), committed);
     let worktrees: serde_json::Value =
-        serde_json::from_slice(&run(&["wt", "list", "--json"])).unwrap();
-    assert_eq!(worktrees.as_array().unwrap().len(), 1);
+        serde_json::from_slice(&run(&["ws", "ls", "--json"])).unwrap();
+    assert_eq!(worktrees["workspaces"].as_array().unwrap().len(), 1);
     let receipt = String::from_utf8(run(&[
         "publish",
         "--title",
@@ -1319,7 +1319,7 @@ fn default_branch_refuses_pr_before_committing_or_pushing() {
         result,
         Err(OpsError::Message(message))
             if message.contains("default branch")
-                && message.contains("lf wt create")
+                && message.contains("lf ws place")
     ));
     assert_eq!(repo.head_sha(), head);
     assert_eq!(

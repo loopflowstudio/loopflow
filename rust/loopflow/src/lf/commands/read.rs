@@ -263,6 +263,10 @@ pub enum Read {
     #[serde(rename = "machine.state")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
     MachineStateGet,
+    /// `lf ws ls --json`: live managed Workspaces on this Machine.
+    #[serde(rename = "workspace.list")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
+    WorkspaceList,
     /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
@@ -619,6 +623,7 @@ impl Read {
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::ReadyList => words(&["machine", "ready", "--json"]),
             Self::MachineStateGet => words(&["machine", "state", "--json"]),
+            Self::WorkspaceList => words(&["ws", "ls", "--json"]),
             Self::RunGet { run_id } => words(&["run", "status", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
@@ -1080,6 +1085,7 @@ impl Read {
             Self::MachineSelf => value(&block_on(local_machine())??),
             Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
             Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
+            Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
             Self::RunGet { run_id } => value(&loopflow_execution::ops::machine_state::run(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
@@ -1305,6 +1311,7 @@ impl Read {
             | Self::ReadyList
             | Self::RunGet { .. }
             | Self::MachineStateGet
+            | Self::WorkspaceList
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }

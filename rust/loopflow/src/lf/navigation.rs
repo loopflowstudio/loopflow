@@ -84,7 +84,8 @@ pub fn resolve_child(
         let owner = match name {
             "resume" => Some("session"),
             // Sync also names Task and Wave planning commands.
-            "sync" | "publish" => Some("wt"),
+            "sync" | "publish" => Some("ws"),
+            "checkout" => Some("work"),
             // `lf set` and `lf unset` stay the everyday spelling of `config set|unset`.
             "set" | "unset" => Some("config"),
             _ => None,
@@ -596,7 +597,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             ));
         }
         output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --work <selector>, --wt <name>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
-        output.push_str("\nOmit owners when a command is unique: lf land → lf wt land.\nCommands take precedence; lf skill NAME runs a Skill and lf flow show NAME inspects a Flow.\n");
+        output.push_str("\nOmit owners when a command is unique: lf land → lf ws land.\nCommands take precedence; lf skill NAME runs a Skill and lf flow show NAME inspects a Flow.\n");
         return Ok(output);
     }
     let definition = match path {
@@ -729,8 +730,8 @@ pub fn command_merges(argv: &[String]) -> bool {
         .and_then(|args| COMMAND_TREE.clone().try_get_matches_from(args))
         .is_ok_and(|matches| {
             matches
-                .subcommand_matches("wt")
-                .and_then(|wt| wt.subcommand_name())
+                .subcommand_matches("ws")
+                .and_then(|ws| ws.subcommand_name())
                 == Some("land")
         })
 }

@@ -8758,6 +8758,23 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf ws ls --json`: live managed Workspaces on this Machine.",
+          "properties": {
+            "kind": {
+              "const": "workspace.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkspaceList"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf run status <run_id> --json`: one Run and every step it took or stopped at.",
           "examples": [
             {
@@ -21847,6 +21864,21 @@
       ],
       "type": "object"
     },
+    "WorkspaceList": {
+      "additionalProperties": false,
+      "properties": {
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "workspaces"
+      ],
+      "type": "object"
+    },
     "Write": {
       "description": "A typed mutation with the same defaults and effects as its CLI spelling.\nOn the wire each write is a resource-named `kind` (`task.complete`);\n`desktop.*` writes are Desktop's own arrangement state.",
       "oneOf": [
@@ -23846,7 +23878,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wt create <name> [--plan] [--persistent] [--stack] --json`.",
+          "description": "`lf ws place <name> [--plan] [--persistent] [--stack] --json`.",
           "examples": [
             {
               "directory": "/repo",

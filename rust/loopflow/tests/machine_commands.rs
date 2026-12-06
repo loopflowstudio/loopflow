@@ -4133,19 +4133,17 @@ fn resume_moves_a_session_to_another_machine() {
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&remote_checkout)
-        .args(["wt", "list", "--json"])
+        .args(["ws", "ls", "--json"])
         .output()
         .unwrap();
     assert_success(&listed);
-    let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
+    let reply: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let rows = reply["workspaces"].as_array().unwrap();
     let workspace = rows
         .iter()
         .find(|row| row["path"] == arrived.cwd.to_str().unwrap())
         .unwrap();
-    assert!(workspace["workspace_id"]
-        .as_str()
-        .unwrap()
-        .starts_with("ws_"));
+    assert!(workspace["id"].as_str().unwrap().starts_with("ws_"));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "move-demo"

@@ -714,7 +714,7 @@ writes! {
         },
     )?,
 
-    /// `lf wt create <name> [--plan] [--persistent] [--stack] --json`.
+    /// `lf ws place <name> [--plan] [--persistent] [--stack] --json`.
     #[serde(rename = "checkout.create")]
     CheckoutCreate {
         directory: PathBuf,

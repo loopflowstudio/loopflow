@@ -21,3 +21,15 @@ Use `lf run WORK` to start or continue a Run and `lf run status RUN_ID` to read
 it. `lf machine ready` prints the `lf run answer` command for each waiting
 checkpoint. Update scripts that use `lf work run`, `lf work reply`, or
 `lf machine run` before the hidden spellings are removed.
+
+## Switch Workspace commands and list parsing
+
+Use `lf ws place NAME` for a standalone Workspace or
+`lf ws place --work WORK` for existing Work. `lf ws path NAME` prints a path
+without changing directories or adopting a checkout. Use `lf ws rm NAME` to
+remove a Workspace.
+
+`lf ws ls --json` returns an object with a `workspaces` array. Each row has an
+`id` and a nullable `work_id`. It lists live managed Workspaces across this
+Machine, not raw Git worktrees in one repository. Update scripts parsing the
+old bare array even if they still invoke `lf wt list --json`.

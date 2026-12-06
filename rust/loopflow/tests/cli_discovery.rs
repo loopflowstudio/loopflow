@@ -191,12 +191,12 @@ fn root_help_shows_worktree_delivery_commands() {
             "{command} missing from {delivery}"
         );
     }
-    assert!(help.contains("lf land → lf wt land"), "{help}");
+    assert!(help.contains("lf land → lf ws land"), "{help}");
 
     for command in ["submit", "land"] {
         let help = String::from_utf8(success(run(repo.path(), home.path(), &[command, "--help"])))
             .unwrap();
-        assert!(help.contains(&format!("Usage: lf wt {command}")), "{help}");
+        assert!(help.contains(&format!("Usage: lf ws {command}")), "{help}");
         assert!(
             help.contains("Deliver from a worktree name or path"),
             "{help}"
@@ -339,7 +339,6 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         &["wt", "list", "--full"],
         &["wave", "status", "--no-sync"],
         &["wt", "list", "--format", "json"],
-        &["wt", "rm", "unused"],
         &["-M", "unused", "skill", "solo"],
         &["-C", "skill", "solo"],
     ] {
@@ -509,7 +508,7 @@ fn command_targets_compose_and_captured_operations_remain_readable() {
         panic!("expected saved command");
     };
     let canonical = normalize_args(captured.item.argv()).unwrap();
-    assert_eq!(canonical, ["lf", "wt", "land", "--no-wait"]);
+    assert_eq!(canonical, ["lf", "ws", "land", "--no-wait"]);
     assert_eq!(serde_json::to_value(restored).unwrap(), saved);
 
     fs::write(repo.path().join(".lf/graphs/commands.yaml"), "- op: land\n").unwrap();
@@ -529,7 +528,7 @@ fn shorthand_stops_at_leaf_and_passthrough_boundaries() {
     );
     assert_eq!(
         normalized(&["lf", "land", "--no-wait"]),
-        ["lf", "wt", "land", "--no-wait"]
+        ["lf", "ws", "land", "--no-wait"]
     );
     assert_eq!(
         normalized(&["lf", "task", "frobnicate", "status"]),
@@ -766,8 +765,19 @@ fn worktree_delivery_help_rejects_retired_pr_wrappers_and_flags() {
     let home = tempfile::tempdir().unwrap();
     let help =
         String::from_utf8(success(run(repo.path(), home.path(), &["wt", "--help"]))).unwrap();
-    for verb in ["commit", "sync", "publish", "submit", "land"] {
+    for verb in [
+        "place", "ls", "rm", "path", "commit", "sync", "publish", "submit", "land",
+    ] {
         assert!(help.split_whitespace().any(|word| word == verb), "{help}");
+    }
+    for old in ["create", "list", "switch", "delete"] {
+        assert!(
+            !help.lines().any(|line| line
+                .trim_start()
+                .split_once(' ')
+                .is_some_and(|(verb, _)| verb == old)),
+            "{help}"
+        );
     }
     let land_help =
         String::from_utf8(success(run(repo.path(), home.path(), &["land", "--help"]))).unwrap();

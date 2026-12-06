@@ -396,7 +396,7 @@ fn task_create_takes_the_ready_checkout_and_leaves_another() {
         String::from_utf8_lossy(&pruned.stderr)
     );
     assert!(ready.join(".git").is_file());
-    let listed = task.run(&["wt", "list", "--json"]);
+    let listed = task.run(&["ws", "ls", "--json"]);
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(".ready"));
     // Deleting it by hand leaves Git's registration; the next Start replaces it.
     fs::remove_dir_all(&ready).unwrap();

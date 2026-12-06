@@ -668,7 +668,7 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
         );
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
-    let create = |name| json(&["wt", "create", name, "--json"]);
+    let create = |name| json(&["ws", "place", name, "--json"]);
     let created = create("demo");
     let path = std::path::PathBuf::from(created["path"].as_str().unwrap());
     assert!(path.starts_with(managed.canonicalize().unwrap()));
@@ -676,14 +676,14 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
     assert!(path.join(".git").is_file());
 
     let legacy = repo.create_named_worktree("legacy");
-    let listed = || json(&["wt", "list", "--json"]);
+    let listed = || json(&["ws", "ls", "--json"]);
     let id_at = |rows: serde_json::Value, path: &Path| {
-        rows.as_array()
+        rows["workspaces"]
+            .as_array()
             .unwrap()
             .iter()
             .find(|row| row["path"] == path.to_string_lossy().as_ref())
-            .unwrap()["workspace_id"]
-            .clone()
+            .map_or(serde_json::Value::Null, |row| row["id"].clone())
     };
     let legacy = legacy.canonicalize().unwrap();
     let id = id_at(listed(), &path);

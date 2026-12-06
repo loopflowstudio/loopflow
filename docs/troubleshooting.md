@@ -13,8 +13,8 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf work run <ID>` |
 | Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work status <ID>` |
 | Stopped Graph runs | Recorded as history with per-step exit codes | `lf work runs <ID>` · `lf graph show <RUN_ID>` |
-| Uncommitted files | In the worktree (`lf wt prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf wt list` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf work checkout <ID>` or `lf wt create <name>` |
+| Uncommitted files | In the worktree (`lf ws prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf ws ls` |
+| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf ws place --work <ID>` or `lf ws place <name>` |
 
 ## 2. Diagnose what happened
 
@@ -259,13 +259,13 @@ entries with `lf memory retire <id>`, or trim the scratch directory.
 ## Disk filling up, stale worktrees, and branches
 
 ```bash
-lf wt prune --dry-run                        # preview finished worktree cleanup
-lf wt prune                                  # remove finished worktrees and branches
-lf wt prune --branches --dry-run             # preview merged branch cleanup
+lf ws prune --dry-run                        # preview finished worktree cleanup
+lf ws prune                                  # remove finished worktrees and branches
+lf ws prune --branches --dry-run             # preview merged branch cleanup
 lf machine prune                             # prune expired history (>90 days) and compact DBs
 ```
 
-`lf wt prune` never removes unfinished Tasks, active processes, or open PRs,
+`lf ws prune` never removes unfinished Tasks, active processes, or open PRs,
 and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
 `node_modules`, `.venv`, `DerivedData`) not held by any running process.

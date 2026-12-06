@@ -153,7 +153,6 @@ UNPRODUCED_CONTRACTS = {
     "SkillUsage",
     "TaskSpend",
     "UsageReport",
-    "WorkspaceList",
 }
 
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}

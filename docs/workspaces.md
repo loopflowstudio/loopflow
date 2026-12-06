@@ -14,7 +14,8 @@ lf run ENG-123 --open               # admit or continue its Flow, then open its 
 `lf ws` manages Git Workspaces on this Machine (`place`, `ls`, `path`, `sync`,
 `publish`, `land`, `commit`, `submit`, `rm`, `prune`; `lf wt` stays as a
 compatible alias). Running `lf ws` outside a Git repository prints a reminder
-to run `git init`, `cd <repo>`, or use bare `lf`.
+to run `git init`, `cd <repo>`, or use bare `lf`. The list covers all live managed Workspaces on this
+Machine. For a raw checkout, use `git worktree list`.
 
 `lf open` attaches to the current Workspace's conversation. That can be the
 Workspace Session or the ongoing Session for named Work or a repository. Use

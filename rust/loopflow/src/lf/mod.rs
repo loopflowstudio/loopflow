@@ -282,10 +282,10 @@ impl Cli {
                     ..
                 } | SessionCommand::Move { .. }
             ),
-            Some(Commands::Wt { cmd }) => match cmd {
-                WtCommand::Commit { message, .. } => message.is_none(),
-                WtCommand::Sync(args) => !args.plan && !args.abort && !args.manual,
-                WtCommand::Publish { .. } | WtCommand::Submit(_) | WtCommand::Land { .. } => true,
+            Some(Commands::Ws { cmd }) => match cmd {
+                WsCommand::Commit { message, .. } => message.is_none(),
+                WsCommand::Sync(args) => !args.plan && !args.abort && !args.manual,
+                WsCommand::Publish { .. } | WsCommand::Submit(_) | WsCommand::Land { .. } => true,
                 _ => false,
             },
             Some(_) => false,
@@ -310,6 +310,55 @@ impl Cli {
                 unreachable!("matched the Run command");
             };
             self.command = Some(args.into_command());
+        }
+        if let Some(Commands::Ws {
+            cmd: WsCommand::Place(place),
+        }) = &self.command
+        {
+            if let (Some(root), Some(local)) = (&self.work, &place.work) {
+                if root != local {
+                    return Err(clap::Error::raw(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        "conflicting --work selections",
+                    ));
+                }
+            }
+            if self.work.is_some() || self.task.is_some() || place.work.is_some() {
+                if place.plan || place.persistent || place.stack || place.name.is_some() {
+                    return Err(clap::Error::raw(
+                        clap::error::ErrorKind::ArgumentConflict,
+                        "standalone placement options cannot be used when placing Work",
+                    ));
+                }
+                let Some(Commands::Ws {
+                    cmd: WsCommand::Place(place),
+                }) = self.command.take()
+                else {
+                    unreachable!("matched Workspace placement");
+                };
+                self.command = Some(Commands::Task {
+                    cmd: TaskCommand::Checkout {
+                        issue: place.work,
+                        name: place.branch_name,
+                        stack_on: place.stack_on,
+                        directive: place.directive,
+                        design: place.design,
+                        recover_from: place.recover_from,
+                        json: place.json,
+                    },
+                });
+            } else if place.name.is_none()
+                || place.stack_on.is_some()
+                || place.design.is_some()
+                || place.recover_from.is_some()
+                || place.directive.is_some()
+                || place.branch_name.is_some()
+            {
+                return Err(clap::Error::raw(
+                    clap::error::ErrorKind::MissingRequiredArgument,
+                    "select a Workspace name or pass --work WORK for Work placement",
+                ));
+            }
         }
         if matches!(self.command, Some(Commands::Wave { .. })) {
             let Some(Commands::Wave { cmd }) = self.command.take() else {
@@ -466,7 +515,7 @@ impl Cli {
                         | Commands::Session {
                             cmd: SessionCommand::Transcript { .. }
                         }
-                        | Commands::Wt { .. }
+                        | Commands::Ws { .. }
                 )
             )
             && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration())
@@ -682,10 +731,11 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: PlanCommand,
     },
-    /// Create, sync, and deliver worktrees
-    Wt {
+    /// Place, inspect, sync, and deliver Workspaces
+    #[command(alias = "wt")]
+    Ws {
         #[command(subcommand)]
-        cmd: WtCommand,
+        cmd: WsCommand,
     },
     /// Serve Desktop and other clients on this host
     Server {
@@ -1202,7 +1252,7 @@ impl Commands {
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
-            Self::Wt { cmd } => cmd.changes_work(),
+            Self::Ws { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
             Self::Steer { .. } => true,
@@ -1373,13 +1423,15 @@ impl DesktopCommand {
     }
 }
 
-impl WtCommand {
+impl WsCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Switch { .. } | Self::List { .. } => false,
+            Self::Path { .. } => false,
+            Self::Ls { sync, .. } => *sync,
             Self::Prune { dry_run, .. } => !dry_run,
-            Self::Create { .. }
-            | Self::Delete { .. }
+            Self::Place(_)
+            | Self::Switch { .. }
+            | Self::Rm { .. }
             | Self::Commit { .. }
             | Self::Sync(_)
             | Self::Publish { .. }
@@ -2576,7 +2628,8 @@ pub enum TaskCommand {
         #[arg(value_name = "WORK")]
         issue: Option<String>,
     },
-    /// Prepare a Work checkout without launching a Graph
+    /// Prepare a Work checkout without launching a Run
+    #[command(hide = true)]
     Checkout {
         #[arg(value_name = "WORK")]
         issue: Option<String>,
@@ -3594,7 +3647,7 @@ pub enum MachineCredentialCommand {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum WtCommand {
+pub enum WsCommand {
     /// Commit changes and push unless on the default branch
     Commit {
         #[arg(short = 'm', long = "message")]
@@ -3638,35 +3691,20 @@ pub enum WtCommand {
         #[command(flatten)]
         delivery: DeliveryArgs,
     },
-    /// Create a low-level worktree following the repository's existing layout
-    Create {
-        /// Worktree name
-        name: String,
-        /// Print the placement plan without creating a worktree
-        #[arg(long)]
-        plan: bool,
-        /// Keep this workspace after delivery
-        #[arg(long)]
-        persistent: bool,
-        /// Start the branch from this checkout's branch instead of main, and
-        /// keep following it: `lf sync` merges it and `lf publish` targets it
-        #[arg(long)]
-        stack: bool,
-        /// Print the worktree, or the placement with --plan
+    /// Place a standalone Workspace or a checkout for existing Work
+    #[command(alias = "create")]
+    Place(WorkspacePlaceArgs),
+    /// Print the checkout path for a name or branch
+    Path { name: String },
+    /// Legacy shell directive and checkout adoption. Removed in Step 6.
+    #[command(hide = true)]
+    Switch { name: String },
+    /// List live managed Workspaces on this Machine
+    #[command(alias = "list")]
+    Ls {
         #[arg(long)]
         json: bool,
-    },
-    /// Switch to a worktree by name, identity leaf, or full branch
-    Switch {
-        /// Worktree name or full branch name to switch to
-        name: String,
-    },
-    /// List worktrees (read-only; reflects the last-synced main)
-    List {
-        #[arg(long)]
-        json: bool,
-        /// Fetch origin and fast-forward main before listing (mutates the
-        /// canonical checkout). Off by default so a list never touches it.
+        /// Fetch origin and fast-forward this repository's main before listing
         #[arg(long)]
         sync: bool,
     },
@@ -3704,13 +3742,51 @@ pub enum WtCommand {
         #[arg(long, requires = "builds", default_value_t = 64 * 1024 * 1024 * 1024)]
         maximum_bytes: u64,
     },
-    /// Delete a worktree and its local and remote branch; retain PR and Task outcomes
-    Delete {
+    /// Remove a Workspace and its local and remote branch, retaining PR and Work outcomes
+    #[command(alias = "delete")]
+    Rm {
         /// Worktree name to remove
         name: String,
         #[arg(short = 'f', long = "force")]
         force: bool,
     },
+}
+
+#[derive(Args, Debug)]
+pub struct WorkspacePlaceArgs {
+    /// Name of a standalone Workspace
+    #[arg(conflicts_with = "work", value_name = "NAME")]
+    pub name: Option<String>,
+    /// Place a checkout for this Work without launching a Run
+    #[arg(long, value_name = "WORK", conflicts_with_all = ["plan", "persistent", "stack"])]
+    pub work: Option<String>,
+    /// Print placement without creating anything
+    #[arg(long)]
+    pub plan: bool,
+    /// Keep the standalone Workspace after delivery
+    #[arg(long)]
+    pub persistent: bool,
+    /// Stack the standalone Workspace on the caller's branch
+    #[arg(long, conflicts_with = "stack_on")]
+    pub stack: bool,
+    /// Override the checkout name for Work
+    #[arg(long = "name", conflicts_with = "name")]
+    pub branch_name: Option<String>,
+    /// Stack Work on another Work's branch
+    #[arg(long, value_name = "PARENT")]
+    pub stack_on: Option<String>,
+    /// Carry a directive to the Work's checkout
+    #[arg(long)]
+    pub directive: Option<String>,
+    /// Hand off the design from the caller's checkout
+    #[arg(long, value_name = "PATH")]
+    pub design: Option<PathBuf>,
+    /// Restore a missing Work branch from a deliberately recovered commit
+    #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "branch_name", "directive", "design"])]
+    pub recover_from: Option<String>,
+    /// Print the Workspace or placement plan as JSON
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[cfg(test)]
@@ -3965,7 +4041,7 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert_eq!(literal, ["lf", "wt", "create", "csv-export"]);
+        assert_eq!(literal, ["lf", "ws", "place", "csv-export"]);
         assert!(Cli::try_parse_from(literal).is_ok());
         assert!(command
             .find_subcommand("task")
@@ -4358,7 +4434,7 @@ mod tests {
             let cli = Cli::try_parse_from(args).unwrap();
             assert!(matches!(
                 cli.command,
-                Some(Commands::Wt { cmd: WtCommand::Land { no_wait, .. } }) if no_wait == expected
+                Some(Commands::Ws { cmd: WsCommand::Land { no_wait, .. } }) if no_wait == expected
             ));
         }
         for args in [
@@ -4664,7 +4740,7 @@ mod tests {
             .expect("parse manual sync");
         assert!(matches!(
             manual.command,
-            Some(Commands::Wt { cmd: WtCommand::Sync(SyncArgs {
+            Some(Commands::Ws { cmd: WsCommand::Sync(SyncArgs {
                 manual: true,
                 continue_sync: false,
                 abort: false,

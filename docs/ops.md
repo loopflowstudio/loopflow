@@ -103,7 +103,7 @@ printf '# Plan\n' > .lf/scratch/plan.md
 lf commit -m "retry budget"              # push source changes and back up notes
 
 # From a fresh clone or after removing the local worktree
-lf work checkout LOO-12                  # restore notes into an empty .lf/scratch/
+lf ws place --work LOO-12                # restore notes into an empty .lf/scratch/
 ```
 
 Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
@@ -123,12 +123,12 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
   notes records an empty snapshot so a fresh checkout does not resurrect them.
 - **Restore and cleanup.** Any clone can restore notes from `origin` when
-  placing that branch with `lf work checkout` or `lf wt create`. Restore fills
-  an empty `.lf/scratch/` and leaves existing notes and tracked files untouched.
+  placing that branch with `lf ws place`. Restore fills an empty `.lf/scratch/`
+  and leaves existing notes and tracked files untouched.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
   Checkout retirement deletes the remote ref even if GitHub already removed the
-  branch head. This includes `lf wt delete` and checkout cleanup after Task
+  branch head. This includes `lf ws rm` and checkout cleanup after Task
   completion or abandonment. A merge keeps the backup while the checkout stays
   open. To clear a backup after manual branch and checkout removal, run
   `git push origin --delete refs/lf/scratch/<branch>`.
@@ -156,7 +156,7 @@ lf sync LOO-12                      # stack this Task on LOO-12 and merge its br
 lf ws place spike                   # create a managed Workspace under ~/.lf/workspaces/
 lf ws place spike --stack           # branch from this Workspace's branch; sync and PRs follow it
 lf ws place --work LOO-12           # place a Workspace for existing Work
-lf ws ls --json                     # inspect Workspaces and their workspace_id
+lf ws ls --json                     # inspect live managed Workspaces and their IDs
 lf ws path spike                    # print the Workspace's path on disk
 lf ws rm spike                      # remove a managed Workspace
 lf ws prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
@@ -168,9 +168,12 @@ With the default settings, `lf ws place spike` prints a path such as
 `~/.lf/workspaces/app-30115cfb/spike`. To choose another directory on this
 Machine, set [`workspaces_dir`](config.md#workspaces-directory).
 
-Existing Task Workspaces keep their path and `workspace_id`. For a linked
-worktree created outside Loopflow, `lf ws ls --json` shows a null `workspace_id`
-until a command such as `lf ws path` adopts it in place.
+Existing Workspaces keep their path and ID. `lf ws ls --json` returns a
+`workspaces` array for this Machine, including Work-owned and standalone
+Workspaces. The list shows registered placements, even if a checkout has
+gone missing from disk. Linked Git worktrees stay out of the list until
+Loopflow manages them. `lf ws path` looks up a Git checkout path without
+adopting it, fetching, or switching your shell.
 
 Creation and publication require a branch in a working checkout. For a
 detached HEAD, run `git switch -c <branch>`. For a bare repository, enter a
@@ -446,14 +449,14 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next breakpoint or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
-| `lf commit`, `lf sync [TASK\|BRANCH]`, `lf wt …` | Git operations with Task and stack awareness |
+| `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …` | Git operations with Task and stack awareness |
 | `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |
 | `lf server status`, `lf server diagnostics`, `lf install` | Local client server, runtime counters, and updates |
 
-Full flags: [`lf publish`](lf-reference.md#lf-wt-publish), [`lf submit`](lf-reference.md#lf-wt-submit),
-[`lf land`](lf-reference.md#lf-wt-land), [`lf repo`](lf-reference.md#lf-repo),
-[`lf wt`](lf-reference.md#lf-wt), [`lf machine`](lf-reference.md#lf-machine).
+Full flags: [`lf publish`](lf-reference.md#lf-ws-publish), [`lf submit`](lf-reference.md#lf-ws-submit),
+[`lf land`](lf-reference.md#lf-ws-land), [`lf repo`](lf-reference.md#lf-repo),
+[`lf ws`](workspaces.md), [`lf machine`](lf-reference.md#lf-machine).
 
 Next: [Surfaces](surfaces.md): Loopflow Desktop, Rex, cmux, Herdr, tmux, and
 building your own UI.

@@ -892,22 +892,6 @@ impl CommitFacts {
         .collect()
     }
 
-    /// `git diff --shortstat target...head` for each head.
-    fn shortstats(&mut self, repo: &Path, heads: &[String]) -> HashMap<String, String> {
-        self.answers("shortstat", heads, |facts, head| {
-            let output = Command::new("git")
-                .arg("-C")
-                .arg(repo)
-                .args(["diff", "--shortstat", &format!("{}...{head}", facts.target)])
-                .output()
-                .ok()?;
-            output
-                .status
-                .success()
-                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
-        })
-    }
-
     /// Keep new answers for the next listing. Losing them only costs time.
     fn save(&self) {
         let Some(path) = self.path.as_ref().filter(|_| self.changed) else {
@@ -924,32 +908,6 @@ impl CommitFacts {
             let _ = fs::remove_file(&staged);
         }
     }
-}
-
-/// `git diff --shortstat` of each branch against the default branch's remote
-/// head, keyed by branch. A branch whose diff cannot be read is absent.
-pub fn diff_shortstats(
-    repo: &Path,
-    default_branch: &str,
-    branches: &[&str],
-) -> HashMap<String, String> {
-    let Some(mut facts) = CommitFacts::load(repo, &format!("origin/{default_branch}")) else {
-        return HashMap::new();
-    };
-    let heads = branch_heads(repo);
-    let wanted: Vec<String> = branches
-        .iter()
-        .filter_map(|branch| heads.get(*branch).cloned())
-        .collect();
-    let stats = facts.shortstats(repo, &wanted);
-    facts.save();
-    branches
-        .iter()
-        .filter_map(|branch| {
-            let stat = stats.get(heads.get(*branch)?)?;
-            Some((branch.to_string(), stat.clone()))
-        })
-        .collect()
 }
 
 /// One GitHub PR whose head branch has a given name.
@@ -1840,8 +1798,8 @@ pub fn push_branch_with_upstream(worktree: &Path, branch: &str) -> Result<(), Gi
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_network_enrichment, diff_shortstats, git_common_dir, head_pull_request,
-        list_worktrees, parse_existing_branches, parse_graphql_budget, parse_pull_request_nodes,
+        apply_network_enrichment, git_common_dir, head_pull_request, list_worktrees,
+        parse_existing_branches, parse_graphql_budget, parse_pull_request_nodes,
         plan_branch_placement, remote_stdout, wave_agent_segment, whole_github_answer,
         GithubBranches, GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode,
         PullRequestState, RemoteFacts, RemoteFailure, WorktreePruneReason, WorktreeSegment,
@@ -2248,11 +2206,6 @@ mod tests {
         assert!(listed
             .iter()
             .all(|state| !state.merged && state.pull_request.is_none()));
-
-        assert_eq!(
-            diff_shortstats(&repo, "main", &["active", "landed"])["active"],
-            "1 file changed, 1 insertion(+)"
-        );
 
         // Remembered answers change nothing a second listing reports, and
         // live outside every checkout.

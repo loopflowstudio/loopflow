@@ -16,7 +16,7 @@ use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
     CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
     ReadyItemKind, ReadyList, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState,
-    WorkState,
+    WorkState, WorkspaceList,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -369,7 +369,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     let work = created["task"]["id"].as_str().unwrap();
     let _server = Server::start(path, &home);
     let draft = ".lf/scratch/demo-flow.yaml";
-    let yaml = "- cmd: help work\n- checkpoint: approve\n- cmd: help flow\n";
+    let yaml = "- cmd: help work\n- checkpoint: approve\n- cmd: help ws\n";
     repo.create_file(draft, yaml);
     let caller = path.join("subdir");
     std::fs::create_dir(&caller).unwrap();
@@ -405,6 +405,23 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
             _ => None,
         })
     });
+    let cli_workspaces: WorkspaceList =
+        serde_json::from_value(json_cli(path, &home, &["ws", "ls", "--json"])).unwrap();
+    let served_workspaces: WorkspaceList = serde_json::from_value(
+        Connection::open()
+            .unwrap()
+            .request(Operation::Read(Read::WorkspaceList))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(cli_workspaces, served_workspaces);
+    let [workspace] = cli_workspaces.workspaces.as_slice() else {
+        panic!("expected one Run Workspace: {cli_workspaces:?}");
+    };
+    assert_eq!(workspace.work_id.as_ref(), Some(&admitted.work_id));
+    assert_eq!(workspace.primary_run_id.as_ref(), Some(&admitted.run_id));
+
     let step = checkpoint.run_step_id.as_str();
     let generation = checkpoint.generation.to_string();
     assert!(

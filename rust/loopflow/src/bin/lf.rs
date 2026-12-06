@@ -1851,8 +1851,17 @@ fn run() -> anyhow::Result<()> {
     // Only a command that changes Work writes a journal trace, and a Graph
     // step always does.
     if !journal::take_graph_step() && !cli.command.as_ref().is_none_or(Commands::changes_work) {
-        if matches!(&cli.command, Some(Commands::Memory { .. })) {
-            // A memory read uses the existing store and can answer without one.
+        if matches!(
+            &cli.command,
+            Some(
+                Commands::Memory { .. }
+                    | Commands::Ws {
+                        cmd: loopflow::lf::WsCommand::Path { .. }
+                            | loopflow::lf::WsCommand::Ls { sync: false, .. },
+                    }
+            )
+        ) {
+            // These reads can answer without initializing a store.
             journal::mark_effect_free_read();
         } else {
             journal::mark_read();
@@ -1923,6 +1932,20 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
+    if matches!(
+        &cli.command,
+        Some(
+            Commands::Ws { .. }
+                | Commands::Task {
+                    cmd: TaskCommand::Checkout { .. }
+                }
+        )
+    ) {
+        anyhow::ensure!(
+            loopflow_execution::repo::discover_repo_root(&std::env::current_dir()?)?.is_some(),
+            "Workspace commands need a Git checkout. Run `git init`, `cd <repo>`, or use bare `lf` to chat."
+        );
+    }
     // Read the saved plan before ordinary Work commands reconcile locators or
     // open a ledger. Those paths can initialize a missing history database.
     if !cli.context && !cli.explain {
@@ -2549,8 +2572,8 @@ fn dispatch_here(
             cli.command,
             Some(Commands::Task {
                 cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply(_)
-            }) | Some(Commands::Wt {
-                cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
+            }) | Some(Commands::Ws {
+                cmd: loopflow::lf::WsCommand::Sync(_) | loopflow::lf::WsCommand::Land { .. }
             }) | Some(Commands::Skill {
                 cmd: SkillCommand::External(_)
             }) | Some(Commands::Graph {
@@ -2986,8 +3009,8 @@ fn dispatch_here(
     // read-only Process admission can migrate a private registry first.
     if !matches!(
         cli.command,
-        Some(Commands::Wt {
-            cmd: loopflow::lf::WtCommand::Prune { .. }
+        Some(Commands::Ws {
+            cmd: loopflow::lf::WsCommand::Prune { .. }
         })
     ) {
         journal::admit_process(&std::env::current_dir()?, args);
@@ -3205,14 +3228,14 @@ fn execute_command(
         Some(Commands::Machine { cmd }) => {
             loopflow::lf::commands::machine::run(cmd, cli.batch, &args[1..])
         }
-        Some(Commands::Wt { cmd }) => {
-            let operation = if matches!(cmd, loopflow::lf::WtCommand::Sync(_)) {
+        Some(Commands::Ws { cmd }) => {
+            let operation = if matches!(cmd, loopflow::lf::WsCommand::Sync(_)) {
                 "lf sync"
             } else {
-                "lf wt"
+                "lf ws"
             };
             in_repo_runtime(args, operation, |repo| {
-                loopflow::lf::commands::ops::run_wt(repo, cmd, cli.agent.as_deref())
+                loopflow::lf::commands::ops::run_ws(repo, cmd, cli.agent.as_deref())
             })
         }
         Some(Commands::Repo { cmd: Some(cmd), .. }) => dispatch_repository(cmd, args),
@@ -3717,7 +3740,7 @@ mod tests {
             .to_vec();
         assert_eq!(
             reorder_args(loopflow::lf::navigation::normalize_args(args).unwrap()),
-            vec!["lf", "--wave", "goals", "wt", "commit", "-m", "ship it"]
+            vec!["lf", "--wave", "goals", "ws", "commit", "-m", "ship it"]
         );
     }
 

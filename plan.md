@@ -99,9 +99,5 @@ Done in `786b65dd25`. Decoder (21), focused classifier (5), and headless agent f
 Done in `72b109a23`. All 45 focused execution tests and both headless Codex fixture tests passed. Startup closure reaps the first app-server before retrying, while a rejected initialize RPC stops. Event-channel EOF carries `Transport` directly, but actual socket disconnects normally arrive as the harness's terminal error event because drivers keep their channel sender.
 
 ### Pass 3: End-to-end integration tests & docs
-- Extend integration tests in `rust/loopflow/tests/agent_tests.rs`:
-  - The existing `codex_usage_limit_requires_a_provider_signal_before_moving` proves typed refusal and 100% untyped fallback, 2% untyped stop, and HTTP 401 stop even at 100%. The Pass 2 `--nocapture` run shows both move lines with provider evidence. Assert the line from a CLI fixture if it fits the same slice.
-  - Codex transient disconnect (`codex_disconnected` / `responseStreamDisconnected`) retries Codex and succeeds on retry without falling back.
-  - Persistent Codex disconnects exhaust retries on Codex, then fall back to Claude with transport evidence (never labelled `provider usage limit`).
-- Verify `docs/config.md`, `docs/subscriptions.md`, and `docs/troubleshooting.md` (drafted in `write-docs`) match the final fallback line format, transient fallback-after-retries behavior, and typed error prefixes.
-- Run the focused tests for new integration coverage and `cargo fmt`; defer broader checks to CI. Do not rerun passing commands unchanged.
+
+Done in `39c577c766`. The Graph fixture resumes the same Codex thread after a socket drop and moves to Claude after four persistent transport retries. It verifies both documented fallback lines, the evidence in `lf.log`, and that only the typed usage refusal reaches the lookup used by `lf machine login --refused`. All three focused Codex integration tests and formatting passed. Broader checks are deferred to CI.

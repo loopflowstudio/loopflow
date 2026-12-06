@@ -26,3 +26,5 @@
 
 9. **Keep preflight fallback recovery existing behavior.**
    `MachineAgents::for_prompt` records a rejected initial selection before there is a driver or an `AgentFailure`. Keep that record for Graph status and share the bounded move line. Runtime transient moves never write it.
+
+10. **Use the real retry delays in one small Graph fixture.** A retry override would test a different path. Commit the fixture Graph and Skill before running it so Graph's post-step commit-message turn doesn't add a second set of provider launches.

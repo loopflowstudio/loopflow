@@ -19,21 +19,9 @@ End-to-end Rust integration test in `rust/loopflow/tests/machine_commands.rs` ex
 7. `lf machine pool slots mini 3` raises capacity without SSH and allows `<T3>` onto `mini`.
 
 Run narrowly with:
-`env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test machine_commands pooled_tasks_run_from_base_release_failed_launches_and_honor_slots < /dev/null`
+`env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test integration machine_commands::pooled_tasks_run_from_base_release_failed_launches_and_honor_slots < /dev/null`
 
 ## Source of truth & affected surfaces
-
-### 2. Placement handoff & release on failed launch
-- **Canonical source:** `task_ownership` log in SQLite (with Linear/hub delivery via `sync_after_save`), queried against the target Machine's server (`owner_detail` -> `Read::TaskStatus`).
-- **Mechanism:**
-  - `rental::place` and `rental::place_by_default` return `PlacementOutcome::{Done, Placed(PlacedTask), Unplaced}` where `PlacedTask` carries `repo`, `task`, `machine` and `sent: TaskOwnershipEntry`. No `restore_local` flag travels: the log entry before `sent` already says who held the Task.
-  - When `work_route::dispatch` (CLI `--pool` / `--rent` / default capacity) or `rental::place_here` (hub `--rent`) fails after `Placed(placed)`, `rental::release_if_unstarted(&placed)` runs before returning the error (and before `recovery::settle` for rentals):
-    - Queries `owner_detail` on `placed.machine`.
-    - "The owner started this Task" is one predicate, written once and used by both this release and `place`'s existing owner-elsewhere branch (`rental.rs`, which today spells its own `lifecycle terminal || !graph_processes.is_empty()`): started = `detail.graph.is_some()` (`TaskOverview.graph` is "`None` until its first `lf task run`") `|| !detail.graph_processes.is_empty() ||` lifecycle terminal. A Graph that was taken up and then stopped or failed **is started**; do not test `position.running`, which would release a Task whose Graph ran on the machine and failed there, leaving its checkout and commits unowned.
-    - Releases **only** when the owner answers and says not started, OR answers `ErrorCode::NotFound` (the Task or repository is not present there).
-    - Keeps the claim when started, or when the answer is `Unobserved` / `Unavailable` / a transport error (preserving `a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks`).
-  - The release write is the existing take-back, not a new one. `hand_back_prepared` (`sqlite/task_ownership.rs`) already takes back "the move claim this Machine wrote", guarded by `log.last().id == sent.id`, and is the one write allowed to skip `require_writer_in` (after `sent`, the writer is the destination; `unassign_task_prepared` refuses here with "ownership is written on Machine mini"). Extend it instead of adding `release_placement_prepared`: read the owner as of the entry before `sent`; when that was this Machine, append the `Claim` back as today; when the Task was unowned, append `Unassign` and clear `planning_assignee`. Update its doc comment: the take-back is allowed while the claim has not been received **or the target answered that it started nothing**. `store::ownership::hand_back` keeps its name and gains the placement caller; `ops::task_ownership` runs `sync_after_save` after it (and `drain_rental` for rentals).
-- **Consumers:** `rust/loopflow/src/bin/lf.rs`, `rust/loopflow/src/lf/commands/rental.rs`, `rust/loopflow/src/lf/commands/work_route.rs`, `rust/loopflow-execution/src/ops/task_ownership.rs`, `rust/loopflow-execution/src/store/ownership.rs`, `rust/loopflow-storage/src/sqlite/task_ownership.rs`.
 
 ### 3. Pool machine capacity (`slots`)
 - **Canonical source:** `pool_machines.slots INTEGER NOT NULL DEFAULT 1 CHECK (slots >= 1)` in SQLite, surfaced in `loopflow_storage::rental::Ownership { pool, cost_usd, expires_at, slots }`.
@@ -68,7 +56,6 @@ Run narrowly with:
 
 ## What goes
 
-- Remove `place`'s private spelling of "the owner started it" (`lifecycle terminal || !graph_processes.is_empty()` in `rental.rs`) in favor of the shared predicate.
 - Remove the non-atomic `free_pool_machine` + `hand_off` two-step pool claim in `rust/loopflow/src/lf/commands/rental.rs` (keep `free_pool_machine` read-only for `--quote`, use atomic `place_in_pool` for actual placement).
 - **Exclusions:** Do not auto-fast-forward a remote's default checkout (`~/src/<repo>`), do not add a waiting queue to pools, and do not change rented sandbox single-Task semantics.
 
@@ -78,12 +65,9 @@ Run narrowly with:
 
 Run and admit take up definitions from the commit passed to `restore_task_checkout`, not `apply_placement_plan`. Focused checkout/config/provenance tests, stale-clone CLI runs, receipt recovery, and Task Start across server restart passed. Keep the combined pool acceptance check for Pass 3.
 
-### Pass 2 — Release failed launches before a Graph starts
-- Extend `SqliteStore::hand_back_prepared` (`rust/loopflow-storage/src/sqlite/task_ownership.rs`) to restore whichever owner preceded `sent` (local `Claim`, or `Unassign` when unowned); call it from a new `ops::task_ownership` release that syncs afterwards. No `release_placement_prepared`.
-- Add the single "owner started this Task" predicate and use it in `place`'s owner-elsewhere branch and in `release_if_unstarted`.
-- Change `rental::place` and `rental::place_by_default` to return `PlacementOutcome` with `PlacedTask` (recording the `sent` entry).
-- Add `rental::release_if_unstarted` and call it on failed remote launch in `bin/lf.rs` / `work_route.rs` (before `recovery::settle`) and `rental::place_here`.
-- Add unit tests for the extended `hand_back_prepared` (unowned -> `Unassign` + cleared assignee, local -> restored `Claim`, superseded log -> refused, the existing `lf task move` hand-back unchanged) and integration tests in `machine_commands.rs` (failed before graph -> released; Graph taken up and then failed on the machine -> kept; unreachable -> kept).
+### Pass 2 — Complete in `7efe57f5f9`
+
+Owner-confirmed release restores the pre-placement claim on both Machines and preserves a started or unreadable owner's claim. Three ownership unit tests and four focused CLI tests passed, including the failed-step, broken-connection, ordinary move, and hub-rental cases. Pass 3 should replace the pool's `free_pool_machine` + `hand_off` call in `rental.rs` with atomic placement and carry its exact claim into `PlacedTask` for cleanup.
 
 ### Pass 3 — Pool machine capacity (`--slots N`) and atomic multi-Task placement
 - Create SQLite migration via `uv run python scripts/new_migration.py pool_machine_slots` adding `slots INTEGER NOT NULL DEFAULT 1 CHECK (slots >= 1)` to `pool_machines`; update `rust/loopflow-storage/SCHEMA.md`.

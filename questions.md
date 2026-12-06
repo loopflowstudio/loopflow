@@ -25,3 +25,7 @@
 
 7. **An already captured Graph is not selected again (Pass 1):**
    - `lf task create --run` is the conversation-first receipt path. It captures its Graph before the conversation prepares a checkout, and the launch keeps that capture. The base-revision rule applies where `work run` / `work admit` take up a fresh Graph. The Task Start restart test protects the existing receipt behavior.
+
+8. **Take-back must converge on the destination too (Pass 2):**
+   - A destination treated the incoming placement as an open local claim, even after the sender appended an Unassign. A sender's immediately following take-back now closes only the incoming claim it wrote. An independent claim written at the destination stays open. No ownership marker or schema change.
+   - A failed `lf task move` still keeps the Task on its sender, even if it was unowned before the move. Its matching `leaving` row distinguishes it from a placement.

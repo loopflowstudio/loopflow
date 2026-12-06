@@ -25,3 +25,4 @@
 - The refreshed review uses the recorded December 3 pause check and keeps the earlier standalone run IDs as historical output.
 - December 5 sync: keep main's Work tree, idempotent Run admission, direct held Session launch, and canonical CLI commands. Carry the saved breakpoint cursor and pause release through the Run admission transaction. Keep main's QA note removals.
 - CI repair assumes breakpoint inventory is verified after the durable arrival, not at launcher return. The live merge-warning fixture starts a fresh demo worker so its held run cannot pass the test on a stale turn.
+- CI repair assumes the epoch-fence rehearsal should cover SQLite and live server behavior independently of Git release approval. Reuse the narrow repair from #2107 so both branches carry the same fix until it reaches main.

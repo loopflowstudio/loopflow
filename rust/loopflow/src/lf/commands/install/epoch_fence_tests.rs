@@ -246,7 +246,7 @@ fn apply() -> serde_json::Value {
 }
 
 #[test]
-fn the_old_build_cannot_serve_between_migration_and_activation() {
+fn the_old_build_is_stopped_before_v3_validation_and_migration() {
     let mut fixture = Rehearsal::new(PERSONAL_PLAN_BOUNDARY);
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
     let mut reader = fixture.connect();
@@ -256,11 +256,15 @@ fn the_old_build_cannot_serve_between_migration_and_activation() {
 
     let fence = fixture.stage();
     let root = &fixture.root;
-    let fence = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap()).unwrap();
-    assert_eq!(
-        old.0.try_wait().unwrap().unwrap().signal(),
-        Some(libc::SIGTERM)
-    );
+    // The real preflight only permits migrations already on main.
+    let fence = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap(), |_| {
+        assert_eq!(
+            old.0.try_wait().unwrap().unwrap().signal(),
+            Some(libc::SIGTERM)
+        );
+        Ok(Verdict::PromoteAndMigrate)
+    })
+    .unwrap();
     assert_eq!(
         installation::pending_planning_epoch(&fixture.receipt.target.store).unwrap(),
         None
@@ -322,7 +326,9 @@ fn migration_failure_restores_the_prior_service() {
     let root = &fixture.root;
     // The preview can migrate its private copy. Only the live advance fails.
     fs::create_dir(fixture.home.path().join("loopflow.db.migration.lock")).unwrap();
-    let result = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap());
+    let result = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap(), |_| {
+        Ok(Verdict::PromoteAndMigrate)
+    });
     assert_eq!(
         old.0.try_wait().unwrap().unwrap().signal(),
         Some(libc::SIGTERM)

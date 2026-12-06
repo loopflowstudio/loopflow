@@ -2274,7 +2274,7 @@ mod tests {
                 .count(),
             1
         );
-        assert!(resolve_artifact_links(
+        assert!(super::resolve_artifact_links(
             repo.path(),
             "Unrelated: scratch/explore.html, other/.lf/scratch/explore.html, .lf/scratch/../plan.md"
         )

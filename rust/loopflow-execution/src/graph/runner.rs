@@ -1051,8 +1051,8 @@ mod tests {
             ]
         );
         let contexts = executor.directions();
-        for index in 6..12 {
-            assert_eq!(contexts[index].1.as_deref(), Some("revise all"));
+        for (_, direction) in &contexts[6..12] {
+            assert_eq!(direction.as_deref(), Some("revise all"));
         }
         assert_eq!(contexts[12].1, None);
     }

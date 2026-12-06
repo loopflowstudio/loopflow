@@ -102,6 +102,7 @@ runs across skill edits.
 ```bash
 lf session history --work LOO-12                              # chronological turns and outcomes
 lf activity --work platform                                   # activity across an area
+lf session transcript <id>                                    # recent bounded turns; --subscribe --json streams live
 lf session history show <id> --final                          # the agent's final answer
 lf session history show <id> --context                        # what input was assembled
 lf session history show <id> --transcript                     # full conversation from the provider's files
@@ -121,6 +122,41 @@ recorded on the origin Machine.
 Claude removes conversations idle longer than
 `cleanupPeriodDays` (30 days by default in Claude's `settings.json`); Codex,
 OpenCode, and Pi keep everything.
+
+### Live bounded transcripts
+
+```bash
+lf session transcript session_21fe… --json                    # newest bounded page (≤64 items, ≤256 KiB)
+lf session transcript session_21fe… --before <older> --json   # previous page (crosses earlier provider threads)
+lf session transcript session_21fe… --more <token> --json     # next 64 KiB chunk of a cut body or tool output
+lf session transcript session_21fe… --subscribe --json        # stream live tail updates as NDJSON
+```
+
+Use the Loopflow Session ID on the Machine that recorded it. Pages hold up to
+64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
+For collected copies, use `lf session history show <id> --transcript`.
+
+- **Earlier pages.** Pass `window.older` to `--before` until it is null.
+  At a provider thread's start, the next page opens the preceding conversation
+  and names its `harness` and `agent_session_id`.
+- **Long text.** A field previews up to 4 KiB. Pass its `more` token to
+  `--more` for successive UTF-8 chunks of up to 64 KiB. Each chunk gives its
+  byte offset, text, total bytes, and next token. A null token marks the end.
+  Without `--json`, pages print paging hints and chunks print just their text.
+- **Live updates.** Subscribe to the tail with `--subscribe`. Each update
+  replaces the previous page. An item's key (`source_gen`, `record_locator`,
+  `part_ordinal`) stays stable as its tool result arrives. Echo paging and text
+  tokens verbatim. A stale token returns `cursor_expired`, for example after
+  file replacement or a Pi fork. An OpenCode row update preserves the paging
+  boundary and can expire a chunk token for the old text.
+- **Partial turns and records.** If the opening of a turn is on an earlier page,
+  its `key`, `started_at`, and `usage` are null. A JSONL record larger than
+  16 MiB appears as `omitted_record`.
+- **Source state.** `no_conversation` means the Session has no provider thread
+  yet. A `read` page contains provider turns. A missing or expired source
+  yields `facts_only`. An open, query, or parse failure yields `unreadable`.
+  Both carry Loopflow's recorded turn facts so a live view can retain its last
+  good page. [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
@@ -156,6 +192,7 @@ can inspect and stop them by PID.
 | `lf session usage --context` / `--weekly` | Input breakdown by source / weekly context & latency trend |
 | `lf session usage --parent SESSION` | Usage of child runs issued by one Session |
 | `lf session history [--work SELECTOR]` | Chronological Session activity |
+| `lf session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream |
 | `lf session history show ID` | Inspect one Session (`--final`, `--context`, `--transcript`, `--events`, `--instructions`) |
 | `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
 | `lf replay ID` | Re-run a captured request as new work |

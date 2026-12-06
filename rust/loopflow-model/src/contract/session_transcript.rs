@@ -1,0 +1,198 @@
+//! Bounded provider transcript pages. Item keys identify rendered items;
+//! cursors are opaque and only meaningful to the Machine that minted them.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::chat::types::Lifecycle;
+use crate::id::{AgentSessionId, LfSessionId};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SessionTranscriptPage {
+    pub session_id: LfSessionId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub harness: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent_session_id: Option<AgentSessionId>,
+    pub source_state: TranscriptSourceState,
+    pub retention: TranscriptRetention,
+    pub window: TranscriptWindow,
+    pub turns: Vec<TranscriptTurn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum TranscriptSourceState {
+    NoConversation {},
+    Read {},
+    FactsOnly {
+        reason: String,
+        facts: Vec<TranscriptTurnFact>,
+    },
+    Unreadable {
+        reason: String,
+        facts: Vec<TranscriptTurnFact>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptTurnFact {
+    pub turn: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub started_at: Option<i64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub settled_at: Option<i64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptRetention {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub path: Option<String>,
+    pub policy: TranscriptRetentionPolicy,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub expires_after: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum TranscriptRetentionPolicy {
+    Kept {},
+    ClaudeCleanup {
+        days: u32,
+        #[serde(deserialize_with = "Option::deserialize")]
+        settings: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptWindow {
+    pub source_gen: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub older: Option<String>,
+    pub trailing_partial: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub source_bytes: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub last_written_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptTurn {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub key: Option<TranscriptItemKey>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub id: Option<String>,
+    pub state: TranscriptTurnState,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub started_at: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub ended_at: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub model: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub usage: Option<TranscriptUsage>,
+    pub continuation: bool,
+    pub items: Vec<TranscriptItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TranscriptTurnState {
+    Running,
+    Ended,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptUsage {
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptItemKey {
+    pub source_gen: String,
+    pub record_locator: String,
+    pub part_ordinal: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptItem {
+    pub key: TranscriptItemKey,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub native_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub at: Option<String>,
+    pub content: TranscriptItemContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum TranscriptItemContent {
+    Request {
+        from: TranscriptRequestSource,
+        body: TranscriptText,
+    },
+    Message {
+        #[serde(deserialize_with = "Option::deserialize")]
+        phase: Option<String>,
+        body: TranscriptText,
+    },
+    Thought {
+        body: TranscriptText,
+    },
+    Tool {
+        name: String,
+        status: Lifecycle,
+        #[serde(deserialize_with = "Option::deserialize")]
+        input: Option<TranscriptText>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        output: Option<TranscriptText>,
+    },
+    OmittedRecord {
+        reason: String,
+        source_bytes: u64,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TranscriptRequestSource {
+    Person,
+    Injected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptText {
+    pub text: String,
+    pub total_bytes: u64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub more: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptItemChunk {
+    pub offset: u64,
+    pub text: String,
+    pub total_bytes: u64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub more: Option<String>,
+}

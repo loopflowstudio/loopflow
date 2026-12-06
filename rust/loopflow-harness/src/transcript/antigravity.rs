@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::live::TurnState;
-use super::{Calls, Launch, RequestSource, Turn, Turns};
+use super::{Calls, Launch, RequestSource, Row, Turns};
 
 /// Conversation `id`'s transcript in Antigravity's home. Rows carry no
 /// directory, so the id alone finds it.
@@ -23,11 +23,17 @@ pub fn file(home: &Path, id: &str) -> PathBuf {
 /// results, in order. A call with no tools hands back, until the model
 /// answers again: a subagent's report or a timer arrives as a
 /// `SYSTEM_MESSAGE`, which is never a request.
-pub fn read(rows: &[Value]) -> Vec<Turn> {
-    let mut turns = Turns::default();
+pub fn read(rows: &[Value]) -> Vec<super::Turn> {
+    super::read_values(crate::HarnessKind::Antigravity, rows)
+}
+
+pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turns) -> Turns {
     let mut calls = Calls::default();
     let mut pending = VecDeque::new();
     for row in rows {
+        let Some(row) = turns.enter(row) else {
+            continue;
+        };
         let id = format!("step-{}", row["step_index"].as_u64().unwrap_or(0));
         let stamp = || row["created_at"].as_str().map(str::to_owned);
         let text = |key: &str| row[key].as_str().unwrap_or_default();
@@ -83,14 +89,16 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
             }
             // A tool's result: `GENERIC`, or a type named for the tool.
             Some(_) => {
-                if let Some(call) = pending.pop_front() {
-                    turns.resolve(&call, row["status"] == "ERROR", text("content").to_owned());
-                }
+                turns.resolve(
+                    pending.pop_front().as_deref(),
+                    row["status"] == "ERROR",
+                    text("content").to_owned(),
+                );
             }
             None => {}
         }
     }
-    turns.finish()
+    turns
 }
 
 /// What the person sent: `agy` wraps it in `<USER_REQUEST>` and appends its
@@ -110,7 +118,7 @@ mod tests {
     use loopflow_model::chat::types::{ConversationItem, Lifecycle};
 
     /// The agent's last message, the answer a turn hands back.
-    fn last_message(turn: &Turn) -> Option<&str> {
+    fn last_message(turn: &crate::transcript::Turn) -> Option<&str> {
         turn.agent()
             .filter_map(|item| match item {
                 ConversationItem::Message { text, .. } => Some(text.as_str()),

@@ -120,6 +120,10 @@ pub(super) const REQUESTS: &[&str] = &[
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"
+    ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_start.json"),
@@ -130,6 +134,16 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "session_transcript_answer",
+        "session.transcript",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_answer.json"),
+    ),
+    (
+        "session_transcript_chunk_answer",
+        "session.transcript.chunk",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk_answer.json"),
+    ),
     (
         "work_detail",
         "work.get",

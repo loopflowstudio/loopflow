@@ -89,6 +89,18 @@ pub enum Read {
     #[serde(rename = "session.history.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
     SessionHistoryGet { id: String },
+    /// A bounded page of a Session's conversation. Only the live tail subscribes.
+    #[serde(rename = "session.transcript")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionTranscriptPage>()))]
+    SessionTranscript {
+        id: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        before: Option<String>,
+    },
+    /// Continue reading a text field cut in a transcript page.
+    #[serde(rename = "session.transcript.chunk")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::TranscriptItemChunk>()))]
+    SessionTranscriptChunk { id: String, more: String },
     /// Look up a creation without starting or retrying it. Null confirms absence.
     #[serde(rename = "creation.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_storage::sqlite::creation::CreationReceipt>>()))]
@@ -433,6 +445,14 @@ impl Read {
         Some(match self {
             Self::WaveList | Self::WavePlan { .. } | Self::WaveGraph { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
+            Self::SessionTranscript { id, before } => {
+                let mut argv = words(&["session", "transcript", id, "--json"]);
+                argv.extend(optional("--before", before.as_ref()));
+                argv
+            }
+            Self::SessionTranscriptChunk { id, more } => {
+                words(&["session", "transcript", id, "--json", "--more", more])
+            }
             Self::CreationGet { request_id, task } => {
                 let mut argv = words(&["server", "receipt", request_id]);
                 argv.extend(optional("--task", task.as_ref()));
@@ -900,6 +920,12 @@ impl Read {
                 None,
                 super::session_history::SessionView::Summary,
             )?),
+            Self::SessionTranscript { id, before } => {
+                value(&super::session_transcript::page(id, before.as_deref())?)
+            }
+            Self::SessionTranscriptChunk { id, more } => {
+                value(&super::session_transcript::chunk(id, more)?)
+            }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
             }
@@ -1211,6 +1237,8 @@ impl Read {
             | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
             Self::SessionHistoryGet { .. }
+            | Self::SessionTranscript { .. }
+            | Self::SessionTranscriptChunk { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }
             | Self::SessionCard { .. }
@@ -1300,6 +1328,15 @@ impl Read {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }
             Self::SessionHistory(window) => super::activity::subscribe(window, transport),
+            Self::SessionTranscript { id, before: None } => {
+                super::session_transcript::subscribe(id, transport)
+            }
+            Self::SessionTranscript { .. } | Self::SessionTranscriptChunk { .. } => {
+                return Err(invalid(
+                    "Only the live Session transcript tail supports subscriptions",
+                )
+                .into());
+            }
             Self::PlanList {
                 directory,
                 wave,

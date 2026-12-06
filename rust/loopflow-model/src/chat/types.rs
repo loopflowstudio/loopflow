@@ -13,8 +13,9 @@ pub enum ConversationStatus {
 }
 
 /// Lifecycle of a turn or item, shared across the wire and the harness.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "ChatLifecycle")]
 #[non_exhaustive]
 pub enum Lifecycle {
     Pending,

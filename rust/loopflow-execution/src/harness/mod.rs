@@ -596,7 +596,7 @@ pub trait Launcher: Harness {
             return Ok(Located::Gone(Gap::AccountHomeRemoved));
         };
         Ok(
-            match transcript::find(self.kind(), &home, id.as_str(), cwd) {
+            match crate::observe::transcript_path(self.kind(), &home, id.as_str(), cwd) {
                 Some(path) => Located::Found {
                     source: Source::File(path),
                     home: Some(home),

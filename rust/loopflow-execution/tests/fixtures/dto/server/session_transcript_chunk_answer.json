@@ -1,0 +1,12 @@
+{
+  "type": "response",
+  "id": "session-transcript-chunk-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "offset": 20024,
+    "text": "🦊",
+    "total_bytes": 20028,
+    "more": null
+  },
+  "revisions": null
+}

@@ -23,6 +23,7 @@ use crate::steer::NativeBoundary;
 use crate::steer::{Endpoints, Inbox, Reach};
 use loopflow_harness::fact::{Decoded, ProviderFact, ProviderTurn};
 use loopflow_harness::pi_decode::{self, Turn};
+use loopflow_harness::{Harness, HarnessKind};
 use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
 use loopflow_model::id::AgentSessionId;
 
@@ -116,7 +117,10 @@ pub(crate) fn conversation_file(token: &AgentSessionId) -> PathBuf {
     find_conversation_file(token, agent_dir)
 }
 
-fn find_conversation_file(token: &AgentSessionId, agent_dir: Option<PathBuf>) -> PathBuf {
+pub(crate) fn find_conversation_file(
+    token: &AgentSessionId,
+    agent_dir: Option<PathBuf>,
+) -> PathBuf {
     let path = Path::new(token.as_str());
     if path.is_absolute() {
         return path.to_owned();
@@ -597,8 +601,14 @@ impl super::Launcher for loopflow_harness::Pi {
         id: &AgentSessionId,
         _cwd: &Path,
     ) -> Result<crate::transcript::Located> {
-        let path = conversation_file(id);
-        Ok(if path.is_file() {
+        let home = self.transcript_home();
+        let path = if Path::new(id.as_str()).is_absolute() {
+            PathBuf::from(id.as_str())
+        } else {
+            crate::observe::transcript_path(HarnessKind::Pi, &home, id.as_str(), Path::new(""))
+                .unwrap_or_else(|| PathBuf::from(id.as_str()))
+        };
+        Ok(if path.is_file() || crate::observe::try_is_file(&path)? {
             crate::transcript::Located::Found {
                 source: loopflow_harness::transcript::Source::File(path),
                 home: None,

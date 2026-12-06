@@ -205,13 +205,12 @@ pub fn last_turns(harness: HarnessKind, source: &Source) -> Vec<Turn> {
         Source::File(path) => path,
         Source::OpenCode { .. } => return super::read(harness, source).unwrap_or_default(),
     };
-    let read = super::reader(harness);
     let mut limit = FIRST;
     loop {
         let Ok((rows, whole)) = tail(path, limit, markers(harness)) else {
             return Vec::new();
         };
-        let turns = read(&rows);
+        let turns = super::read_values(harness, &rows);
         if whole || limit >= TAIL || turns.last().is_some_and(|t| t.started_at.is_some()) {
             return turns;
         }
@@ -401,7 +400,9 @@ mod tests {
             &MARKERS,
         )
         .unwrap();
-        let turn = super::super::codex::read(&rows).pop().unwrap();
+        let turn = super::super::read_values(HarnessKind::Codex, &rows)
+            .pop()
+            .unwrap();
         assert_eq!(turn.started_at, None);
         assert_eq!(turn.state, TurnState::Ended);
         assert_eq!(turn.usage.unwrap().input_tokens, 25000);

@@ -1261,6 +1261,7 @@ impl SessionCommand {
             | Self::Card { .. }
             | Self::List { .. }
             | Self::Usage(_)
+            | Self::Transcript { .. }
             | Self::Retention { .. } => false,
             Self::History { cmd, .. } => cmd.as_ref().is_some_and(|cmd| cmd.changes_work()),
             Self::Steers { .. } => false,
@@ -1869,6 +1870,22 @@ pub enum SessionCommand {
         after: i64,
         #[command(subcommand)]
         cmd: Option<commands::history::HistoryCommand>,
+    },
+    /// Read a tracked Session's recent conversation without attaching
+    Transcript {
+        /// Loopflow Session ID on this Machine
+        id: String,
+        /// Read the preceding page using its older token
+        #[arg(long, conflicts_with = "more")]
+        before: Option<String>,
+        /// Continue a cut text field using its more token
+        #[arg(long)]
+        more: Option<String>,
+        #[arg(long)]
+        json: bool,
+        /// Stream JSON frames as the live tail changes, until stdin closes
+        #[arg(short = 's', long, conflicts_with_all = ["before", "more"])]
+        subscribe: bool,
     },
     /// Read a recorded Session's card without attaching or taking input control
     Card {

@@ -1,0 +1,195 @@
+use std::io::{self, Write};
+
+use anyhow::Result;
+use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::observe::Cache;
+use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
+use loopflow_execution::store::read_existing_registry;
+use loopflow_execution::transcript::{self, session_transcript_chunk, session_transcript_page};
+use loopflow_harness::transcript::page::CursorExpired;
+use loopflow_model::contract::{
+    SessionTranscriptPage, TranscriptItemChunk, TranscriptItemContent, TranscriptRequestSource,
+    TranscriptSourceState, TranscriptText, TranscriptTurnState,
+};
+use loopflow_storage::sqlite::SqliteStore;
+
+pub(super) fn run(
+    id: &str,
+    before: Option<&str>,
+    more: Option<&str>,
+    json: bool,
+    follow: bool,
+) -> Result<()> {
+    let observations = Cache::shared();
+    if follow {
+        let _transcripts = transcript::watch::watch(&observations);
+        return subscribe(id.to_owned(), Transport::Stdio).map(drop);
+    }
+
+    let mut out = io::stdout().lock();
+    if let Some(more) = more {
+        let chunk = observations.read_once(|| chunk(id, more))?;
+        if !json {
+            out.write_all(chunk.text.as_bytes())?;
+            return Ok(());
+        }
+        serde_json::to_writer(&mut out, &chunk)?;
+    } else {
+        let page = observations.read_once(|| page(id, before))?;
+        if !json {
+            return render(&mut out, &page);
+        }
+        serde_json::to_writer(&mut out, &page)?;
+    }
+    writeln!(out)?;
+    Ok(())
+}
+
+pub(super) fn page(id: &str, before: Option<&str>) -> Result<SessionTranscriptPage> {
+    read(id, |store| session_transcript_page(store, id, before))
+}
+
+pub(super) fn chunk(id: &str, more: &str) -> Result<TranscriptItemChunk> {
+    read(id, |store| session_transcript_chunk(store, id, more))
+}
+
+fn read<T>(id: &str, read: impl FnOnce(&SqliteStore) -> Result<T>) -> Result<T> {
+    let store = read_existing_registry()?.ok_or_else(|| missing(id))?;
+    let _snapshot = store.sqlite.read_snapshot()?;
+    read(&store.sqlite).map_err(|error| {
+        if error.is::<CursorExpired>() {
+            Error::new(ErrorCode::Invalid, "cursor_expired").into()
+        } else {
+            error
+        }
+    })
+}
+
+pub(super) fn subscribe(id: String, transport: Transport) -> Result<Option<Subscription>> {
+    // Refuse an unknown ID before a stream starts. Store read failures go
+    // through the normal unavailable frame so the stream can recover.
+    match read_existing_registry() {
+        Ok(None) => return Err(missing(&id).into()),
+        Ok(Some(store)) if matches!(store.sqlite.session(&id), Ok(None)) => {
+            return Err(missing(&id).into());
+        }
+        _ => {}
+    }
+    read_stream::start(
+        Watch::History,
+        (),
+        move |store, ()| {
+            let id = id.clone();
+            async move {
+                let store =
+                    store.ok_or_else(|| anyhow::anyhow!("Loopflow store is unavailable"))?;
+                session_transcript_page(&store.sqlite, &id, None)
+            }
+        },
+        transport,
+    )
+}
+
+fn missing(id: &str) -> Error {
+    Error::new(ErrorCode::NotFound, format!("Session {id} was not found"))
+        .with(serde_json::json!({ "id": id }))
+}
+
+fn render(out: &mut impl Write, page: &SessionTranscriptPage) -> Result<()> {
+    if let (Some(harness), Some(thread)) = (&page.harness, &page.agent_session_id) {
+        writeln!(out, "{} · {harness} {thread}", page.session_id)?;
+    }
+    match &page.source_state {
+        TranscriptSourceState::NoConversation {} => writeln!(out, "No provider conversation yet.")?,
+        TranscriptSourceState::FactsOnly { reason, facts }
+        | TranscriptSourceState::Unreadable { reason, facts } => {
+            writeln!(out, "{reason}")?;
+            for fact in facts {
+                writeln!(
+                    out,
+                    "  turn {} · {}",
+                    fact.turn,
+                    fact.status.as_deref().unwrap_or("running")
+                )?;
+            }
+        }
+        TranscriptSourceState::Read {}
+            if page.turns.is_empty() && !page.window.trailing_partial =>
+        {
+            writeln!(out, "No turns on this page.")?;
+        }
+        _ => {}
+    }
+    for turn in &page.turns {
+        let state = match turn.state {
+            TranscriptTurnState::Running => "running",
+            TranscriptTurnState::Ended => "ended",
+            TranscriptTurnState::Interrupted => "interrupted",
+            _ => "unknown",
+        };
+        let continued = if turn.key.is_none() {
+            " · continued from earlier page"
+        } else {
+            ""
+        };
+        writeln!(out, "\nTurn · {state}{continued}")?;
+        for item in &turn.items {
+            match &item.content {
+                TranscriptItemContent::Request { from, body } => {
+                    let label = match from {
+                        TranscriptRequestSource::Person => "Request",
+                        TranscriptRequestSource::Injected => "Injected request",
+                        _ => "Request",
+                    };
+                    render_text(out, label, body)?;
+                }
+                TranscriptItemContent::Message { body, .. } => render_text(out, "Reply", body)?,
+                TranscriptItemContent::Thought { body } => render_text(out, "Thought", body)?,
+                TranscriptItemContent::Tool {
+                    name,
+                    status,
+                    input,
+                    output,
+                } => {
+                    writeln!(out, "Tool {name} · {}", status.name())?;
+                    if let Some(input) = input {
+                        render_text(out, "Input", input)?;
+                    }
+                    if let Some(output) = output {
+                        render_text(out, "Output", output)?;
+                    }
+                }
+                TranscriptItemContent::OmittedRecord {
+                    reason,
+                    source_bytes,
+                } => {
+                    writeln!(out, "Omitted record ({source_bytes} bytes) · {reason}")?;
+                }
+                _ => {}
+            }
+        }
+    }
+    if page.window.trailing_partial {
+        writeln!(out, "\nThe provider is still writing the last record.")?;
+    }
+    if let Some(older) = &page.window.older {
+        writeln!(
+            out,
+            "\nOlder · lf session transcript {} --before {older}",
+            page.session_id
+        )?;
+    }
+    Ok(())
+}
+
+fn render_text(out: &mut impl Write, label: &str, text: &TranscriptText) -> io::Result<()> {
+    writeln!(out, "{label}: {}", text.text)?;
+    if let Some(more) = &text.more {
+        writeln!(
+            out,
+            "  More text ({} bytes total) · --more {more}",
+            text.total_bytes
+        )?;
+    }
+    Ok(())
+}

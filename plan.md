@@ -174,3 +174,6 @@ Edited in place before implementation (`docs/dev/reference.md` and `rust/loopflo
 
 ## Pass 2 (Step 4 Run cutover)
 Committed: runs/run_steps/run_attempts cutover for admission, task_work, graph_inventory, processes; migrated parked Run answered once (storage test). Finding: `UPDATE ... FROM workspaces JOIN tasks` trips the leaving guard on tasks.worktree; join dropped. Remaining: Session/session_inputs/threads writer, steers, work_move, step4_single_writer_e2e demo test.
+
+## Pass 3 (Step 4)
+Committed guard removal. Focused loopflow-execution tests for ops::run, ops::run::admission, steer, harness::exit pass (41). Remaining: Session writer (session_inputs, session_threads, bind-once), steer origin/retraction, work_move, step4_single_writer_e2e; CLI admission test not run.

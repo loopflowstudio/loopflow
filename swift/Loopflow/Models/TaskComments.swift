@@ -47,7 +47,7 @@ public struct TaskComment: Decodable, Sendable, Hashable, Identifiable {
 
 /// A person has a provider user; an integration has none. An agent's
 /// direction is its Session's, written for its requester.
-public enum TaskCommentAuthor: Decodable, Sendable, Hashable {
+public enum TaskCommentAuthor: Codable, Sendable, Hashable {
     case person(name: String?)
     case integration
     case session(id: String, requester: String?)
@@ -71,6 +71,34 @@ public enum TaskCommentAuthor: Decodable, Sendable, Hashable {
             throw DecodingError.dataCorruptedError(
                 forKey: .kind, in: container, debugDescription: "unknown comment author '\(kind)'"
             )
+        }
+    }
+
+    static func decodeContract(from decoder: Decoder) throws -> Self {
+        let author = try Self(from: decoder)
+        switch author {
+        case .person:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .name])
+        case .integration:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+        case .session:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .sessionId, .requester])
+        }
+        return author
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .person(let name):
+            try container.encode("person", forKey: .kind)
+            try container.encode(name, forKey: .name)
+        case .integration:
+            try container.encode("integration", forKey: .kind)
+        case .session(let id, let requester):
+            try container.encode("session", forKey: .kind)
+            try container.encode(id, forKey: .sessionId)
+            try container.encode(requester, forKey: .requester)
         }
     }
 }

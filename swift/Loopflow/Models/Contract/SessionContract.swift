@@ -1,0 +1,223 @@
+public struct SessionSnapshot: Codable, Equatable, Sendable {
+    public let presence: SessionPresence
+    public let workId: WorkId?
+    public let workspaceId: WorkspaceId?
+    public let interactive: Bool
+    public let agentSessionId: AgentSessionId?
+    public let routedAgent: String?
+    public let actualAgent: String?
+    public let fallbackReason: String?
+    public let viewers: ViewerRegistrySummary?
+    public let usage: SessionUsageSummary
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case presence, interactive, viewers, usage
+        case workId = "work_id"
+        case workspaceId = "workspace_id"
+        case agentSessionId = "agent_session_id"
+        case routedAgent = "routed_agent"
+        case actualAgent = "actual_agent"
+        case fallbackReason = "fallback_reason"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        presence = try fields.decode(SessionPresence.self, forKey: .presence)
+        workId = try fields.decode(WorkId?.self, forKey: .workId)
+        workspaceId = try fields.decode(WorkspaceId?.self, forKey: .workspaceId)
+        interactive = try fields.decode(Bool.self, forKey: .interactive)
+        agentSessionId = try fields.decode(AgentSessionId?.self, forKey: .agentSessionId)
+        routedAgent = try fields.decode(String?.self, forKey: .routedAgent)
+        actualAgent = try fields.decode(String?.self, forKey: .actualAgent)
+        fallbackReason = try fields.decode(String?.self, forKey: .fallbackReason)
+        viewers = try fields.decode(ViewerRegistrySummary?.self, forKey: .viewers)
+        usage = try fields.decode(SessionUsageSummary.self, forKey: .usage)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(presence, forKey: .presence)
+        try fields.encode(workId, forKey: .workId)
+        try fields.encode(workspaceId, forKey: .workspaceId)
+        try fields.encode(interactive, forKey: .interactive)
+        try fields.encode(agentSessionId, forKey: .agentSessionId)
+        try fields.encode(routedAgent, forKey: .routedAgent)
+        try fields.encode(actualAgent, forKey: .actualAgent)
+        try fields.encode(fallbackReason, forKey: .fallbackReason)
+        try fields.encode(viewers, forKey: .viewers)
+        try fields.encode(usage, forKey: .usage)
+    }
+}
+
+public struct SessionPresence: Codable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let state: SessionState
+    public let availability: SessionAvailability?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, title, state, availability
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        title = try fields.decode(String.self, forKey: .title)
+        state = try fields.decode(SessionState.self, forKey: .state)
+        availability = try fields.decode(SessionAvailability?.self, forKey: .availability)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(title, forKey: .title)
+        try fields.encode(state, forKey: .state)
+        try fields.encode(availability, forKey: .availability)
+    }
+}
+
+public struct ViewerRegistrySummary: Codable, Equatable, Sendable {
+    public let terminalId: String
+    public let viewerCount: UInt32
+    /// The view currently allowed to set the terminal size, if any.
+    public let sizeOwner: String?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case terminalId = "terminal_id"
+        case viewerCount = "viewer_count"
+        case sizeOwner = "size_owner"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        terminalId = try fields.decode(String.self, forKey: .terminalId)
+        viewerCount = try fields.decode(UInt32.self, forKey: .viewerCount)
+        sizeOwner = try fields.decode(String?.self, forKey: .sizeOwner)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(terminalId, forKey: .terminalId)
+        try fields.encode(viewerCount, forKey: .viewerCount)
+        try fields.encode(sizeOwner, forKey: .sizeOwner)
+    }
+}
+
+public struct SessionUsageSummary: Codable, Equatable, Sendable {
+    public let inputTokens: UInt64?
+    public let outputTokens: UInt64?
+    public let costUsd: Double?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case costUsd = "cost_usd"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        inputTokens = try fields.decode(UInt64?.self, forKey: .inputTokens)
+        outputTokens = try fields.decode(UInt64?.self, forKey: .outputTokens)
+        costUsd = try fields.decode(Double?.self, forKey: .costUsd)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(inputTokens, forKey: .inputTokens)
+        try fields.encode(outputTokens, forKey: .outputTokens)
+        try fields.encode(costUsd, forKey: .costUsd)
+    }
+}
+
+public struct SteerRecord: Codable, Equatable, Sendable {
+    public let id: String
+    public let originId: SteerOriginId
+    public let target: SteerTarget
+    public let body: String
+    public let retractedAt: Int64?
+    public let retractable: Bool
+    public let deliveries: [SessionDelivery]
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, target, body, retractable, deliveries
+        case originId = "origin_id"
+        case retractedAt = "retracted_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        originId = try fields.decode(SteerOriginId.self, forKey: .originId)
+        target = try fields.decode(SteerTarget.self, forKey: .target)
+        body = try fields.decode(String.self, forKey: .body)
+        retractedAt = try fields.decode(Int64?.self, forKey: .retractedAt)
+        retractable = try fields.decode(Bool.self, forKey: .retractable)
+        deliveries = try fields.decode([SessionDelivery].self, forKey: .deliveries)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(originId, forKey: .originId)
+        try fields.encode(target, forKey: .target)
+        try fields.encode(body, forKey: .body)
+        try fields.encode(retractedAt, forKey: .retractedAt)
+        try fields.encode(retractable, forKey: .retractable)
+        try fields.encode(deliveries, forKey: .deliveries)
+    }
+}
+
+public enum SteerTarget: Codable, Equatable, Sendable {
+    case work(workId: WorkId)
+    case session(sessionId: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case workId = "work_id"
+        case sessionId = "session_id"
+    }
+
+    private enum Kind: String, Codable {
+        case work
+        case session
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .work:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .workId])
+            self = .work(workId: try fields.decode(WorkId.self, forKey: .workId))
+        case .session:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .sessionId])
+            self = .session(sessionId: try fields.decode(String.self, forKey: .sessionId))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .work(workId):
+            try fields.encode(Kind.work, forKey: .kind)
+            try fields.encode(workId, forKey: .workId)
+        case let .session(sessionId):
+            try fields.encode(Kind.session, forKey: .kind)
+            try fields.encode(sessionId, forKey: .sessionId)
+        }
+    }
+}
+
+public struct SessionDelivery: Codable, Equatable, Sendable {
+    public let session: String
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case session, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        session = try fields.decode(String.self, forKey: .session)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}

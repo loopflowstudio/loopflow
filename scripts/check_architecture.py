@@ -16,17 +16,37 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import sqlite3
 import subprocess
 import sys
 from collections import Counter
+from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+import tomllib
+
+if __package__:
+    from .check_migrations import replay_leaving_marks
+else:
+    from check_migrations import replay_leaving_marks
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ARCHITECTURE = Path("docs/dev/reference.md")
 MIGRATIONS = Path("rust/loopflow-storage/src/migrations")
+HISTORY = Path("rust/loopflow-storage/src/history.rs")
+OPS = Path("rust/loopflow-execution/src/ops")
+CONTRACTS = Path("rust/loopflow-model/src/contract")
+HUB_GUARD = (
+    Path("rust/loopflow-storage/src/sqlite/plan_carriers.rs"),
+    "hub_serialization_never_leaks_machine_local_facts",
+)
+CONFIG_GUARD = (
+    Path("rust/loopflow/tests/config_tests.rs"),
+    "git_config_stays_byte_unchanged_across_mutating_cli",
+)
 LF_MOD = Path("rust/loopflow/src/lf/mod.rs")
 CRATE_MANIFEST = Path("rust/loopflow/Cargo.toml")
 PROVIDERS = Path("rust/loopflow-storage/src/provider.rs")
@@ -41,6 +61,92 @@ COMMAND_EDGE = re.compile(
 )
 SHIM_MARKER = re.compile(r"architecture-shim:\s*([a-z0-9-]+)")
 GRAPH_COMMAND = re.compile(r"^\s*-\s*cmd:\s*([a-z0-9_-]+)\s*$", re.MULTILINE)
+PERSISTENCE_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)?")
+RUST_NON_CODE = re.compile(
+    r'(?P<string>\b(?:br|cr|r)(?P<hashes>#*)".*?"(?P=hashes)|"(?:\\.|[^"\\])*")'
+    r"|//[^\n]*|/\*.*?\*/|'(?:\\.|[^'\\\n])'",
+    re.DOTALL,
+)
+TEST_CFG = re.compile(
+    r"#(?P<file>!)?\s*\[\s*cfg\s*\(\s*(?:test|all\(\s*test\s*,[^)]*\)|"
+    r'any\(\s*test\s*,\s*feature\s*=\s*"test-support"\s*\))\s*\)\s*]'
+)
+TEST_MODULE = re.compile(
+    r'\s*(?:#\s*\[\s*path\s*=\s*"([^"]+)"\s*]\s*)?'
+    r"(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;"
+)
+SQL_TABLE = re.compile(
+    r"\b(?:FROM|INTO|JOIN|UPDATE|TABLE)\s+"
+    r"(?:(?:OR\s+\w+|IF\s+(?:NOT\s+)?EXISTS)\s+)?"
+    r'(?:["`\[]?\w+["`\]]?\s*\.\s*)?(?:["`\[])?([a-z_][a-z0-9_]*)\b',
+    re.IGNORECASE,
+)
+CONTRACT_TYPE = re.compile(r"^\s*pub\s+(?:struct|enum|type)\s+([A-Z]\w*)", re.MULTILINE)
+OPS_SEAMS = {"work": ("git", "linear"), "workspace": ("linear",), "run": ("linear",)}
+CRATE_BOUNDARIES = {
+    "loopflow-model": {"loopflow-storage", "loopflow-execution", "loopflow"},
+    "loopflow-storage": {"loopflow-execution", "loopflow"},
+}
+# Delete an entry as soon as its compatibility reader goes away.
+LEAVING_REFERENCES = {
+    ("ondemands", "rust/loopflow-execution/src/config/migrate.rs"),
+    ("pools", "rust/loopflow-execution/src/config/migrate.rs"),
+    ("processes", "rust/loopflow-storage/src/canonical_ids.rs"),
+    ("processes", "rust/loopflow-storage/src/sqlite/processes.rs"),
+    ("processes", "rust/loopflow-storage/src/sqlite/retention.rs"),
+    ("provider_accounts", "rust/loopflow-execution/src/config/migrate.rs"),
+    ("provider_accounts", "rust/loopflow-storage/src/sqlite.rs"),
+    ("provider_session_accounts", "rust/loopflow-storage/src/sqlite.rs"),
+    ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/session_events.rs"),
+    ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/sessions.rs"),
+}
+# Delete entries when producers import these DTOs.
+UNPRODUCED_CONTRACTS = {
+    "AttentionItem",
+    "AttentionItemKind",
+    "AttentionList",
+    "CiIncidentSummary",
+    "ConfigExplainResponse",
+    "ConfigLayer",
+    "ConfigLayerSource",
+    "ConfigLayerValue",
+    "ExecutionOverlay",
+    "FlowSource",
+    "HumanStopOption",
+    "HumanStopPayload",
+    "LandingSummary",
+    "MachineReading",
+    "MachineSpend",
+    "PullRequestSummary",
+    "RunAnswer",
+    "RunAnswerRequest",
+    "RunAnswerResponse",
+    "RunPosition",
+    "RunRecord",
+    "RunState",
+    "RunStepRecord",
+    "RunStepState",
+    "SessionPresence",
+    "SessionSnapshot",
+    "SessionUsageSummary",
+    "SpendCompleteness",
+    "SteerRecord",
+    "SteerTarget",
+    "SyncChannelStatus",
+    "SyncScope",
+    "SyncStatusResponse",
+    "ViewerRegistrySummary",
+    "WorkCommentItem",
+    "WorkDetailResponse",
+    "WorkExecutionOverlay",
+    "WorkListResponse",
+    "WorkMemoryItem",
+    "WorkNode",
+    "WorkSettingEntry",
+    "WorkSpendBreakdown",
+    "WorkspaceListResponse",
+    "WorkspaceRecord",
+}
 
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}
 SCAN_ROOTS = (
@@ -83,9 +189,18 @@ class Coverage:
     discovered: int
 
 
+@dataclass(frozen=True)
+class OpsSeam:
+    name: str
+    files_scanned: int
+    forbids: tuple[str, ...]
+    status: str
+
+
 @dataclass
 class Report:
     coverage: list[Coverage]
+    ops_seams: list[OpsSeam]
     errors: list[str]
 
     @property
@@ -97,6 +212,7 @@ class Report:
             "schema_version": 1,
             "ok": self.ok,
             "coverage": [asdict(item) for item in self.coverage],
+            "ops_seams": [asdict(item) for item in self.ops_seams],
             "errors": self.errors,
         }
 
@@ -204,22 +320,8 @@ def _discover_internal_graph_commands(root: Path, internal: set[str]) -> Counter
 
 
 def _discover_binaries(root: Path) -> set[str]:
-    binaries: set[str] = set()
-    in_binary = False
-    for line in (root / CRATE_MANIFEST).read_text().splitlines():
-        stripped = line.strip()
-        if stripped == "[[bin]]":
-            in_binary = True
-            continue
-        if stripped.startswith("["):
-            in_binary = False
-            continue
-        if not in_binary:
-            continue
-        match = re.match(r'^name\s*=\s*"([^"]+)"$', stripped)
-        if match:
-            binaries.add(match.group(1))
-    return binaries
+    manifest = tomllib.loads((root / CRATE_MANIFEST).read_text())
+    return {entry["name"] for entry in manifest.get("bin", []) if "name" in entry}
 
 
 def _discover_providers(root: Path) -> set[str]:
@@ -229,45 +331,88 @@ def _discover_providers(root: Path) -> set[str]:
     return {f"provider:{name}" for name in mappings}
 
 
+def _blank(text: str) -> str:
+    return "\n".join(" " * len(line) for line in text.split("\n"))
+
+
+def _rust_code(source: str) -> str:
+    return RUST_NON_CODE.sub(lambda match: _blank(match[0]), source)
+
+
 def _production_rust(source: str) -> str:
-    pattern = re.compile(r"#\[cfg\(test\)]\s*mod\s+[A-Za-z0-9_]+\s*\{")
-    while match := pattern.search(source):
-        opening = source.find("{", match.start())
-        depth = 0
-        closing = None
-        for index in range(opening, len(source)):
-            if source[index] == "{":
-                depth += 1
-            elif source[index] == "}":
-                depth -= 1
-                if depth == 0:
-                    closing = index
-                    break
-        if closing is None:
-            return source[: match.start()]
-        source = source[: match.start()] + source[closing + 1 :]
-    return source
+    if not TEST_CFG.search(source):
+        return source
+    code = _rust_code(source)
+    parts = []
+    cursor = 0
+    for match in TEST_CFG.finditer(source):
+        if match.start() < cursor or code[match.start()] != "#":
+            continue
+        if match["file"] and re.fullmatch(r"\s*(?:#!\[[^]]*]\s*)*", code[: match.start()]):
+            return ""
+        parts.append(source[cursor : match.start()])
+        nested = 0
+        for token in re.finditer(r"[{}\[\]();]", code[match.end() :]):
+            character = token[0]
+            if character in "{[(":
+                nested += 1
+            elif character in "}])":
+                nested -= 1
+            if nested == 0 and character in "};":
+                cursor = match.end() + token.end()
+                break
+        else:
+            cursor = len(code)
+        parts.append(_blank(source[match.start() : cursor]))
+    return "".join(parts) + source[cursor:]
 
 
-def _rust_sources(root: Path) -> list[Path]:
-    return sorted(
+def _rust_sources(root: Path) -> dict[Path, str]:
+    paths = sorted(
         path
-        for crate in ("loopflow", "loopflow-execution", "loopflow-harness", "loopflow-storage")
-        for path in (root / "rust" / crate / "src").rglob("*.rs")
+        for src in (root / "rust").glob("*/src")
+        if src.parent.name != "loopflow-test-support"
+        for path in src.rglob("*.rs")
+        if "tests" not in path.relative_to(src).parts
+        and path.name not in {"tests.rs", "migration_runner.rs", "test_fixture.rs"}
+        and not path.stem.endswith("_tests")
+        and MIGRATIONS not in path.relative_to(root).parents
     )
+    sources = {path.relative_to(root): path.read_text() for path in paths}
+    test_modules = set()
+    for path, source in sources.items():
+        declarations = [
+            (cfg.start(), module)
+            for cfg in TEST_CFG.finditer(source)
+            if (module := TEST_MODULE.match(source, cfg.end()))
+        ]
+        if not declarations:
+            continue
+        code = _rust_code(source)
+        for start, match in declarations:
+            if code[start] != "#":
+                continue
+            override, name = match.groups()
+            if override is not None:
+                test_modules.add(Path(os.path.normpath(path.parent / override)))
+            else:
+                base = (
+                    path.parent
+                    if path.name in {"lib.rs", "main.rs", "mod.rs"}
+                    else path.with_suffix("")
+                )
+                test_modules.update((base / f"{name}.rs", base / name / "mod.rs"))
+    return {
+        path: _production_rust(source)
+        for path, source in sources.items()
+        if path not in test_modules
+        and not any(parent / "mod.rs" in test_modules for parent in path.parents)
+    }
 
 
-def _discover_executable_edges(root: Path) -> set[str]:
+def _discover_executable_edges(sources: dict[Path, str]) -> set[str]:
     edges: set[str] = set()
-    for path in _rust_sources(root):
-        relative = path.relative_to(root)
-        # `tests.rs` is an out-of-line `#[cfg(test)] mod tests;`.
-        if "tests" in relative.parts or path.name == "tests.rs" or MIGRATIONS in relative.parents:
-            continue
-        # `#[cfg(test)] mod foo_tests;` sibling files are test-only.
-        if path.stem == "tests" or path.stem.endswith("_tests"):
-            continue
-        source = _production_rust(path.read_text())
+    for source in sources.values():
         edges.update(f"process:{name}" for name in COMMAND_EDGE.findall(source))
     return edges
 
@@ -334,41 +479,193 @@ def _ordered_migrations(root: Path) -> list[Path]:
     return [path for _key, path in sorted(released)] + slugs
 
 
-def _discover_tables(root: Path) -> set[str]:
-    connection = sqlite3.connect(":memory:")
-    try:
+def _sqlite_tables(connection: sqlite3.Connection) -> set[str]:
+    rows = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*'"
+    )
+    return {row[0] for row in rows}
+
+
+def _discover_tables(root: Path, migrations: list[tuple[str, str]]) -> set[str]:
+    with closing(sqlite3.connect(":memory:")) as connection:
         connection.execute(
             "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)"
         )
-        for index, path in enumerate(_ordered_migrations(root)):
-            connection.executescript(path.read_text())
+        for index, (name, sql) in enumerate(migrations):
+            connection.executescript(sql)
             connection.execute(
                 "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-                (path.stem, index),
+                (Path(name).stem, index),
             )
-        rows = connection.execute(
-            "SELECT name FROM sqlite_master "
-            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
-        return {row[0] for row in rows}
-    finally:
-        connection.close()
+        tables = _sqlite_tables(connection)
+
+    history = re.search(r'\bconst SCHEMA: &str = "([^"]*)";', (root / HISTORY).read_text())
+    if history is None:
+        raise ValueError(f"{HISTORY}: cannot find history SCHEMA SQL")
+    with closing(sqlite3.connect(":memory:")) as connection:
+        connection.executescript(history[1].replace("{p}", ""))
+        return tables | {f"history.{table}" for table in _sqlite_tables(connection)}
 
 
-def _discover_shims(root: Path) -> set[str]:
-    shims: set[str] = set()
-    for path in _scan_files(root):
-        source = _source_for_scan(path)
-        shims.update(f"shim:{name}" for name in SHIM_MARKER.findall(source))
-    return shims
+def _persistence_errors(tables: set[str], persistence: Counter[str]) -> list[str]:
+    errors = []
+    for token in sorted(persistence.keys() - tables):
+        if not PERSISTENCE_NAME.fullmatch(token):
+            continue
+        owner = token.split(".", 1)[0]
+        if token.startswith("history.") or owner not in tables:
+            errors.append(f"stale Persistence entry: {token}")
+    return errors
+
+
+def _unescape(literal: str) -> str:
+    """Read the Rust escapes that can separate SQL words."""
+    joined = re.sub(r"\\\n\s*", "", literal)
+    return re.sub(r"\\[nrt]", " ", joined).replace(r"\"", '"')
+
+
+def _leaving_errors(migrations: list[tuple[str, str]], sources: dict[Path, str]) -> list[str]:
+    leaving = {member for member in replay_leaving_marks(migrations) if "." not in member}
+    # No word boundaries: an escape such as `\n` may touch the name in source.
+    candidates = re.compile("|".join(map(re.escape, leaving)), re.IGNORECASE)
+    references = {
+        (table.lower(), path.as_posix())
+        for path, source in sources.items()
+        if candidates.search(source)
+        for token in RUST_NON_CODE.finditer(source)
+        if token["string"]
+        for table in SQL_TABLE.findall(_unescape(token["string"]))
+        if table.lower() in leaving
+    }
+    return [
+        f"production SQL references leaving table {table}: {path}"
+        for table, path in sorted(references - LEAVING_REFERENCES)
+    ] + [
+        f"stale leaving-table exemption for {table}: {path}"
+        for table, path in sorted(LEAVING_REFERENCES - references)
+    ]
+
+
+def _words(names: set[str], flags: int = 0) -> re.Pattern[str]:
+    if not names:
+        return re.compile(r"(?!)")
+    return re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names))) + r")\b", flags)
+
+
+def _ops_seams(sources: dict[Path, str], errors: list[str]) -> list[OpsSeam]:
+    seams = []
+    for name, forbidden in OPS_SEAMS.items():
+        files = {
+            path: _rust_code(source)
+            for path, source in sources.items()
+            if path == OPS / f"{name}.rs" or OPS / name in path.parents
+        }
+        before = len(errors)
+        words = _words(set(forbidden))
+        for path, code in files.items():
+            # A grouped import may name a module without any adjacent `::`.
+            used = set(words.findall(" ".join(re.findall(r"\buse\s+[^;]+;", code))))
+            used.update(re.findall(rf"({words.pattern})\s*::", code))
+            for dependency in sorted(used):
+                errors.append(f"ops/{name} seam forbids {dependency}/: {path}")
+        status = "PENDING" if not files else "PASS" if len(errors) == before else "FAIL"
+        seams.append(OpsSeam(f"ops/{name}", len(files), forbidden, status))
+    return seams
+
+
+def _crate_boundary_errors(root: Path) -> list[str]:
+    workspace = tomllib.loads((root / "Cargo.toml").read_text())
+    workspace_deps = workspace.get("workspace", {}).get("dependencies", {})
+    errors = []
+    for crate, forbidden in CRATE_BOUNDARIES.items():
+        manifest = Path("rust") / crate / "Cargo.toml"
+        cargo = tomllib.loads((root / manifest).read_text())
+        found = set()
+        for scope in (cargo, *cargo.get("target", {}).values()):
+            for section in ("dependencies", "build-dependencies", "dev-dependencies"):
+                for alias, spec in scope.get(section, {}).items():
+                    if isinstance(spec, dict) and spec.get("workspace"):
+                        spec = workspace_deps.get(alias)
+                    package = spec.get("package", alias) if isinstance(spec, dict) else alias
+                    if package in forbidden:
+                        found.add(package)
+        errors.extend(f"{manifest}: {crate} must not depend on {dep}" for dep in sorted(found))
+    return errors
+
+
+def _contract_errors(sources: dict[Path, str]) -> list[str]:
+    declared = {
+        name
+        for path, source in sources.items()
+        if CONTRACTS in path.parents
+        for name in CONTRACT_TYPE.findall(_rust_code(source))
+    }
+    names = _words(declared)
+    referenced = set()
+    for path, source in sources.items():
+        if CONTRACTS in path.parents or "contract" not in source or not names.search(source):
+            continue
+        code = _rust_code(source)
+        modules = {"contract"}
+        modules.update(re.findall(r"\bcontract\s+as\s+(\w+)", code))
+        qualified = re.compile(rf"{_words(modules).pattern}\s*::\s*(\w+|\{{[^}}]*\}}|\*)")
+        for target in qualified.findall(code):
+            referenced.update(names.findall(code if target == "*" else target))
+    unproduced = declared - referenced
+    return [
+        f"new unproduced contract: {name}" for name in sorted(unproduced - UNPRODUCED_CONTRACTS)
+    ] + [
+        f"stale unproduced-contract entry: {name}"
+        for name in sorted(UNPRODUCED_CONTRACTS - unproduced)
+    ]
+
+
+def _behavioral_guard_errors(root: Path) -> list[str]:
+    errors = []
+    for path, test in (HUB_GUARD, CONFIG_GUARD):
+        source = _rust_code((root / path).read_text()) if (root / path).is_file() else ""
+        if not re.search(rf"#\[test]\s*fn\s+{test}\s*\(", source):
+            errors.append(f"missing behavioral guard {test}: {path}")
+    return errors
+
+
+def _run_behavioral_guards(root: Path) -> list[str]:
+    suites = (
+        ("-p", "loopflow-model", "--lib", "contract::"),
+        ("-p", "loopflow-storage", "--lib", f"sqlite::plan_carriers::tests::{HUB_GUARD[1]}"),
+        ("-p", "loopflow", "--test", "integration", f"config_tests::{CONFIG_GUARD[1]}"),
+    )
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
+    errors = []
+    for *args, test in suites:
+        try:
+            result = subprocess.run(
+                ["cargo", "test", *args, test],
+                cwd=root,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+        except OSError as error:
+            return [f"cannot run behavioral guards: {error}"]
+        sys.stderr.write(result.stdout)
+        if result.returncode:
+            errors.append(f"behavioral guard failed: {test}")
+        elif not re.search(r"^test result: ok\. [1-9]\d* passed;", result.stdout, re.MULTILINE):
+            errors.append(f"behavioral guard ran no tests: {test}")
+    return errors
 
 
 def _shim_coverage(
-    root: Path,
+    sources: dict[Path, str],
     mapped: Counter[str],
     errors: list[str],
 ) -> Coverage:
-    discovered = _discover_shims(root)
+    discovered = {
+        f"shim:{name}" for source in sources.values() for name in SHIM_MARKER.findall(source)
+    }
     declared = {token for token in mapped if token.startswith("shim:")}
     dead = sorted(declared - discovered)
     if dead:
@@ -402,7 +699,7 @@ def _projection_coverage(
     return _cover("read projection", discovered, mapped, errors)
 
 
-def _scan_files(root: Path) -> list[Path]:
+def _scan_sources(root: Path, production_rust: dict[Path, str]) -> dict[Path, str]:
     files: set[Path] = set()
     for configured in SCAN_ROOTS:
         path = root / configured
@@ -420,12 +717,15 @@ def _scan_files(root: Path) -> list[Path]:
             if any(prefix == relative or prefix in relative.parents for prefix in IGNORED_PREFIXES):
                 continue
             files.add(candidate)
-    return sorted(files)
-
-
-def _source_for_scan(path: Path) -> str:
-    source = path.read_text(errors="replace")
-    return _production_rust(source) if path.suffix == ".rs" else source
+    sources = {}
+    for path in sorted(files):
+        relative = path.relative_to(root)
+        if relative in production_rust:
+            sources[relative] = production_rust[relative]
+        else:
+            text = path.read_text(errors="replace")
+            sources[relative] = _production_rust(text) if path.suffix == ".rs" else text
+    return sources
 
 
 def _scope_matches(relative: str, scope: str) -> bool:
@@ -434,30 +734,29 @@ def _scope_matches(relative: str, scope: str) -> bool:
     return fnmatch.fnmatch(relative, scope)
 
 
-def _vocabulary_errors(root: Path, rows: list[dict[str, str]]) -> list[str]:
+def _vocabulary_errors(sources: dict[Path, str], rows: list[dict[str, str]]) -> list[str]:
     errors: list[str] = []
-    sources = [
-        (path.relative_to(root).as_posix(), _source_for_scan(path))
-        for path in _scan_files(root)
-        if path.relative_to(root) != ARCHITECTURE
-    ]
     for row in rows:
         patterns = CODE_TOKEN.findall(row.get("retired term", ""))
         scopes = CODE_TOKEN.findall(row.get("allowed scopes", ""))
         used_scopes: set[str] = set()
-        for relative, source in sources:
+        for path, source in sources.items():
+            if path == ARCHITECTURE:
+                continue
+            relative = path.as_posix()
             matching_scopes = {scope for scope in scopes if _scope_matches(relative, scope)}
             for pattern in patterns:
                 case_sensitive = pattern.isupper()
-                for number, line in enumerate(source.splitlines(), start=1):
-                    matched = (
-                        pattern in line if case_sensitive else pattern.casefold() in line.casefold()
-                    )
-                    if matched:
-                        if matching_scopes:
-                            used_scopes.update(matching_scopes)
-                        else:
-                            errors.append(f"stale vocabulary {pattern!r} at {relative}:{number}")
+                needle = pattern if case_sensitive else pattern.casefold()
+                haystack = source if case_sensitive else source.casefold()
+                if needle not in haystack:
+                    continue
+                if matching_scopes:
+                    used_scopes.update(matching_scopes)
+                    continue
+                for number, line in enumerate(haystack.splitlines(), start=1):
+                    if needle in line:
+                        errors.append(f"stale vocabulary {pattern!r} at {relative}:{number}")
         for scope in sorted(set(scopes) - used_scopes):
             errors.append(f"unused vocabulary scope {scope!r} for {', '.join(patterns)}")
     return errors
@@ -503,19 +802,16 @@ def _link_errors(root: Path, text: str) -> list[str]:
     return errors
 
 
-def _wave_locator_errors(root: Path) -> list[str]:
+def _wave_locator_errors(sources: dict[Path, str]) -> list[str]:
     errors: list[str] = []
-    for path in _rust_sources(root):
-        source = _production_rust(path.read_text())
+    for relative, source in sources.items():
         for number, line in enumerate(source.splitlines(), start=1):
             if "get_wave_by_name(" in line:
-                relative = path.relative_to(root)
                 errors.append(
                     f"bare Wave lookup get_wave_by_name at {relative}:{number}; "
                     "resolve by WaveId or WaveLocator"
                 )
             if "resolve_managed_wave_name" in line:
-                relative = path.relative_to(root)
                 errors.append(
                     f"name-only Wave resolver at {relative}:{number}; "
                     "resolve the Wave row and derive its display name at the leaf"
@@ -542,6 +838,7 @@ def _cover(
 def check_repository(root: Path = REPO_ROOT) -> Report:
     errors: list[str] = []
     coverage: list[Coverage] = []
+    seams: list[OpsSeam] = []
     architecture_path = root / ARCHITECTURE
     try:
         text = architecture_path.read_text()
@@ -579,18 +876,29 @@ def check_repository(root: Path = REPO_ROOT) -> Report:
                 errors,
             )
         )
-        tables = _discover_tables(root)
+        migrations = [(path.name, path.read_text()) for path in _ordered_migrations(root)]
+        tables = _discover_tables(root, migrations)
         coverage.append(_cover("SQLite owner/mirror", tables, persistence, errors))
+        errors.extend(_persistence_errors(tables, persistence))
         coverage.append(_projection_coverage(root, projection_rows, tables, errors))
         coverage.append(_cover("provider edge", _discover_providers(root), edges, errors))
-        coverage.append(_cover("subprocess edge", _discover_executable_edges(root), edges, errors))
-        coverage.append(_shim_coverage(root, shim_tokens, errors))
-        errors.extend(_vocabulary_errors(root, vocabulary_rows))
+        sources = _rust_sources(root)
+        coverage.append(
+            _cover("subprocess edge", _discover_executable_edges(sources), edges, errors)
+        )
+        scanned = _scan_sources(root, sources)
+        coverage.append(_shim_coverage(scanned, shim_tokens, errors))
+        errors.extend(_vocabulary_errors(scanned, vocabulary_rows))
         errors.extend(_link_errors(root, map_section + projections_section + shims_section))
-        errors.extend(_wave_locator_errors(root))
+        errors.extend(_wave_locator_errors(sources))
+        errors.extend(_leaving_errors(migrations, sources))
+        seams = _ops_seams(sources, errors)
+        errors.extend(_crate_boundary_errors(root))
+        errors.extend(_contract_errors(sources))
+        errors.extend(_behavioral_guard_errors(root))
     except (OSError, ValueError, IndexError, sqlite3.Error) as error:
         errors.append(str(error))
-    return Report(coverage=coverage, errors=errors)
+    return Report(coverage=coverage, ops_seams=seams, errors=errors)
 
 
 def _print_report(report: Report) -> None:
@@ -598,6 +906,12 @@ def _print_report(report: Report) -> None:
     for item in report.coverage:
         status = "PASS" if item.mapped == item.discovered else "FAIL"
         print(f"  {status}  {item.name}: {item.mapped}/{item.discovered}")
+    for seam in report.ops_seams:
+        forbids = ", ".join(f"{name}/" for name in seam.forbids)
+        print(
+            f"  {seam.status}  {seam.name} seam: {seam.files_scanned} files scanned"
+            f" (forbids {forbids})"
+        )
     if report.errors:
         print("\nUnexplained architecture drift:")
         for error in report.errors:
@@ -609,8 +923,13 @@ def _print_report(report: Report) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit a versioned JSON report")
+    parser.add_argument(
+        "--behavioral", action="store_true", help="also run the focused Cargo guards"
+    )
     args = parser.parse_args()
-    report = check_repository()
+    report = check_repository(REPO_ROOT)
+    if args.behavioral:
+        report.errors.extend(_run_behavioral_guards(REPO_ROOT))
     if args.json:
         print(json.dumps(report.to_dict(), indent=2, sort_keys=True))
     else:

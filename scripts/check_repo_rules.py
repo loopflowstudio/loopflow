@@ -26,6 +26,7 @@ WIRE_DTO_FILES = (
     Path("rust/loopflow-execution/src/terminal_holder/wire.rs"),
 )
 WIRE_DTO_DIRS = (
+    Path("rust/loopflow-model/src/contract"),
     Path("rust/loopflow-execution/src/engine"),
     Path("rust/loopflow/src/lf/commands"),
 )

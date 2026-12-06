@@ -19,6 +19,51 @@ fn initialize_application_build() {
 #[allow(dead_code)]
 pub const CALLER: &str = "run_00000000000000000000000000000002";
 
+/// Guard the committed configuration even when another config destination is edited.
+#[allow(dead_code)] // Only the integration binary includes the config guards.
+pub fn assert_git_config_unchanged<T>(repo: &std::path::Path, run: impl FnOnce() -> T) -> T {
+    use std::fs::File;
+    use std::io::Read;
+
+    let path = repo.join(".lf/config.yaml");
+    let read = |file: &mut File| {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let mut original = File::open(&path).expect("fixture has .lf/config.yaml");
+    let before = read(&mut original);
+    let result = run();
+    let mut current = File::open(&path).expect(".lf/config.yaml disappeared");
+    let after = read(&mut current);
+    if before != after {
+        let offset = before
+            .iter()
+            .zip(&after)
+            .position(|(old, new)| old != new)
+            .unwrap_or(before.len().min(after.len()));
+        panic!(
+            ".lf/config.yaml changed at byte {offset}: {:02x?} -> {:02x?} ({} -> {} bytes)",
+            before.get(offset),
+            after.get(offset),
+            before.len(),
+            after.len()
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let old = original.metadata().unwrap();
+        let new = current.metadata().unwrap();
+        assert_eq!(
+            (old.dev(), old.ino()),
+            (new.dev(), new.ino()),
+            ".lf/config.yaml was replaced"
+        );
+    }
+    result
+}
+
 #[allow(dead_code)] // Used by Task completion fixtures.
 pub const OPEN_GITHUB_PRS: &str = r#"#!/bin/sh
 case "$1" in

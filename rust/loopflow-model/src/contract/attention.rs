@@ -1,0 +1,50 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use super::{HumanStopPayload, LandingSummary, MachineWire, SessionPresence};
+use crate::durable::MachineRef;
+use crate::id::{WorkId, WorkspaceId};
+
+/// Derived from this Machine's evidence, never a separately stored queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AttentionList {
+    #[serde(deserialize_with = "MachineWire::deserialize")]
+    pub machine: MachineRef,
+    pub observed_at: i64,
+    pub items: Vec<AttentionItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AttentionItem {
+    /// Stable for the target's lifetime and generation. Quota keys are
+    /// account-scoped so readers can fold the same limit across Machines.
+    pub key: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub work_id: Option<WorkId>,
+    pub kind: AttentionItemKind,
+    pub sentence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum AttentionItemKind {
+    WaitingStop {
+        stop: HumanStopPayload,
+    },
+    AvailableSession {
+        session: SessionPresence,
+    },
+    BlockedLanding {
+        workspace_id: WorkspaceId,
+        landing: LandingSummary,
+    },
+    QuotaExhausted {
+        account_id: String,
+        limit: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        resets_at: Option<i64>,
+    },
+}

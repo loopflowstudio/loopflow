@@ -14,8 +14,9 @@ use time::OffsetDateTime;
 use crate::planning::{LinearBindingError, LinearIssueId};
 use crate::pr_landing::PrLandingId;
 use crate::work::project::ProjectId;
+pub use loopflow_model::delivery::PrPhase;
 pub use loopflow_model::durable::TaskId;
-use loopflow_model::id::prefixed_uuid_id;
+pub use loopflow_model::id::PullRequestId as TaskPrId;
 use loopflow_model::id::WaveId;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -44,13 +45,9 @@ pub struct NewTask {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TaskDataError {
-    #[error("invalid Task id: {0}")]
-    InvalidId(String),
     #[error("invalid Task: {0}")]
     InvalidInvariant(String),
 }
-
-prefixed_uuid_id!(TaskPrId, "pr_", TaskDataError, TaskDataError::InvalidId);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct GithubPr {
@@ -149,37 +146,6 @@ pub enum GithubObservationResult {
     Fresh,
     Partial { reason: String },
     Degraded { reason: String },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum PrPhase {
-    Working,
-    Publishing,
-    Open,
-    Merged,
-    Abandoned,
-}
-
-impl PrPhase {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Working => "working",
-            Self::Publishing => "publishing",
-            Self::Open => "open",
-            Self::Merged => "merged",
-            Self::Abandoned => "abandoned",
-        }
-    }
-
-    pub fn is_active(self) -> bool {
-        matches!(self, Self::Working | Self::Publishing | Self::Open)
-    }
-
-    pub fn is_settled(self) -> bool {
-        matches!(self, Self::Merged | Self::Abandoned)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

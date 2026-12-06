@@ -1,0 +1,112 @@
+{
+  "runs": [
+    {
+      "position": {
+        "id": "run_00000000000000000000000000000001",
+        "state": "waiting",
+        "current_step_id": "step_00000000000000000000000000000001"
+      },
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "workspace_id": "ws_00000000000000000000000000000001",
+      "is_primary": true,
+      "flow": {
+        "kind": "named",
+        "name": "deliver"
+      },
+      "steps": [
+        {
+          "id": "step_00000000000000000000000000000002",
+          "execution_ordinal": 1,
+          "name": "verify",
+          "state": "succeeded",
+          "session_id": "session_00000000000000000000000000000001",
+          "stop": null
+        },
+        {
+          "id": "step_00000000000000000000000000000001",
+          "execution_ordinal": 2,
+          "name": "review",
+          "state": "waiting",
+          "session_id": null,
+          "stop": {
+            "stop_id": "stop_00000000000000000000000000000001",
+            "run_step_id": "step_00000000000000000000000000000001",
+            "generation": 2,
+            "question": "Land the checked head?",
+            "options": [
+              {
+                "value": "land",
+                "label": "Land"
+              },
+              {
+                "value": "hold",
+                "label": "Keep open"
+              }
+            ],
+            "page_path": ".lf/scratch/review.html",
+            "answered_at": null,
+            "answered_value": null,
+            "answered_from": null
+          }
+        }
+      ],
+      "sentence": "Review is waiting for your answer."
+    },
+    {
+      "position": {
+        "id": "run_00000000000000000000000000000002",
+        "state": "ended",
+        "current_step_id": null
+      },
+      "work_id": null,
+      "workspace_id": null,
+      "is_primary": false,
+      "flow": {
+        "kind": "ephemeral",
+        "compiled": {
+          "steps": [
+            "verify"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "id": "step_00000000000000000000000000000003",
+          "execution_ordinal": 1,
+          "name": "verify",
+          "state": "succeeded",
+          "session_id": "session_00000000000000000000000000000002",
+          "stop": null
+        }
+      ],
+      "sentence": "The one-off Flow finished."
+    }
+  ],
+  "answer_request": {
+    "run_step_id": "step_00000000000000000000000000000001",
+    "generation": 2,
+    "value": "land"
+  },
+  "answer_responses": [
+    {
+      "kind": "accepted",
+      "answer": {
+        "run_step_id": "step_00000000000000000000000000000001",
+        "generation": 2,
+        "answered_at": 1796507000,
+        "answered_value": "land",
+        "answered_from": "home_00000000000000000000000000000002"
+      }
+    },
+    {
+      "kind": "already_answered",
+      "answer": {
+        "run_step_id": "step_00000000000000000000000000000001",
+        "generation": 2,
+        "answered_at": 1796507000,
+        "answered_value": "land",
+        "answered_from": "home_00000000000000000000000000000002"
+      }
+    }
+  ]
+}

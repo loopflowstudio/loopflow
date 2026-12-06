@@ -38,6 +38,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,7 +87,9 @@ def _marks(name: str, sql: str) -> list[tuple[str, Mark]]:
     for verb, line in MARK_LINE.findall(sql):
         mark = MARK.fullmatch(line)
         if mark is None:
-            _fail(f"{name}: `-- {verb}:{line}` is not `-- {verb}: <table>[.<column>] <Task ID>`")
+            raise ValueError(
+                f"{name}: `-- {verb}:{line}` is not `-- {verb}: <table>[.<column>] <Task ID>`"
+            )
         marks.append((verb, Mark(member=mark.group(1), task=mark.group(2))))
     return marks
 
@@ -103,12 +106,16 @@ def _apply_marks(active: ActiveMarks, name: str, marks: list[tuple[str, Mark]]) 
             active.pop(mark.member, None)
 
 
-def active_leaving_marks(catalog: Catalog) -> ActiveMarks:
-    """The leaving marks no later migration kept, replayed in the order `build.rs` applies."""
+def replay_leaving_marks(migrations: Iterable[tuple[str, str]]) -> ActiveMarks:
+    """The leaving marks no later migration kept, in schema apply order."""
     active: ActiveMarks = {}
-    for name in catalog.ordered():
-        _apply_marks(active, name, _marks(name, catalog.files[name].decode()))
+    for name, sql in migrations:
+        _apply_marks(active, name, _marks(name, sql))
     return active
+
+
+def active_leaving_marks(catalog: Catalog) -> ActiveMarks:
+    return replay_leaving_marks((name, catalog.files[name].decode()) for name in catalog.ordered())
 
 
 def drop_after(merged_at: dt.datetime) -> dt.date:
@@ -588,4 +595,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as error:
+        _fail(str(error))

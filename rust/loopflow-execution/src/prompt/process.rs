@@ -748,7 +748,7 @@ Test skill body.
     }
 
     #[test]
-    fn prepare_process_prompt_user_config_overrides_default_agent() {
+    fn prepare_process_prompt_repository_skill_choice_beats_personal_global_choice() {
         let _home = crate::journal::TestLedgerGuard::new();
         let tmp = tempdir().expect("tempdir");
         fs::create_dir_all(tmp.path().join(".lf/skills")).expect("skills dir");
@@ -783,7 +783,7 @@ Test skill body.
 
         assert_eq!(
             Some(prepared.config.agent.to_string()).as_deref(),
-            Some("codex:o3")
+            Some("claude:sonnet")
         );
     }
 

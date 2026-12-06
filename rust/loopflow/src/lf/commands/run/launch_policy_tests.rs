@@ -212,7 +212,7 @@ fn only_a_headless_prompt_build_streams() {
 }
 
 #[test]
-fn launch_bypass_and_chrome_take_the_command_line_then_personal_then_repository() {
+fn launch_bypass_and_chrome_take_the_command_line_then_repository_then_personal_global() {
     let table = Table::new();
     const OFF: &str = "agent: claude\nyolo: false\nchrome: false";
     for (personal, repository, flags, bypass, chrome) in [
@@ -220,8 +220,8 @@ fn launch_bypass_and_chrome_take_the_command_line_then_personal_then_repository(
             Some("yolo: true\nchrome: true\n"),
             OFF,
             &["-i"][..],
-            true,
-            "--chrome",
+            false,
+            "--no-chrome",
         ),
         (
             Some("yolo: true\nchrome: true\n"),

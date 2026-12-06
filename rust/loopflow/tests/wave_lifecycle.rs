@@ -379,8 +379,14 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
         .unwrap();
     assert_eq!(binding, initiative);
     let explain = || {
-        lab.lf(&["--work", "platform/sync", "config", "explain", "agent"])["inspections"][0]
-            ["settings"]["agent"]["value"]
+        lab.lf(&[
+            "--work",
+            "platform/sync",
+            "config",
+            "explain",
+            "agent",
+            "--json",
+        ])["value"]
             .clone()
     };
     assert_eq!(explain(), "codex");

@@ -1817,7 +1817,16 @@ mod tests {
                             assert!(!result.created && !result.team_created);
                         }
                         let config = crate::config::load_config(Some(&repo)).unwrap().unwrap();
-                        assert_eq!(config.planning_transport(), None);
+                        assert_eq!(
+                            config.planning_transport(),
+                            Some(crate::config::TrackerConfig::Linear {
+                                team: Some("team-1".into())
+                            })
+                        );
+                        assert_eq!(
+                            std::fs::read_to_string(home.path().join("config.yaml")).unwrap(),
+                            "planning:\n  provider: git\n  remote: personal\n  shared: private\n"
+                        );
                         assert_eq!(
                             selected_linear_team(&repo).unwrap().as_deref(),
                             Some("team-1")

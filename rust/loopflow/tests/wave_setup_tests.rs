@@ -182,9 +182,13 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
     let selected = |args: &[&str]| {
         json(lf(repo.path(), home.path(), args))[0]["settings"]["agent"]["value"].clone()
     };
+    // Released file preferences resolve without needing a planning database.
+    std::fs::write(
+        home.path().join("config.yaml"),
+        "default_agent: codex\nskills:\n  design: {agent: claude}\n",
+    )
+    .unwrap();
     for args in [
-        vec!["set", "--global", "default_agent", "codex"],
-        vec!["set", "--global", "skills.design.agent", "claude"],
         vec!["set", "--local", "skills.implement.agent", "codex"],
         vec![
             "set",

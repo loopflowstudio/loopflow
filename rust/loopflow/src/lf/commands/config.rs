@@ -51,8 +51,7 @@ pub fn declaration(
     );
     use loopflow_execution::config::files::Destination;
     let in_repo = loopflow_execution::repo::discover_repo_root(repo)?.is_some();
-    let global =
-        options.global || (address.is_none() && !in_repo && !options.shared && !options.local);
+    let global = options.global;
     let Some(edit) = edit else {
         let destination = if global {
             Destination::PersonalGlobal {}
@@ -75,7 +74,7 @@ pub fn declaration(
         let explained = config::explain(&destination, key)?;
         return print_explanation(&explained, json);
     };
-    let saved = if global || options.shared || (address.is_none() && options.local) {
+    let saved = if global || options.shared || (address.is_none() && (options.local || !in_repo)) {
         let destination = if global {
             Destination::PersonalGlobal {}
         } else {

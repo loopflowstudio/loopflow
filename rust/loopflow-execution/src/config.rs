@@ -57,8 +57,16 @@ impl CodexServiceTier {
 /// Resolve a display name from personal Loopflow configuration or Git's
 /// user.name in `directory`.
 fn load_user_name(directory: &Path) -> Result<Option<String>, LoadError> {
-    if let Some(name) = load_global_config()?
-        .and_then(|config| config.user.name)
+    // Naming a participant must work even when the planning store cannot be
+    // read, including commands that repair or deliberately bypass the store.
+    let settings = resolved(None, None).or_else(|error| {
+        tracing::debug!(%error, "resolving participant from the personal file");
+        resolved_global_file()
+    })?;
+    if let Some(name) = settings
+        .config
+        .user
+        .name
         .as_deref()
         .and_then(loopflow_model::person::normalize_name)
     {
@@ -815,6 +823,10 @@ fn layers_for_work(
     }
     for (index, item) in work.iter().enumerate() {
         let (scope, position) = match repo_index {
+            // The forwarded profile carries the origin's Personal Global.
+            _ if remote.is_some() && item.id == loopflow_model::id::WorkId::personal_root() => {
+                continue;
+            }
             _ if item.id == loopflow_model::id::WorkId::personal_root() => {
                 (SettingScope::Global, Position::PersonalGlobal)
             }

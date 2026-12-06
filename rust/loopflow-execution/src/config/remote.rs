@@ -139,15 +139,30 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
     if let Some(profile) = incoming()? {
         return Ok(profile);
     }
-    let global_path = crate::store::lf_home_dir().join("config.yaml");
-    let global = _read_preferences(&global_path, SettingScope::Global)?;
+    let home = crate::store::lf_home_dir();
+    let global_path = home.join("config.yaml");
+    let mut global = _read_preferences(&global_path, SettingScope::Global)?;
+    if let Some(settings) = super::settings::personal_settings(&home)? {
+        let mut stored = serde_yaml_ng::to_value(settings.values)?;
+        super::settings::filter_file_preferences(
+            &mut stored,
+            &super::settings::work_locator(&settings.id),
+            ConfigSource::Personal,
+            SettingScope::Global,
+        );
+        super::files::overlay(&mut global, &project(&stored));
+        for key in settings.cleared {
+            let key = super::keys::typed_key(&key);
+            super::files::remove(&mut global, &key.split('.').collect::<Vec<_>>());
+        }
+    }
     let repository_path = repo.map(super::files::private_path).transpose()?;
     let repository_values = repository_path
         .as_deref()
         .map(|path| _read_preferences(path, SettingScope::Repository))
         .transpose()?
         .unwrap_or(Value::Mapping(Default::default()));
-    let metadata = crate::store::lf_home_dir().join("profile-outgoing.yaml");
+    let metadata = home.join("profile-outgoing.yaml");
     let revision = super::files::update(&metadata, |value| {
         let revision = value
             .get("revision")
@@ -738,6 +753,43 @@ mod tests {
         assert!(value["claude"].get("future").is_none());
         super::validate_document(&value, super::SettingScope::Global).unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+    }
+
+    #[test]
+    fn forwarding_projects_my_work_without_resurrecting_cleared_file_keys() {
+        use crate::config::files::Destination;
+        use crate::engine::config::{destination_declaration, SettingEdit};
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        std::fs::write(
+            home.path().join("config.yaml"),
+            "agent: claude\ndefault_agent: pi\nchrome: true\ncontext: {diff: false}\n",
+        )
+        .unwrap();
+        let destination = Destination::PersonalGlobal {};
+        destination_declaration(&destination, "agent", SettingEdit::Unset).unwrap();
+        destination_declaration(&destination, "default_agent", SettingEdit::Set("codex")).unwrap();
+
+        let origin = super::outgoing(None, "laptop").unwrap();
+        assert_eq!(origin.global["default_agent"], "codex");
+        assert_eq!(origin.global["context"]["diff"], false);
+        assert!(origin.global.get("agent").is_none());
+        assert!(origin.global.get("chrome").is_none());
+
+        // The same snapshot drives the remote launch even if My Work on
+        // that Machine has a different saved value.
+        destination_declaration(&destination, "default_agent", SettingEdit::Set("opencode"))
+            .unwrap();
+        let _profile = crate::config::environment::EnvVarGuard::set(
+            super::PROFILE_ENV,
+            &serde_json::to_string(&origin).unwrap(),
+        );
+        let received = crate::config::resolved(None, None).unwrap();
+        assert_eq!(received.config.agent().unwrap(), "codex");
+        assert_eq!(received.config.chrome, Some(true));
     }
 
     #[test]

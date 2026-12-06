@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review (built): what a provider failure is, and what lf does about it</title>
+<title>Concept review (built, pass 2): what a provider failure is, and what lf does about it</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,37 +847,65 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review (built): what a provider failure is, and what lf does about it</h1>
+<h1>Concept review (built, pass 2): what a provider failure is, and what lf does about it</h1>
 
 <p>
   The area is headless agent failure handling: one Graph step on one Machine, an
   <code>agents</code> order such as <code>codex, claude</code>, and a provider that fails at
-  startup or mid-run. This is a built review against <code>HEAD</code>
-  (<code>39c577c766</code>) after docs (<code>9e7845c41e</code>) and three implementation passes
-  (<code>786b65dd25</code>, <code>72b109a23f</code>, <code>39c577c766</code>).
+  startup or mid-run. This pass reviews <code>HEAD</code> (<code>bae122e740</code>) after
+  Pass 4 addressed both review targets raised on <code>39c577c766</code>.
 </p>
 
 <p>
-  All five conceptual fixes from the plan review landed cleanly: seven <code>AgentFailure</code>
-  variants map 1-to-1 to seven typed codes (retiring <code>provider_rate_limited</code>), Codex
-  usage limits require a Codex limit code or a 100% snapshot on an untyped failed turn,
-  <code>agent_limit_recoveries</code> records refusals only so disconnects never mark a Machine
-  <code>refused</code>, per-agent retry counts reset on every move, and every retry, fallback, wait,
-  and stop preserves sanitized provider evidence in <code>lf.log</code> and stderr.
+  Both Pass 1 mismatches are resolved and committed in <code>bae122e740</code>: all three phases
+  of headless Codex startup (socket open, <code>initialize</code>, and
+  <code>thread/start</code> / <code>thread/resume</code>) now share one transport-retry and
+  RPC-rejection contract, and <code>docs/troubleshooting.md</code> now describes actual driver
+  retry ownership without promising retries on an unreachable in-process channel close. All six
+  domain concepts match the built code; no blocking mismatches or open irreversible questions
+  remain.
 </p>
 
-<p>
-  Walking the built code from startup through stream EOF uncovered two mismatches in the touched
-  area that belong in one short follow-up pass before shipping: a dead cross-harness
-  "closed event stream" promise in <code>docs/troubleshooting.md</code>, and an unretried third
-  phase of Codex startup (<code>thread/start</code> / <code>thread/resume</code>).
-</p>
+<h2>Review targets from pass 1</h2>
+
+<table>
+  <thead>
+    <tr><th>Pass 1 target</th><th>Status at <code>bae122e740</code></th><th>Evidence</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1. Codex <code>thread/start</code> and <code>thread/resume</code> startup handling</strong></td>
+      <td><strong>Met</strong></td>
+      <td>
+        <code>codex.rs</code> unifies <code>initialize</code>, <code>thread/start</code>, and
+        <code>thread/resume</code> under <code>await_startup_response</code>
+        (<code>codex.rs:312-339</code>) and <code>startup_rejection</code>
+        (<code>codex.rs:69-73</code>). Disconnects and timeouts return typed
+        <code>AgentFailure::Transport</code> with sanitized stderr; matching RPC error replies
+        settle immediately as hard errors without waiting 10 s or retrying. Verified by
+        <code>codex_retries_thread_startup_transport_failures_but_not_rpc_rejections</code> in
+        <code>rust/loopflow/tests/agent_tests.rs</code> across all five cases.
+      </td>
+    </tr>
+    <tr>
+      <td><strong>2. Remove false closed-event-stream retry claim for Pi, OpenCode, and Antigravity</strong></td>
+      <td><strong>Met</strong></td>
+      <td>
+        <code>docs/troubleshooting.md</code> now states that Loopflow retries transient failures
+        for headless Claude and Codex (including Codex disconnects and socket, initialize, and
+        thread start/resume timeouts), while Pi, OpenCode, and Antigravity own their upstream
+        retries. <code>drive.rs</code> keeps the defensive <code>event_rx.recv() == None</code>
+        branch without making a false cross-harness doc promise.
+      </td>
+    </tr>
+  </tbody>
+</table>
 
 <h2>Domain concepts against built code</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>In built code at <code>39c577c766</code></th><th>Verdict</th></tr>
+    <tr><th>Domain concept</th><th>In built code at <code>bae122e740</code></th><th>Verdict</th></tr>
   </thead>
   <tbody>
     <tr>
@@ -888,7 +916,7 @@ button.lf-btn-quiet[aria-pressed="true"] {
     <tr>
       <td>One code per failure</td>
       <td><code>AgentFailure::from_code</code> maps all 7 codes (<code>provider_usage_limit</code>, <code>provider_rate_limit</code>, <code>provider_capacity</code>, <code>provider_unavailable</code>, <code>provider_transport</code>, <code>provider_model_unavailable</code>, <code>provider_credential_invalidated</code>)</td>
-      <td>Matches. <code>provider_rate_limited</code> is retired from code and tests; docs note it once for older stored rows.</td>
+      <td>Matches. <code>provider_rate_limited</code> is retired from code and tests; docs note it once for earlier stored rows.</td>
     </tr>
     <tr>
       <td>Codex usage limit needs Codex's own signal</td>
@@ -897,300 +925,196 @@ button.lf-btn-quiet[aria-pressed="true"] {
     </tr>
     <tr>
       <td>A refusal is not a disconnect</td>
-      <td><code>_run_with_retries</code> writes <code>agent_limit_recoveries</code> only when <code>refusal</code> is true; transient failures retry 4x (2–30 s), then move without writing a row or entering <code>USAGE_LIMIT_WAITS</code></td>
-      <td>Matches. Verified end-to-end against <code>store.unanswered_refusal("codex")</code>.</td>
+      <td><code>_run_with_retries</code> writes <code>agent_limit_recoveries</code> only when <code>refusal</code> is true; transient failures retry 4x (2–30 s), then move without writing a row or entering <code>USAGE_LIMIT_WAITS</code>, resetting per-agent retries on every move</td>
+      <td>Matches. Verified end-to-end against <code>store.unanswered_refusal("codex")</code> in a Graph step.</td>
     </tr>
     <tr>
       <td>Startup timeout/disconnect retries; RPC rejection stops</td>
-      <td><code>codex.rs::start_inner</code> types socket-open (15 s) and <code>initialize</code> (15 s / closed) as <code>AgentFailure::Transport</code>, and settles <code>initialize</code> RPC errors immediately. <code>thread/start</code> and <code>thread/resume</code> (10 s) still warn and return <code>Ok(())</code>, crashing <code>send_input</code> with untyped <code>"codex thread not started"</code>.</td>
-      <td><strong>Mismatch (this work).</strong> The third startup phase — which runs <code>thread/resume</code> on every Codex retry — bypasses retry/fallback and drops the real error.</td>
+      <td><code>codex.rs</code> types socket open (15 s), <code>initialize</code> (15 s / EOF), and <code>thread/start</code> or <code>thread/resume</code> (10 s / EOF) via <code>AgentFailure::Transport</code> with sanitized stderr, and settles RPC rejections immediately via <code>startup_rejection</code></td>
+      <td>Matches. All three headless handshake phases share one contract, and <code>_run_with_retries</code> preserves <code>attempt.resume_token</code> across an interrupted <code>thread/resume</code>.</td>
     </tr>
     <tr>
-      <td>Closed provider stream vs in-process event channel</td>
-      <td><code>drive.rs</code> treats <code>event_rx.recv() == None</code> as <code>provider_transport</code>, and <code>docs/troubleshooting.md</code> promises retries when Pi, OpenCode, or Antigravity close their event stream. Every real <code>Driver</code> retains <code>self.events</code> for the lifetime of <code>drive::run</code>, so <code>event_rx</code> never closes.</td>
-      <td><strong>Mismatch (this work).</strong> Confuses the in-process Tokio channel with the provider stream and ships a false user-facing doc claim.</td>
+      <td>Driver retry ownership matches docs</td>
+      <td><code>conformance_tests.rs</code> enforces Claude/Codex vs Pi/OpenCode/Antigravity transient retry ownership; <code>docs/config.md</code>, <code>docs/subscriptions.md</code>, and <code>docs/troubleshooting.md</code> state the same boundary</td>
+      <td>Matches. No doc promises retries on the unreachable <code>event_rx</code> channel close.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch 1: Codex startup stops being retryable after <code>initialize</code></h2>
+<h2>What changed between pass 1 and pass 2</h2>
 
-<p>
-  Headless Codex startup has three phases in <code>codex.rs::start_inner</code>: open the Unix
-  socket, complete <code>initialize</code>, and open/resume the thread via
-  <code>thread/start</code> or <code>thread/resume</code>. Pass 2 typed the first two phases as
-  <code>AgentFailure::Transport</code> and settled <code>initialize</code> RPC rejections
-  immediately:
-</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/codex.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/codex.rs:1052-1085</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -1033,8 +1053,14 @@ impl Driver {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1033" data-line="1053"><td class="lf-ln lf-ln-old">1033</td><td class="lf-ln lf-ln-new">1053</td><td class="lf-sign"> </td><td>            self.send_request(&quot;initialize&quot;, initialize).await?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1034" data-line="1054"><td class="lf-ln lf-ln-old">1034</td><td class="lf-ln lf-ln-new">1054</td><td class="lf-sign"> </td><td>            tokio::time::timeout(Duration::from_secs(15), initialized_rx)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1035" data-line="1055"><td class="lf-ln lf-ln-old">1035</td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign"> </td><td>                .await</td></tr>
-<tr class="lf-add lf-code-row" data-line="1056"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign">+</td><td>                .map_err(|_| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1057"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign">+</td><td>                    anyhow::Error::new(AgentFailure::Transport)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>                        .context(&quot;timed out waiting for codex initialize response&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>                })?</td></tr>
-<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>                .map_err(|_| {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1061"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign">+</td><td>                    anyhow::Error::new(AgentFailure::Transport)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1062"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign">+</td><td>                        .context(&quot;codex initialize channel closed&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1063"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign">+</td><td>                })?</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1038" data-line="1064"><td class="lf-ln lf-ln-old">1038</td><td class="lf-ln lf-ln-new">1064</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1039" data-line="1065"><td class="lf-ln lf-ln-old">1039</td><td class="lf-ln lf-ln-new">1065</td><td class="lf-sign"> </td><td>        .await;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1040" data-line="1066"><td class="lf-ln lf-ln-old">1040</td><td class="lf-ln lf-ln-new">1066</td><td class="lf-sign"> </td><td>        if let Err(error) = initialized {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1047,10 +1073,15 @@ impl Driver {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1047" data-line="1073"><td class="lf-ln lf-ln-old">1047</td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign"> </td><td>                }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1048" data-line="1074"><td class="lf-ln lf-ln-old">1048</td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1049" data-line="1075"><td class="lf-ln lf-ln-old">1049</td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign"> </td><td>            let diagnostic = diagnostic.lock().expect(&quot;stderr diagnostic lock poisoned&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1076"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1076</td><td class="lf-sign">+</td><td>            let detail = crate::os_process::exit_reason(&amp;diagnostic);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1077"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1077</td><td class="lf-sign">+</td><td>            if detail.is_empty() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1078"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1078</td><td class="lf-sign">+</td><td>                return Err(error);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1079"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1079</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1080"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1080</td><td class="lf-sign">+</td><td>            let message = format!(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1051" data-line="1081"><td class="lf-ln lf-ln-old">1051</td><td class="lf-ln lf-ln-new">1081</td><td class="lf-sign"> </td><td>                &quot;{error}{}&quot;,</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1052"><td class="lf-ln lf-ln-old">1052</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                crate::os_process::exit_reason(&amp;diagnostic)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1053"><td class="lf-ln lf-ln-old">1053</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            ));</td></tr>
-<tr class="lf-add lf-code-row" data-line="1082"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1082</td><td class="lf-sign">+</td><td>                loopflow_harness::sanitize_error_message(&amp;detail)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1083"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1083</td><td class="lf-sign">+</td><td>            );</td></tr>
-<tr class="lf-add lf-code-row" data-line="1084"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1084</td><td class="lf-sign">+</td><td>            return Err(error.context(message));</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1054" data-line="1085"><td class="lf-ln lf-ln-old">1054</td><td class="lf-ln lf-ln-new">1085</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1055" data-line="1086"><td class="lf-ln lf-ln-old">1055</td><td class="lf-ln lf-ln-new">1086</td><td class="lf-sign"> </td><td>        self.send_notification(&quot;initialized&quot;).await?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1056" data-line="1087"><td class="lf-ln lf-ln-old">1056</td><td class="lf-ln lf-ln-new">1087</td><td class="lf-sign"> </td><td></td></tr>
-</tbody></table></div></div>
-
-<p>
-  Fifty lines later in the same headless-only section (<code>Mode::Interactive</code> returned at
-  line 1088), <code>thread_id_rx</code> still swallows both reader EOF and its 10 s timeout,
-  returning <code>Ok(())</code> with <code>agent_session == None</code>. A JSON-RPC error reply to
-  <code>thread/start</code> or <code>thread/resume</code> never settles <code>thread_id_tx</code>
-  at all, waiting the full 10 seconds before returning <code>Ok(())</code>:
-</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/codex.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/codex.rs:1103-1144</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1103"><td class="lf-ln lf-ln-single">1103</td><td>        let request_id = self.next_request_id;</td></tr>
-<tr class="lf-code-row" data-line="1104"><td class="lf-ln lf-ln-single">1104</td><td>        self.thread_start_request_id</td></tr>
-<tr class="lf-code-row" data-line="1105"><td class="lf-ln lf-ln-single">1105</td><td>            .store(request_id, Ordering::Relaxed);</td></tr>
-<tr class="lf-code-row" data-line="1106"><td class="lf-ln lf-ln-single">1106</td><td>        self.send_request(thread_method, Value::Object(thread_params))</td></tr>
-<tr class="lf-code-row" data-line="1107"><td class="lf-ln lf-ln-single">1107</td><td>            .await?;</td></tr>
-<tr class="lf-code-row" data-line="1108"><td class="lf-ln lf-ln-single">1108</td><td></td></tr>
-<tr class="lf-code-row" data-line="1109"><td class="lf-ln lf-ln-single">1109</td><td>        // The vendor thread id arrives either in the thread/start response or</td></tr>
-<tr class="lf-code-row" data-line="1110"><td class="lf-ln lf-ln-single">1110</td><td>        // a thread/started notification. Wait briefly so callers can persist</td></tr>
-<tr class="lf-code-row" data-line="1111"><td class="lf-ln lf-ln-single">1111</td><td>        // it before the first turn; a miss degrades to agent_session()</td></tr>
-<tr class="lf-code-row" data-line="1112"><td class="lf-ln lf-ln-single">1112</td><td>        // returning None rather than failing startup.</td></tr>
-<tr class="lf-code-row" data-line="1113"><td class="lf-ln lf-ln-single">1113</td><td>        match tokio::time::timeout(Duration::from_secs(10), thread_id_rx).await {</td></tr>
-<tr class="lf-code-row" data-line="1114"><td class="lf-ln lf-ln-single">1114</td><td>            Ok(Ok(thread_id)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1115"><td class="lf-ln lf-ln-single">1115</td><td>                let Recording {</td></tr>
-<tr class="lf-code-row" data-line="1116"><td class="lf-ln lf-ln-single">1116</td><td>                    store,</td></tr>
-<tr class="lf-code-row" data-line="1117"><td class="lf-ln lf-ln-single">1117</td><td>                    session,</td></tr>
-<tr class="lf-code-row" data-line="1118"><td class="lf-ln lf-ln-single">1118</td><td>                    attachment,</td></tr>
-<tr class="lf-code-row" data-line="1119"><td class="lf-ln lf-ln-single">1119</td><td>                } = &amp;owner;</td></tr>
-<tr class="lf-code-row" data-line="1120"><td class="lf-ln lf-ln-single">1120</td><td>                if let Some(context) = &amp;launch.conversation_context {</td></tr>
-<tr class="lf-code-row" data-line="1121"><td class="lf-ln lf-ln-single">1121</td><td>                    store.with_session_attachment(session, attachment, || {</td></tr>
-<tr class="lf-code-row" data-line="1122"><td class="lf-ln lf-ln-single">1122</td><td>                        let mut context = context.clone();</td></tr>
-<tr class="lf-code-row" data-line="1123"><td class="lf-ln lf-ln-single">1123</td><td>                        context.identify(store, session)?;</td></tr>
-<tr class="lf-code-row" data-line="1124"><td class="lf-ln lf-ln-single">1124</td><td>                        Ok(context.bind_codex_session(thread_id.as_str()))</td></tr>
-<tr class="lf-code-row" data-line="1125"><td class="lf-ln lf-ln-single">1125</td><td>                    })??;</td></tr>
-<tr class="lf-code-row" data-line="1126"><td class="lf-ln lf-ln-single">1126</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="1127"><td class="lf-ln lf-ln-single">1127</td><td>                store.record_session_connection(</td></tr>
-<tr class="lf-code-row" data-line="1128"><td class="lf-ln lf-ln-single">1128</td><td>                    session,</td></tr>
-<tr class="lf-code-row" data-line="1129"><td class="lf-ln lf-ln-single">1129</td><td>                    attachment,</td></tr>
-<tr class="lf-code-row" data-line="1130"><td class="lf-ln lf-ln-single">1130</td><td>                    &amp;endpoint.to_string_lossy(),</td></tr>
-<tr class="lf-code-row" data-line="1131"><td class="lf-ln lf-ln-single">1131</td><td>                    &amp;thread_id,</td></tr>
-<tr class="lf-code-row" data-line="1132"><td class="lf-ln lf-ln-single">1132</td><td>                )?;</td></tr>
-<tr class="lf-code-row" data-line="1133"><td class="lf-ln lf-ln-single">1133</td><td>                tracing::debug!(thread_id = %thread_id, &quot;codex thread started&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1134"><td class="lf-ln lf-ln-single">1134</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1135"><td class="lf-ln lf-ln-single">1135</td><td>            Ok(Err(_)) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1136"><td class="lf-ln lf-ln-single">1136</td><td>                tracing::warn!(&quot;codex reader ended before announcing a thread id&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1137"><td class="lf-ln lf-ln-single">1137</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1138"><td class="lf-ln lf-ln-single">1138</td><td>            Err(_) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1139"><td class="lf-ln lf-ln-single">1139</td><td>                tracing::warn!(&quot;timed out waiting for codex thread id; agent_session unavailable&quot;);</td></tr>
-<tr class="lf-code-row" data-line="1140"><td class="lf-ln lf-ln-single">1140</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="1141"><td class="lf-ln lf-ln-single">1141</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1142"><td class="lf-ln lf-ln-single">1142</td><td></td></tr>
-<tr class="lf-code-row" data-line="1143"><td class="lf-ln lf-ln-single">1143</td><td>        Ok(())</td></tr>
-<tr class="lf-code-row" data-line="1144"><td class="lf-ln lf-ln-single">1144</td><td>    }</td></tr>
-</tbody></table></div></div>
-
-<p>
-  On the very next line of <code>drive::run</code>, <code>harness.send_input</code> hits
-  <code>self.agent_session().ok_or_else(|| anyhow!("codex thread not started"))?</code>
-  (<code>codex.rs:372-374</code>). Because that error is untyped, <code>launch_failure</code>
-  returns <code>Err(CoreError::ExecutionFailed)</code>: zero retries, zero fallback, and any
-  <code>codex_disconnected</code>, stderr diagnostic, or RPC error is lost.
-</p>
+<h3>1. Unified Codex startup response handling</h3>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Current <code>HEAD</code>.</strong> Codex drops or stalls on <code>thread/start</code> or <code>thread/resume</code>.</p>
-    <pre>start_inner() -> warns, returns Ok(())
-send_input()  -> Err("codex thread not started")
-drive::run()  -> Err(CoreError::ExecutionFailed)
+    <p><strong>Pass 1 (<code>39c577c766</code>).</strong> <code>thread/start</code> and <code>thread/resume</code> warned on timeout/EOF and returned <code>Ok(())</code>, crashing <code>send_input</code> with untyped <code>"codex thread not started"</code>.</p>
+    <pre>start_inner() -&gt; warns, returns Ok(())
+send_input()  -&gt; Err("codex thread not started")
+drive::run()  -&gt; Err(CoreError::ExecutionFailed)
 Result: 0 retries, no fallback, diagnostic dropped</pre>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Recommended.</strong> Mirror <code>initialized_tx</code> on <code>thread_id_tx: oneshot::Sender&lt;Result&lt;AgentSessionId&gt;&gt;</code>.</p>
-    <pre>Timeout / closed -> AgentFailure::Transport (+ stderr)
-                    -> retries 4x, then falls back
-RPC error reply  -> settles immediately with sanitized
+    <p><strong>Committed in <code>bae122e740</code>.</strong> <code>await_startup_response</code> handles both <code>initialize</code> and <code>thread/start</code> / <code>thread/resume</code> identically.</p>
+    <pre>Timeout / EOF    -&gt; AgentFailure::Transport (+ sanitized stderr)
+                    -&gt; retries 4x, then falls back
+RPC error reply  -&gt; settles immediately with sanitized
                     RPC message (no 10 s wait, no retry)</pre>
   
   </div>
 </div>
 
 
-<h2>Biggest mismatch 2: <code>event_rx</code> never closes on any real driver, yet docs promise it does</h2>
-
-<p>
-  <code>drive.rs</code> classifies <code>event_rx.recv() == None</code> as
-  <code>AgentFailure::Transport</code>:
-</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/drive.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/drive.rs:64-77</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -60,7 +64,13 @@ pub fn run(launch: &amp;Launch&lt;&#39;_&gt;, process: &amp;ProcessConfig) -&gt; Result&lt;AgentProcessR</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="64"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">64</td><td class="lf-sign"> </td><td>                    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="65"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">65</td><td class="lf-sign"> </td><td>                    event = event_rx.recv() =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="66"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">66</td><td class="lf-sign"> </td><td>                        let Some(event) = event else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="67"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">67</td><td class="lf-sign">+</td><td>                            report(</td></tr>
-<tr class="lf-add lf-code-row" data-line="68"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">68</td><td class="lf-sign">+</td><td>                                &quot;provider_transport&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="69"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">69</td><td class="lf-sign">+</td><td>                                &amp;format!(&quot;{provider} event stream closed&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="70"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">70</td><td class="lf-sign">+</td><td>                                Some(AgentFailure::Transport),</td></tr>
-<tr class="lf-add lf-code-row" data-line="71"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">71</td><td class="lf-sign">+</td><td>                                &amp;mut stderr,</td></tr>
-<tr class="lf-add lf-code-row" data-line="72"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">72</td><td class="lf-sign">+</td><td>                                &amp;mut failure,</td></tr>
-<tr class="lf-add lf-code-row" data-line="73"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">73</td><td class="lf-sign">+</td><td>                            );</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="64" data-line="74"><td class="lf-ln lf-ln-old">64</td><td class="lf-ln lf-ln-new">74</td><td class="lf-sign"> </td><td>                            exit_code = Some(1);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="65" data-line="75"><td class="lf-ln lf-ln-old">65</td><td class="lf-ln lf-ln-new">75</td><td class="lf-sign"> </td><td>                            continue;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="66" data-line="76"><td class="lf-ln lf-ln-old">66</td><td class="lf-ln lf-ln-new">76</td><td class="lf-sign"> </td><td>                        };</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -77,7 +87,13 @@ pub fn run(launch: &amp;Launch&lt;&#39;_&gt;, process: &amp;ProcessConfig) -&gt; Result&lt;AgentProcessR</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="77" data-line="87"><td class="lf-ln lf-ln-old">77</td><td class="lf-ln lf-ln-new">87</td><td class="lf-sign"> </td><td>                                }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/codex.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/codex.rs:312-339</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -298,6 +309,35 @@ impl Driver {</td></tr>
+<tr class="lf-add lf-code-row" data-line="312"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">312</td><td class="lf-sign">+</td><td>    async fn await_startup_response&lt;T&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="313"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">313</td><td class="lf-sign">+</td><td>        &amp;mut self,</td></tr>
+<tr class="lf-add lf-code-row" data-line="314"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">314</td><td class="lf-sign">+</td><td>        method: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="315"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">315</td><td class="lf-sign">+</td><td>        deadline: Duration,</td></tr>
+<tr class="lf-add lf-code-row" data-line="316"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">316</td><td class="lf-sign">+</td><td>        response: oneshot::Receiver&lt;Result&lt;T&gt;&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="317"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">317</td><td class="lf-sign">+</td><td>        diagnostic: &amp;Mutex&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="318"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">318</td><td class="lf-sign">+</td><td>    ) -&gt; Result&lt;T&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="319"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">319</td><td class="lf-sign">+</td><td>        let message = match tokio::time::timeout(deadline, response).await {</td></tr>
+<tr class="lf-add lf-code-row" data-line="320"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">320</td><td class="lf-sign">+</td><td>            Ok(Ok(result)) =&gt; return result,</td></tr>
+<tr class="lf-add lf-code-row" data-line="321"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">321</td><td class="lf-sign">+</td><td>            Ok(Err(_)) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="322"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">322</td><td class="lf-sign">+</td><td>                // Stderr can trail socket EOF. Give the collector a bounded</td></tr>
+<tr class="lf-add lf-code-row" data-line="323"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign">+</td><td>                // chance to read it before stop() tears down the process.</td></tr>
+<tr class="lf-add lf-code-row" data-line="324"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign">+</td><td>                if let Some(mut task) = self.stderr_task.take() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="325"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign">+</td><td>                    if tokio::time::timeout(Duration::from_secs(1), &amp;mut task)</td></tr>
+<tr class="lf-add lf-code-row" data-line="326"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign">+</td><td>                        .await</td></tr>
+<tr class="lf-add lf-code-row" data-line="327"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">327</td><td class="lf-sign">+</td><td>                        .is_err()</td></tr>
+<tr class="lf-add lf-code-row" data-line="328"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign">+</td><td>                    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="329"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign">+</td><td>                        task.abort();</td></tr>
+<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>                        let _ = task.await;</td></tr>
+<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>                format!(&quot;codex app-server disconnected while waiting for {method} response&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="334"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>            Err(_) =&gt; format!(&quot;timed out waiting for codex {method} response&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>        Err(anyhow::Error::new(AgentFailure::Transport)</td></tr>
+<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>            .context(format!(&quot;{message}{}&quot;, stderr_detail(diagnostic))))</td></tr>
+<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td>    }</td></tr>
 </tbody></table></div></div>
 
-<p>
-  And <code>docs/troubleshooting.md</code> tells readers this retries closed event streams for Pi,
-  OpenCode, and Antigravity:
-</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/codex.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/codex.rs:1115-1151</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1070,44 +1115,37 @@ impl Driver {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1070" data-line="1115"><td class="lf-ln lf-ln-old">1070</td><td class="lf-ln lf-ln-new">1115</td><td class="lf-sign"> </td><td>        // Publish the request id before sending so the reader can match the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1071" data-line="1116"><td class="lf-ln lf-ln-old">1071</td><td class="lf-ln lf-ln-new">1116</td><td class="lf-sign"> </td><td>        // response even if it races the send.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1072" data-line="1117"><td class="lf-ln lf-ln-old">1072</td><td class="lf-ln lf-ln-new">1117</td><td class="lf-sign"> </td><td>        let request_id = self.next_request_id;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1118"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1118</td><td class="lf-sign">+</td><td>        self.thread_request_id.store(request_id, Ordering::Relaxed);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1075" data-line="1119"><td class="lf-ln lf-ln-old">1075</td><td class="lf-ln lf-ln-new">1119</td><td class="lf-sign"> </td><td>        self.send_request(thread_method, Value::Object(thread_params))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1076" data-line="1120"><td class="lf-ln lf-ln-old">1076</td><td class="lf-ln lf-ln-new">1120</td><td class="lf-sign"> </td><td>            .await?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1077" data-line="1121"><td class="lf-ln lf-ln-old">1077</td><td class="lf-ln lf-ln-new">1121</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1122"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1122</td><td class="lf-sign">+</td><td>        let thread_id = self</td></tr>
+<tr class="lf-add lf-code-row" data-line="1123"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1123</td><td class="lf-sign">+</td><td>            .await_startup_response(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1124"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1124</td><td class="lf-sign">+</td><td>                thread_method,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1125"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1125</td><td class="lf-sign">+</td><td>                Duration::from_secs(10),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1126"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1126</td><td class="lf-sign">+</td><td>                thread_id_rx,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1127"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1127</td><td class="lf-sign">+</td><td>                &amp;diagnostic,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1128</td><td class="lf-sign">+</td><td>            )</td></tr>
+<tr class="lf-add lf-code-row" data-line="1129"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1129</td><td class="lf-sign">+</td><td>            .await?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1130"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1130</td><td class="lf-sign">+</td><td>        let Recording {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1131"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1131</td><td class="lf-sign">+</td><td>            store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1132"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1132</td><td class="lf-sign">+</td><td>            session,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1133"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1133</td><td class="lf-sign">+</td><td>            attachment,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1134"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1134</td><td class="lf-sign">+</td><td>        } = &amp;owner;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1135"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1135</td><td class="lf-sign">+</td><td>        if let Some(context) = &amp;launch.conversation_context {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1136"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1136</td><td class="lf-sign">+</td><td>            store.with_session_attachment(session, attachment, || {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1137</td><td class="lf-sign">+</td><td>                let mut context = context.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1138</td><td class="lf-sign">+</td><td>                context.identify(store, session)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1139</td><td class="lf-sign">+</td><td>                Ok(context.bind_codex_session(thread_id.as_str()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1140</td><td class="lf-sign">+</td><td>            })??;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1110" data-line="1141"><td class="lf-ln lf-ln-old">1110</td><td class="lf-ln lf-ln-new">1141</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1142</td><td class="lf-sign">+</td><td>        store.record_session_connection(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1143</td><td class="lf-sign">+</td><td>            session,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1144</td><td class="lf-sign">+</td><td>            attachment,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1145</td><td class="lf-sign">+</td><td>            &amp;endpoint.to_string_lossy(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1146</td><td class="lf-sign">+</td><td>            &amp;thread_id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1147</td><td class="lf-sign">+</td><td>        )?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1148</td><td class="lf-sign">+</td><td>        tracing::debug!(%thread_id, method = thread_method, &quot;codex thread ready&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1111" data-line="1149"><td class="lf-ln lf-ln-old">1111</td><td class="lf-ln lf-ln-new">1149</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1112" data-line="1150"><td class="lf-ln lf-ln-old">1112</td><td class="lf-ln lf-ln-new">1150</td><td class="lf-sign"> </td><td>        Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1113" data-line="1151"><td class="lf-ln lf-ln-old">1113</td><td class="lf-ln lf-ln-new">1151</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1138,7 +1176,7 @@ impl super::Launcher for loopflow_harness::Codex {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1138" data-line="1176"><td class="lf-ln lf-ln-old">1138</td><td class="lf-ln lf-ln-new">1176</td><td class="lf-sign"> </td><td>        matches!(code, &quot;codex_disconnected&quot; | &quot;codex_dispatch_rejected&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1139" data-line="1177"><td class="lf-ln lf-ln-old">1139</td><td class="lf-ln lf-ln-new">1177</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1140" data-line="1178"><td class="lf-ln lf-ln-old">1140</td><td class="lf-ln lf-ln-new">1178</td><td class="lf-sign"> </td><td>    fn classify_failure(&amp;self, code: &amp;str, message: &amp;str) -&gt; Option&lt;crate::agent::AgentFailure&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1141"><td class="lf-ln lf-ln-old">1141</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        crate::agent::provider_failure(code, message)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1142" data-line="1180"><td class="lf-ln lf-ln-old">1142</td><td class="lf-ln lf-ln-new">1180</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1143" data-line="1181"><td class="lf-ln lf-ln-old">1143</td><td class="lf-ln lf-ln-new">1181</td><td class="lf-sign"> </td><td>    fn reach(&amp;self, endpoints: &amp;Endpoints) -&gt; Option&lt;Reach&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1144" data-line="1182"><td class="lf-ln lf-ln-old">1144</td><td class="lf-ln lf-ln-new">1182</td><td class="lf-sign"> </td><td>        endpoints.endpoint.clone().map(Reach::Codex)</td></tr>
+</tbody></table></div></div>
 
-<div class="lf-codeblock" data-path="docs/troubleshooting.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/troubleshooting.md:145-171</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -134,18 +134,45 @@ interrupted update, run `lf install` to finish recovery.</td></tr>
-<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>Pi, OpenCode, and Antigravity handle their own upstream retries. Loopflow</td></tr>
-<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>retries if their event stream closes.</td></tr>
-<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td>Every retry, fallback, wait, and stop logs the sanitized raw provider error</td></tr>
-<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>beside its classification in `~/.lf/logs/lf.log`, and every fallback prints it</td></tr>
-<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>to the step log:</td></tr>
-<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>```text</td></tr>
-<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable</td></tr>
-<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable</td></tr>
-<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>```</td></tr>
-<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>`lf work status` and `lf machine logins` record refusals (usage limit, revoked</td></tr>
-<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>login, unavailable model) and stops. Transient-retry fallbacks appear in the</td></tr>
-<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="160"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>| Error prefix | Meaning | Graph step behavior |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="162"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign"> </td><td>|---|---|---|</td></tr>
-<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Moves to next `agents` entry; waits (5, 15, 30, 60 min) if all spent |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="164"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign"> </td><td>| `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="165"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>| `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips provider&#39;s models; tries next provider |</td></tr>
+<h3>2. Accurate retry-ownership docs</h3>
+
+<div class="lf-codeblock" data-path="docs/troubleshooting.md"><div class="lf-codeblock-header"><span class="lf-codeblock-path">docs/troubleshooting.md:134-174</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -134,18 +134,46 @@ interrupted update, run `lf install` to finish recovery.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="134"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">134</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="135" data-line="135"><td class="lf-ln lf-ln-old">135</td><td class="lf-ln lf-ln-new">135</td><td class="lf-sign"> </td><td>## Rate limits and usage refusals</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="136" data-line="136"><td class="lf-ln lf-ln-old">136</td><td class="lf-ln lf-ln-new">136</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="137"><td class="lf-ln lf-ln-old">137</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>Headless runs retry transient capacity errors 4 times (up to 30 s backoff) in</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="138"><td class="lf-ln lf-ln-old">138</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>the same conversation. Classified usage-limit or model-unavailable errors move</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="139"><td class="lf-ln lf-ln-old">139</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>through your `agents` list; once exhausted, Graph steps wait 5, 15, 30, then</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="140"><td class="lf-ln lf-ln-old">140</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>60 minutes before stopping.</td></tr>
+<tr class="lf-add lf-code-row" data-line="137"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">137</td><td class="lf-sign">+</td><td>For headless Claude and Codex runs, Loopflow retries transient failures</td></tr>
+<tr class="lf-add lf-code-row" data-line="138"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">138</td><td class="lf-sign">+</td><td>such as request rate limits, overload, and temporary 5xx errors. For Codex,</td></tr>
+<tr class="lf-add lf-code-row" data-line="139"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">139</td><td class="lf-sign">+</td><td>this includes app-server disconnects and startup timeouts. Loopflow retries</td></tr>
+<tr class="lf-add lf-code-row" data-line="140"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">140</td><td class="lf-sign">+</td><td>the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next entry</td></tr>
+<tr class="lf-add lf-code-row" data-line="141"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">141</td><td class="lf-sign">+</td><td>in `agents` without entering the usage-limit wait. An explicit Codex startup</td></tr>
+<tr class="lf-add lf-code-row" data-line="142"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">142</td><td class="lf-sign">+</td><td>rejection stops with Codex&#39;s error. Pi, OpenCode, and Antigravity handle</td></tr>
+<tr class="lf-add lf-code-row" data-line="143"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">143</td><td class="lf-sign">+</td><td>their own upstream retries.</td></tr>
+<tr class="lf-add lf-code-row" data-line="144"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">144</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="145"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">145</td><td class="lf-sign">+</td><td>Classified refusals (usage limit, revoked login, unavailable model) fall back</td></tr>
+<tr class="lf-add lf-code-row" data-line="146"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">146</td><td class="lf-sign">+</td><td>without retrying the same agent. If all entries are spent on a usage limit,</td></tr>
+<tr class="lf-add lf-code-row" data-line="147"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">147</td><td class="lf-sign">+</td><td>Graph steps wait 5, 15, 30, then 60 minutes before stopping.</td></tr>
+<tr class="lf-add lf-code-row" data-line="148"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">148</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>Every retry, fallback, wait, and stop logs the sanitized raw provider error</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>beside its classification in `~/.lf/logs/lf.log`, and every fallback prints it</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>to the step log:</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>```text</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>```</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>`lf work status` and `lf machine logins` record refusals (usage limit, revoked</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>login, unavailable model) and stops. Transient-retry fallbacks appear in the</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="141" data-line="161"><td class="lf-ln lf-ln-old">141</td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="142"><td class="lf-ln lf-ln-old">142</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>| Reason prefix in `lf work status` | Meaning | Graph step behavior |</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>| Error prefix | Meaning | Graph step behavior |</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="143" data-line="163"><td class="lf-ln lf-ln-old">143</td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign"> </td><td>|---|---|---|</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="144"><td class="lf-ln lf-ln-old">144</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>| `provider_rate_limited:` | Account usage limit reached | Moves to next `agents` entry; waits if all spent |</td></tr>
+<tr class="lf-add lf-code-row" data-line="164"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">164</td><td class="lf-sign">+</td><td>| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Moves to next `agents` entry; waits (5, 15, 30, 60 min) if all spent |</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="145" data-line="165"><td class="lf-ln lf-ln-old">145</td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign"> </td><td>| `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="146" data-line="166"><td class="lf-ln lf-ln-old">146</td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign"> </td><td>| `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips provider&#39;s models; tries next provider |</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="147"><td class="lf-ln lf-ln-old">147</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>| `provider_capacity:` | Provider overloaded | Retries same conversation |</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="148"><td class="lf-ln lf-ln-old">148</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>| `codex_error:`, `opencode_error:`, `agy_error:` | Nothing about the cause | Goes by the message: OpenCode&#39;s &quot;Insufficient balance&quot; or Antigravity&#39;s &quot;exhausted your quota&quot; moves to the next entry; an unrecognized one stops the step |</td></tr>
-<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>| `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries same agent 4 times (2–30 s), then moves to next `agents` entry (no usage-limit wait) |</td></tr>
-<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |</td></tr>
-<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>| `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |</td></tr>
-<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>| `provider_transport:`, `codex_disconnected:` | Connection dropped or event stream closed. Startup and initialize timeouts are also transport failures and show their own diagnostic. | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |</td></tr>
-<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>| `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex&#39;s error |</td></tr>
-<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode&#39;s &quot;Insufficient balance&quot; or Antigravity&#39;s &quot;exhausted your quota&quot; moves to the next entry; an unrecognized error stops the step |</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="176"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="177"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td>```bash</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="178"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>lf set --global agents claude,codex</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>| `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries same agent 4 times (2–30 s), then moves to next `agents` entry (no usage-limit wait) |</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>| `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>| `provider_transport:`, `codex_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts also count as transport failures and show their own diagnostic. | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>| `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex&#39;s error |</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode&#39;s &quot;Insufficient balance&quot; or Antigravity&#39;s &quot;exhausted your quota&quot; moves to the next entry; an unrecognized error stops the step |</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>For Codex, only an explicit usage or spend error, or a failed turn with no</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="149" data-line="177"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="150" data-line="178"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>```bash</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="179"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign"> </td><td>lf set --global agents claude,codex</td></tr>
 </tbody></table></div></div>
 
+<h2>Deferred findings &amp; separate outcomes</h2>
+
 <p>
-  In reality, all five <code>Driver</code> structs (<code>claude.rs:33</code>,
-  <code>codex.rs:197</code>, <code>pi.rs:58</code>, <code>opencode.rs:80</code>,
-  <code>antigravity.rs:44</code>) keep their <code>events: UnboundedSender</code> field alive for
-  the entire duration of <code>drive::run</code>. When a driver's subprocess or RPC stream dies,
-  <code>event_rx</code> stays open and the reader sends a driver-specific
-  <code>ConversationEvent::Error</code>: <code>codex_disconnected</code> (retried),
-  <code>claude_exit</code> (only retried if stderr matches a phrase), or
-  <code>pi_error</code> / <code>opencode_error</code> / <code>agy_error</code> (not retried, since
-  those three use <code>routing_failure</code>).
+  No finding meets the <code>## Review targets</code> bar. The items below stay in
+  <code>plan.md</code> under <code>## Deferred findings</code> for <code>ship-review</code> or
+  optional follow-up:
 </p>
-
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-    <p><strong>Current docs.</strong> Promises Loopflow retries closed event streams for all five harnesses via an unreachable channel-close branch.</p>
-    <pre>Pi, OpenCode, and Antigravity handle their own
-upstream retries. Loopflow retries if their event
-stream closes.</pre>
-  
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    
-    <p><strong>Recommended.</strong> Keep the defensive <code>None</code> arm in <code>drive.rs</code>, and document reality.</p>
-    <pre>Pi, OpenCode, and Antigravity handle their own
-upstream retries. Loopflow retries transient
-failures for Claude and Codex (including Codex
-app-server disconnects and startup timeouts).</pre>
-  
-  </div>
-</div>
-
-
-<h2>Findings &amp; review targets</h2>
-
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Handle thread/start and thread/resume timeout, disconnect, and RPC rejection in codex.rs</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <strong>This work (Review target 1).</strong> Small, localized change in
-    <code>rust/loopflow-execution/src/harness/codex.rs</code> plus a headless fixture test in
-    <code>rust/loopflow/tests/agent_tests.rs</code> mirroring
-    <code>codex_retries_a_closed_initialize_connection_but_not_a_rejected_request</code>. Completes
-    startup transport retries across all three headless handshake phases (including
-    <code>thread/resume</code> on retries).
-  </p>
-</div>
-  <div data-choice="f1" data-label="Handle thread/start and thread/resume timeout, disconnect, and RPC rejection in codex.rs">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Remove false closed-event-stream retry claim for Pi, OpenCode, and Antigravity</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>
-    <strong>This work (Review target 2).</strong> Update <code>docs/troubleshooting.md</code> (lines
-    145–146 and table row 169) so docs match actual driver behavior instead of promising retries on
-    the unreachable <code>event_rx.recv() == None</code> arm. Keep the defensive arm in
-    <code>drive.rs</code>.
-  </p>
-</div>
-  <div data-choice="f2" data-label="Remove false closed-event-stream retry claim for Pi, OpenCode, and Antigravity">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
@@ -1201,9 +1125,9 @@ app-server disconnects and startup timeouts).</pre>
   <p>
     <strong>Deferred finding (small cleanup).</strong>
     <code>codex_usage_limit_with_a_typographic_apostrophe_is_a_usage_limit</code> in
-    <code>rust/loopflow-execution/src/agent/mod.rs</code> (lines 1731–1739) calls
-    <code>provider_failure("codex_error", …)</code> even though Codex uses
-    <code>codex_failure</code> and rejects prose-based usage limits. Retarget it to
+    <code>rust/loopflow-execution/src/agent/mod.rs</code> (line 1733) calls
+    <code>provider_failure("codex_error", …)</code> even though Codex routes through
+    <code>codex_failure</code> and rejects prose-based usage limits. Retarget to
     <code>claude_result</code> / <code>subscription_limit_text</code> when convenient.
   </p>
 </div>
@@ -1222,7 +1146,7 @@ app-server disconnects and startup timeouts).</pre>
   </div>
   <div class="lf-decision-body">
   <p>
-    <strong>Deferred finding (note).</strong> In <code>codex_decode.rs:1037-1050</code>,
+    <strong>Deferred finding (note).</strong> In <code>codex_decode.rs:1035-1050</code>,
     <code>httpConnectionFailed</code> / <code>responseStreamDisconnected</code> /
     <code>responseTooManyFailedAttempts</code> with <code>httpStatusCode: 429</code> or
     <code>500..=599</code> emit <code>provider_transport</code> instead of
@@ -1259,6 +1183,26 @@ app-server disconnects and startup timeouts).</pre>
 </div>
 
 
+<div class="lf-decision" data-decision-id="f7">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Local WebSocket handshake error in codex.rs stays untyped</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>
+    <strong>Note (speculative).</strong> <code>connect_upstream(socket).await?</code>
+    (<code>codex.rs:830</code>) remains untyped; rare compared to socket-open,
+    <code>initialize</code>, and thread startup timeouts or disconnects.
+  </p>
+</div>
+  <div data-choice="f7" data-label="Local WebSocket handshake error in codex.rs stays untyped">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
 <div class="lf-decision" data-decision-id="f6">
   <div class="lf-decision-head">
     <span class="lf-decision-title">Task status stays silent about transient moves</span>
@@ -1266,10 +1210,10 @@ app-server disconnects and startup timeouts).</pre>
   </div>
   <div class="lf-decision-body">
   <p>
-    <strong>Separate outcome (optional, 1 migration).</strong> Carried from plan review: transient
-    moves intentionally write no <code>agent_limit_recoveries</code> row so
-    <code>lf machine logins</code> never flags a disconnect as <code>refused</code>. Surfacing
-    transient moves in <code>lf work status</code> requires a recovery-kind column and filtering
+    <strong>Separate outcome (optional, 1 migration).</strong> Transient moves intentionally write
+    no <code>agent_limit_recoveries</code> row so <code>lf machine logins</code> never flags a
+    disconnect as <code>refused</code>. Surfacing transient moves in <code>lf work status</code>
+    requires a recovery-kind column, one migration, and filtering
     <code>unanswered_refusal</code> on refusals only.
   </p>
 </div>
@@ -1281,18 +1225,14 @@ app-server disconnects and startup timeouts).</pre>
 </div>
 
 
-<h2>Status of prior plan-review questions</h2>
+<h2>Open questions</h2>
 
 <p>
-  No irreversible schema, wire, or public CLI decisions remain open:
+  None. All prior plan-review and pass-1 questions are settled and committed; no irreversible
+  schema, wire, or CLI decisions remain.
 </p>
-<ul>
-  <li><strong>Usage-limit code (<code>provider_usage_limit</code> vs <code>provider_rate_limited</code>):</strong> settled and implemented cleanly across code and docs; reversible.</li>
-  <li><strong>Task status after transient moves:</strong> kept out of <code>agent_limit_recoveries</code> so <code>lf machine logins</code> stays honest; separate Task if wanted later.</li>
-  <li><strong>Closed event stream on Pi, OpenCode, Antigravity:</strong> superseded by Finding 2 above — real drivers never close <code>event_rx</code>, so the choice did not actually apply.</li>
-</ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1282"},"directory":"/Users/jack/src/loopflow.386115-stop-labelling-codex","base":"e7966415a2d9c30cf5e4097301fb50ff109263f8","head":"39c577c766","path":".lf/scratch/concept-review.html","build_id":"a24a3a14c5d652b2","protocol":{"revision":18,"min_revision":18}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1282"},"directory":"/Users/jack/src/loopflow.386115-stop-labelling-codex","base":"878e273645ce25d750dad27005c11ea54cb72f2f","head":"bae122e740","path":".lf/scratch/concept-review.html","build_id":"7119c92fe0378521","protocol":{"revision":18,"min_revision":18}}</script>
 <script>
 (function () {
   "use strict";

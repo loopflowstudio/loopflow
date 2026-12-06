@@ -30,3 +30,5 @@
 10. **Use the real retry delays in one small Graph fixture.** A retry override would test a different path. Commit the fixture Graph and Skill before running it so Graph's post-step commit-message turn doesn't add a second set of provider launches.
 
 11. **Only the matching thread RPC response settles headless startup.** Codex's thread response contains `thread.id`. A separate `thread/started` notification still records the thread if it arrives first, but does not release startup before the request reports success or rejection.
+
+12. **Keep one retry schedule.** Focused tests capture waits through the existing callback, so they can exercise the production backoff without sleeping. Keep the real Graph fixture for log and refusal-record checks.

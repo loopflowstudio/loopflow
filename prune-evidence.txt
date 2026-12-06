@@ -1,0 +1,12 @@
+'retire_github_people_and_update_land_steps',1796403796,'f27a73e6e746fc191361246ff3aa09b9f7862484'
+'ec5ed67e-d16d-4618-9836-3d820e14d710','repo_abfe3d45f37b47bb8480884a940546c2',NULL,'work:ec5ed67e-d16d-4618-9836-3d820e14d710','inbox','repo_abfe3d45f37b47bb8480884a940546c2','started',1796516733,1796516733,'67e-d16d-4618-9836-3d820e14d710'
+'repo_abfe3d45f37b47bb8480884a940546c2','repo_abfe3d45f37b47bb8480884a940546c2',NULL,'repo_abfe3d45f37b47bb8480884a940546c2','etude.hub',NULL,'planned',1796516733,1796516733,'abfe3d45f37b47bb8480884a940546c2'
+'ec5ed67e-d16d-4618-9836-3d820e14d710','inbox',1792353673
+'git',0,NULL
+'hub',25642,1796516733
+20781,'tasks','ec5ed67e-d16d-4618-9836-3d820e14d710'
+20782,'tasks','repo_abfe3d45f37b47bb8480884a940546c2'
+16310,'waves','ec5ed67e-d16d-4618-9836-3d820e14d710'
+0
+0
+Error: cannot verify Task ownership before pruning: sqlite error: Query returned no rows

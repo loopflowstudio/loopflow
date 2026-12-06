@@ -69,11 +69,9 @@ Run and admit take up definitions from the commit passed to `restore_task_checko
 
 Owner-confirmed release restores the pre-placement claim on both Machines and preserves a started or unreadable owner's claim. Three ownership unit tests and four focused CLI tests passed, including the failed-step, broken-connection, ordinary move, and hub-rental cases. Pass 3 should replace the pool's `free_pool_machine` + `hand_off` call in `rental.rs` with atomic placement and carry its exact claim into `PlacedTask` for cleanup.
 
-### Pass 3 — Pool machine capacity (`--slots N`) and atomic multi-Task placement
-- Create SQLite migration via `uv run python scripts/new_migration.py pool_machine_slots` adding `slots INTEGER NOT NULL DEFAULT 1 CHECK (slots >= 1)` to `pool_machines`; update `rust/loopflow-storage/SCHEMA.md`.
-- Add `slots: u32` to `Ownership`, least-loaded slot-aware `free_machine`, `set_machine_slots_prepared`, and atomic `place_in_pool_prepared`.
-- Wire `--slots` on `lf machine add` (preserving existing ownership fields on re-add), `lf machine pool slots <machine> <N>` (`PoolCommand::Slots`), and updated `lf machine pool list` / `PoolRefusal::Busy` output; update `docs/ops.md` and `docs/dev/reference.md`.
-- Add migration tests, `rental_tests` for multi-slot scheduling and refusal, `rentals_tests` for `slots` persistence and atomic placement, and the full headless acceptance test in `rust/loopflow/tests/machine_commands.rs` covering all three outcomes together.
+### Pass 3 — Complete in `713905547e`
+
+Atomic placement and slots passed the combined stale-clone CLI acceptance, concurrent two-slot admission, and focused rental and failed-launch regressions. SQLite uses the Machine/Task ownership index for slot reads.
 
 ## Review notes (concept review, plan pass)
 

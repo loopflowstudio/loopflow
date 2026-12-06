@@ -150,21 +150,19 @@ struct SessionChatViewTests {
         let at = "2026-12-06T12:00:00Z"
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
                                  output: ChatText("File contents"), duration: .milliseconds(100)), at: at)
-        let failed = item(2, .tool(name: "Run", effect: .runs, status: .failed, input: ChatText("make"),
+        let grep = item(2, .tool(name: "grep", effect: .reads, status: .completed, input: nil,
+                                 output: nil, duration: .milliseconds(300)), at: at)
+        let failed = item(3, .tool(name: "Run", effect: .runs, status: .failed, input: ChatText("make"),
                                    output: ChatText("Error details"), duration: nil))
-        let grep = item(3, .tool(name: "grep", effect: .reads, status: .completed, input: nil,
-                                 output: nil, duration: .milliseconds(300)), at: at)
-        let glob = item(4, .tool(name: "glob", effect: .reads, status: .completed, input: nil,
-                                 output: nil, duration: .milliseconds(300)), at: at)
         let model = SessionChatModel()
-        model.apply(.available(ChatTranscript(source: .read, turns: [turn([read, failed, grep, glob])])))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([read, grep, failed])])))
         let view = SessionChatView(model: model, actions: actions())
         _ = try view.inspect().find(text: "Error details")
         let parallelTime = 0.3.formatted(.number.precision(.fractionLength(1)))
-        let searches = try view.inspect().find(button: "2 reads")
-        _ = try searches.find(text: "· \(parallelTime)s")
+        let reads = try view.inspect().find(button: "2 reads")
+        _ = try reads.find(text: "· \(parallelTime)s")
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "File contents") }
-        try view.inspect().find(button: "1 read").tap()
+        try reads.tap()
         try view.inspect().find(button: "Read").tap()
         _ = try view.inspect().find(text: "File contents")
         model.density = .zen

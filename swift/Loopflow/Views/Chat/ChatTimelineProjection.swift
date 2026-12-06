@@ -47,8 +47,9 @@ struct ChatTimelineProjection {
         private static let fractionalTimestamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
         private static let wholeTimestamp = Date.ISO8601FormatStyle()
 
-        init(id: ChatItemKey, items: [ChatItem]) {
-            self.id = id
+        init?(items: [ChatItem]) {
+            guard let first = items.first else { return nil }
+            id = first.key
             self.items = items
             label = items.count == 1 ? "1 read" : "\(items.count) reads"
             durationLabel = Self.coveredSeconds(in: items).map {
@@ -63,8 +64,7 @@ struct ChatTimelineProjection {
                       let at = item.at,
                       let start = at.wholeMatch(of: fractionalTimestamp)?.output
                           ?? at.wholeMatch(of: wholeTimestamp)?.output else { return nil }
-                let (seconds, attoseconds) = duration.components
-                spans.append((start, Double(seconds) + Double(attoseconds) / 1e18))
+                spans.append((start, duration / .seconds(1)))
             }
 
             spans.sort { $0.start < $1.start }
@@ -104,8 +104,8 @@ struct ChatTimelineProjection {
 
             var reads: [ChatItem] = []
             func flushReads() {
-                if let first = reads.first {
-                    append(.reads(ReadCluster(id: first.key, items: reads)))
+                if let cluster = ReadCluster(items: reads) {
+                    append(.reads(cluster))
                     reads = []
                 }
             }

@@ -390,10 +390,10 @@ public final class SessionTranscriptStream {
         receiptRefresh = Task { [weak self] in
             for id in ids {
                 guard !Task.isCancelled else { return }
-                let readers = try? await client.steerDelivery(steerID: id)
+                let readers = try? await client.query.steerReaders(steerID: id)
                 guard !Task.isCancelled, let self else { return }
                 if let summary = readers?.summary {
-                    model.apply("Saved \(id) · \(summary)", forSteer: id)
+                    model.apply(summary, forSteer: id)
                 }
             }
             if !Task.isCancelled { self?.receiptRefresh = nil }

@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+extension SteerReceipt {
+    public var chatReceipt: ChatSteerReceipt {
+        ChatSteerReceipt(steerID: steerID, sentence: delivery.sentence)
+    }
+}
+
 public struct ChatSteerReceipt: Equatable, Sendable {
     public let steerID: String
     public let sentence: String

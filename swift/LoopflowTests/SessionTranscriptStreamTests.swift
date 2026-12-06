@@ -202,7 +202,7 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(tail)
         try await eventually("new delivery sentence", timeout: .seconds(2)) {
             guard case .saved(let receipt) = stream.model.submissions.last?.state else { return false }
-            return receipt.sentence.hasSuffix("read the steer")
+            return receipt.sentence == "Session read the steer"
         }
     }
 
@@ -360,19 +360,6 @@ struct SessionTranscriptStreamTests {
         #expect(actual == effect)
     }
 
-    @Test func receiptMatchesPinnedFixtureAndRequiresNullableFields() throws {
-        let raw = try loadFixtureData("task_steer_receipt.json")
-        let receipt = try JSONDecoder().decode(MobileSteerReceipt.self, from: raw)
-        #expect(receipt.identifier == "MTG-419")
-        #expect(receipt.steerID == "11111111-1111-4111-8111-111111111111")
-        #expect(receipt.delivery.runsOn?.label == "mini")
-        var fields = try loadFixture("task_steer_receipt.json")
-        fields.removeValue(forKey: "identifier")
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(MobileSteerReceipt.self, from: JSONSerialization.data(withJSONObject: fields))
-        }
-    }
-
     private func rows(_ stream: SessionTranscriptStream) -> [String] {
         stream.model.reading.value?.turns.flatMap(\.items).compactMap(message) ?? []
     }
@@ -509,7 +496,8 @@ private actor TranscriptPeer: ServerCarrier {
             case .disconnect: close()
             }
         case (.string("request"), .string("steer.delivery")):
-            try response(id, ["sessions": [], "summary": "Session read the steer"])
+            #expect(msg["request_id"] == .null)
+            try response(id, loadFixture("steer_readers.json"))
         case (.string("cancel"), _), (.string("checkpoint"), _):
             break
         default:

@@ -52,8 +52,6 @@ final class SessionTranscriptRegistry {
     }
 }
 
-typealias SessionSteerTransport = @Sendable (_ operation: JSONValue, _ requestID: String?) async throws -> RawJSON
-
 @MainActor
 @Observable
 final class SessionTranscriptStore {
@@ -63,7 +61,6 @@ final class SessionTranscriptStore {
     private let sessionID: String
     private let directory: String
     private let query: RegistryQuery
-    private let operate: SessionSteerTransport
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
@@ -77,12 +74,10 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var refreshRequested = false
     @ObservationIgnored private var nextReceipt = 0
 
-    init(sessionID: String, directory: String, query: RegistryQuery,
-         operate: @escaping SessionSteerTransport = { try await ServerClient.rawOperation($0, requestID: $1) }) {
+    init(sessionID: String, directory: String, query: RegistryQuery) {
         self.sessionID = sessionID
         self.directory = directory
         self.query = query
-        self.operate = operate
     }
 
     private var visible: Bool { !hosts.isEmpty }
@@ -235,13 +230,8 @@ final class SessionTranscriptStore {
 
     func steer(body: String, requestID: String) async throws -> ChatSteerReceipt {
         do {
-            let response = try await operate(.object([
-                "kind": .string("session.steer"),
-                "directory": .string(directory),
-                "session": .string(sessionID),
-                "message": .string(body),
-            ]), requestID)
-            return try response.decode(SteerReceiptWire.self).receipt
+            return try await query.steerSession(directory: directory, session: sessionID, message: body, requestID: requestID)
+                .chatReceipt
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
         }
@@ -275,9 +265,9 @@ final class SessionTranscriptStore {
             let steer = steers[nextReceipt % steers.count]
             nextReceipt = (nextReceipt + 1) % steers.count
             do {
-                let answer = try await operate(.object(["kind": .string("steer.delivery"), "steer": .string(steer)]), nil)
+                let readers = try await query.steerReaders(steerID: steer)
                 try Task.checkCancellation()
-                if let sentence = try answer.decode(SteerReadersWire.self).sentence(for: sessionID) {
+                if let sentence = readers.summary {
                     model.apply(sentence, forSteer: steer)
                 }
             } catch {

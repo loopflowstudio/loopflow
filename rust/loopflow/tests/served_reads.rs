@@ -331,10 +331,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         served
     };
     let initial = compare(tail.clone());
-    assert_eq!(initial["source_state"]["kind"], "read");
-    assert_eq!(initial["window"]["trailing_partial"], true);
+    assert_eq!(initial["conversation"]["content"]["kind"], "read");
+    assert_eq!(initial["conversation"]["window"]["trailing_partial"], true);
     let tool = |page: &Value| {
-        page["turns"]
+        page["conversation"]["content"]["turns"]
             .as_array()
             .unwrap()
             .iter()
@@ -346,14 +346,15 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     let pending = tool(&initial);
     assert_eq!(pending["content"]["status"], "running");
     assert!(pending["content"]["output"].is_null());
-    let before = initial["window"]["older"].as_str().unwrap();
+    let before = initial["conversation"]["window"]["older"].as_str().unwrap();
     let older = Read::SessionTranscript {
         id: id.into(),
         task: None,
         before: Some(before.into()),
     };
     assert_eq!(
-        compare(older.clone())["turns"][0]["items"][0]["content"]["body"]["text"],
+        compare(older.clone())["conversation"]["content"]["turns"][0]["items"][0]["content"]
+            ["body"]["text"],
         "opening request"
     );
     assert!(read(
@@ -403,7 +404,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     writeln!(source).unwrap();
     let updated = connection.reading(&subscription).unwrap().unwrap()["body"].clone();
     assert_eq!(cli_body(), updated);
-    assert_eq!(updated["window"]["trailing_partial"], false);
+    assert_eq!(updated["conversation"]["window"]["trailing_partial"], false);
     let resolved = tool(&updated);
     assert_eq!(resolved["key"], pending["key"]);
     assert_eq!(resolved["content"]["status"], "completed");
@@ -453,10 +454,13 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .unwrap();
     let cutover = connection.reading(&subscription).unwrap().unwrap()["body"].clone();
     assert_eq!(cli_body(), cutover);
-    assert_eq!(cutover["agent_session_id"], pi.to_str().unwrap());
+    assert_eq!(
+        cutover["conversation"]["agent_session_id"],
+        pi.to_str().unwrap()
+    );
     assert_ne!(
-        cutover["window"]["source_gen"],
-        updated["window"]["source_gen"]
+        cutover["conversation"]["window"]["source_gen"],
+        updated["conversation"]["window"]["source_gen"]
     );
     drop(cli);
     reader.join().unwrap();
@@ -465,7 +469,12 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         compare(Read::SessionTranscript {
             id: id.into(),
             task: None,
-            before: Some(cutover["window"]["older"].as_str().unwrap().into()),
+            before: Some(
+                cutover["conversation"]["window"]["older"]
+                    .as_str()
+                    .unwrap()
+                    .into()
+            ),
         }),
         updated,
         "paging from Pi should take us back to the Claude tail"

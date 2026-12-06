@@ -12,21 +12,27 @@ use crate::id::{AgentSessionId, LfSessionId};
 pub struct SessionTranscriptPage {
     pub session_id: LfSessionId,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub harness: Option<String>,
+    pub conversation: Option<TranscriptConversation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TranscriptConversation {
     #[serde(deserialize_with = "Option::deserialize")]
-    pub agent_session_id: Option<AgentSessionId>,
-    pub source_state: TranscriptSourceState,
+    pub harness: Option<String>,
+    pub agent_session_id: AgentSessionId,
     pub retention: TranscriptRetention,
     pub window: TranscriptWindow,
-    pub turns: Vec<TranscriptTurn>,
+    pub content: TranscriptContent,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
-pub enum TranscriptSourceState {
-    NoConversation {},
-    Read {},
+pub enum TranscriptContent {
+    Read {
+        turns: Vec<TranscriptTurn>,
+    },
     FactsOnly {
         reason: String,
         facts: Vec<TranscriptTurnFact>,

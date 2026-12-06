@@ -158,7 +158,7 @@ final class SessionTranscriptStore {
 
     private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
         tailRevision += 1
-        if case .unreadable(let reason, _) = page.sourceState {
+        if case .unreadable(let reason, _) = page.conversation?.content {
             model.apply(.available(ChatTranscript(source: .unreadable(reason: reason)), readAt: readAt))
         } else {
             window.replaceTail(page)
@@ -181,7 +181,7 @@ final class SessionTranscriptStore {
         await loadPage(cursor: { window.older }, read: { cursor in
             try await query.sessionTranscript(id: sessionID, task: task, before: cursor)
         }) { page, cursor in
-            if case .unreadable(let reason, _) = page.sourceState {
+            if case .unreadable(let reason, _) = page.conversation?.content {
                 pagingFailure = reason
                 return
             }

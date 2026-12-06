@@ -1,58 +1,67 @@
 public struct SessionTranscriptPage: Codable, Equatable, Sendable {
     public let sessionId: String
-    public let harness: String?
-    public let agentSessionId: AgentSessionId?
-    public let sourceState: TranscriptSourceState
-    public let retention: TranscriptRetention
-    public let window: TranscriptWindow
-    public let turns: [TranscriptTurn]
+    public let conversation: TranscriptConversation?
 
-    private enum CodingKeys: String, CodingKey, CaseIterable {
-        case sessionId = "session_id", harness, agentSessionId = "agent_session_id"
-        case sourceState = "source_state", retention, window, turns
-    }
+    private enum CodingKeys: String, CodingKey, CaseIterable { case sessionId = "session_id", conversation }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         sessionId = try fields.decode(String.self, forKey: .sessionId)
-        harness = try fields.decode(String?.self, forKey: .harness)
-        agentSessionId = try fields.decode(AgentSessionId?.self, forKey: .agentSessionId)
-        sourceState = try fields.decode(TranscriptSourceState.self, forKey: .sourceState)
-        retention = try fields.decode(TranscriptRetention.self, forKey: .retention)
-        window = try fields.decode(TranscriptWindow.self, forKey: .window)
-        turns = try fields.decode([TranscriptTurn].self, forKey: .turns)
+        conversation = try fields.decode(TranscriptConversation?.self, forKey: .conversation)
     }
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(sessionId, forKey: .sessionId)
-        try fields.encode(harness, forKey: .harness)
-        try fields.encode(agentSessionId, forKey: .agentSessionId)
-        try fields.encode(sourceState, forKey: .sourceState)
-        try fields.encode(retention, forKey: .retention)
-        try fields.encode(window, forKey: .window)
-        try fields.encode(turns, forKey: .turns)
+        try fields.encode(conversation, forKey: .conversation)
     }
 }
 
-public enum TranscriptSourceState: Codable, Equatable, Sendable {
-    case noConversation
-    case read
+public struct TranscriptConversation: Codable, Equatable, Sendable {
+    public let harness: String?
+    public let agentSessionId: AgentSessionId
+    public let retention: TranscriptRetention
+    public let window: TranscriptWindow
+    public let content: TranscriptContent
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case harness, agentSessionId = "agent_session_id", retention, window, content
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        harness = try fields.decode(String?.self, forKey: .harness)
+        agentSessionId = try fields.decode(AgentSessionId.self, forKey: .agentSessionId)
+        retention = try fields.decode(TranscriptRetention.self, forKey: .retention)
+        window = try fields.decode(TranscriptWindow.self, forKey: .window)
+        content = try fields.decode(TranscriptContent.self, forKey: .content)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(harness, forKey: .harness)
+        try fields.encode(agentSessionId, forKey: .agentSessionId)
+        try fields.encode(retention, forKey: .retention)
+        try fields.encode(window, forKey: .window)
+        try fields.encode(content, forKey: .content)
+    }
+}
+
+public enum TranscriptContent: Codable, Equatable, Sendable {
+    case read(turns: [TranscriptTurn])
     case factsOnly(reason: String, facts: [TranscriptTurnFact])
     case unreadable(reason: String, facts: [TranscriptTurnFact])
 
-    private enum CodingKeys: String, CodingKey { case kind, reason, facts }
-    private enum Kind: String, Codable {
-        case noConversation = "no_conversation", read, factsOnly = "facts_only", unreadable
-    }
+    private enum CodingKeys: String, CodingKey { case kind, turns, reason, facts }
+    private enum Kind: String, Codable { case read, factsOnly = "facts_only", unreadable }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try fields.decode(Kind.self, forKey: .kind)
         switch kind {
-        case .noConversation, .read:
-            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
-            self = kind == .read ? .read : .noConversation
+        case .read:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .turns])
+            self = .read(turns: try fields.decode([TranscriptTurn].self, forKey: .turns))
         case .factsOnly, .unreadable:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .reason, .facts])
             let reason = try fields.decode(String.self, forKey: .reason)
@@ -64,8 +73,9 @@ public enum TranscriptSourceState: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case .noConversation: try fields.encode(Kind.noConversation, forKey: .kind)
-        case .read: try fields.encode(Kind.read, forKey: .kind)
+        case .read(let turns):
+            try fields.encode(Kind.read, forKey: .kind)
+            try fields.encode(turns, forKey: .turns)
         case .factsOnly(let reason, let facts), .unreadable(let reason, let facts):
             let kind: Kind = if case .factsOnly = self { .factsOnly } else { .unreadable }
             try fields.encode(kind, forKey: .kind)

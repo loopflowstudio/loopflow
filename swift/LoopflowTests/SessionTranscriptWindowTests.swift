@@ -120,9 +120,12 @@ struct SessionTranscriptWindowTests {
         var window = SessionTranscriptWindow()
         window.replaceTail(try messages(before: "2", [2]))
         #expect(window.prepend(try messages(before: "1", [1]), before: "2"))
-        let unreadable = try page(generation: "elsewhere", source: ["kind": "unreadable", "reason": "lost", "facts": []])
+        let unreadable = try page(generation: "elsewhere", content: ["kind": "unreadable", "reason": "lost", "facts": []])
         let droppedHistory = window.replaceTail(unreadable)
         let prepended = window.prepend(unreadable, before: "1")
+        let absent = try page(content: nil)
+        let prependedAbsent = window.prepend(absent, before: "1")
+        #expect(!prependedAbsent)
         #expect(!droppedHistory)
         #expect(!prepended)
         #expect(!window.prepend(try messages(before: "1", [0]), before: "1"))
@@ -141,14 +144,15 @@ struct SessionTranscriptWindowTests {
         #expect(window.append(try chunk(), for: request) == .applied)
         #expect(rows(window) == ["1", "é🦊"])
         let replacement = if modeChange {
-            try page(before: "history", source: ["kind": "no_conversation"])
+            try page(content: nil)
         } else {
             try page(before: "history", generation: "new",
                      turns: [turn([item(2, "new", generation: "new")], generation: "new")])
         }
         let droppedHistory = window.replaceTail(replacement)
         #expect(droppedHistory)
-        #expect(window.older == "history")
+        #expect(window.older == (modeChange ? nil : "history"))
+        #expect(window.transcript?.source == (modeChange ? .noConversation : .read))
         #expect(rows(window) == (modeChange ? [] : ["new"]))
         window.replaceTail(try page(before: "history", turns: [turn([preview])]))
         #expect(rows(window) == ["é"])
@@ -157,10 +161,10 @@ struct SessionTranscriptWindowTests {
 
     @Test func countsFactsAcrossPagesAndKeepsHistoryWhenFactsChangeWithinTheSameWindow() throws {
         var window = SessionTranscriptWindow()
-        window.replaceTail(try page(before: "facts", source: facts("initial", [3])))
-        #expect(window.prepend(try page(source: facts("earlier", [1, 2])), before: "facts"))
+        window.replaceTail(try page(before: "facts", content: facts("initial", [3])))
+        #expect(window.prepend(try page(content: facts("earlier", [1, 2])), before: "facts"))
         #expect(window.transcript?.source == .factsOnly(reason: "initial", turnCount: 3))
-        #expect(!window.replaceTail(try page(before: "facts", source: facts("updated", [3, 4]))))
+        #expect(!window.replaceTail(try page(before: "facts", content: facts("updated", [3, 4]))))
         #expect(window.transcript?.source == .factsOnly(reason: "updated", turnCount: 4))
         #expect(window.transcript?.hasOlder == false)
 
@@ -246,15 +250,19 @@ private func messages(before: String? = nil, _ ids: [Int]) throws -> SessionTran
 }
 
 private func page(before: String? = nil, generation: String = "gen", thread: String = "active",
-                  source: [String: Any] = ["kind": "read"], turns: [[String: Any]] = []) throws -> SessionTranscriptPage {
-    try decode([
-        "session_id": "session_00000000000000000000000000000001", "harness": "codex", "agent_session_id": thread,
-        "source_state": source,
+                  content: [String: Any]? = ["kind": "read"], turns: [[String: Any]] = []) throws -> SessionTranscriptPage {
+    let session = "session_00000000000000000000000000000001"
+    guard var content else {
+        return try decode(["session_id": session, "conversation": NSNull()])
+    }
+    if content["kind"] as? String == "read" { content["turns"] = turns }
+    return try decode(["session_id": session, "conversation": [
+        "harness": "codex", "agent_session_id": thread,
         "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
         "window": ["source_gen": generation, "older": before as Any? ?? NSNull(),
                    "trailing_partial": false, "source_bytes": NSNull(), "last_written_at": NSNull()],
-        "turns": turns,
-    ])
+        "content": content,
+    ]])
 }
 
 private func turn(_ items: [[String: Any]], key: Int? = 0, id: String = "turn", generation: String = "gen",

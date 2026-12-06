@@ -278,4 +278,19 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
 
     assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
     assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
+
+    let rejects = |page| assert!(serde_json::from_value::<SessionTranscriptPage>(page).is_err());
+    rejects(json!({"session_id": wire["pages"][0]["session_id"]}));
+    let mut unknown_provider = wire["pages"][4].clone();
+    unknown_provider["conversation"]
+        .as_object_mut()
+        .unwrap()
+        .remove("harness");
+    rejects(unknown_provider);
+    let mut read = wire["pages"][1].clone();
+    read["conversation"]["content"]["reason"] = json!("not a read field");
+    rejects(read);
+    let mut facts_only = wire["pages"][2].clone();
+    facts_only["conversation"]["content"]["turns"] = json!([]);
+    rejects(facts_only);
 }

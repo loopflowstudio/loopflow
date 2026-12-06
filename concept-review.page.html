@@ -1,0 +1,205 @@
+<h1>Concept review: Step 4 plan (LOO-1274)</h1>
+
+<p>
+  Area: the single writers for Run, Session, Steer, checkpoint move, and the served
+  <code>machine.state</code> / <code>ready.list</code> reads, for one laptop and one always-on Machine
+  (<code>mini-heart</code>). This is a plan review: the branch has no code yet, so there are no review targets
+  to mark. The clear fixes are already applied to <code>.lf/scratch/plan.md</code>; four choices need a person
+  and are numbered at the end.
+</p>
+
+<h2>Where the plan's concepts match the code, and where they do not</h2>
+
+<table>
+  <thead>
+    <tr><th>Domain concept</th><th>What the code has today</th><th>Verdict</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Run: one execution of a Flow, with a cursor and typed stops</td>
+      <td>Split over <code>task_graphs</code> (cursor, breakpoint), <code>graph_processes</code> (frozen compiled Graph, carrier), <code>graph_process_steps</code></td>
+      <td><strong>Mismatch.</strong> The plan added <code>runs</code> / <code>run_steps</code> beside these three and never said who stops writing them.</td>
+    </tr>
+    <tr>
+      <td>Who a checkpoint is for (the person, or the nearest open ancestor's Session)</td>
+      <td>Nothing: a breakpoint just waits for <code>lf task run</code> or the auto stand-in</td>
+      <td><strong>Mismatch.</strong> The plan stored the answer as <code>stop_target_session_id</code>; it is a function of facts that change after the stop parks.</td>
+    </tr>
+    <tr>
+      <td><code>open | closed</code> on a Work</td>
+      <td><code>work_pins</code> (local), no field on any contract type</td>
+      <td><strong>Mismatch.</strong> <code>work.open</code> is a write with no read: neither <code>Work</code> nor <code>WorkState</code> carries it.</td>
+    </tr>
+    <tr>
+      <td>Thread ownership: one provider thread belongs to one Session</td>
+      <td><code>agent_sessions.provider_thread</code> plus capture rows in <code>session_events</code></td>
+      <td><strong>Mismatch.</strong> The plan rebuilt <code>provider_session_accounts</code>, a table about accounts that nothing writes.</td>
+    </tr>
+    <tr>
+      <td>Hands-off running</td>
+      <td><code>task_auto</code>, on for 448 of 475 Tasks in the laptop store</td>
+      <td><strong>Mismatch.</strong> The plan dropped the stand-in in Step 4 while its replacement arrives in Step 5.</td>
+    </tr>
+    <tr>
+      <td>Primary Run reservation, <code>(run_step_id, generation)</code> CAS, lost-reply-safe admission</td>
+      <td><code>ops/run/admission.rs</code> over <code>creation_receipts</code></td>
+      <td>Match. The plan extends what Step 1 proved.</td>
+    </tr>
+    <tr>
+      <td>Root-to-leaf context walk</td>
+      <td><code>config/settings.rs::stored_lineage</code>, <code>prompt::gather_work_memory</code></td>
+      <td>Match. Two lineage reads become one; small.</td>
+    </tr>
+    <tr>
+      <td>Steer aimed at Work or Session</td>
+      <td><code>steers</code> with <code>task_id</code> / <code>wave_id</code> / <code>project_id</code> / <code>session_id</code></td>
+      <td>Match once the three Work-ish columns fold into <code>work_id</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: target tables added beside the legacy ones</h2>
+
+<p>
+  The redesign's rule is one writer per fact and no table that two code paths both write. The plan created
+  <code>runs</code>, <code>run_steps</code>, <code>work_local</code>, <code>work_moves</code>, and
+  <code>session_inputs</code>, backfilled some of them once, listed their legacy twins under "not dropped", and
+  said nothing about the roughly 25 storage and execution files that write and read those twins today.
+  <code>lf task run</code> is the only way a Run starts, and it writes the legacy tables.
+</p>
+
+<lf-file path="rust/loopflow-storage/SCHEMA.md" lines="10-15"></lf-file>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Plan as written</h4>
+    <ul>
+      <li>Migration creates <code>runs</code> / <code>run_steps</code> with no backfill.</li>
+      <li><code>lf task run</code> keeps writing <code>task_graphs</code> and <code>graph_processes</code>.</li>
+      <li><code>machine.state</code> and <code>ready.list</code> read <code>runs</code>, so they are empty for every real Task.</li>
+      <li>The 52 open Tasks holding a Run position in the laptop store have no row a <code>checkpoint.reply</code> can answer.</li>
+      <li>The acceptance test passes, because it only admits Runs through the new path.</li>
+    </ul>
+  </div>
+  <div slot="after">
+    <h4>Plan as revised</h4>
+    <ul>
+      <li>A "Legacy cutover" table names, per pair, the backfill and every file whose writers and readers move in this PR.</li>
+      <li>A Task parked at a <code>breakpoint</code> before the migration becomes an unanswered checkpoint, generation 1.</li>
+      <li>The demo opens a store migrated from today's schema and answers that parked Task through <code>checkpoint.reply</code>.</li>
+      <li>Pass 1 verifies that <code>lf task run</code> leaves zero new rows in the legacy tables.</li>
+      <li>The served Run reads move from Pass 4 into Pass 1, so the first pass ends in something a person can run.</li>
+    </ul>
+  </div>
+</lf-component>
+
+<p>
+  This makes Pass 1 much larger than it read: about 60 production write statements and 90 reads across those
+  files. That size was always in the Task; the plan had not counted it.
+</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Legacy writers must stop in the same change" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> See above. Covers Run, <code>work_local</code>, <code>work_moves</code>
+  (versus <code>task_moves</code>, whose coordinator already exists in <code>ops/human_session/moves.rs</code>),
+  <code>session_inputs</code>, and the Work columns on <code>steers</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Keep the auto stand-in until Step 5 replaces it" recommendation="Fix here">
+  <p><em>This work. Applied to the plan; challenges the Task's "zero fake-human stand-ins" wording for Step 4.</em>
+  The plan's note said <code>task_auto</code> survives "only for legacy CLI tests". In the laptop store it is on for
+  448 of 475 Tasks, and it is how <code>lf -b task run</code> gets past interactive steps. Checkpoint-free Flows and
+  the retirement of <code>lf task auto</code> are Step 5. Dropping the stand-in now would park nearly every running
+  Task at its first interactive step between the two releases. The revised plan keeps one branch in
+  <code>ops/run</code> that reads <code>task_auto</code> and answers through the same CAS; no new type mentions auto.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Derive who a checkpoint is for; do not store it" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> The addressee depends on whether the Work is open, whether an
+  ancestor is open, and whether that ancestor has a live Session. A stored <code>stop_target_session_id</code> goes
+  stale when a Work opens or closes, when a Work is reparented, and when an ancestor Session ends, and rewriting
+  waiting stops on <code>work.open</code> contradicts the plan's own rule that <code>open_at</code> never bumps the
+  <code>runs</code> revision. The revised plan has one function, called by <code>ready.list</code>,
+  <code>machine.state</code>, the notice steer, and reply authorization. A parent Session's late reply after the
+  person opens the child is refused, which is the "parent doesn't talk over you" rule made checkable.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The frozen contracts cannot express open, addressee, or who answered" recommendation="Fix here">
+  <p><em>This work. Applied to the plan; changes the wire fixtures frozen in #2104 (question 3).</em></p>
+  <lf-file path="rust/loopflow-model/src/contract/machine_state.rs" lines="21-31"></lf-file>
+  <lf-file path="rust/loopflow-model/src/contract/run.rs" lines="103-120"></lf-file>
+  <p><code>WorkState</code> has no <code>open</code>. <code>Checkpoint</code> does not say who it is for, so a client
+  cannot show "Checkpoint review" in burgundy only when it is parked for you. <code>answered_from</code> is a
+  Machine id, which cannot tell the person from the parent Session or the stand-in.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Thread ownership is its own table, not provider_session_accounts" recommendation="Fix here">
+  <p><em>This work. Applied to the plan; departs from master-plan table 25 by name (question 1).</em></p>
+  <lf-file path="rust/loopflow-storage/src/sqlite.rs" lines="1408-1426"></lf-file>
+  <p>The table maps a thread to the account home it once ran in. Nothing writes it, and it is leaving under
+  LOO-928 because lf no longer manages accounts. Laptop store: 24,261 rows, 3,189 naming a thread no Session ever
+  captured, and 2 threads captured by more than one Session. The revised plan adds
+  <code>session_threads(provider, provider_thread_id, session_id NOT NULL, started_at)</code> and leaves the old
+  table on its leaving path.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="What a checkpoint answer does was undefined" recommendation="Fix here">
+  <p><em>This work. Applied to the plan as an assumption (question 4).</em> The contract has
+  <code>question</code>, <code>options</code>, and a reply <code>value</code>, and the plan never said where options
+  come from or what the value changes. Revised: options are declared on the Flow step, default
+  <code>continue</code>; the value is recorded and handed to the next step's prompt.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="Small corrections" recommendation="Fix here">
+  <p><em>This work. Applied.</em> <code>Stale</code> is not an error code; the existing one is
+  <code>ErrorCode::Conflict</code>. The <code>GROWING</code> table list now names <code>session_threads</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="'Move' names two different things" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> <code>ops/session_move.rs</code> and <code>session_moves</code> switch a
+  Session to another agent; <code>ops/work_move.rs</code> and <code>work_moves</code> move Work to another Machine.
+  The plan places them side by side as siblings. Renaming the agent switch belongs with Step 5's verb renames.</p>
+</lf-component>
+
+<lf-component name="decision" id="f9" title="Notes, not fixes" recommendation="Drop">
+  <ul>
+    <li><code>- checkpoint:</code> becomes a third spelling beside <code>interactive:</code> and
+      <code>- breakpoint:</code> until Step 5 renames Graph to Flow. Acceptable as an alias that compiles identically.</li>
+    <li>The store installed on this Machine is behind this branch's schema (<code>task_graphs.run_id</code> and
+      <code>work_pins</code> do not exist there), so the counts above are from <code>task_graphs</code>,
+      <code>task_auto</code>, <code>steers</code>, and <code>session_events</code> only. <code>mini-heart</code> was not read.</li>
+    <li>One PR still carries four passes and roughly 8k lines of <code>ops/human_session*</code> collapse. The
+      Task title fixes that scope; the revised pass order at least makes Pass 1 demoable alone.</li>
+  </ul>
+</lf-component>
+
+<h2>Questions for a person</h2>
+
+<div data-choice="q1" data-label="1. Thread ownership table">
+  <p><strong>1.</strong> The master plan names <code>provider_session_accounts</code> as the home of thread
+  ownership. The revised plan uses a new <code>session_threads</code> instead and lets the old table leave.</p>
+  <button data-value="a">1a. New session_threads (recommended; in the plan now)</button>
+  <button data-value="b">1b. Rebuild provider_session_accounts as the master plan says, with nullable session_id for the 3,189 unowned rows</button>
+</div>
+
+<div data-choice="q2" data-label="2. Where open lives">
+  <p><strong>2.</strong> With <code>open</code> local to each Machine, an Area Session open on the laptop does not
+  receive checkpoints from a child running on <code>mini-heart</code>: they come to you instead. The sidebar's
+  <code>Open</code> list is also per Machine.</p>
+  <button data-value="a">2a. Machine-local for Step 4 (recommended; in the plan now)</button>
+  <button data-value="b">2b. Replicate open through the Hub so every Machine routes alike (a separate Task, about the size of Step 2's settings channel)</button>
+</div>
+
+<div data-choice="q3" data-label="3. Wire additions">
+  <p><strong>3.</strong> Add <code>WorkState.open</code>, <code>Checkpoint.addressee</code>, and
+  <code>answered_by</code> to the fixtures frozen in #2104. No released reader consumes them yet.</p>
+  <button data-value="a">3a. Add all three (recommended; in the plan now)</button>
+  <button data-value="b">3b. Add only open; leave addressee and answered_by for Step 5</button>
+</div>
+
+<div data-choice="q4" data-label="4. Checkpoint answer">
+  <p><strong>4.</strong> What you see when a Run stops at a checkpoint.</p>
+  <button data-value="a">4a. The step's declared options, or one "continue"; whatever you answer reaches the next step as text (recommended; in the plan now)</button>
+  <button data-value="b">4b. The answer may also choose which branch of the Flow runs next (changes the Graph compiler, a separate Task)</button>
+</div>

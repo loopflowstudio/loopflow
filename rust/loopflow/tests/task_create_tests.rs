@@ -428,12 +428,15 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     )
     .unwrap();
     fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    let request_id = uuid::Uuid::new_v4().to_string();
     let creating = task
         .command()
         .args([
             "task",
             "create",
             "Stops at checkout",
+            "--request-id",
+            &request_id,
             "--run",
             "--graph",
             "feature",
@@ -450,15 +453,26 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     }
     let id: String = rusqlite::Connection::open(task.home.path().join("loopflow.db"))
         .unwrap()
-        .query_row("SELECT id FROM tasks", [], |row| row.get(0))
+        .query_row(
+            "SELECT task_id FROM creation_receipts WHERE request_id=?1",
+            [&request_id],
+            |row| row.get(0),
+        )
         .unwrap();
-    let reason = |status: &std::process::Output| {
+    let reason = |status: Output| {
+        assert!(
+            status.status.success(),
+            "{}",
+            String::from_utf8_lossy(&status.stderr)
+        );
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
         status["reason"].as_str().unwrap().to_owned()
     };
     // While the server is in checkout setup, the Task already has its Graph.
-    let before = task.run(&["task", "status", &id, "--json"]);
-    assert_eq!(reason(&before), "Starting feature");
+    assert_eq!(
+        reason(task.run(&["task", "status", &id, "--json"])),
+        "Starting feature"
+    );
     drop(gate);
     let output = creating.wait_with_output().unwrap();
     assert!(
@@ -475,7 +489,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
         let status = task.run(&["task", "status", &issue, "--json"]);
         let text = String::from_utf8_lossy(&status.stdout).into_owned();
         if text.contains("Setup stopped: checkout failed") {
-            let reason = reason(&status);
+            let reason = reason(status);
             assert!(reason.starts_with("Setup stopped"), "{text}");
             assert!(
                 reason.ends_with(&format!(
@@ -498,11 +512,10 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
     let reopened = task.run(&["session", "resume", &session]);
     task.wait_for_graph_start();
     task.wait_for_graphs();
-    let status = task.run(&["task", "status", &issue, "--json"]);
+    let reason = reason(task.run(&["task", "status", &issue, "--json"]));
     assert!(
-        !String::from_utf8_lossy(&status.stdout).contains("Setup stopped"),
-        "{}\n{}",
-        String::from_utf8_lossy(&status.stdout),
+        !reason.contains("Setup stopped"),
+        "{reason}\n{}",
         String::from_utf8_lossy(&reopened.stdout)
     );
 }

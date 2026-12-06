@@ -1,0 +1,15 @@
+at: 0c2da7f1d0481106cde95bfffe7cbe29bac50bd6
+first:
+  - path: docs/troubleshooting.md
+    why: what people now see on Codex failures
+  - path: docs/subscriptions.md
+  - path: rust/loopflow-harness/src/codex_decode.rs
+    why: Codex errors decoded; usage limit needs evidence
+  - path: rust/loopflow-execution/src/agent/mod.rs
+    why: per-agent retries before fallback
+  - path: rust/loopflow-execution/src/agent/availability.rs
+  - path: rust/loopflow-execution/src/harness/codex.rs
+    why: thread startup retry, disconnect recording
+  - path: rust/loopflow-execution/src/harness/drive.rs
+  - path: rust/loopflow/tests/agent_tests.rs
+    why: end-to-end failover behavior

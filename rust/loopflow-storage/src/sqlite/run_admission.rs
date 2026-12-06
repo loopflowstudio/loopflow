@@ -116,12 +116,9 @@ pub struct AdmissionCarrier {
 pub struct AdmittedWorkspace {
     pub ids: RunAdmissionIds,
     pub task: Task,
-    pub pr: Option<TaskPr>,
-    pub workspace: super::workspaces::WorkspaceRecord,
+    pub workspace: super::machine_state::WorkspaceFacts,
     pub graph: task_work::SavedTaskGraphRow,
     pub latest_attempt: Option<Execution>,
-    pub landing: Option<crate::pr_landing::PrLanding>,
-    pub incident: Option<(String, String, Vec<String>)>,
 }
 
 /// The newest Graph attempt of the carrier now holding `task`'s Run.
@@ -160,7 +157,6 @@ impl SqliteStore {
         expected: &RunAdmissionIds,
     ) -> StoreResult<Option<AdmittedWorkspace>> {
         use super::children::task_on;
-        use super::workspaces::active_task_pr_on;
 
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
@@ -168,41 +164,17 @@ impl SqliteStore {
             return Ok(None);
         };
         let task = task_on(&conn, task_id)?.ok_or(StoreError::NotFound)?;
-        let pr = active_task_pr_on(&conn, task_id)?;
         let workspace = super::workspaces::live_workspace_in(&conn, &ids.workspace_id)?
             .ok_or(StoreError::NotFound)?;
-        let number = pr.as_ref().and_then(TaskPr::github).map(|p| p.number);
-        let landing = number
-            .map(|number| super::pr_landings::workspace_landing_in(&conn, &workspace.id, number))
-            .transpose()?
-            .flatten();
-        let incident = if let Some(landing) = &landing {
-            conn.query_row(
-                "SELECT identity,failed_head_sha,failure_set_json FROM ci_incidents
-                 WHERE landing_id=?1 AND claimed_landing_generation=?2 AND green_at IS NULL
-                   AND merged_at IS NULL ORDER BY created_at DESC LIMIT 1",
-                params![landing.id.as_str(), landing.generation as i64],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
-            )
-            .optional()?
-            .map(|(id, head, checks)| {
-                Ok::<_, StoreError>((id, head, serde_json::from_str(&checks)?))
-            })
-            .transpose()?
-        } else {
-            None
-        };
+        let workspace = super::machine_state::workspace_facts_in(&conn, workspace)?;
         let graph = task_work::task_graph_row(&conn, task_id)?.ok_or(StoreError::NotFound)?;
         let latest_attempt = latest_attempt_in(&conn, task_id, &graph)?;
         Ok(Some(AdmittedWorkspace {
             ids,
             task,
-            pr,
             workspace,
             graph,
             latest_attempt,
-            landing,
-            incident,
         }))
     }
 

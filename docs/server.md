@@ -113,7 +113,7 @@ writes:
 
 | Operation | What it returns or changes |
 |---|---|
-| `machine.state` | One Machine's `MachineState` (`WorkState` with `open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces`, and `sessions`, plus unbound workspaces/sessions). |
+| `machine.state` | One Machine's `MachineState` (`lf machine state --json`): a `WorkState` for every Work with a live primary Run, a live Workspace, a running Session, or an `open` view here — `open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces` with their PR, landing and CI incident, and `sessions` — plus unbound Workspaces and Sessions. Closed Sessions are history and stay off it. |
 | `ready.list` | Strictly Flow-driven `ReadyList`: unanswered `checkpoint` stops addressed to you, `landing_blocked` PR landings, and exhausted `quota_limit` recoveries. Never includes Session turn completions (those stay on `SessionStatus`) or `external_wait` stops. |
 | `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, routing/fallback agent, viewers, and `Usage`), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
 | `steer.preview` | Runs the same eligibility resolver as steer delivery and reports unreachable peer Machines explicitly instead of dropping them. |

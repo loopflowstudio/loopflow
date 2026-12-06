@@ -4844,6 +4844,45 @@
       ],
       "type": "object"
     },
+    "MachineState": {
+      "additionalProperties": false,
+      "description": "One Machine's execution side of the planning/execution join. Subscription\nframes own revisions; readers wrap this body in Remote when needed.",
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/MachineRef"
+        },
+        "observed_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "unbound_sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionStatus"
+          },
+          "type": "array"
+        },
+        "unbound_workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        },
+        "works": {
+          "items": {
+            "$ref": "#/$defs/WorkState"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machine",
+        "observed_at",
+        "works",
+        "unbound_workspaces",
+        "unbound_sessions"
+      ],
+      "type": "object"
+    },
     "MachineStatus": {
       "properties": {
         "error": {
@@ -8553,6 +8592,149 @@
               "label": "Laptop"
             },
             "observed_at": 1796507000
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine state --json`: this Machine's Works, Workspaces and Sessions.",
+          "examples": [
+            {
+              "kind": "machine.state"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machine.state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MachineState"
+          },
+          "x-result-example": {
+            "machine": {
+              "id": "home_00000000000000000000000000000002",
+              "label": "Laptop"
+            },
+            "observed_at": 1796507000,
+            "unbound_sessions": [
+              {
+                "availability": null,
+                "id": "session_00000000000000000000000000000002",
+                "state": "active",
+                "title": "Explore the fixture"
+              }
+            ],
+            "unbound_workspaces": [
+              {
+                "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "branch": "experiment",
+                "ci_incident": null,
+                "ended_at": null,
+                "id": "ws_00000000000000000000000000000002",
+                "landing": null,
+                "path": "/checkout/studio-experiment",
+                "primary_run_id": null,
+                "pull_request": {
+                  "head_sha": null,
+                  "id": "pr_00000000000000000000000000000002",
+                  "number": null,
+                  "phase": "publishing",
+                  "url": null
+                },
+                "repository_id": "repo_00000000000000000000000000000002",
+                "stack_parent_branch": null,
+                "stack_parent_work_id": null,
+                "work_id": null
+              }
+            ],
+            "works": [
+              {
+                "checkpoints": [
+                  {
+                    "addressee": {
+                      "kind": "session",
+                      "session_id": "session_00000000000000000000000000000001"
+                    },
+                    "answered_at": null,
+                    "answered_from": null,
+                    "answered_value": null,
+                    "generation": 2,
+                    "options": [
+                      {
+                        "label": "Land",
+                        "value": "land"
+                      },
+                      {
+                        "label": "Keep open",
+                        "value": "hold"
+                      }
+                    ],
+                    "page_path": ".lf/scratch/review.html",
+                    "question": "Land the checked head?",
+                    "run_step_id": "step_00000000000000000000000000000001",
+                    "stop_id": "stop_00000000000000000000000000000001"
+                  }
+                ],
+                "open": false,
+                "primary_run": {
+                  "current_step_id": "step_00000000000000000000000000000001",
+                  "id": "run_00000000000000000000000000000001",
+                  "state": "waiting"
+                },
+                "sentence": "Waiting for review.",
+                "sessions": [
+                  {
+                    "availability": "available",
+                    "id": "session_00000000000000000000000000000001",
+                    "state": "detached",
+                    "title": "Record one Run"
+                  }
+                ],
+                "work_id": "00000000-0000-4000-8000-000000000004",
+                "workspaces": [
+                  {
+                    "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "branch": "record-run",
+                    "ci_incident": {
+                      "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "failing_checks": [
+                        "contract fixtures"
+                      ],
+                      "identity": "checks-42",
+                      "landing_generation": 3,
+                      "landing_id": "landing_00000000000000000000000000000001"
+                    },
+                    "ended_at": null,
+                    "id": "ws_00000000000000000000000000000001",
+                    "landing": {
+                      "generation": 3,
+                      "id": "landing_00000000000000000000000000000001",
+                      "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "sentence": "Required checks did not pass.",
+                      "state": "blocked"
+                    },
+                    "path": "/checkout/studio-record-run",
+                    "primary_run_id": "run_00000000000000000000000000000001",
+                    "pull_request": {
+                      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "id": "pr_00000000000000000000000000000001",
+                      "number": 42,
+                      "phase": "open",
+                      "url": "https://example.com/studio/pull/42"
+                    },
+                    "repository_id": "repo_00000000000000000000000000000002",
+                    "stack_parent_branch": "delivery",
+                    "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+                    "work_id": "00000000-0000-4000-8000-000000000004"
+                  }
+                ]
+              }
+            ]
           }
         },
         {
@@ -13749,6 +13931,37 @@
           "type": "string"
         }
       ]
+    },
+    "SessionStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionAvailability"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/LfSessionId"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionState"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "state",
+        "availability"
+      ],
+      "type": "object"
     },
     "SessionSteerPage": {
       "description": "A bounded page of the steers that apply to a Session or that it read.",
@@ -20929,6 +21142,59 @@
       },
       "required": [
         "machines"
+      ],
+      "type": "object"
+    },
+    "WorkState": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          },
+          "type": "array"
+        },
+        "open": {
+          "description": "A person has this Work open on this Machine, so its checkpoints are theirs.",
+          "type": "boolean"
+        },
+        "primary_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionStatus"
+          },
+          "type": "array"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "work_id",
+        "open",
+        "primary_run",
+        "checkpoints",
+        "workspaces",
+        "sessions",
+        "sentence"
       ],
       "type": "object"
     },

@@ -259,6 +259,10 @@ pub enum Read {
     #[serde(rename = "ready.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ReadyList>()))]
     ReadyList,
+    /// `lf machine state --json`: this Machine's Works, Workspaces and Sessions.
+    #[serde(rename = "machine.state")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
+    MachineStateGet,
     /// `lf machine run <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
@@ -614,6 +618,7 @@ impl Read {
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::ReadyList => words(&["machine", "ready", "--json"]),
+            Self::MachineStateGet => words(&["machine", "state", "--json"]),
             Self::RunGet { run_id } => words(&["machine", "run", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
@@ -1074,6 +1079,7 @@ impl Read {
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
             Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
+            Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
             Self::RunGet { run_id } => value(&loopflow_execution::ops::machine_state::run(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
@@ -1298,6 +1304,7 @@ impl Read {
             | Self::MachineSelf
             | Self::ReadyList
             | Self::RunGet { .. }
+            | Self::MachineStateGet
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }

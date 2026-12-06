@@ -1677,6 +1677,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::ReadyList
         // The step 4 demo compares a served Run with the store it reads.
         | Read::RunGet { .. }
+        // The step 4 demo reads machine.state; Sessions carry live process evidence.
+        | Read::MachineStateGet
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }

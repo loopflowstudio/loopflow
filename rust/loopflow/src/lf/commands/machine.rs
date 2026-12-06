@@ -224,6 +224,18 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             }
             return Ok(());
         }
+        MachineCommand::State { json } => {
+            let state = loopflow_execution::ops::machine_state::machine()?;
+            if *json {
+                println!("{}", serde_json::to_string(&state)?);
+            } else {
+                for work in &state.works {
+                    let open = if work.open { " (open)" } else { "" };
+                    println!("{}{open}: {}", work.work_id, work.sentence);
+                }
+            }
+            return Ok(());
+        }
         MachineCommand::Run { run_id, json } => {
             let run = loopflow_execution::ops::machine_state::run(&RunId::from_raw(run_id))?;
             if *json {
@@ -469,6 +481,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         | MachineCommand::Self_ { .. }
         | MachineCommand::Ready { .. }
         | MachineCommand::Run { .. }
+        | MachineCommand::State { .. }
         | MachineCommand::Doctor { .. } => {
             unreachable!(
                 "credential, identity and doctor commands dispatch before opening the store"

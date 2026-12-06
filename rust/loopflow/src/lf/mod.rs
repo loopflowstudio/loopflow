@@ -1564,6 +1564,7 @@ impl MachineCommand {
             Self::Self_ { .. }
             | Self::Ready { .. }
             | Self::Run { .. }
+            | Self::State { .. }
             | Self::Doctor { .. }
             | Self::List { .. }
             | Self::Status { .. }
@@ -3225,6 +3226,11 @@ pub enum MachineCommand {
     },
     /// List what waits for you on this Machine: checkpoints addressed to you
     Ready {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show this Machine's Works, Workspaces and Sessions
+    State {
         #[arg(long)]
         json: bool,
     },

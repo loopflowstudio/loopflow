@@ -302,7 +302,7 @@ fn project(
     Ok(RunAdmitResult {
         request_id: request.to_owned(),
         work_id: WorkId::parse(task.as_str())?,
-        workspace: crate::ops::workspace::project(saved)?,
+        workspace: crate::ops::workspace::project(saved.workspace)?,
         run_id: ids.run_id.clone(),
         state,
         sentence,

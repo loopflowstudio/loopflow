@@ -14,8 +14,8 @@ use loopflow::server::wire::Operation;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
-    CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, ReadyItemKind,
-    ReadyList, Run, RunState, RunStepState,
+    CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
+    ReadyItemKind, ReadyList, Run, RunState, RunStepState, WorkState,
 };
 use loopflow_model::id::{RunId, RunStepId, WorkId};
 use loopflow_test_support::TestRepo;
@@ -248,11 +248,55 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         )
         .unwrap()
     };
+    let state = || -> WorkState {
+        let state: MachineState = serde_json::from_value(
+            Connection::open()
+                .unwrap()
+                .request(Operation::Read(Read::MachineStateGet))
+                .unwrap()
+                .result,
+        )
+        .unwrap();
+        state
+            .works
+            .into_iter()
+            .find(|state| state.work_id.as_str() == work)
+            .expect("a Work with a live Run is on its Machine")
+    };
+    let closed = state();
+    assert!(!closed.open);
     let opened = open(true).expect("open Work answers when it opened");
     assert_eq!(
         open(true),
         Some(opened),
         "opening again keeps the first time"
     );
+    let shown = state();
+    assert!(shown.open, "machine.state shows the Work open");
+    let primary = shown.primary_run.expect("the Work's primary Run");
+    assert_eq!(
+        (
+            primary.id.as_str(),
+            primary.state,
+            primary.current_step_id.as_ref()
+        ),
+        (run_id.as_str(), RunState::Waiting, Some(&next))
+    );
+    assert_eq!(
+        shown
+            .checkpoints
+            .iter()
+            .map(|checkpoint| (&checkpoint.run_step_id, &checkpoint.addressee))
+            .collect::<Vec<_>>(),
+        [(&next, &CheckpointAddressee::Person)]
+    );
+    let [workspace] = shown.workspaces.as_slice() else {
+        panic!("one live Workspace: {:?}", shown.workspaces);
+    };
+    assert_eq!(
+        workspace.primary_run_id.as_ref().map(RunId::as_str),
+        Some(run_id.as_str())
+    );
     assert_eq!(open(false), None);
+    assert!(!state().open, "closing is the same one fact");
 }

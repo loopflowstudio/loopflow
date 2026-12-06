@@ -784,7 +784,9 @@ fn is_running(state: SessionState) -> bool {
     matches!(state, SessionState::Active | SessionState::Detached)
 }
 
-fn session_availability(session: &crate::session::SessionSummary) -> Option<SessionAvailability> {
+pub(crate) fn session_availability(
+    session: &crate::session::SessionSummary,
+) -> Option<SessionAvailability> {
     session.available.then_some(SessionAvailability::Available)
 }
 

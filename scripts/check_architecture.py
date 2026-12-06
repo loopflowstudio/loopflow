@@ -150,9 +150,7 @@ LEAVING_REFERENCES = {
 }
 # Delete entries when producers import these DTOs.
 UNPRODUCED_CONTRACTS = {
-    "MachineState",
     "Session",
-    "SessionStatus",
     "SkillUsage",
     "Steer",
     "SteerTarget",
@@ -160,7 +158,6 @@ UNPRODUCED_CONTRACTS = {
     "Usage",
     "UsageReport",
     "Viewers",
-    "WorkState",
     "WorkspaceList",
 }
 

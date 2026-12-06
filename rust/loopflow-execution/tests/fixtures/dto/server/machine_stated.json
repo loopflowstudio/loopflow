@@ -1,0 +1,127 @@
+{
+  "type": "response",
+  "id": "machine-state-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "machine": {
+      "id": "home_00000000000000000000000000000002",
+      "label": "Laptop"
+    },
+    "observed_at": 1796507000,
+    "works": [
+      {
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "open": false,
+        "primary_run": {
+          "id": "run_00000000000000000000000000000001",
+          "state": "waiting",
+          "current_step_id": "step_00000000000000000000000000000001"
+        },
+        "checkpoints": [
+          {
+            "stop_id": "stop_00000000000000000000000000000001",
+            "run_step_id": "step_00000000000000000000000000000001",
+            "generation": 2,
+            "question": "Land the checked head?",
+            "options": [
+              {
+                "value": "land",
+                "label": "Land"
+              },
+              {
+                "value": "hold",
+                "label": "Keep open"
+              }
+            ],
+            "page_path": ".lf/scratch/review.html",
+            "answered_at": null,
+            "answered_value": null,
+            "answered_from": null,
+            "addressee": {
+              "kind": "session",
+              "session_id": "session_00000000000000000000000000000001"
+            }
+          }
+        ],
+        "workspaces": [
+          {
+            "id": "ws_00000000000000000000000000000001",
+            "work_id": "00000000-0000-4000-8000-000000000004",
+            "repository_id": "repo_00000000000000000000000000000002",
+            "path": "/checkout/studio-record-run",
+            "branch": "record-run",
+            "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+            "stack_parent_branch": "delivery",
+            "pull_request": {
+              "id": "pr_00000000000000000000000000000001",
+              "phase": "open",
+              "number": 42,
+              "url": "https://example.com/studio/pull/42",
+              "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            },
+            "landing": {
+              "id": "landing_00000000000000000000000000000001",
+              "generation": 3,
+              "state": "blocked",
+              "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "sentence": "Required checks did not pass."
+            },
+            "ci_incident": {
+              "identity": "checks-42",
+              "landing_id": "landing_00000000000000000000000000000001",
+              "landing_generation": 3,
+              "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "failing_checks": [
+                "contract fixtures"
+              ]
+            },
+            "primary_run_id": "run_00000000000000000000000000000001",
+            "ended_at": null
+          }
+        ],
+        "sessions": [
+          {
+            "id": "session_00000000000000000000000000000001",
+            "title": "Record one Run",
+            "state": "detached",
+            "availability": "available"
+          }
+        ],
+        "sentence": "Waiting for review."
+      }
+    ],
+    "unbound_workspaces": [
+      {
+        "id": "ws_00000000000000000000000000000002",
+        "work_id": null,
+        "repository_id": "repo_00000000000000000000000000000002",
+        "path": "/checkout/studio-experiment",
+        "branch": "experiment",
+        "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "stack_parent_work_id": null,
+        "stack_parent_branch": null,
+        "pull_request": {
+          "id": "pr_00000000000000000000000000000002",
+          "phase": "publishing",
+          "number": null,
+          "url": null,
+          "head_sha": null
+        },
+        "landing": null,
+        "ci_incident": null,
+        "primary_run_id": null,
+        "ended_at": null
+      }
+    ],
+    "unbound_sessions": [
+      {
+        "id": "session_00000000000000000000000000000002",
+        "title": "Explore the fixture",
+        "state": "active",
+        "availability": null
+      }
+    ]
+  },
+  "revisions": null
+}

@@ -101,39 +101,7 @@ impl SqliteStore {
     pub fn waiting_checkpoints(&self) -> StoreResult<Vec<WaitingCheckpoint>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        let waiting = tx
-            .prepare_cached(
-                "SELECT s.id,s.stop_generation,r.task_id,r.step
-                 FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
-                 WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
-                   AND r.is_primary=1 AND r.replaced_at IS NULL
-                 ORDER BY s.seq",
-            )?
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        waiting
-            .into_iter()
-            .map(|(step, generation, work, question)| {
-                let work = TaskId::from_raw(work);
-                let stop = RecordedStop {
-                    payload: String::new(),
-                    generation: generation as u64,
-                    answer: None,
-                    addressee: addressee_in(&tx, &work)?,
-                };
-                Ok(WaitingCheckpoint {
-                    checkpoint: stop.checkpoint(&RunStepId::from_raw(step), question),
-                    work,
-                })
-            })
-            .collect()
+        waiting_checkpoints_in(&tx)
     }
 
     /// Who `work`'s checkpoint is for in this reading.
@@ -141,6 +109,42 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         addressee_in(&conn, work)
     }
+}
+
+pub(super) fn waiting_checkpoints_in(conn: &Connection) -> StoreResult<Vec<WaitingCheckpoint>> {
+    let waiting = conn
+        .prepare_cached(
+            "SELECT s.id,s.stop_generation,r.task_id,r.step
+             FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
+             WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
+               AND r.is_primary=1 AND r.replaced_at IS NULL
+             ORDER BY s.seq",
+        )?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    waiting
+        .into_iter()
+        .map(|(step, generation, work, question)| {
+            let work = TaskId::from_raw(work);
+            let stop = RecordedStop {
+                payload: String::new(),
+                generation: generation as u64,
+                answer: None,
+                addressee: addressee_in(conn, &work)?,
+            };
+            Ok(WaitingCheckpoint {
+                checkpoint: stop.checkpoint(&RunStepId::from_raw(step), question),
+                work,
+            })
+        })
+        .collect()
 }
 
 /// One Run as recorded: its standing position while it is still its Work's

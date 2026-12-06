@@ -43,6 +43,7 @@ mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
 pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
+pub mod machine_state;
 mod program_status;
 #[cfg(test)]
 mod project_content_tests;

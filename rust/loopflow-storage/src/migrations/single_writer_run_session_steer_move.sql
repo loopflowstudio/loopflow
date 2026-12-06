@@ -14,6 +14,9 @@ CREATE TABLE work_local (
     CHECK (paused_at IS NOT NULL OR stopping_sessions IS NULL),
     CHECK (completion_request IS NOT NULL OR completion_error IS NULL)
 ) STRICT, WITHOUT ROWID;
+-- machine.state finds open Works, live Workspaces and live primaries by search.
+CREATE INDEX work_local_open ON work_local(open_at);
+CREATE INDEX workspaces_live ON workspaces(ended_at, work_id);
 
 INSERT INTO work_local(work_id,open_at,paused_at,paused_by,stopping_sessions,completion_request,completion_error)
 SELECT ids.work_id,p.pinned_at,h.paused_at,h.paused_by,h.stopping_sessions,c.request,c.error
@@ -75,6 +78,7 @@ CREATE UNIQUE INDEX runs_live_primary_workspace ON runs(workspace_id)
 CREATE UNIQUE INDEX runs_live_primary_unplaced ON runs(task_id)
     WHERE workspace_id IS NULL AND is_primary=1 AND ended_at IS NULL;
 CREATE INDEX runs_carrier ON runs(lf_process_id) WHERE lf_process_id IS NOT NULL;
+CREATE INDEX runs_live ON runs(ended_at, is_primary, task_id);
 
 CREATE TABLE run_attempts (
     lf_process_id TEXT PRIMARY KEY,

@@ -59,6 +59,18 @@ pub(super) fn live_workspace_in(
         .optional()?)
 }
 
+/// Live Workspaces of `work`, or the unowned ones when `work` is `None`.
+pub(super) fn live_workspaces_in(
+    conn: &Connection,
+    work: Option<&TaskId>,
+) -> StoreResult<Vec<WorkspaceRecord>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL AND work_id IS ?1 ORDER BY id"
+    ))?;
+    let rows = query.query_map([work.map(TaskId::as_str)], row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 impl SqliteStore {
     pub fn live_workspace(&self, id: &WorkspaceId) -> StoreResult<Option<WorkspaceRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");

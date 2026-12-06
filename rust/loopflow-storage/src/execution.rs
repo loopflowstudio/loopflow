@@ -58,16 +58,13 @@ impl TaskLocation {
 pub enum TaskState {
     /// No checkout yet.
     Unstarted,
-    /// A checkout, no Graph running and not at an interactive step: before its first run,
-    /// or after a stopped one.
+    /// Before the first run, after a stopped run, or while execution is held.
     Idle,
-    /// Between Graphs at an interactive step, in a conversation in its Task Session.
+    /// Waiting for a person at a step, breakpoint or landing with Auto off.
     Active,
-    /// A Graph runs for it. Its auto setting says whether the run stands in
-    /// at interactive steps or stops there for a person.
+    /// A Graph runs for it. Its auto setting says whether the run passes
+    /// breakpoints or stops there for a person.
     Moving,
-    /// Execution is held until explicitly unpaused.
-    Paused,
     /// Completed independently of Graph position.
     Done,
     Abandoned,
@@ -80,7 +77,6 @@ impl TaskState {
             Self::Idle => "idle",
             Self::Active => "active",
             Self::Moving => "moving",
-            Self::Paused => "paused",
             Self::Done => "done",
             Self::Abandoned => "abandoned",
         }
@@ -92,7 +88,6 @@ impl TaskState {
             Self::Idle,
             Self::Active,
             Self::Moving,
-            Self::Paused,
             Self::Done,
             Self::Abandoned,
         ]
@@ -137,7 +132,7 @@ pub enum TaskSection {
     Area,
     /// Waiting for someone to pick it up: unstarted, or started and unassigned.
     Backlog,
-    /// Someone's idle, active, moving or paused Task, or a Task owned on another Machine.
+    /// A held Task, someone's idle, active or moving Task, or a Task owned on another Machine.
     Working,
     Done,
     Abandoned,
@@ -149,7 +144,6 @@ pub enum TaskSection {
 pub enum WorkingGroup {
     Active,
     Shipping,
-    Paused,
 }
 
 impl WorkingGroup {
@@ -157,7 +151,6 @@ impl WorkingGroup {
         match self {
             Self::Active => "Active",
             Self::Shipping => "Shipping",
-            Self::Paused => "Paused",
         }
     }
 
@@ -166,7 +159,7 @@ impl WorkingGroup {
     /// Graph can still place the Task in Shipping.
     pub fn before_graph(paused: bool, auto_on: bool, observed_here: bool) -> (Self, bool) {
         if paused {
-            (Self::Paused, false)
+            (Self::Active, false)
         } else if auto_on {
             (Self::Shipping, false)
         } else {
@@ -178,16 +171,14 @@ impl WorkingGroup {
 impl TaskSection {
     /// A remote claim gives the Task a place in Working even when this Machine
     /// has no execution record. Pass the lifecycle including planning withdrawal.
-    pub fn of(lifecycle: TaskState, owned: bool, runs_elsewhere: bool) -> Self {
+    pub fn of(lifecycle: TaskState, owned: bool, runs_elsewhere: bool, held: bool) -> Self {
         match lifecycle {
             TaskState::Done => Self::Done,
             TaskState::Abandoned => Self::Abandoned,
             _ if runs_elsewhere => Self::Working,
             TaskState::Unstarted => Self::Backlog,
-            _ if !owned => Self::Backlog,
-            TaskState::Idle | TaskState::Active | TaskState::Moving | TaskState::Paused => {
-                Self::Working
-            }
+            _ if !owned && !held => Self::Backlog,
+            TaskState::Idle | TaskState::Active | TaskState::Moving => Self::Working,
         }
     }
 }
@@ -287,7 +278,7 @@ mod tests {
             for runtime in [TaskState::Idle, TaskState::Active, TaskState::Moving] {
                 assert_eq!(runtime.lifecycle(Some(planning)), runtime);
                 assert_eq!(
-                    TaskSection::of(runtime.lifecycle(Some(planning)), false, false),
+                    TaskSection::of(runtime.lifecycle(Some(planning)), false, false, false),
                     TaskSection::Backlog
                 );
             }
@@ -297,23 +288,47 @@ mod tests {
     #[test]
     fn task_sections_put_unassigned_and_withdrawn_tasks_where_the_board_does() {
         let of = TaskSection::of;
-        assert_eq!(of(TaskState::Idle, true, false), TaskSection::Working);
-        assert_eq!(of(TaskState::Moving, true, false), TaskSection::Working);
-        assert_eq!(of(TaskState::Paused, true, false), TaskSection::Working);
-        assert_eq!(of(TaskState::Paused, false, false), TaskSection::Backlog);
-        assert_eq!(of(TaskState::Idle, false, false), TaskSection::Backlog);
-        assert_eq!(of(TaskState::Moving, false, false), TaskSection::Backlog);
-        assert_eq!(of(TaskState::Unstarted, true, false), TaskSection::Backlog);
-        assert_eq!(of(TaskState::Unstarted, true, true), TaskSection::Working);
-        assert_eq!(of(TaskState::Done, false, false), TaskSection::Done);
-        assert_eq!(of(TaskState::Abandoned, true, true), TaskSection::Abandoned);
+        assert_eq!(
+            of(TaskState::Idle, true, false, false),
+            TaskSection::Working
+        );
+        assert_eq!(
+            of(TaskState::Moving, true, false, false),
+            TaskSection::Working
+        );
+        assert_eq!(of(TaskState::Idle, true, false, true), TaskSection::Working);
+        assert_eq!(
+            of(TaskState::Idle, false, false, true),
+            TaskSection::Working
+        );
+        assert_eq!(
+            of(TaskState::Idle, false, false, false),
+            TaskSection::Backlog
+        );
+        assert_eq!(
+            of(TaskState::Moving, false, false, false),
+            TaskSection::Backlog
+        );
+        assert_eq!(
+            of(TaskState::Unstarted, true, false, false),
+            TaskSection::Backlog
+        );
+        assert_eq!(
+            of(TaskState::Unstarted, true, true, false),
+            TaskSection::Working
+        );
+        assert_eq!(of(TaskState::Done, false, false, false), TaskSection::Done);
+        assert_eq!(
+            of(TaskState::Abandoned, true, true, false),
+            TaskSection::Abandoned
+        );
     }
 
     #[test]
     fn working_group_before_graph_prioritizes_pause_then_auto() {
         assert_eq!(
             WorkingGroup::before_graph(true, true, true),
-            (WorkingGroup::Paused, false)
+            (WorkingGroup::Active, false)
         );
         assert_eq!(
             WorkingGroup::before_graph(false, true, true),

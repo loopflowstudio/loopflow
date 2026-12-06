@@ -206,6 +206,7 @@
             }
           },
           "run_control": {
+            "held": false,
             "pausing": false,
             "unavailable": "Agent execution unavailable: agent \"opencode:opencode/test-model\" uses harness \"opencode\", which does not support a managed execution boundary; select codex or claude"
           },
@@ -274,7 +275,8 @@
             "open",
             "unstarted",
             "backlog"
-          ]
+          ],
+          "breakpoint_arrival": null
         }
       ],
       "truncated": false

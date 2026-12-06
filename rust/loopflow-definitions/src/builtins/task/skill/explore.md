@@ -1,6 +1,6 @@
 ---
 requires: a Task brief
-produces: a chosen direction recorded in the design, with the visions it was chosen from
+produces: a page comparing the visions and a direction for planning
 action_style: exploratory
 ---
 Show distinct visions of the outcome so the choice can be "this one, build it."
@@ -15,8 +15,8 @@ Read the Task, scratch notes, prior direction, and enough of the codebase to mak
 
 ## Show it & Follow Their Lead
 
-Write `.lf/scratch/explore.page.html` (`lf help page`), compile with `lf page build ".lf/scratch/explore.page.html"`, and open with `lf page open ".lf/scratch/explore.html"`. Lead with the decision needed and show tangible panels (UI mockups, CLI transcripts, data models, or avoided failures) with `data-choice` / `data-question` controls and numbered questions. Rebuild the same file across rounds.
+Write `.lf/scratch/explore.page.html` (`lf help page`), compile with `lf page build ".lf/scratch/explore.page.html"`, and open it in conversation with `lf page open ".lf/scratch/explore.html"`. Lead with the decision needed and show tangible panels (UI mockups, CLI transcripts, data models, or avoided failures) with `data-choice` / `data-question` controls and numbered questions. Rebuild the same file across rounds.
 
 - Treat the first page as an opening move, not a ballot; support hybrid rounds (`A + B`, `keep X, vary Y`) without steering toward premature closure.
 - Once `"build this"` lands, record the chosen direction, trade-offs, and page link in the Markdown design (leave open threads open; skip casual nods).
-- **Headless:** produce the page, recommend one vision, and leave the choice open in `.lf/scratch/questions.md`.
+- **Headless:** write the page and record the recommended vision in the Markdown design, with the reason and what to build if nobody intervenes. Link the page and repeat the recommendation and numbered questions in the final answer so the Task conversation can present them.

@@ -125,7 +125,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- interactive: {name: demo, id: review}\n- interactive: {name: demo, id: second}\n",
+        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
     );
     repo.stage_all();
     repo.commit("A Graph which runs one command then waits");
@@ -147,6 +147,18 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
             |r| r.get(0),
         )
         .unwrap()
+    };
+    let wait_for_breakpoint = |work: &str, step: &str| {
+        wait_for(|| {
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM task_graphs
+                  WHERE task_id=?1 AND step=?2 AND breakpoint IS NOT NULL)",
+                [work, step],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+            .then_some(())
+        });
     };
     assert_eq!(count("task_checkouts"), 0);
     // Hold Git placement using the production lease. The carrier can commit
@@ -250,15 +262,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(count("graph_processes"), 1);
     assert_eq!(count("task_checkouts"), 1);
     assert_eq!(count("task_graphs"), 1);
-    wait_for(|| {
-        db.query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
-            [work],
-            |r| r.get::<_, String>(0),
-        )
-        .ok()
-        .filter(|step| step == "review")
-    });
+    wait_for_breakpoint(work, "review");
 
     // A new server and a different envelope ID still find the same admission.
     drop(server);
@@ -341,6 +345,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         &home,
         &["work", "run", work, "--from", "second", "--json"],
     );
+    wait_for_breakpoint(work, "second");
     let advanced = answer(&mut peer);
     assert_eq!(advanced.workspace, served.workspace);
     assert_eq!(advanced.run_id, served.run_id);
@@ -372,5 +377,19 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     )
     .unwrap();
     assert_eq!(served.workspace.id.as_str(), reserved);
-    assert_eq!(served.state, RunState::Waiting);
+    wait_for_breakpoint(existing, "review");
+    let settled: RunAdmitResult = serde_json::from_value(
+        peer.request(Operation::Write(change(
+            path,
+            existing,
+            "req-2",
+            Some("review"),
+        )))
+        .unwrap()
+        .result,
+    )
+    .unwrap();
+    assert_eq!(settled.workspace, served.workspace);
+    assert_eq!(settled.run_id, served.run_id);
+    assert_eq!(settled.state, RunState::Waiting);
 }

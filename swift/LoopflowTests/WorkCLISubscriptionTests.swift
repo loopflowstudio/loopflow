@@ -112,7 +112,13 @@ struct WorkCLISubscriptionTests {
         #expect(recorded.filter { $0.primaryScope == "repository" }.count == 1)
         #expect(recorded.count == 2)
         if let initial { #expect(initial.id == session.id) }
-        #expect(recorded.allSatisfy { $0.agentProcessId == nil }) // Prepared, not launched: no Graph or operator ran.
+        // The Machine can recover a prepared primary independently of Desktop.
+        // Loading the sidebar still starts no Graph and mounts no terminal.
+        let runs = try await fixture.json(["task", "runs", id, "--json"])
+        #expect((runs["entries"] as? [[String: Any]])?.isEmpty == true)
+        #expect(recorded.allSatisfy {
+            !registry.surfaces.hasSurface(.session($0.id, machineId: location.machineId))
+        })
         try await eventually { otherStore.sessions.first { $0.record.taskPrimary }?.state == .prepared }
         #expect(otherStore.sessions.first { $0.record.taskPrimary }?.id == session.id)
     }
@@ -153,7 +159,7 @@ struct WorkCLISubscriptionTests {
         // An unstarted Task waits in the backlog, where it offers Start; the strip lists Working Tasks.
         try await eventually { model.backlog(.repository).all.contains { $0.id == id } }
         #expect(!selectedPlanMembers(model).contains { $0.work.id == id })
-        // `-b` would run `demo` headless; plain `task run` stops before it, needing no provider.
+        // Plain `task run` parks at the review without starting a provider.
         _ = try await fixture.run(["task", "run", id])
         // Membership and checkout details arrive in separate observation frames.
         try await eventually {

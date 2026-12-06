@@ -13,11 +13,19 @@ use loopflow_model::id::WaveId;
 use super::SqliteStore;
 
 impl SqliteStore {
-    /// A Task may launch a Graph while it is ready and not being abandoned.
-    pub fn require_task_launch(&self, task_id: &TaskId) -> StoreResult<()> {
+    /// A carrier may launch only after its Task's hold was lifted.
+    pub fn require_task_launch(&self, task: &TaskId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
-        require_task_launch_in(&conn, task_id)
+        require_task_launch_in(&conn, task)
+    }
+
+    /// An explicit run can take up a settled hold.
+    pub fn require_task_run(&self, task: &TaskId) -> StoreResult<()> {
+        let mut connection = self.conn.lock().expect("store mutex poisoned");
+        let conn = connection.savepoint()?;
+        super::task_pause::require_settled_in(&conn, task)?;
+        require_task_ready_in(&conn, task)
     }
 
     pub fn task_issue_identifier(&self, external_issue_id: &str) -> StoreResult<Option<String>> {
@@ -303,15 +311,15 @@ pub(super) fn map_machine_by_id(
 
 /// Completion and abandonment are durable. An open Task's state follows
 /// what it is doing: its Task run's carrier still has an OS process, or a
-/// Graph run in its work has not ended. The auto setting says who takes the
-/// interactive steps; state never reads it.
+/// Graph run in its work has not ended. The auto setting says whether a run passes
+/// breakpoints; state never reads it.
 /// A Task with neither a checkout nor a Graph taken up is unstarted; creation
 /// admits a Graph before setup makes the checkout.
 pub(crate) fn task_state_sql(t: &str) -> String {
     format!(
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
          WHEN {done} THEN 'done' \
-         WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'paused' \
+         WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'idle' \
          WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
          THEN 'moving' \
@@ -400,8 +408,12 @@ pub(crate) fn work_status_in(conn: &Connection, work: &WorkRef) -> StoreResult<W
 }
 
 pub(super) fn require_task_launch_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
-    let task = super::children::task_on(conn, task_id)?.ok_or(StoreError::NotFound)?;
     super::task_pause::require_unpaused_in(conn, task_id)?;
+    require_task_ready_in(conn, task_id)
+}
+
+fn require_task_ready_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
+    let task = super::children::task_on(conn, task_id)?.ok_or(StoreError::NotFound)?;
     super::children::require_task_planning(conn, &task)?;
     require_ready_work(conn, &WorkRef::Task(task_id.clone()))
 }

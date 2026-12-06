@@ -6,7 +6,7 @@ use loopflow_storage::sqlite::run_admission::{InitialRun, PreparedRunAdmission, 
 use loopflow_storage::sqlite::{Auto, AutoState};
 use loopflow_storage::work::task::Task;
 
-use crate::ops::task::{self, auto, TaskProcessOptions, TaskRunMode, TaskRunStart};
+use crate::ops::task::{self, auto, SelectedGraph, TaskProcessOptions, TaskRunMode, TaskRunStart};
 use crate::ops::{workspace::TaskPlacement, OpsError, OpsResult};
 use crate::store::task_work::{carrier_may_run, decode_row};
 use crate::store::SharedStore;
@@ -19,7 +19,7 @@ pub(in crate::ops) async fn continue_run(
     opts: &TaskProcessOptions,
     mode: TaskRunMode,
     merges: fn(&[String]) -> bool,
-) -> OpsResult<(Task, TaskRunStart)> {
+) -> OpsResult<(Task, TaskRunStart, Option<loopflow_model::id::LfProcessId>)> {
     let sqlite = &store.sqlite;
     let mut expected = sqlite.task_graph_row(&task.id).map_err(task::task_error)?;
     let mut row = expected
@@ -57,6 +57,7 @@ pub(in crate::ops) async fn continue_run(
                         merges,
                         graph_process,
                     },
+                    None,
                 ));
             }
             // The carrier can stop while an auto request waits for its
@@ -76,10 +77,11 @@ pub(in crate::ops) async fn continue_run(
                 .as_deref()
                 .is_none_or(|name| name == row.graph.name)
             && row.run.is_none()
+            && row.pause.is_none()
             && row.step == crate::task_graph::END
             && opts.from.is_none()
     }) {
-        return Ok((task, TaskRunStart::Ended));
+        return Ok((task, TaskRunStart::Ended, None));
     }
     let checkout = placement
         .filter(|p| {
@@ -96,16 +98,15 @@ pub(in crate::ops) async fn continue_run(
                 .filter(|path| path.join(".git").is_file())
         })
         .unwrap_or(main);
-    let selection = task::select_task_run_at(
-        store,
-        &task,
-        checkout,
-        opts.graph.as_deref(),
-        opts.from.as_deref(),
-        opts.auto_on,
-        merges,
-        row,
-    )?;
+    let selection = task::select_task_run_at(store, &task, checkout, opts, merges, row)?;
+    let (take_up, converted, arrival) = match &selection.graph {
+        SelectedGraph::TakeUp(_) => (true, false, None),
+        SelectedGraph::Continue(row) => (
+            false,
+            row.converted,
+            row.breakpoint.as_ref().map(|stop| stop.id.clone()),
+        ),
+    };
     let saved_auto = sqlite
         .task_auto(&task.id)
         .map_err(task::task_error)?
@@ -119,7 +120,7 @@ pub(in crate::ops) async fn continue_run(
             },
             false,
         ))
-    } else if selection.take_up {
+    } else if take_up {
         auto::configured_mark(store, &task)?.map(|mark| (mark, true))
     } else {
         None
@@ -129,9 +130,9 @@ pub(in crate::ops) async fn continue_run(
     } else {
         saved_auto.or(mark.as_ref().map(|(auto, _)| auto.state))
     };
-    let initial = super::admission::initial_run(&selection, mode.runs_through(), auto, merges)
-        .map_err(task::task_error)?;
-    let graph = serde_json::to_string(&selection.graph).map_err(task::task_error)?;
+    let initial =
+        super::admission::initial_run(&selection, auto, merges).map_err(task::task_error)?;
+    let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;
     let ownership = crate::store::ownership::acquire(
         sqlite,
         sqlite.task_scope(&task.id).map_err(task::task_error)?,
@@ -142,7 +143,9 @@ pub(in crate::ops) async fn continue_run(
             task: &task.id,
             standing: StandingRun::Continue {
                 expected: expected.as_ref(),
-                replace: selection.take_up && expected.is_some(),
+                replace: take_up && expected.is_some(),
+                converted,
+                arrival: arrival.as_ref(),
             },
             ownership: &ownership,
             placement: placement.map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),
@@ -157,8 +160,8 @@ pub(in crate::ops) async fn continue_run(
         (None, _) => TaskRunStart::Ended,
         (_, InitialRun::At(step)) => TaskRunStart::Waiting(step),
         (Some(start), InitialRun::Carried { .. }) => {
-            let graph = &selection.graph;
-            let step = if start.place == crate::task_graph::Place::default() {
+            let graph = selection.graph.graph();
+            let step = if arrival.is_none() && start.place == crate::task_graph::Place::default() {
                 format!("{} from start", graph.name)
             } else {
                 format!("{} from {}", graph.name, graph.step_name(&start.place))
@@ -172,10 +175,6 @@ pub(in crate::ops) async fn continue_run(
                     .map_or(0, |event| event.id),
                 merges: auto != Some(AutoState::Off)
                     && graph.reaches_landing(&start.place, through, merges),
-                stands_in: graph
-                    .interactive_at(&start.place)
-                    .filter(|_| opts.auto_on)
-                    .map(str::to_owned),
             }
         }
     };
@@ -187,5 +186,5 @@ pub(in crate::ops) async fn continue_run(
             .map_err(task::task_error)?
             .ok_or_else(|| OpsError::TaskNotFound(task.identifier.clone()))?
     };
-    Ok((placed, start))
+    Ok((placed, start, arrival.filter(|_| !opts.auto_on)))
 }

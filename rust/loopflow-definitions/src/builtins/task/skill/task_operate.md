@@ -6,7 +6,7 @@ action_style: procedural
 ---
 Move the Task as far forward as its Graph allows, following the lifecycle invariants in `LOOPFLOW.md`.
 
-- A paused Task stays quiet (report its saved step and `lf work unpause <issue>`).
+- A paused Task stays quiet (report its saved step and `lf work run <issue>`).
 - An unowned Task is read/discuss only — never launch or ship it.
 - Never start a second Graph run when `running: true` or liveness is unknown.
 
@@ -21,7 +21,7 @@ Move the Task as far forward as its Graph allows, following the lifecycle invari
    lf --work <issue> graph <graph>     # run a Graph without moving the Task
    ```
    Scratch history never approves a design or skips a review.
-3. **Advance & stay with it:** read a failed step's log, fix the cause if you can, and relaunch with `--reason '<what changed>'` only when something changed. Sync conflicting PRs (`lf sync`, resolve, verify, push). Reread status after each action until done or genuinely blocked.
+3. **Advance & stay with it:** read a failed step's log, fix the cause if you can, and relaunch with `--reason '<what changed>'` only when something changed. Sync conflicting PRs (`lf sync`, resolve, verify). Reread status after each action until done or genuinely blocked.
 4. **Complete merged work:** once merged with no live Graph and the outcome holds, run `lf work complete <issue>` and reread status.
 
 ## Finish

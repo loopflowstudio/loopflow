@@ -6886,6 +6886,227 @@ echo %local-tab
 }
 
 #[test]
+fn cross_machine_session_transcript_routes_to_the_owner() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::{ClientMessage, Operation};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::store::{machines, ownership};
+    use serde_json::json;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let task = plan.task();
+    let laptop = machines::local_machine(&plan.local).unwrap();
+    ownership::claim_task(&plan.remote, &task).unwrap();
+    plan.exchange();
+
+    let id = "session_00000000000040008000000000000000";
+    let seed_session = |machine: &str,
+                        store: &loopflow_storage::sqlite::SqliteStore,
+                        thread: &str,
+                        text: &str| {
+        store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+        let home = fixture.root.path().join(machine);
+        let database = if machine == "remote" {
+            home.join("store/loopflow.db")
+        } else {
+            home.join("loopflow.db")
+        };
+        rusqlite::Connection::open(database)
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0 WHERE id=?3",
+                [thread, task.as_str(), id],
+            )
+            .unwrap();
+        let path = home.join(format!(".claude/projects/-fixture/{thread}.jsonl"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "{}\n",
+                json!({"type":"user","userType":"external","uuid":"opening",
+                "message":{"content":text}})
+            ),
+        )
+        .unwrap();
+        path
+    };
+    let remote_thread = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+    let local_thread = "0199a213-81c0-7800-8aa1-bbab2a035a54";
+    let path = seed_session("remote", &plan.remote, remote_thread, "opening on mini");
+    let append = |index: usize, text: &str| {
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"assistant","uuid":format!("a{index}"),"message":{
+                "id":format!("m{index}"),"content":[{"type":"text","text":text}]}})
+        )
+        .unwrap();
+    };
+    for index in 0..68 {
+        append(index, "progress on mini");
+    }
+    let long = "from mini ".repeat(800);
+    append(68, &long);
+    assert!(plan.local.session(id).unwrap().is_none());
+
+    let mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut client);
+    let request = |phone: &mut PairedPhone, query: Read| {
+        PairedPhone::send(
+            &mut phone.control,
+            ClientMessage::Request {
+                id: "read".into(),
+                operation: Operation::Read(query),
+                sender: None,
+                select: None,
+                request_id: None,
+            },
+        );
+        tailscale::text(&mut phone.control)
+    };
+    let result = |mut frame: Value| {
+        assert_eq!(frame["type"], "response", "{frame}");
+        frame["result"].take()
+    };
+    let tail = Read::SessionTranscript {
+        id: id.into(),
+        task: Some(task.to_string()),
+        before: None,
+    };
+    let page = result(request(&mut phone, tail.clone()));
+    assert_eq!(page["agent_session_id"], remote_thread, "{page}");
+    let before = page["window"]["older"].as_str().unwrap();
+    let earlier = result(request(
+        &mut phone,
+        Read::SessionTranscript {
+            id: id.into(),
+            task: Some(task.to_string()),
+            before: Some(before.into()),
+        },
+    ));
+    assert_eq!(
+        earlier["turns"][0]["items"][0]["content"]["body"]["text"],
+        "opening on mini"
+    );
+    let cut = &page["turns"][0]["items"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]["body"];
+    let chunk = result(request(
+        &mut phone,
+        Read::SessionTranscriptChunk {
+            id: id.into(),
+            task: Some(task.to_string()),
+            more: cut["more"].as_str().unwrap().into(),
+        },
+    ));
+    assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
+
+    let cli = fixture
+        .command(&[
+            "--work",
+            task.as_str(),
+            "session",
+            "transcript",
+            id,
+            "--subscribe",
+            "--json",
+        ])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&cli);
+    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli["body"], page);
+
+    let subscribe = |phone: &mut PairedPhone, stream: &str, query: Read| {
+        PairedPhone::send(
+            &mut phone.control,
+            ClientMessage::Subscribe {
+                id: stream.into(),
+                operation: query,
+                select: None,
+                resume: None,
+                sender: None,
+            },
+        );
+        tailscale::text(&mut phone.control)
+    };
+    let missing = subscribe(
+        &mut phone,
+        "missing",
+        Read::SessionTranscript {
+            id: "missing".into(),
+            task: Some(task.to_string()),
+            before: None,
+        },
+    );
+    assert_eq!(missing["code"], "not_found", "{missing}");
+    let open = subscribe(&mut phone, "live", tail.clone());
+    assert_eq!(open["type"], "response", "{open}");
+    let live = |phone: &mut PairedPhone| {
+        let frame = tailscale::text(&mut phone.control);
+        assert_eq!(frame["type"], "reading", "{frame}");
+        assert_eq!(frame["id"], "live");
+        frame["frame"].clone()
+    };
+    assert_eq!(live(&mut phone)["body"], page);
+    append(69, "new words on mini");
+    assert!(live(&mut phone)["body"]
+        .to_string()
+        .contains("new words on mini"));
+
+    let offline = fixture.root.path().join("bin/ssh.offline");
+    fs::write(&offline, "").unwrap();
+    drop(mini);
+    let outage = live(&mut phone);
+    assert!(outage["body"].is_null());
+    assert!(
+        outage["unavailable"].as_str().unwrap().contains("mini"),
+        "{outage}"
+    );
+    let refused = client
+        .request(&tail)
+        .unwrap_err()
+        .downcast::<loopflow_execution::engine::Error>()
+        .unwrap();
+    assert_eq!(
+        refused.code,
+        loopflow_execution::engine::ErrorCode::Unavailable
+    );
+    assert!(refused.message.contains("mini"), "{refused}");
+
+    seed_session("local", &plan.local, local_thread, "now on laptop");
+    let local = Read::SessionTranscript {
+        id: id.into(),
+        task: None,
+        before: None,
+    };
+    assert_eq!(
+        client.request(local).unwrap().result["agent_session_id"],
+        local_thread
+    );
+
+    let _mini = served_mini(&fixture);
+    fs::remove_file(offline).unwrap();
+    let recovered = live(&mut phone);
+    assert_eq!(
+        recovered["body"]["agent_session_id"], remote_thread,
+        "{recovered}"
+    );
+    ownership::move_claim(&plan.remote, &task, &laptop.id).unwrap();
+    plan.exchange();
+    let moved = live(&mut phone);
+    assert_eq!(moved["body"]["agent_session_id"], local_thread, "{moved}");
+}
+
+#[test]
 fn server_routed_task_workspace() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow_execution::engine::{Error, ErrorCode};

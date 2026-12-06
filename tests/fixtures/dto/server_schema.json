@@ -7343,7 +7343,8 @@
             {
               "before": null,
               "id": "session_00000000000000000000000000000001",
-              "kind": "session.transcript"
+              "kind": "session.transcript",
+              "task": null
             }
           ],
           "properties": {
@@ -7359,11 +7360,19 @@
             "kind": {
               "const": "session.transcript",
               "type": "string"
+            },
+            "task": {
+              "description": "The Session's Task: the server reads wherever the Task runs.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "kind",
             "id",
+            "task",
             "before"
           ],
           "type": "object",
@@ -7523,7 +7532,8 @@
             {
               "id": "session_00000000000000000000000000000001",
               "kind": "session.transcript.chunk",
-              "more": "v1:next"
+              "more": "v1:next",
+              "task": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
@@ -7536,11 +7546,19 @@
             },
             "more": {
               "type": "string"
+            },
+            "task": {
+              "description": "The Session's Task: the server reads wherever the Task runs.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "kind",
             "id",
+            "task",
             "more"
           ],
           "type": "object",

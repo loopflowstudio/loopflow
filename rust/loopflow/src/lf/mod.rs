@@ -457,6 +457,9 @@ impl Cli {
                                 | TaskCommand::Checkout { .. }
                                 | TaskCommand::Auto { .. }
                         }
+                        | Commands::Session {
+                            cmd: SessionCommand::Transcript { .. }
+                        }
                         | Commands::Wt { .. }
                 )
             )

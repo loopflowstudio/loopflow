@@ -1,7 +1,10 @@
 use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use anyhow::Result;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::machine::client::Connection;
 use loopflow_execution::observe::Cache;
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::read_existing_registry;
@@ -13,35 +16,89 @@ use loopflow_model::contract::{
 };
 use loopflow_storage::sqlite::SqliteStore;
 
+use super::read::Read;
+
 pub(super) fn run(
     id: &str,
+    task: Option<&str>,
     before: Option<&str>,
     more: Option<&str>,
     json: bool,
     follow: bool,
 ) -> Result<()> {
-    let observations = Cache::shared();
+    let tail = Read::SessionTranscript {
+        id: id.into(),
+        task: task.map(str::to_owned),
+        before: before.map(str::to_owned),
+    };
     if follow {
+        if task.is_some() {
+            return follow_task(tail);
+        }
+        let observations = Cache::shared();
         let _transcripts = transcript::watch::watch(&observations);
         return subscribe(id.to_owned(), Transport::Stdio).map(drop);
     }
 
+    let read = match more {
+        Some(more) => Read::SessionTranscriptChunk {
+            id: id.into(),
+            task: task.map(str::to_owned),
+            more: more.into(),
+        },
+        None => tail,
+    };
+    let reading = Cache::shared().read_once(|| read.read())?;
     let mut out = io::stdout().lock();
-    if let Some(more) = more {
-        let chunk = observations.read_once(|| chunk(id, more))?;
-        if !json {
-            out.write_all(chunk.text.as_bytes())?;
-            return Ok(());
+    if !json {
+        if more.is_some() {
+            let chunk: TranscriptItemChunk = serde_json::from_value(reading)?;
+            return out.write_all(chunk.text.as_bytes()).map_err(Into::into);
         }
-        serde_json::to_writer(&mut out, &chunk)?;
-    } else {
-        let page = observations.read_once(|| page(id, before))?;
-        if !json {
-            return render(&mut out, &page);
-        }
-        serde_json::to_writer(&mut out, &page)?;
+        return render(&mut out, &serde_json::from_value(reading)?, task);
     }
+    serde_json::to_writer(&mut out, &reading)?;
     writeln!(out)?;
+    Ok(())
+}
+
+fn follow_task(read: Read) -> Result<()> {
+    // Subscribe here so a change of Task ownership can replace the peer.
+    let mut connection = match Connection::open() {
+        Ok(connection) => connection,
+        Err(error)
+            if error.downcast_ref::<io::Error>().is_some_and(|error| {
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                )
+            }) =>
+        {
+            loopflow_execution::installation::server::ensure()?;
+            Connection::open()?
+        }
+        Err(error) => return Err(error),
+    };
+    let id = connection.subscribe(read, read_stream::selected())?;
+    // Closing stdin ends the stream, after its first reading.
+    let first_or_eof = Arc::new(AtomicBool::new(false));
+    let on_eof = first_or_eof.clone();
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+        if on_eof.swap(true, Ordering::SeqCst) {
+            std::process::exit(0);
+        }
+    });
+    let mut out = io::stdout().lock();
+    let mut first = true;
+    while let Some(frame) = connection.reading(&id)? {
+        serde_json::to_writer(&mut out, &frame)?;
+        writeln!(out)?;
+        out.flush()?;
+        if std::mem::take(&mut first) && first_or_eof.swap(true, Ordering::SeqCst) {
+            break;
+        }
+    }
     Ok(())
 }
 
@@ -95,7 +152,7 @@ fn missing(id: &str) -> Error {
         .with(serde_json::json!({ "id": id }))
 }
 
-fn render(out: &mut impl Write, page: &SessionTranscriptPage) -> Result<()> {
+fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>) -> Result<()> {
     if let (Some(harness), Some(thread)) = (&page.harness, &page.agent_session_id) {
         writeln!(out, "{} · {harness} {thread}", page.session_id)?;
     }
@@ -173,9 +230,12 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage) -> Result<()> {
         writeln!(out, "\nThe provider is still writing the last record.")?;
     }
     if let Some(older) = &page.window.older {
+        let work = task
+            .and_then(|task| shlex::try_quote(task).ok())
+            .map_or_else(String::new, |task| format!(" --work {task}"));
         writeln!(
             out,
-            "\nOlder · lf session transcript {} --before {older}",
+            "\nOlder · lf{work} session transcript {} --before {older}",
             page.session_id
         )?;
     }

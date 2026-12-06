@@ -318,6 +318,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         .unwrap();
     let tail = Read::SessionTranscript {
         id: id.into(),
+        task: None,
         before: None,
     };
     let compare = |query: Read| {
@@ -348,6 +349,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     let before = initial["window"]["older"].as_str().unwrap();
     let older = Read::SessionTranscript {
         id: id.into(),
+        task: None,
         before: Some(before.into()),
     };
     assert_eq!(
@@ -411,6 +413,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     let mut token = preview["more"].as_str().unwrap().to_owned();
     let chunk_read = Read::SessionTranscriptChunk {
         id: id.into(),
+        task: None,
         more: token.clone(),
     };
     let first_chunk = compare(chunk_read.clone());
@@ -434,6 +437,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
         token = more.to_owned();
         chunk = compare(Read::SessionTranscriptChunk {
             id: id.into(),
+            task: None,
             more: token.clone(),
         });
     }
@@ -460,6 +464,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     assert_eq!(
         compare(Read::SessionTranscript {
             id: id.into(),
+            task: None,
             before: Some(cutover["window"]["older"].as_str().unwrap().into()),
         }),
         updated,
@@ -495,6 +500,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     }
     let missing = Read::SessionTranscript {
         id: "missing".into(),
+        task: None,
         before: None,
     };
     let error = connection
@@ -513,6 +519,7 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     let error = connection
         .request(Operation::Read(Read::SessionTranscript {
             id: id.into(),
+            task: None,
             before: Some("bad token".into()),
         }))
         .unwrap_err()

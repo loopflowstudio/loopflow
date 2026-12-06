@@ -94,13 +94,22 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SessionTranscriptPage>()))]
     SessionTranscript {
         id: String,
+        /// The Session's Task: the server reads wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
         #[serde(deserialize_with = "Option::deserialize")]
         before: Option<String>,
     },
     /// Continue reading a text field cut in a transcript page.
     #[serde(rename = "session.transcript.chunk")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::TranscriptItemChunk>()))]
-    SessionTranscriptChunk { id: String, more: String },
+    SessionTranscriptChunk {
+        id: String,
+        /// The Session's Task: the server reads wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+        more: String,
+    },
     /// Look up a creation without starting or retrying it. Null confirms absence.
     #[serde(rename = "creation.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_storage::sqlite::creation::CreationReceipt>>()))]
@@ -445,13 +454,23 @@ impl Read {
         Some(match self {
             Self::WaveList | Self::WavePlan { .. } | Self::WaveGraph { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
-            Self::SessionTranscript { id, before } => {
-                let mut argv = words(&["session", "transcript", id, "--json"]);
+            Self::SessionTranscript { id, task, before } => {
+                let mut argv = optional("--work", task.as_ref());
+                argv.extend(words(&["session", "transcript", id, "--json"]));
                 argv.extend(optional("--before", before.as_ref()));
                 argv
             }
-            Self::SessionTranscriptChunk { id, more } => {
-                words(&["session", "transcript", id, "--json", "--more", more])
+            Self::SessionTranscriptChunk { id, task, more } => {
+                let mut argv = optional("--work", task.as_ref());
+                argv.extend(words(&[
+                    "session",
+                    "transcript",
+                    id,
+                    "--json",
+                    "--more",
+                    more,
+                ]));
+                argv
             }
             Self::CreationGet { request_id, task } => {
                 let mut argv = words(&["server", "receipt", request_id]);
@@ -849,7 +868,14 @@ impl Read {
     pub(crate) fn follows_task(&self) -> bool {
         matches!(
             self,
-            Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::TaskFilesWatch { .. }
+            Self::TaskGet { .. }
+                | Self::TaskStatus { .. }
+                | Self::TaskFilesWatch { .. }
+                | Self::SessionTranscript {
+                    task: Some(_),
+                    before: None,
+                    ..
+                }
         )
     }
 
@@ -859,6 +885,12 @@ impl Read {
             | Self::TaskDetail { issue, .. }
             | Self::TaskRuns { task: issue, .. }
             | Self::SessionList {
+                task: Some(issue), ..
+            }
+            | Self::SessionTranscript {
+                task: Some(issue), ..
+            }
+            | Self::SessionTranscriptChunk {
                 task: Some(issue), ..
             }
             | Self::CreationGet {
@@ -920,10 +952,10 @@ impl Read {
                 None,
                 super::session_history::SessionView::Summary,
             )?),
-            Self::SessionTranscript { id, before } => {
+            Self::SessionTranscript { id, before, .. } => {
                 value(&super::session_transcript::page(id, before.as_deref())?)
             }
-            Self::SessionTranscriptChunk { id, more } => {
+            Self::SessionTranscriptChunk { id, more, .. } => {
                 value(&super::session_transcript::chunk(id, more)?)
             }
             Self::CreationGet { request_id, .. } => {
@@ -1328,9 +1360,9 @@ impl Read {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }
             Self::SessionHistory(window) => super::activity::subscribe(window, transport),
-            Self::SessionTranscript { id, before: None } => {
-                super::session_transcript::subscribe(id, transport)
-            }
+            Self::SessionTranscript {
+                id, before: None, ..
+            } => super::session_transcript::subscribe(id, transport),
             Self::SessionTranscript { .. } | Self::SessionTranscriptChunk { .. } => {
                 return Err(invalid(
                     "Only the live Session transcript tail supports subscriptions",
@@ -1451,6 +1483,21 @@ pub(crate) fn peer_of(
 #[cfg(test)]
 mod tests {
     use super::Read;
+
+    #[test]
+    fn transcript_requests_round_trip_and_require_the_nullable_task() {
+        use serde_json::{from_str, from_value, to_value, Value};
+
+        for fixture in [
+            include_str!("../../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
+            include_str!("../../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"),
+        ] {
+            let mut read = from_str::<Value>(fixture).unwrap()["operation"].clone();
+            assert_eq!(to_value(from_value::<Read>(read.clone()).unwrap()).unwrap(), read);
+            read.as_object_mut().unwrap().remove("task");
+            assert!(from_value::<Read>(read).is_err());
+        }
+    }
 
     #[test]
     fn machine_status_shares_the_desktop_wire_shape() {

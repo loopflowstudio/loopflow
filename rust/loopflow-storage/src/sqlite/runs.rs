@@ -70,6 +70,7 @@ impl SqliteStore {
         next: &InitialRun,
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
+        // A loser reads the winning answer without taking the write lock.
         if let CheckpointReading::Answered(answer) = checkpoint_in(&conn, reply)? {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
@@ -103,12 +104,6 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         waiting_checkpoints_in(&tx)
-    }
-
-    /// Who `work`'s checkpoint is for in this reading.
-    pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointParty> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        addressee_in(&conn, work)
     }
 
     /// `Stale` unless `work`'s checkpoint is addressed to `session` now.

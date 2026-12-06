@@ -449,7 +449,7 @@ What enters a launch:
 - Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the
   Workspace's `.lf/scratch/` directory (falling back to the repository root for
   unbound launches), and briefs, `.lf/config.yaml`, `MEMORY.md`, and active
-  [work memory](work.md#memory) gathered in one root-to-leaf walk
+  [work memory](work.md#memory) gathered root to leaf
   (`My Work → Org Areas → Repo → Areas → Work`) inside a refreshed block that
   survives compaction.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.

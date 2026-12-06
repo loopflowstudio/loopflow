@@ -301,10 +301,9 @@ pending until delivery is recorded.
   holds delivery until the Session has yielded with no open tool calls.
   Antigravity shows the steer inline in the conversation.
 - **Preview and retraction.** Each steer targets either one Work (flowing down
-  its subtree) or one Session. `steer.preview` runs the same eligibility rules
-  as delivery, groups cross-Machine subtree fan-out under one `origin_id`, and
-  reports unreachable peer Machines explicitly instead of silently dropping
-  them. An unclaimed steer can be retracted atomically via `steer.retract`; once
+  its subtree) or one Session. `steer.preview` runs the same resolver as
+  delivery on the Machine that runs the target, and an unreachable Machine is
+  an error, never an empty list. An unclaimed steer can be retracted atomically via `steer.retract`; once
   any Session has claimed or received it, retraction is refused.
 - **Idle work sessions** on Claude, Codex, OpenCode, Pi, and Antigravity wake
   for steers, Task comments, and Graph runs that settle, whether or not a pane

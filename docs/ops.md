@@ -269,10 +269,10 @@ and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 (up to 2,000 entries, rejecting symlinks), pending Work steers, `open`/pause
-state, frozen Run and waiting checkpoint, and a compact prior-step summary while
-leaving `git status` clean. Across non-portable harnesses such as Antigravity
-(`agy`), the destination seeds a fresh provider conversation from the checkpoint
-summary and conversation log instead of failing on missing transcript files. The
+state, and the frozen Run with its waiting checkpoint while leaving
+`git status` clean. Across non-portable harnesses such as Antigravity (`agy`),
+the destination seeds a fresh provider conversation from the conversation log
+instead of failing on missing transcript files. The
 source settles only after receiving the destination's exact arrival receipt: if
 the destination is unreachable after send, the source stays fenced
 (`sent, arrival unknown`), and retrying the same move returns the stored receipt

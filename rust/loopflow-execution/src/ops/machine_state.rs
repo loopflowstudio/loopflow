@@ -20,14 +20,26 @@ use crate::task_graph::CapturedGraph;
 
 /// This Machine's Works, Workspaces and Sessions, from its store.
 pub fn machine() -> anyhow::Result<MachineState> {
+    machine_state(&local_store()?)
+}
+
+fn local_store() -> anyhow::Result<SqliteStore> {
     let path = crate::store::database_path_from_env()?;
-    machine_state(&crate::store::opening::open_read_only_validated(&path)?)
+    Ok(crate::store::opening::open_read_only_validated(&path)?)
+}
+
+fn machine_ref(store: &SqliteStore) -> anyhow::Result<MachineRef> {
+    let machine = crate::store::machines::local_machine(store)?;
+    Ok(MachineRef {
+        id: Some(machine.id),
+        label: machine.label,
+    })
 }
 
 /// Every Work with a live primary Run, a live Workspace, a live Session or
 /// a person's open view here. A closed Session is history, not state.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
-    let machine = crate::store::machines::local_machine(store)?;
+    let machine = machine_ref(store)?;
     let observed_at = loopflow_storage::rows::now_unix();
     let filter = crate::session::SessionFilter {
         headless: true,
@@ -86,10 +98,7 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
         })
         .collect::<anyhow::Result<_>>()?;
     Ok(MachineState {
-        machine: MachineRef {
-            id: Some(machine.id),
-            label: machine.label,
-        },
+        machine,
         observed_at,
         works,
         unbound_workspaces: facts
@@ -150,14 +159,13 @@ fn work_state(
 
 /// What waits for the person on this Machine, from its store.
 pub fn ready() -> anyhow::Result<ReadyList> {
-    let path = crate::store::database_path_from_env()?;
-    ready_list(&crate::store::opening::open_read_only_validated(&path)?)
+    ready_list(&local_store()?)
 }
 
 /// What waits for the person here. A checkpoint addressed to an open
 /// parent's Session stays with that Session and off this list.
 pub fn ready_list(store: &SqliteStore) -> anyhow::Result<ReadyList> {
-    let machine = crate::store::machines::local_machine(store)?;
+    let machine = machine_ref(store)?;
     let items = store
         .waiting_checkpoints()?
         .into_iter()
@@ -176,10 +184,7 @@ pub fn ready_list(store: &SqliteStore) -> anyhow::Result<ReadyList> {
         })
         .collect::<anyhow::Result<_>>()?;
     Ok(ReadyList {
-        machine: MachineRef {
-            id: Some(machine.id),
-            label: machine.label,
-        },
+        machine,
         observed_at: loopflow_storage::rows::now_unix(),
         items,
     })
@@ -187,12 +192,9 @@ pub fn ready_list(store: &SqliteStore) -> anyhow::Result<ReadyList> {
 
 /// `run_id` as this Machine recorded it.
 pub fn run(run_id: &RunId) -> anyhow::Result<Run> {
-    let path = crate::store::database_path_from_env()?;
-    run_in(
-        &crate::store::opening::open_read_only_validated(&path)?,
-        run_id,
-    )?
-    .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("Run {run_id} was not found")).into())
+    run_in(&local_store()?, run_id)?.ok_or_else(|| {
+        Error::new(ErrorCode::NotFound, format!("Run {run_id} was not found")).into()
+    })
 }
 
 /// A Run with its steps named from the Flow it froze at admission. Only

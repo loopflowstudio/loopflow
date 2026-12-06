@@ -33,7 +33,7 @@ struct RegistryQueryTests {
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
         let page = try await query.sessionTranscript(id: id, task: task, before: "v1:older")
-        #expect(page.agentSessionId?.rawValue == "0199a213")
+        #expect(page.conversation?.agentSessionId.rawValue == "0199a213")
         let chunk = try await query.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
         #expect(chunk.text == "🦊")
         #expect(chunk.more == nil)

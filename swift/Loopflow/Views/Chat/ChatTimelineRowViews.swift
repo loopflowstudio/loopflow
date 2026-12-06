@@ -18,7 +18,7 @@ struct ChatTimelineRowView: View {
         switch row.content {
         case .seam(let conversation, _):
             HStack(spacing: Spacing.sm) {
-                Text("New \(conversation.harness) conversation")
+                Text(conversation.harness.map { "New \($0) conversation" } ?? "New conversation")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityAddTraits(.isHeader)

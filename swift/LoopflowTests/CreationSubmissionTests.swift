@@ -30,7 +30,7 @@ struct CreationSubmissionTests {
         }
     }
 
-    @Test(arguments: [15, ServerProtocol.revision])
+    @Test(arguments: [15, 18, ServerProtocol.revision])
     func restartAtEachSubmissionWindowRecoversTheOriginalResource(revision: Int) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

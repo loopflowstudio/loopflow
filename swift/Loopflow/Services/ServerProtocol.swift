@@ -4,10 +4,9 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    public static let revision = 18
-    /// Transcript and Session steer operations require a nullable Task, and
-    /// transcript tool items carry `effect` and `duration_ms`.
-    public static let minRevision = 18
+    public static let revision = 19
+    /// Session transcript pages nest conversation and content.
+    public static let minRevision = 19
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
     /// The largest message a ticketed connection carries.

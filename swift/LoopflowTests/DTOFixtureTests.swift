@@ -13,6 +13,17 @@ struct DTOFixtureTests {
         try check(TranscriptItemChunk.self, #require(fixture["chunks"] as? [Any]), name: "chunks")
     }
 
+    @Test func sessionTranscriptRejectsFieldsFromOtherContentKinds() throws {
+        for content in [
+            #"{"kind":"read","turns":[],"reason":"unexpected"}"#,
+            #"{"kind":"facts_only","reason":"missing","facts":[],"turns":[]}"#,
+        ] {
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(TranscriptContent.self, from: Data(content.utf8))
+            }
+        }
+    }
+
     @Test func steerRepliesRoundTripAndRejectEveryMissingOrUnknownKey() throws {
         let taskReceipt = try loadFixture("task_steer_receipt.json")
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

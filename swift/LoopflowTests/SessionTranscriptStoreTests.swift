@@ -264,7 +264,7 @@ struct SessionTranscriptStoreTests {
     }
 
     @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
-        let data = try page(source: ["kind": "no_conversation"])
+        let data = try JSONSerialization.data(withJSONObject: ["session_id": Self.session, "conversation": NSNull()])
         let query = registry(serve: { _ in ReadOutput(RawJSON(data)) }, change: { _, _ in
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
         })
@@ -305,17 +305,22 @@ struct SessionTranscriptStoreTests {
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,
                       source: [String: Any] = ["kind": "read"], items: [[String: Any]] = [],
                       turnStart: Bool = true) throws -> Data {
-        try JSONSerialization.data(withJSONObject: [
-            "session_id": Self.session, "harness": "claude", "agent_session_id": thread,
-            "source_state": source,
-            "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
-            "window": ["source_gen": gen, "older": older as Any? ?? NSNull(), "trailing_partial": false,
-                       "source_bytes": NSNull(), "last_written_at": NSNull()],
-            "turns": items.isEmpty ? [] : [[
+        var content = source
+        if content["kind"] as? String == "read" {
+            content["turns"] = items.isEmpty ? [] : [[
                 "key": turnStart ? wireKey(0, gen: gen) as Any : NSNull(), "id": "turn",
                 "state": "running", "started_at": NSNull(), "ended_at": NSNull(), "model": NSNull(),
                 "usage": NSNull(), "continuation": !turnStart, "items": items,
-            ]],
+            ]]
+        }
+        return try JSONSerialization.data(withJSONObject: [
+            "session_id": Self.session, "conversation": [
+                "harness": "claude", "agent_session_id": thread,
+                "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
+                "window": ["source_gen": gen, "older": older as Any? ?? NSNull(), "trailing_partial": false,
+                           "source_bytes": NSNull(), "last_written_at": NSNull()],
+                "content": content,
+            ],
         ])
     }
 

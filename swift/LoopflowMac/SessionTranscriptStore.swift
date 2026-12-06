@@ -52,8 +52,6 @@ final class SessionTranscriptRegistry {
     }
 }
 
-typealias SessionSteerTransport = @Sendable (_ operation: JSONValue, _ requestID: String?) async throws -> RawJSON
-
 @MainActor
 @Observable
 final class SessionTranscriptStore {
@@ -63,7 +61,6 @@ final class SessionTranscriptStore {
     private let sessionID: String
     private let directory: String
     private let query: RegistryQuery
-    private let operate: SessionSteerTransport
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
@@ -77,12 +74,10 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var refreshRequested = false
     @ObservationIgnored private var nextReceipt = 0
 
-    init(sessionID: String, directory: String, query: RegistryQuery,
-         operate: @escaping SessionSteerTransport = { try await ServerClient.rawOperation($0, requestID: $1) }) {
+    init(sessionID: String, directory: String, query: RegistryQuery) {
         self.sessionID = sessionID
         self.directory = directory
         self.query = query
-        self.operate = operate
     }
 
     private var visible: Bool { !hosts.isEmpty }
@@ -182,23 +177,22 @@ final class SessionTranscriptStore {
                 pagingFailure = reason
                 return
             }
-            window.prepend(page, before: cursor)
+            guard window.prepend(page, before: cursor) else { return }
             publish(readAt: model.reading.readAt)
         }
     }
 
     func loadMore(_ key: ChatItemKey) async {
-        guard let slot = window.nextChunk(for: key) else { return }
-        await loadPage(cursor: { window.chunkCursor(at: slot) }, read: { cursor in
-            try await query.sessionTranscriptChunk(id: sessionID, more: cursor)
-        }) { chunk, cursor in
-            window.append(chunk, at: slot, after: cursor)
+        await loadPage(cursor: { window.nextChunk(for: key) }, read: { request in
+            try await query.sessionTranscriptChunk(id: sessionID, more: request.token)
+        }) { chunk, request in
+            guard window.append(chunk, for: request) == .applied else { return }
             publish(readAt: model.reading.readAt)
         }
     }
 
-    private func loadPage<Page>(cursor currentCursor: () -> String?, read: (String) async throws -> Page,
-                                apply: (Page, String) -> Void) async {
+    private func loadPage<Cursor: Equatable, Page>(cursor currentCursor: () -> Cursor?, read: (Cursor) async throws -> Page,
+                                                   apply: (Page, Cursor) -> Void) async {
         guard visible, !paging, model.reading.current != nil, let cursor = currentCursor() else { return }
         let generation = visibility
         func stillCurrent() -> Bool {
@@ -221,7 +215,7 @@ final class SessionTranscriptStore {
             pagingFailure = error.localizedDescription
             return
         }
-        window.invalidateCursors()
+        window.discardHistory()
         let revision = tailRevision
         do {
             let page = try await query.sessionTranscript(id: sessionID)
@@ -235,13 +229,8 @@ final class SessionTranscriptStore {
 
     func steer(body: String, requestID: String) async throws -> ChatSteerReceipt {
         do {
-            let response = try await operate(.object([
-                "kind": .string("session.steer"),
-                "directory": .string(directory),
-                "session": .string(sessionID),
-                "message": .string(body),
-            ]), requestID)
-            return try response.decode(SteerReceiptWire.self).receipt
+            return try await query.steerSession(directory: directory, session: sessionID, message: body, requestID: requestID)
+                .chatReceipt
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
         }
@@ -249,7 +238,7 @@ final class SessionTranscriptStore {
 
     private func requestDeliveryRefresh() {
         refreshRequested = true
-        guard deliveryTask == nil, !savedSteers.isEmpty else { return }
+        guard deliveryTask == nil, !model.savedSteerIDs.isEmpty else { return }
         deliveryTask = Task { [weak self] in
             while !Task.isCancelled, let self, self.refreshRequested {
                 self.refreshRequested = false
@@ -259,15 +248,8 @@ final class SessionTranscriptStore {
         }
     }
 
-    private var savedSteers: [String] {
-        model.submissions.compactMap {
-            if case .saved(let receipt) = $0.state { return receipt.steerID }
-            return nil
-        }
-    }
-
     private func refreshDelivery() async {
-        let steers = savedSteers
+        let steers = model.savedSteerIDs
         guard !steers.isEmpty else { return }
         // The read gives sentences, not a delivered flag. Rotate a bounded
         // batch instead of guessing from prose or polling every saved steer.
@@ -275,9 +257,9 @@ final class SessionTranscriptStore {
             let steer = steers[nextReceipt % steers.count]
             nextReceipt = (nextReceipt + 1) % steers.count
             do {
-                let answer = try await operate(.object(["kind": .string("steer.delivery"), "steer": .string(steer)]), nil)
+                let readers = try await query.steerReaders(steerID: steer)
                 try Task.checkCancellation()
-                if let sentence = try answer.decode(SteerReadersWire.self).sentence(for: sessionID) {
+                if let sentence = readers.summary {
                     model.apply(sentence, forSteer: steer)
                 }
             } catch {

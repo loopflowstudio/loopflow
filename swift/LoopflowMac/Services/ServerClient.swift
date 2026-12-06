@@ -21,10 +21,10 @@ enum ServerClient {
     }
 
     /// A change under its request ID; a repeat after a lost answer runs nothing.
-    static func change(_ change: ServedWrite, requestID: String, location: ServerLocation = .shared) async throws -> Revisions? {
+    static func change(_ change: ServedWrite, requestID: String, location: ServerLocation = .shared) async throws -> ServerAnswer {
         try Task.checkCancellation()
         let link = try await links.link(for: location)
-        return try await link.write(change, requestID: requestID).revisions
+        return try await link.write(change, requestID: requestID)
     }
 
     static func submittedCreation(_ payload: Data) async throws -> String {
@@ -49,10 +49,11 @@ enum ServerClient {
         return try await link.sendRawOperation(operation, requestID: requestID)
     }
 
-    private static func request(_ operation: ServerOperation, location: ServerLocation) async throws -> RawJSON {
+    static func request(_ operation: ServerOperation, location: ServerLocation = .shared,
+                        deadline: Duration? = nil) async throws -> RawJSON {
         try Task.checkCancellation()
         let link = try await links.link(for: location)
-        return try await link.request(operation)
+        return try await link.request(operation, deadline: deadline)
     }
 
     /// A subscription on the location's connection; `checkpoint` confirms a reading,

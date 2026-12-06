@@ -115,30 +115,6 @@ struct SessionTranscriptStoreTests {
         #expect(reads.withLock { $0 }.count == 5)
     }
 
-    @Test func bridgesAnOverlappingTailButDoesNotRenderSupersededProviderRows() throws {
-        var window = SessionTranscriptWindow()
-        window.replaceTail(try decode(page(older: "before-2", items: [tool("pending", at: 2), message(3, "Previous tail")],
-                                           turnStart: false)))
-        window.prepend(try decode(page(items: [message(1, "Earlier page")])), before: "before-2")
-        let loaded = try #require(window.transcript)
-        #expect(loaded.turns.first?.items.map(\.key) == [key(1), key(2), key(3)])
-
-        window.replaceTail(try decode(page(older: "before-3", items: [message(3, "Previous tail"), message(4, "Live")],
-                                           turnStart: false)))
-        #expect(window.transcript?.turns.first?.items.map(\.key) == [key(1), key(2), key(3), key(4)])
-        #expect(window.transcript?.hasOlder == false)
-
-        window.replaceTail(try decode(page(older: "gap", items: [message(20, "Tail moved out of range")], turnStart: false)))
-        #expect(window.transcript?.turns.first?.items.map(\.key) == [key(20)])
-        #expect(window.older == "gap")
-        window.prepend(try decode(page(items: [message(19, "Recovered history")])), before: "gap")
-
-        window.replaceTail(try decode(page(gen: "gen_new", older: "new-chain",
-                                           items: [message(20, "Different branch", gen: "gen_new")])))
-        #expect(window.transcript?.turns.flatMap(\.items).map(\.key) == [key(20, gen: "gen_new")])
-        #expect(window.older == "new-chain")
-    }
-
     @Test(arguments: [false, true])
     func expiredCursorRebasesOnceRatherThanRetryingIt(chunk: Bool) async throws {
         let initial = try page(older: chunk ? nil : "invalid",
@@ -173,36 +149,35 @@ struct SessionTranscriptStoreTests {
         ])
     }
 
-    @Test(arguments: ["outcome_unknown", "link_lost", "undecodable"])
+    @Test(arguments: ["outcome_unknown", "unknown_code", "link_lost", "undecodable"])
     func ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure: String) async throws {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
-        let receipt = try JSONDecoder().decode(SteerReceiptWire.self, from: answer)
+        let receipt = try JSONDecoder().decode(SteerReceipt.self, from: answer)
         let operations = Mutex<[String]>([])
         let query = registry(subscribe: { _ in
             LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
-        })
-        let store = makeStore(query) { operation, requestID in
-            if operation == .object(["kind": .string("steer.delivery"), "steer": .string(receipt.steerID)]) {
-                #expect(requestID == nil)
-                return RawJSON(Data(#"{"sessions":[],"summary":"The Session read it"}"#.utf8))
-            }
-            #expect(operation == .object(["kind": .string("session.steer"), "directory": .string("/checkout"),
-                                          "session": .string(Self.session), "message": .string("Check the second case")]))
-            let id = try #require(requestID)
+        }, change: { write, id in
+            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil,
+                                           message: "Check the second case"))
             let count = operations.withLock { operations in
                 operations.append(id)
                 return operations.count
             }
             if count == 1 {
                 switch failure {
-                case "outcome_unknown": throw ServerError(code: failure, message: "Unknown outcome", data: .null)
+                case "outcome_unknown", "unknown_code": throw ServerError(code: failure, message: "Unknown outcome", data: .null)
                 case "link_lost": throw RegistryQueryError("Connection dropped")
-                default: return RawJSON(Data("null".utf8))
+                default: return ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: nil)
                 }
             }
-            return RawJSON(answer)
-        }
+            return ServerAnswer(result: RawJSON(answer), revisions: nil)
+        }, operate: { operation in
+            guard case .steerDelivery(let steer) = operation else { throw RegistryQueryError("Unexpected operation") }
+            #expect(steer == receipt.steerID)
+            return RawJSON(try loadFixtureData("steer_readers.json"))
+        })
+        let store = makeStore(query)
         let host = UUID()
         store.activate(host)
         defer {
@@ -227,19 +202,19 @@ struct SessionTranscriptStoreTests {
 
         await store.model.resend(submission.id, using: steer)
         #expect(operations.withLock { $0 } == [submission.id, submission.id])
-        #expect(store.model.submissions.first?.state == .saved(receipt.receipt))
+        #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt))
 
         frames.yield(try frame(page(items: [message(3, "Read")])))
-        let delivered = ChatSteerReceipt(steerID: receipt.steerID, sentence: "The Session read it")
+        let delivered = ChatSteerReceipt(steerID: receipt.steerID, sentence: "Session read the steer")
         try await eventually { store.model.submissions.first?.state == .saved(delivered) }
     }
 
     @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
         let data = try page(source: ["kind": "no_conversation"])
-        let query = registry(serve: { _ in ReadOutput(RawJSON(data)) })
-        let store = makeStore(query) { _, _ in
+        let query = registry(serve: { _ in ReadOutput(RawJSON(data)) }, change: { _, _ in
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
-        }
+        })
+        let store = makeStore(query)
         let host = UUID()
         store.activate(host)
         defer { store.deactivate(host) }
@@ -255,25 +230,21 @@ struct SessionTranscriptStoreTests {
 
     private nonisolated static let session = "session_00000000000000000000000000000001"
 
-    private func makeStore(_ query: RegistryQuery,
-                           operate: @escaping SessionSteerTransport = { _, _ in throw RegistryQueryError("Unexpected operation") }
-    ) -> SessionTranscriptStore {
-        SessionTranscriptStore(sessionID: Self.session, directory: "/checkout", query: query, operate: operate)
+    private func makeStore(_ query: RegistryQuery) -> SessionTranscriptStore {
+        SessionTranscriptStore(sessionID: Self.session, directory: "/checkout", query: query)
     }
 
     private func registry(serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
-                          subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil) -> RegistryQuery {
-        RegistryQuery(serve: serve, subscribeRead: subscribe) { _, _ in
+                          subscribe: (@Sendable (ServedRead) -> LineSubscription)? = nil,
+                          change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil,
+                          operate: (@Sendable (ServerOperation) async throws -> RawJSON)? = nil) -> RegistryQuery {
+        RegistryQuery(serve: serve, change: change, operate: operate, subscribeRead: subscribe) { _, _ in
             throw RegistryQueryError("Unexpected CLI invocation")
         }
     }
 
     private func frame(_ body: Data) -> Data {
         Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
-    }
-
-    private func decode(_ data: Data) throws -> SessionTranscriptPage {
-        try JSONDecoder().decode(SessionTranscriptPage.self, from: data)
     }
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,

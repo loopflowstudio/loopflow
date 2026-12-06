@@ -56,7 +56,6 @@ struct SessionChatContainerView: View {
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                if !stream.restoredUnconfirmed.isEmpty { unconfirmed(stream) }
                 SessionChatView(model: stream.model, actions: actions(stream), referencePrefixes: [])
             }
         }
@@ -82,35 +81,6 @@ struct SessionChatContainerView: View {
             .padding(.horizontal, Spacing.md)
             .padding(.vertical, Spacing.xs)
             .background(palette.surfaceMuted)
-    }
-
-    private func unconfirmed(_ stream: SessionTranscriptStream) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text("Delivery unconfirmed")
-                .font(Typography.textStrong)
-                .foregroundStyle(palette.warning)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Spacing.sm) {
-                    ForEach(stream.restoredUnconfirmed) { pending in
-                        Text(verbatim: pending.body)
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
-                            .lineLimit(2)
-                        HStack(spacing: Spacing.sm) {
-                            Button("Resend") { Task { await stream.resendRestored(pending.id) } }
-                                .disabled(!stream.canResendRestored)
-                            Button("Dismiss") { stream.dismissRestored(pending.id) }
-                                .disabled(stream.isSending)
-                        }
-                        .buttonStyle(LoopflowButtonStyle())
-                    }
-                }
-            }
-            .frame(maxHeight: Spacing.xxxl * 2)
-        }
-        .padding(.horizontal, Spacing.md)
-        .padding(.vertical, Spacing.xs)
-        .background(palette.surfaceMuted)
     }
 
     private func openReference(_ reference: MarkdownReference) {

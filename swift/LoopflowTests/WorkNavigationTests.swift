@@ -391,7 +391,7 @@ struct WorkNavigationTests {
         let query = RegistryQuery(change: { write, requestID in
             let json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(write))
             #expect(json["side"] == .string(side.rawValue))
-            return try await machine.send(write, requestID)
+            return ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: try await machine.send(write, requestID))
         }, subscribeWork: { await feed.open() }) { _, _ in
             throw RegistryQueryError("Unexpected one-shot read")
         }

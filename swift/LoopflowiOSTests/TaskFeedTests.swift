@@ -15,6 +15,7 @@ actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
+    private(set) var sessionSteers: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
     private(set) var subscriptions: [String] = []
     /// Each write's `children`, `"null"` when it sent none.
@@ -89,6 +90,12 @@ actor HeldServer: ServerCarrier {
             }
         case "checkpoint":
             deliver(reading(id, answers: json["checkpoint"]))
+        case "request" where kind == "session.steer":
+            sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
+            let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
+                .url(forResource: "session_steered", withExtension: "json", subdirectory: "server"))
+            let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            answer(id, result: try XCTUnwrap(receipt["result"]))
         case "request" where json["request_id"] is String:
             writes.append(try XCTUnwrap(json["request_id"] as? String))
             children.append(operation?["children"] as? String ?? "null")

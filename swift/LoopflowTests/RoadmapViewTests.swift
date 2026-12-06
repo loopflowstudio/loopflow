@@ -46,7 +46,7 @@ struct RoadmapViewTests {
         let machine = HeldMachine()
         let query = RegistryQuery(change: { write, requestID in
             #expect(write.argv == expected)
-            return try await machine.send(write, requestID)
+            return ServerAnswer(result: RawJSON(Data("null".utf8)), revisions: try await machine.send(write, requestID))
         }) { _, _ in throw RegistryQueryError("No read needed") }
         let model = WorkModel(query: query)
         model.perform(.run, task: task)

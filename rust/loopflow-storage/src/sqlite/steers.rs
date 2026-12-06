@@ -912,9 +912,68 @@ impl SqliteStore {
     pub fn steer_recipients(&self, steer: &SteerId) -> StoreResult<SteerRecipients> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let read = conn.savepoint()?;
-        // A step's capture can be saved before its AgentProcess is attached.
-        // Read the latest step and its Session through their indexed owners.
-        let sessions = read.prepare_cached(
+        recipients_in(&read, steer)
+    }
+
+    /// Who would read a steer saved now to `target`: the steer is saved,
+    /// read by the resolver delivery uses, and rolled back, so preview and
+    /// delivery cannot disagree. `None` when the target is not here.
+    pub fn preview_steer_recipients(
+        &self,
+        target: &loopflow_model::contract::SteerTarget,
+    ) -> StoreResult<Option<SteerRecipients>> {
+        use loopflow_model::contract::SteerTarget;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let preview = conn.savepoint()?;
+        let owner = match target {
+            SteerTarget::Session { session_id } => preview
+                .query_row(
+                    "SELECT 'session_id', id FROM agent_sessions WHERE id=?1",
+                    [session_id.as_str()],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?,
+            SteerTarget::Work { work_id } => preview
+                .query_row(
+                    "SELECT 'task_id', id FROM tasks WHERE id=?1
+                     UNION ALL SELECT 'wave_id', id FROM waves WHERE id=?1
+                     UNION ALL SELECT 'repo', repo FROM repository_plans WHERE id=?1 AND selected=1
+                     LIMIT 1",
+                    [work_id.as_str()],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?,
+            _ => return Err(invalid("Unsupported steer target")),
+        };
+        let Some((column, owner)) = owner else {
+            return Ok(None);
+        };
+        // No hook marker: nothing is saved once the savepoint rolls back.
+        let steer: SteerId = preview.query_row(
+            &format!(
+                "INSERT INTO steers(id,{column},source,revision,author,text,created_at,delivery_mode)
+                 VALUES(?1,?2,?1,'1',?3,'preview',unixepoch(),'immediate') RETURNING id"
+            ),
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                owner,
+                serde_json::to_string(&loopflow_model::durable::Author::User)?
+            ],
+            |row| row.get(0),
+        )?;
+        let recipients = recipients_in(&preview, &steer)?;
+        // Dropping the savepoint rolls the steer back.
+        drop(preview);
+        Ok(Some(recipients))
+    }
+}
+
+/// Readers of saved steer `steer` among unfinished agents, plus the Session
+/// it names and any Session that already has a delivery record for it.
+fn recipients_in(read: &Connection, steer: &SteerId) -> StoreResult<SteerRecipients> {
+    // A step's capture can be saved before its AgentProcess is attached.
+    // Read the latest step and its Session through their indexed owners.
+    let sessions = read.prepare_cached(
             "WITH saved AS MATERIALIZED (
                  SELECT session_id, task_id FROM steers WHERE id=?1
              ), starting_workers AS MATERIALIZED (
@@ -947,8 +1006,8 @@ impl SqliteStore {
             Ok((session, launcher))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut recipient = read.prepare_cached(&format!(
-            "{} SELECT {columns}, COALESCE({ADDRESSES_SESSION},0) AS addressed,
+    let mut recipient = read.prepare_cached(&format!(
+        "{} SELECT {columns}, COALESCE({ADDRESSES_SESSION},0) AS addressed,
                 COALESCE({TASK_CONVERSATION},0) AS task_conversation,
                 COALESCE(d.claimed_at>unixepoch()-{CLAIM_SECS},0) AS claimed,
                 d.delivered_at IS NOT NULL AS delivered,
@@ -957,24 +1016,25 @@ impl SqliteStore {
              {READER_ACTIVITY}
              LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
              WHERE s.id=?1 AND (EXISTS(SELECT 1 FROM applicable) OR d.delivered_at IS NOT NULL)",
-            scopes("p.id=?2 AND"),
-            columns = reader_columns(),
-            named = names_session()
-        ))?;
-        let mut readers = Vec::new();
-        for (session, starting_step) in sessions {
-            if let Some(mut reader) = recipient
-                .query_row(params![session, steer], read_recipient)
-                .optional()?
-            {
-                reader.starting_step = starting_step;
-                readers.push(reader);
-            }
+        scopes("p.id=?2 AND"),
+        columns = reader_columns(),
+        named = names_session()
+    ))?;
+    let mut readers = Vec::new();
+    for (session, starting_step) in sessions {
+        if let Some(mut reader) = recipient
+            .query_row(params![session, steer], read_recipient)
+            .optional()?
+        {
+            reader.starting_step = starting_step;
+            readers.push(reader);
         }
-        let task = steer_task(&read, steer)?;
-        Ok(SteerRecipients { readers, task })
     }
+    let task = steer_task(read, steer)?;
+    Ok(SteerRecipients { readers, task })
+}
 
+impl SqliteStore {
     /// The recipient of a Session's pending steers, including active claims.
     pub fn session_steer_waiter(&self, session: &str) -> StoreResult<SteerRecipient> {
         let conn = self.conn.lock().expect("store mutex poisoned");

@@ -2502,6 +2502,24 @@ async fn served(
             })
             .await
         }
+        Operation::Server(ServerOperation::SteerPreview { target }) => {
+            with_machine_store(reservation, move |store| {
+                use loopflow_model::contract::SteerTarget;
+                // A Task's readers are on the Machine that runs it.
+                if let (Origin::Local(peers), SteerTarget::Work { work_id }) = (origin, &target) {
+                    use loopflow_execution::machine::task::remote_task;
+                    if let Some(route) = remote_task(work_id.as_str(), None)? {
+                        let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
+                        let forwarded = ServerOperation::SteerPreview { target };
+                        return Ok(peers.query(&machine, sender, &forwarded)?.result);
+                    }
+                }
+                use loopflow_execution::engine::steer::SteerDeliveryContext;
+                let context = SteerDeliveryContext::Server(terminals.as_deref());
+                Ok(serde_json::to_value(context.preview(store, &target)?)?)
+            })
+            .await
+        }
         Operation::Server(ServerOperation::SessionGet { session }) => {
             with_machine_store(reservation, move |store| {
                 Ok(serde_json::to_value(

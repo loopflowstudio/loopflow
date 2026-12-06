@@ -105,6 +105,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_preview.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_status.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/skill_list.json"),
@@ -253,6 +254,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "steer_got",
         "steer.get",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_got.json"),
+    ),
+    (
+        "steer_previewed",
+        "steer.preview",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_previewed.json"),
     ),
     (
         "steer_retracted",

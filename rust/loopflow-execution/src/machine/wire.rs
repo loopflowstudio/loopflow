@@ -328,6 +328,13 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
+    /// Who would read a steer sent now to `target`, by the resolver
+    /// delivery uses: nothing is saved. Null when the target is not here.
+    #[serde(rename = "steer.preview")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::engine::steer::SteerReaders>>()))]
+    SteerPreview {
+        target: loopflow_model::contract::SteerTarget,
+    },
     /// One Session: its presence, owner Work and Workspace, current provider
     /// thread, live views here, and reported usage. Null when this Machine
     /// never recorded it.

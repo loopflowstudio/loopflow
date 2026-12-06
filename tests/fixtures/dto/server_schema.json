@@ -12587,6 +12587,52 @@
         },
         {
           "additionalProperties": false,
+          "description": "Who would read a steer sent now to `target`, by the resolver\ndelivery uses: nothing is saved. Null when the target is not here.",
+          "examples": [
+            {
+              "kind": "steer.preview",
+              "target": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              }
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "steer.preview",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/SteerTarget"
+            }
+          },
+          "required": [
+            "kind",
+            "target"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SteerReaders"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "sessions": [
+              {
+                "sentence": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn",
+                "session": "session_5e55105e000040008000000000000001"
+              }
+            ],
+            "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "One Session: its presence, owner Work and Workspace, current provider\nthread, live views here, and reported usage. Null when this Machine\nnever recorded it.",
           "examples": [
             {

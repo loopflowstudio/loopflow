@@ -78,6 +78,7 @@ runs across skill edits.
 ```bash
 lf session history --work LOO-12                              # chronological turns and outcomes
 lf activity --work platform                                   # activity across an area
+lf session transcript <id>                                    # recent bounded turns; --subscribe --json streams live
 lf session history show <id> --final                          # the agent's final answer
 lf session history show <id> --context                        # what input was assembled
 lf session history show <id> --transcript                     # full conversation from the provider's files
@@ -97,6 +98,98 @@ recorded on the origin Machine.
 Claude removes conversations idle longer than
 `cleanupPeriodDays` (30 days by default in Claude's `settings.json`); Codex,
 OpenCode, and Pi keep everything.
+
+### Live bounded transcripts
+
+```bash
+lf session transcript session_21fe… --json                    # newest bounded page (≤64 items, ≤256 KiB)
+lf session transcript session_21fe… --before <older> --json   # previous page (crosses earlier provider threads)
+lf session transcript session_21fe… --more <token> --json     # next 64 KiB chunk of a cut body or tool output
+lf session transcript session_21fe… --subscribe --json        # stream live tail updates as NDJSON
+```
+
+```json
+{
+  "session_id": "session_21fe…",
+  "harness": "claude",
+  "agent_session_id": "0199a213-81c0…",
+  "source_state": {"kind": "read"},
+  "retention": {
+    "path": "/Users/…/.claude/projects/…/0199a213.jsonl",
+    "policy": {"kind": "claude_cleanup", "days": 30, "settings": null},
+    "expires_after": 1799100000
+  },
+  "window": {
+    "source_gen": "gen_a91c…",
+    "older": "v1:…",
+    "trailing_partial": false,
+    "source_bytes": 148200,
+    "last_written_at": 1796508000
+  },
+  "turns": [
+    {
+      "key": {"source_gen": "gen_a91c…", "record_locator": "142100:612", "part_ordinal": 0},
+      "id": "turn_42",
+      "state": "ended",
+      "started_at": "2026-12-05T18:10:04Z",
+      "ended_at": "2026-12-05T18:10:19Z",
+      "model": "claude-opus-5-5",
+      "usage": {"input_tokens": 41200, "cached_input_tokens": 38000, "output_tokens": 1100},
+      "continuation": false,
+      "items": [
+        {
+          "key": {"source_gen": "gen_a91c…", "record_locator": "142100:612", "part_ordinal": 0},
+          "native_id": "msg_01…",
+          "at": "2026-12-05T18:10:04Z",
+          "content": {
+            "kind": "request",
+            "from": "person",
+            "body": {"text": "Check why the retry test flaked", "total_bytes": 31, "more": null}
+          }
+        },
+        {
+          "key": {"source_gen": "gen_a91c…", "record_locator": "142712:9480", "part_ordinal": 0},
+          "native_id": "toolu_01…",
+          "at": "2026-12-05T18:10:06Z",
+          "content": {
+            "kind": "tool",
+            "name": "Bash",
+            "status": "completed",
+            "input": {"text": "{\"command\":\"cargo test retry\"}", "total_bytes": 30, "more": null},
+            "output": {"text": "running 12 tests…", "total_bytes": 9120, "more": "v1:…"}
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+`lf session transcript` reads the same provider stores read-only across Claude,
+Codex, OpenCode, Pi, and Antigravity, while bounding every page to 64 items and
+256 KiB and trimming long text fields to 4 KiB UTF-8 previews.
+
+- **Paging and chunks.** Pass `window.older` to `--before` to walk backward;
+  when a page reaches a thread's first record, `older` continues into the
+  Session's earlier provider conversation (with that conversation's `harness`
+  and `agent_session_id` on the page) and is `null` only at the earliest
+  conversation's start. Pass any non-null `more` token to `--more` to read the
+  remaining text in 64 KiB UTF-8 chunks (`{"offset", "text", "total_bytes",
+  "more"}`) until `more` is `null`. Both tokens are opaque server strings and
+  fail with `cursor_expired` after a file rewrite or Pi branch fork.
+  `--subscribe` streams live tail updates and cannot be combined with `--before`
+  or `--more`.
+- **Stable keys and partial turns.** Each item's composite `key`
+  (`source_gen`, `record_locator`, `part_ordinal`) stays stable while a pending
+  tool call resolves in place. When a turn began before the page window, the
+  page's first turn carries `"key": null`, `"started_at": null`, and
+  `"usage": null` rather than partial token totals; walk `window.older` to read
+  its opening items. Single JSONL records above 16 MiB appear as
+  `omitted_record` instead of disappearing.
+- **Explicit source state.** `source_state` distinguishes `no_conversation`,
+  `read`, `facts_only` (missing or expired provider files, carrying Loopflow's
+  recorded turn `facts`), and `unreadable` (open, query, or parse failure,
+  carrying recorded `facts` so live views can keep their last good page).
 
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
@@ -132,6 +225,7 @@ can inspect and stop them by PID.
 | `lf session usage --context` / `--weekly` | Input breakdown by source / weekly context & latency trend |
 | `lf session usage --parent SESSION` | Usage of child runs issued by one Session |
 | `lf session history [--work SELECTOR]` | Chronological Session activity |
+| `lf session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream |
 | `lf session history show ID` | Inspect one Session (`--final`, `--context`, `--transcript`, `--events`, `--instructions`) |
 | `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
 | `lf replay ID` | Re-run a captured request as new work |

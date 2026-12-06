@@ -144,6 +144,7 @@ lf work status INF-123 --json                         # one Task, its Sessions, 
 lf memory list --json                                 # active memory entries
 lf memory search "retry" --json                       # search memory across the repository
 lf session list --json --select id,title,state        # select specific fields only
+lf session transcript SESSION --json                  # bounded recent turns; --before and --more page older text
 lf session history --work INF-123 --json              # chronological turns and outcomes
 lf session history show SESSION --instructions --json # why each instruction/skill was included
 lf session usage --work INF-123 --json                # token and cost breakdown
@@ -152,7 +153,7 @@ lf graph list --runs --state current --json           # OS-confirmed live Graph 
 ```
 
 Add `--subscribe` to `lf work list`, `lf work status`, `lf memory list`, `lf session list`, `lf session history`,
-or `lf repo tracker` for live NDJSON updates until stdin closes.
+`lf session transcript`, or `lf repo tracker` for live NDJSON updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
 pane automation, and `lf --machine <id>` to run any command on a remote

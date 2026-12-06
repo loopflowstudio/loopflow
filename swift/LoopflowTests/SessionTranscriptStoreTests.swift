@@ -282,7 +282,7 @@ struct SessionTranscriptStoreTests {
 
     private func tool(_ status: String, at index: Int = 1) -> [String: Any] {
         ["key": wireKey(index, gen: "gen"), "native_id": NSNull(), "at": NSNull(),
-         "content": ["kind": "tool", "status": status, "name": "Read", "input": NSNull(),
+         "content": ["kind": "tool", "status": status, "name": "Read", "effect": "reads", "duration_ms": NSNull(), "input": NSNull(),
                      "output": status == "completed" ? ["text": "contents", "total_bytes": 8, "more": NSNull()] as Any : NSNull()]]
     }
 }

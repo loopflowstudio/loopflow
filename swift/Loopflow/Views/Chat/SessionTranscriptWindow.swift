@@ -216,28 +216,13 @@ public struct SessionTranscriptWindow: Sendable {
         case .request(let from, let body): .request(from: from, body: text(body, .body))
         case .message(_, let body): .message(body: text(body, .body))
         case .thought(let body): .thought(body: text(body, .body))
-        case .tool(let name, let status, let input, let output):
-            .tool(name: name, effect: Self.toolEffect(name), status: status,
-                  input: input.map { text($0, .input) }, output: output.map { text($0, .output) }, duration: nil)
+        case .tool(let name, let effect, let status, let input, let output, let durationMs):
+            .tool(name: name, effect: effect, status: status,
+                  input: input.map { text($0, .input) }, output: output.map { text($0, .output) },
+                  duration: durationMs.map { .milliseconds($0) })
         case .omittedRecord(let reason, let bytes): .omittedRecord(reason: reason, sourceBytes: bytes)
         }
         return ChatItem(key: key, at: item.at, content: content)
-    }
-
-    private static func toolEffect(_ name: String) -> ChatItem.ToolEffect {
-        switch name.lowercased() {
-        case "read", "read_file", "view", "glob", "grep", "ls", "list_files", "search", "search_query", "web_search",
-             "find", "list_dir", "view_file", "view_file_outline", "view_code_item", "list_directory", "grep_search",
-             "find_by_name", "websearch", "webfetch":
-            .reads
-        case "edit", "edit_file", "write", "write_file", "apply_patch", "multi_edit", "multiedit", "str_replace",
-             "file", "file_change", "notebookedit", "write_to_file", "replace_file_content", "multi_replace_file_content":
-            .edits
-        case "bash", "shell", "exec", "exec_command", "run_command", "terminal", "powershell", "command", "functions.exec_command":
-            .runs
-        default:
-            .other
-        }
     }
 }
 
@@ -245,8 +230,8 @@ private extension TranscriptItemContent {
     func text(_ field: SessionTranscriptWindow.ChunkSlot.Field) -> TranscriptText? {
         switch (self, field) {
         case (.request(_, let body), .body), (.message(_, let body), .body), (.thought(let body), .body): body
-        case (.tool(_, _, let input, _), .input): input
-        case (.tool(_, _, _, let output), .output): output
+        case (.tool(_, _, _, let input, _, _), .input): input
+        case (.tool(_, _, _, _, let output, _), .output): output
         default: nil
         }
     }

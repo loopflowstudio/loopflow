@@ -864,7 +864,10 @@ struct DesktopActionMonitor: NSViewRepresentable {
                 let field = editor.isFieldEditor ? editor.delegate as? NSTextField : nil
                 return !(field?.isEditable ?? editor.isEditable)
             }
-            return !(responder is GhosttyMetalView) && (responder as? NSTextField)?.isEditable != true
+            #if GHOSTTY_ENABLED
+            if responder is GhosttyMetalView { return false }
+            #endif
+            return (responder as? NSTextField)?.isEditable != true
         }
 
         func handleReadKey(_ key: String?, modifiers: NSEvent.ModifierFlags, firstResponder: NSResponder?) -> Bool {

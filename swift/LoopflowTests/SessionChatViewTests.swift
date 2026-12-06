@@ -257,21 +257,30 @@ struct SessionChatViewTests {
         try #require(window.makeFirstResponder(editor))
         editor.keyDown(with: try terminalKeyEvent("\u{f700}", 126))
         try await settle(window, "recalled prompt") { editor.string == "An earlier prompt" }
+        let undo = try #require(editor.undoManager)
+        // Direct editor calls don't dispatch AppKit events. Give typing and
+        // accepting a completion the separate undo groups of real key events.
+        undo.groupsByEvent = false
+        undo.beginUndoGrouping()
         editor.insertText("compare @partial with @b.swift", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        undo.endUndoGrouping()
         editor.setSelectedRange(NSRange(location: "compare @par".utf16.count, length: 0))
         try await settle(window, "file completion at the caret") { completed.last == "par" }
         editor.keyDown(with: try terminalKeyEvent("\u{f701}", 125))
-        editor.keyDown(with: try terminalKeyEvent("\t", 48))
+        let tab = try terminalKeyEvent("\t", 48)
+        undo.beginUndoGrouping()
+        editor.keyDown(with: tab)
+        undo.endUndoGrouping()
         try await settle(window, "completion replaced the whole token") {
             editor.string == "compare @second.swift with @b.swift"
         }
         #expect(sent.isEmpty)
         #expect(editor.selectedRange().location == "compare @second.swift".utf16.count)
-        let undo = try #require(editor.undoManager)
         undo.undo()
         #expect(model.draft == "compare @partial with @b.swift")
         undo.redo()
         #expect(model.draft == "compare @second.swift with @b.swift")
+        undo.groupsByEvent = true
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
         #expect(model.draft.hasSuffix("\n"))

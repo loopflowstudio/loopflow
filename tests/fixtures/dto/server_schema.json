@@ -9329,7 +9329,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> task list --closed --wave <wave> [--after\n<after>]`: one page of a Wave's closed Tasks. Only `closed` lists\nexist; open Tasks are `plan.list`'s.",
+          "description": "One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists\nexist; open Tasks are `plan.list`'s.",
           "properties": {
             "after": {
               "type": [

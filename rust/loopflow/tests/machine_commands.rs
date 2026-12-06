@@ -3023,10 +3023,9 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
         assert_eq!(list[0]["task"]["id"], task.as_str());
         assert_eq!(
-            list[0]["reference"]["pull_request"],
+            list[0]["pr"],
             serde_json::json!({"number": 42, "url": url, "phase": phase}),
         );
-        assert!(list[0]["pr"].is_null());
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
     laptop(&["task", "sync"]);
@@ -3149,7 +3148,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
         assert_eq!(list[0]["task"]["id"], task.as_str());
         assert_eq!(
-            list[0]["reference"]["pull_request"],
+            list[0]["pr"],
             serde_json::json!({
                 "number": number, "url": format!("https://github.com/fixture/repo/pull/{number}"),
                 "phase": phase
@@ -8356,17 +8355,8 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
         .find(|r| r["task"]["id"] == task.as_str())
         .unwrap();
     assert_eq!(row["section"], "working");
-    assert_eq!(row["working_group"], "active");
-    assert_eq!(row["condition"]["state"], "clear");
-    assert_eq!(row["condition"]["reason"], held);
-    assert_eq!(
-        row["actions"],
-        serde_json::json!({"recommended":"no_action","reason":held})
-    );
-    assert_eq!(
-        row["run_control"],
-        serde_json::json!({"held":true, "pausing":false, "unavailable":null})
-    );
+    assert_eq!(row["lifecycle"], "idle");
+    assert_eq!(row["held"], true);
     assert!(plan.local.task_pause(&task).unwrap().is_none());
 
     let run = Mutation::TaskRun {
@@ -9168,18 +9158,8 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         .unwrap();
     assert_eq!(listed["runs_on"]["machine"]["id"], owner.as_str());
     assert_eq!(listed["section"], "working", "{listed}");
-    assert!(
-        listed["next_move"]["reason"]
-            .as_str()
-            .unwrap()
-            .starts_with(&format!("Runs on {} since ", owner.as_str())),
-        "{listed}"
-    );
-    assert_eq!(listed["actions"]["recommended"], "no_action");
-    assert_eq!(listed["actions"]["reason"], listed["next_move"]["reason"]);
-    let states = listed["selection_states"].as_array().unwrap();
-    assert!(states.contains(&Value::from("working")));
-    assert!(!states.contains(&Value::from("unstarted")));
+    assert_eq!(listed["execution"], Value::Null, "{listed}");
+    assert_eq!(listed["lifecycle"], Value::Null, "{listed}");
     let unstarted: Vec<Value> =
         serde_json::from_str(&run(&["task", "list", "--state", "unstarted", "--json"])).unwrap();
     assert!(!unstarted

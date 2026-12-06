@@ -2991,7 +2991,7 @@ fn waveless_task_lifecycle() {
     assert_eq!(counts, (1, 0, 0));
     let listed = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(listed[0]["task"]["id"], id);
-    assert_eq!(listed[0]["graph_name"], "proof");
+    assert!(listed[0]["execution"].is_null());
     let placed = lf(repo.path(), home.path(), &["checkout", id, "--json"]);
     let before = run_until_waiting(repo.path(), home.path(), &["task", "run", id], id);
     assert_eq!(before["position"]["step"], "review");
@@ -3022,7 +3022,7 @@ fn waveless_task_lifecycle() {
     );
     let detached = lf(repo.path(), home.path(), &["task", "list", "--json"]);
     assert_eq!(detached[0]["task"]["id"], id);
-    assert!(detached[0]["task"]["area_id"].is_null());
+    assert_eq!(detached[0]["task"]["parent_id"], created["parent_id"]);
     lf(repo.path(), home.path(), &["task", "complete", id]);
     assert_eq!(
         lf(repo.path(), home.path(), &["desktop", "task", id, "--json"])["execution"]["status"],
@@ -3090,8 +3090,6 @@ fn unconfigured_repository_runs_tasks_on_the_builtin_code_graph() {
     )["task"]
         .clone();
     let id = created["id"].as_str().unwrap();
-    let listed = lf(repo.path(), home.path(), &["task", "list", "--json"]);
-    assert_eq!(listed[0]["graph_name"], "code");
     let shown = run_until_waiting(repo.path(), home.path(), &["task", "run", id], id);
     assert_eq!(shown["name"], "code");
     assert_eq!(shown["position"]["step"], "after-ship-review");

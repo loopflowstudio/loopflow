@@ -727,16 +727,12 @@ Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where
 `body` matches `--json` alone (send `{"id": 1, "args": {…}}` on stdin to update
 filters; see [Work](work.md#see-where-everything-stands)).
 
-**Work list row** from `lf work list --json`.
-
-```json
-{"task": {"id": "task_…", "identifier": "LOO-12", "name": "Search transcripts", "parent_id": "…"},
- "runtime": {"status": "active", "reason": "…"},
- "next_move": {"owner": "task", "reason": "…"},
- "condition": {"state": "clear", "reason": "…"},
- "graph_name": "code", "pr": {"phase": "open"}, "section": "working",
- "lifecycle": "active", "selection_states": ["open", "busy", "active", "working"]}
-```
+**Work list rows** from `lf work ls --json` carry saved planning in `task`,
+the local execution reading in `execution` (the same Work entry as in
+`lf machine state --json`), and the last published PR in `pr`. A claim on
+another Machine appears in `runs_on`. Its execution is unobserved here, so
+`lifecycle` is null for that open Work and it does not match a local
+`--state` filter. Closed pages wrap the same rows in `{ "tasks": […], "next": … }`.
 
 **Session record shape** (`lf session ls --json`):
 

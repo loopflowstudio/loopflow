@@ -379,8 +379,7 @@ pub enum Read {
     #[serde(rename = "wave.plan")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::lf::commands::waves::WaveDetailSnapshot>>()))]
     WavePlan { directory: PathBuf, wave: String },
-    /// `lf --cwd <directory> task list --closed --wave <wave> [--after
-    /// <after>]`: one page of a Wave's closed Tasks. Only `closed` lists
+    /// One page of a Wave's closed Tasks for the released Desktop. Only `closed` lists
     /// exist; open Tasks are `plan.list`'s.
     #[serde(rename = "task.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::ClosedTaskPageSnapshot>()))]
@@ -725,10 +724,7 @@ impl Read {
                 after,
                 ..
             } => {
-                let mut argv = at(
-                    directory,
-                    &["work", "list", "--closed", "--work", wave, "--json"],
-                );
+                let mut argv = at(directory, &["work", "closed-tasks", wave, "--json"]);
                 argv.extend(optional("--after", after.as_ref()));
                 argv
             }

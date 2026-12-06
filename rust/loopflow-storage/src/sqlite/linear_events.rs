@@ -1461,7 +1461,7 @@ mod tests {
         let listed = store
             .work_list(
                 repo,
-                &super::super::children::WorkListQuery {
+                &super::super::work_tree::WorkListQuery {
                     project: Some(&remote.id),
                     ..Default::default()
                 },
@@ -1470,15 +1470,8 @@ mod tests {
         assert_eq!(
             listed
                 .into_iter()
-                .filter(|task| {
-                    store
-                        .work_by_id(&loopflow_model::id::WorkId::parse(task.id.as_str()).unwrap())
-                        .unwrap()
-                        .unwrap()
-                        .short_name
-                        .is_none()
-                })
-                .map(|task| task.id)
+                .filter(|row| row.work.short_name.is_none())
+                .map(|row| TaskId::from_raw(row.work.id.as_str()))
                 .collect::<std::collections::HashSet<_>>(),
             [parent.id.clone(), child.id.clone()].into_iter().collect()
         );

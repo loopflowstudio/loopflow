@@ -877,80 +877,6 @@ impl SqliteStore {
         children_where(&conn, parent, "t.planning_deleted_at IS NULL")
     }
 
-    /// A page of the selected Work subtree, including named rows and traversing
-    /// ended ancestors. Execution-state filtering uses the same facts as the rows.
-    pub fn work_list(&self, repo: &str, query: &WorkListQuery<'_>) -> StoreResult<Vec<Task>> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let conn = conn.savepoint()?;
-        let Some(root) = super::work_tree::selected(&conn, repo, query.scope)? else {
-            return Ok(Vec::new());
-        };
-        let after = query
-            .after
-            .map(|after| {
-                super::work_tree::selected(&conn, repo, Some(after))?.ok_or(StoreError::NotFound)
-            })
-            .transpose()?;
-        let open = super::durable::task_open_sql("t");
-        let project_filter = query
-            .project
-            .map(|_| {
-                let link = crate::work::ancestry::nearest_project_link("t.id", "NULL");
-                let area = crate::work::ancestry::nearest_area("t.id");
-                format!(
-                    "AND (EXISTS(SELECT 1 FROM work_links l WHERE l.id={link}
-                    AND (?5 IN (l.external_id,l.external_identifier)
-                         OR lower(json_extract(l.config_json,'$.name'))=lower(?5)))
-                 OR EXISTS(SELECT 1 FROM tasks w WHERE w.id={area}
-                    AND (?5 IN (w.id,w.short_name)
-                    OR EXISTS(SELECT 1 FROM projects p WHERE p.id=?5 AND p.wave_id=w.id))))"
-                )
-            })
-            .unwrap_or_else(|| "AND ?5 IS NULL".into());
-        let closed = if query.closed {
-            format!(
-                "AND NOT {open}
-             AND (?7 IS NULL OR ({TASK_CLOSED_AT},t.id) < (
-                SELECT {TASK_CLOSED_AT},t.id FROM tasks t WHERE t.id=?7))
-             AND (?8 IS NULL OR {TASK_CLOSED_AT}>=?8)
-             AND (?9 IS NULL OR {}=?9)
-             ORDER BY {TASK_CLOSED_AT} DESC,t.id DESC LIMIT ?10",
-                super::durable::task_state_sql("t"),
-            )
-        } else {
-            format!("AND {open} AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL AND ?10 IS NULL")
-        };
-        let sql = format!(
-            "{} {columns}
-             FROM subtree b CROSS JOIN tasks t ON t.id=b.id {TASK_JOINS}
-             WHERE (b.depth>0 OR ?2) AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL
-             AND (NOT ?3 OR t.short_name IS NOT NULL)
-             AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=t.id AND p.open_at IS NOT NULL))
-             AND (?6='' OR instr(lower(t.issue_title),?6) OR instr(lower(t.issue_identifier),?6)
-                OR instr(lower(t.short_name),?6) OR instr(lower(t.id),?6))
-             {project_filter} {closed}",
-            crate::work::ancestry::subtree("?1"),
-            columns = *TASK_SELECT,
-        );
-        let mut statement = conn.prepare_cached(&sql)?;
-        let rows = statement.query_map(
-            params![
-                root,
-                query.scope.is_some(),
-                query.named,
-                query.pinned,
-                query.project,
-                query.text.unwrap_or_default().to_lowercase(),
-                after,
-                query.since,
-                query.closed.then_some(query.state).flatten(),
-                query.closed.then_some(query.limit.saturating_add(1) as i64),
-            ],
-            |row| map_task_row(&conn, row),
-        )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
     /// How many Tasks in a Wave's subtree are open, in one statement.
     pub fn open_task_count(&self, wave_id: &WaveId) -> StoreResult<u32> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -1631,12 +1557,19 @@ pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Optio
     let identifier: Option<String> = query
         .query_row([id.as_str()], |row| row.get(0))
         .optional()?;
-    let Some(identifier) = identifier else {
-        return Ok(None);
-    };
+    identifier
+        .map(|identifier| shorten_task_label(conn, id, identifier))
+        .transpose()
+}
+
+pub(super) fn shorten_task_label(
+    conn: &Connection,
+    id: &TaskId,
+    identifier: String,
+) -> StoreResult<String> {
     let hex = work_hex(id.as_str());
     if hex.len() < 6 || identifier != format!("lf-{hex}") {
-        return Ok(Some(identifier));
+        return Ok(identifier);
     }
     // Both Work ID spellings share the same prefix space.
     let prefix = &hex[..6];
@@ -1650,7 +1583,7 @@ pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Optio
             Ok(work_hex(&row.get::<_, String>(0)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Some(shortest_unique_prefix(&hex, &others)))
+    Ok(shortest_unique_prefix(&hex, &others))
 }
 
 fn work_hex(id: &str) -> String {
@@ -2408,31 +2341,10 @@ fn list_tasks_in(
         .map_err(StoreError::from)
 }
 
-/// When a closed Task closed, as RFC 3339 text: abandonment, else completion,
-/// else its last update. Orders the closed-Task pages.
-const TASK_CLOSED_AT: &str = "CASE WHEN t.abandoned_at IS NOT NULL
-    THEN strftime('%Y-%m-%dT%H:%M:%SZ',t.abandoned_at,'unixepoch')
-    ELSE COALESCE(t.planning_completed_at,strftime('%Y-%m-%dT%H:%M:%SZ',t.updated_at,'unixepoch')) END";
-
 #[derive(Debug)]
 pub struct WorkRetirement {
     pub parent: loopflow_model::id::WorkId,
     pub children: Vec<TaskId>,
-}
-
-/// Filters for the Work tree and, for closed Work, its page cursor.
-#[derive(Debug, Default)]
-pub struct WorkListQuery<'a> {
-    pub scope: Option<&'a str>,
-    pub text: Option<&'a str>,
-    pub project: Option<&'a str>,
-    pub named: bool,
-    pub pinned: bool,
-    pub closed: bool,
-    pub since: Option<&'a str>,
-    pub after: Option<&'a str>,
-    pub state: Option<&'a str>,
-    pub limit: usize,
 }
 
 #[cfg(any(test, feature = "test-support"))]

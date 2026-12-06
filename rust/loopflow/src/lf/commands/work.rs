@@ -117,6 +117,214 @@ pub(crate) fn subscribe_detail(
     )
 }
 
+/// Default closed Work page size, also used by the released Desktop reader.
+pub const CLOSED_TASK_PAGE: usize = 50;
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InventoryFilters {
+    query: Option<String>,
+    #[serde(alias = "wave")]
+    work: Option<String>,
+    project: Option<String>,
+    state: Option<String>,
+    named: Option<bool>,
+    pinned: Option<bool>,
+}
+
+impl InventoryFilters {
+    fn as_query(&self) -> loopflow_storage::sqlite::work_tree::WorkListQuery<'_> {
+        loopflow_storage::sqlite::work_tree::WorkListQuery {
+            scope: self.work.as_deref(),
+            text: self.query.as_deref(),
+            project: self.project.as_deref(),
+            state: self.state.as_deref(),
+            named: self.named.unwrap_or(false),
+            pinned: self.pinned.unwrap_or(false),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct InventoryItem {
+    task: super::task_row::TaskRow,
+    execution: Option<loopflow_model::contract::WorkState>,
+    lifecycle: Option<loopflow_storage::execution::TaskState>,
+    section: loopflow_storage::execution::TaskSection,
+    owner: Option<loopflow_model::durable::TaskOwner>,
+    runs_on: Option<loopflow_model::durable::TaskRunsOn>,
+    pr: Option<loopflow_model::plan::PublishedPullRequest>,
+    held: bool,
+}
+
+impl From<work::InventoryRow> for InventoryItem {
+    fn from(row: work::InventoryRow) -> Self {
+        Self {
+            task: row.planning.work.into(),
+            execution: row.execution,
+            lifecycle: row.lifecycle,
+            section: row.section,
+            owner: row.planning.owner,
+            runs_on: row.planning.runs_on,
+            pr: row.planning.pr,
+            held: row.planning.held,
+        }
+    }
+}
+
+pub fn list(directory: &Path, args: &crate::lf::TaskListArgs) -> Result<()> {
+    use loopflow_execution::read_stream::{run, selected_answer, Watch};
+
+    let repo = discover(directory)?.to_string();
+    let filters = InventoryFilters {
+        query: args.query.clone(),
+        work: args.work.clone(),
+        project: args.project.clone(),
+        state: args.state.clone(),
+        named: args.named.then_some(true),
+        pinned: args.pinned.then_some(true),
+    };
+    if args.subscribe {
+        return run(Watch::State, filters, move |store, filters| {
+            let repo = repo.clone();
+            async move {
+                let rows = match store {
+                    Some(store) => work::inventory_in(&store.sqlite, &repo, &filters.as_query())?,
+                    None => Vec::new(),
+                };
+                Ok(rows
+                    .into_iter()
+                    .map(InventoryItem::from)
+                    .collect::<Vec<_>>())
+            }
+        });
+    }
+    let since = args
+        .since
+        .as_deref()
+        .map(|since| {
+            let since =
+                loopflow_execution::output::parse_since(since, time::OffsetDateTime::now_utc())?;
+            Ok::<_, anyhow::Error>(
+                since
+                    .to_offset(time::UtcOffset::UTC)
+                    .replace_nanosecond(0)?
+                    .format(&time::format_description::well_known::Rfc3339)?,
+            )
+        })
+        .transpose()?;
+    let rows = work::inventory(
+        &repo,
+        &loopflow_storage::sqlite::work_tree::WorkListQuery {
+            closed: args.closed,
+            since: since.as_deref(),
+            after: args.after.as_deref(),
+            limit: args.limit,
+            ..filters.as_query()
+        },
+    )?;
+    if args.closed {
+        let more = rows.len() > args.limit;
+        let tasks: Vec<_> = rows
+            .into_iter()
+            .take(args.limit)
+            .map(InventoryItem::from)
+            .collect();
+        let next = tasks
+            .last()
+            .filter(|_| more)
+            .map(|row| row.task.id.as_str());
+        if args.json {
+            println!(
+                "{}",
+                selected_answer(&json!({ "tasks": tasks, "next": next }))?
+            );
+        } else {
+            for row in &tasks {
+                let task = &row.task;
+                let ended = task
+                    .ended_at
+                    .map(loopflow_execution::output::format_time)
+                    .unwrap_or_else(|| "-".into());
+                println!("{} · {ended} · {}", task.identifier, task.title);
+            }
+            if let Some(next) = next {
+                println!("more: lf work ls --closed --after {next} (keep the same filters)");
+            }
+        }
+    } else if args.json {
+        let items: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
+        println!("{}", selected_answer(&items)?);
+    } else {
+        print_tree(&rows);
+    }
+    Ok(())
+}
+
+fn print_tree(rows: &[work::InventoryRow]) {
+    use std::collections::{HashMap, HashSet};
+
+    let visible: HashSet<_> = rows.iter().map(|row| &row.planning.work.id).collect();
+    let mut children = HashMap::<_, Vec<_>>::new();
+    let mut roots = Vec::new();
+    for row in rows {
+        let parent = row.planning.work.parent_id.as_ref();
+        if let Some(parent) = parent.filter(|id| visible.contains(id)) {
+            children.entry(parent).or_default().push(row);
+        } else {
+            roots.push(row);
+        }
+    }
+    let mut stack: Vec<_> = roots.into_iter().rev().map(|row| (row, 0)).collect();
+    let mut previous_ended = None;
+    while let Some((row, mut depth)) = stack.pop() {
+        let work = &row.planning.work;
+        if depth == 0 {
+            let ended = work
+                .parent_id
+                .as_ref()
+                .filter(|_| row.planning.ended_parent);
+            if let Some(parent) = ended {
+                if ended != previous_ended {
+                    println!("{parent} (ended)");
+                }
+                depth += 1;
+            }
+            previous_ended = ended;
+        }
+        let indent = "  ".repeat(depth);
+        let state = match &row.planning.runs_on {
+            Some(remote) => format!(
+                " · {} (execution unobserved)",
+                loopflow_execution::ops::task_ownership::runs_elsewhere(remote)
+            ),
+            None if row.planning.held => " · Held".into(),
+            None => row
+                .execution
+                .as_ref()
+                .filter(|_| row.section != loopflow_storage::execution::TaskSection::Area)
+                .map_or_else(String::new, |state| format!(" · {}", state.sentence)),
+        };
+        let owner = row
+            .planning
+            .owner
+            .as_ref()
+            .filter(|_| row.planning.runs_on.is_none())
+            .map_or_else(String::new, |owner| format!(" · {}", owner.who()));
+        let pr = row.planning.pr.as_ref().map_or_else(String::new, |pr| {
+            format!(" · #{} {}", pr.number, pr.phase.as_str())
+        });
+        println!(
+            "{indent}{}{owner}{state}{pr} · {}",
+            work.identifier, work.title
+        );
+        if let Some(children) = children.remove(&work.id) {
+            stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+        }
+    }
+}
+
 pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
     let spend = read_saved(directory, address, work::spend)?;
     if json {

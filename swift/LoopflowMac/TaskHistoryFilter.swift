@@ -31,7 +31,7 @@ struct TaskHistoryFilter: Equatable {
     }
 }
 
-/// Closed Tasks paged from `lf work list --closed`, most recently closed first.
+/// Closed Tasks paged by `task.list`, most recently closed first.
 /// The Wave's status carries only open Tasks.
 struct ClosedTaskHistory {
     private(set) var tasks: [RoadmapTask] = []

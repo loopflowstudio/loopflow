@@ -1280,6 +1280,7 @@ impl TaskCommand {
             | Self::Pane { .. }
             | Self::Spend { .. }
             | Self::List(_)
+            | Self::ClosedTasks { .. }
             | Self::Show { .. }
             | Self::Location { .. }
             | Self::Status { .. }
@@ -2187,7 +2188,7 @@ impl From<WaveCommand> for TaskCommand {
                 closed: false,
                 since: None,
                 after: None,
-                limit: commands::waves::CLOSED_TASK_PAGE,
+                limit: commands::work::CLOSED_TASK_PAGE,
                 subscribe,
                 selection,
             }),
@@ -2578,7 +2579,7 @@ pub struct TaskListArgs {
     #[arg(long, requires = "closed")]
     pub after: Option<String>,
     /// Closed Work per page
-    #[arg(long, requires = "closed", default_value_t = commands::waves::CLOSED_TASK_PAGE)]
+    #[arg(long, requires = "closed", default_value_t = commands::work::CLOSED_TASK_PAGE)]
     pub limit: usize,
     /// Print a JSON line now and each time the list changes, until stdin closes
     #[arg(short = 's', long, conflicts_with = "closed")]
@@ -2610,6 +2611,15 @@ pub enum TaskCommand {
         json: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
+    },
+    /// Released Desktop closed-Task fallback.
+    #[command(hide = true)]
+    ClosedTasks {
+        work: String,
+        #[arg(long)]
+        after: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// List open Work in the selected repository
     #[command(name = "ls", alias = "list")]
@@ -3075,6 +3085,7 @@ impl TaskCommand {
     pub fn selector(&self) -> Option<&str> {
         match self {
             Self::List(_)
+            | Self::ClosedTasks { .. }
             | Self::Create(_)
             | Self::Tree { .. }
             | Self::Reply(_)
@@ -3126,6 +3137,7 @@ impl TaskCommand {
     pub fn selector_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::List(_)
+            | Self::ClosedTasks { .. }
             | Self::Create(_)
             | Self::Tree { .. }
             | Self::Reply(_)

@@ -99,10 +99,22 @@ fn open_search_and_done_pages_read_the_same_backlog() {
     tasks.insert("Search history", Some(2));
     tasks.insert("Older change", Some(12));
 
-    let plan = tasks.read(&["plan", "list", "--all", "--json"]);
-    let mut open = names(&plan["tasks"]["items"]);
-    open.sort_unstable();
-    assert_eq!(open, ["Keyboard shortcuts", "Search Sessions"]);
+    let inventory = tasks.read(&["work", "ls", "--json"]);
+    assert_eq!(names(&inventory), ["Search Sessions", "Keyboard shortcuts"]);
+    let tree = tasks.read(&["work", "tree", "--json"]);
+    for item in inventory.as_array().unwrap() {
+        let saved = tree["works"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|work| work["id"] == item["task"]["id"])
+            .unwrap();
+        for field in ["id", "title", "short_name", "parent_id"] {
+            assert_eq!(saved[field], item["task"][field], "{field}");
+        }
+        assert!(item["execution"].is_null());
+        assert_eq!(item["lifecycle"], "unstarted");
+    }
     for query in ["SEARCH", issue.as_str()] {
         assert_eq!(
             names(&tasks.read(&["task", "list", query, "--json"])),
@@ -123,6 +135,33 @@ fn open_search_and_done_pages_read_the_same_backlog() {
     assert!(rest["next"].is_null());
     let week = tasks.read(&["task", "list", "--closed", "--since", "7d", "--json"]);
     assert_eq!(names(&week["tasks"]), ["Search history"]);
+}
+
+#[test]
+fn a_remote_claim_does_not_pass_a_local_execution_filter() {
+    let tasks = TaskList::new();
+    let issue = tasks.insert("Remote Work", None);
+    let task = tasks.read(&["work", "ls", &issue, "--json"])[0]["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let peer = loopflow_model::durable::MachineId::new();
+    let db = rusqlite::Connection::open(tasks.home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO task_ownership(id,task_id,kind,person,machine_id,machine_label,at,written_here,writer_machine_id)
+         VALUES('own_claim_for_list',?1,'claim','Remote Owner',?2,'mini',1,0,?2)",
+        [task.as_str(), peer.as_str()],
+    )
+    .unwrap();
+    let rows = tasks.read(&["work", "ls", "--json"]);
+    let row = &rows[0];
+    assert_eq!(row["task"]["id"], task);
+    assert_eq!(row["runs_on"]["machine"]["id"], peer.as_str());
+    assert_eq!(row["section"], "working");
+    assert!(row["lifecycle"].is_null());
+    assert!(row["execution"].is_null());
+    let local = tasks.read(&["work", "ls", "--state", "unstarted", "--json"]);
+    assert_eq!(local, serde_json::json!([]));
 }
 
 #[test]
@@ -155,7 +194,7 @@ fn subscription_sends_changed_rows_and_answers_a_new_query() {
     assert!(first["answers"].is_null());
     assert_eq!(names(&first["body"]), ["Search Sessions"]);
     let listed = tasks.read(&["work", "list", "--json"]);
-    assert_eq!(first["body"][0]["task"], listed[0]["task"]);
+    assert_eq!(first["body"], listed);
     assert_eq!(listed[0]["task"]["title"], "Search Sessions");
     assert!(listed[0]["task"].get("state").is_none());
     assert_eq!(

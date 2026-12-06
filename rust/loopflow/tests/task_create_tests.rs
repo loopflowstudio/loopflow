@@ -1187,7 +1187,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         assert_eq!(&filed["task"][field], value, "{field}");
     }
     assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
-    assert_eq!(filed["task"]["area_id"], sync["task"]["id"]);
     run(&["--work", parent_id, "config", "set", "graph", "code"]);
     let child = json(&[
         "task",
@@ -1491,6 +1490,16 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     ]);
     assert_eq!(closed["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(closed["tasks"][0]["task"]["id"], platform["task"]["id"]);
+    let legacy = json(&[
+        "work",
+        "closed-tasks",
+        platform["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(legacy["tasks"][0]["task"]["id"], platform["task"]["id"]);
+    assert!(legacy["tasks"][0].get("selection_states").is_some());
+    assert!(closed["tasks"][0].get("selection_states").is_none());
+
     let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
     let remaining = json(&[
         "work",

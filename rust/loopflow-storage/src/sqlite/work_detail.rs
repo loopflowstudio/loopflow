@@ -116,14 +116,17 @@ fn read_work<T>(
     id.map(|id| read(&snapshot, &id)).transpose()
 }
 
+/// The stable planning fields in both the full tree and repository list.
+pub(super) const WORK_COLUMNS: &str =
+    "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.issue_identifier,w.id)";
+
 impl super::SqliteStore {
     /// The complete saved tree and its planning revision, read in one snapshot.
     pub fn planning_tree(&self) -> StoreResult<WorkList> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(&format!(
-            "{} SELECT w.id,w.parent_task_id,w.short_name,
-                COALESCE(w.issue_title,w.issue_identifier,w.id),
+            "{} SELECT {WORK_COLUMNS},
                 CASE WHEN w.id=s.repository THEN s.repository END,w.remote_url
              FROM subtree s CROSS JOIN tasks w ON w.id=s.id ORDER BY s.depth,w.id",
             spend_subtree("?1"),
@@ -155,8 +158,7 @@ fn work_row(row: &Row<'_>) -> rusqlite::Result<Work> {
 
 fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
     let mut query = conn.prepare_cached(&format!(
-        "{} SELECT w.id,w.parent_task_id,w.short_name,
-              COALESCE(w.issue_title,w.issue_identifier,w.id),
+        "{} SELECT {WORK_COLUMNS},
               CASE WHEN w.id=l.repository THEN l.repository END,w.remote_url,
               CASE WHEN l.depth=0 THEN w.issue_description END
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",

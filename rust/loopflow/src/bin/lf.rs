@@ -1038,46 +1038,14 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             println!("{status}");
             Ok(())
         }
-        TaskCommand::List(loopflow::lf::TaskListArgs {
-            query,
-            named,
-            pinned,
-            work,
-            project,
-            state,
-            json,
-            closed,
-            since,
-            after,
-            limit,
-            subscribe,
-            ..
-        }) => {
-            use loopflow::lf::commands::waves::{
-                list_work, subscribe_tasks, ClosedWorkArgs, TaskListArgs,
-            };
-            let args = TaskListArgs {
-                query: query.clone(),
-                work: work.clone(),
-                project: project.clone(),
-                state: state.clone(),
-                named: named.then_some(true),
-                pinned: pinned.then_some(true),
-            };
-            if *subscribe {
-                subscribe_tasks(repo, args)
-            } else {
-                list_work(
-                    repo,
-                    args,
-                    *json,
-                    closed.then_some(ClosedWorkArgs {
-                        since: since.as_deref(),
-                        after: after.as_deref(),
-                        limit: *limit,
-                    }),
-                )
-            }
+        TaskCommand::List(args) => loopflow::lf::commands::work::list(repo, args),
+        TaskCommand::ClosedTasks { work, after, .. } => {
+            loopflow::lf::commands::screens::print(Read::TaskList {
+                directory: repo.to_path_buf(),
+                wave: work.clone(),
+                after: after.clone(),
+                closed: true,
+            })
         }
         TaskCommand::Admit {
             issue,
@@ -1857,7 +1825,9 @@ fn run() -> anyhow::Result<()> {
             Some(
                 Commands::Memory { .. }
                     | Commands::Task {
-                        cmd: TaskCommand::Show { .. } | TaskCommand::Spend { .. }
+                        cmd: TaskCommand::Show { .. }
+                            | TaskCommand::Spend { .. }
+                            | TaskCommand::List(_)
                     }
                     | Commands::Ws {
                         cmd: loopflow::lf::WsCommand::Path { .. }
@@ -1990,10 +1960,20 @@ fn run() -> anyhow::Result<()> {
     // Read the saved plan before ordinary Work commands reconcile locators or
     // open a ledger. Those paths can initialize a missing history database.
     if !cli.context && !cli.explain {
+        if matches!(
+            &cli.command,
+            Some(Commands::Task {
+                cmd: TaskCommand::List(_)
+            })
+        ) {
+            loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
+        }
         if let Some(Commands::Task {
             cmd:
                 command @ (TaskCommand::Show { .. }
                 | TaskCommand::Spend { .. }
+                | TaskCommand::List(_)
+                | TaskCommand::ClosedTasks { .. }
                 | TaskCommand::Tree { .. }
                 | TaskCommand::SyncStatus { .. }),
         }) = &cli.command

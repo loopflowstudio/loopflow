@@ -594,7 +594,7 @@ mod tests {
             store
                 .work_list(
                     &store.repository_path(&task.repository_id).unwrap().unwrap(),
-                    &crate::sqlite::children::WorkListQuery {
+                    &crate::sqlite::work_tree::WorkListQuery {
                         scope: Some(wave.as_str()),
                         ..Default::default()
                     },

@@ -422,6 +422,27 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert_eq!(workspace.work_id.as_ref(), Some(&admitted.work_id));
     assert_eq!(workspace.primary_run_id.as_ref(), Some(&admitted.run_id));
 
+    let inventory = json_cli(path, &home, &["work", "ls", "--state", "active", "--json"]);
+    let state = json_cli(path, &home, &["machine", "state", "--json"]);
+    let id = admitted.work_id.as_str();
+    let row = inventory
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == id)
+        .expect("the waiting Run is active in its Work inventory");
+    let execution = state["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|state| state["work_id"] == id)
+        .expect("machine.state sees the same Work");
+    assert_eq!(&row["execution"], execution);
+    assert_eq!(
+        row["execution"]["checkpoints"][0]["run_step_id"],
+        checkpoint.run_step_id.as_str()
+    );
+
     let step = checkpoint.run_step_id.as_str();
     let generation = checkpoint.generation.to_string();
     assert!(

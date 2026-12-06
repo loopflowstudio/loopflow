@@ -1,17 +1,18 @@
 //! Work planning on the answering Machine, independent of Git and trackers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use loopflow_model::comment::TaskComment;
-use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList, WorkSpend};
+use loopflow_model::contract::{RunState, SyncStatus, WorkDetail, WorkList, WorkSpend, WorkState};
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
+use loopflow_storage::execution::{TaskSection, TaskState};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::children::WorkRetirement;
 use loopflow_storage::sqlite::repositories::RepositoryRegistration;
-use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::work_tree::{ListedWork, WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{Task, TaskUpdate};
 use loopflow_storage::StoreResult;
@@ -62,6 +63,83 @@ pub fn list() -> anyhow::Result<WorkList> {
             revisions: Default::default(),
         }),
     }
+}
+
+#[derive(Debug)]
+pub struct InventoryRow {
+    pub planning: ListedWork,
+    pub execution: Option<WorkState>,
+    pub lifecycle: Option<TaskState>,
+    pub section: TaskSection,
+}
+
+pub fn inventory(repo: &str, query: &WorkListQuery<'_>) -> anyhow::Result<Vec<InventoryRow>> {
+    let Some(store) = open_existing_validated()? else {
+        return Ok(Vec::new());
+    };
+    let _snapshot = store.read_snapshot()?;
+    inventory_in(&store, repo, query)
+}
+
+/// The repository plan and only this Machine's currently observed execution.
+/// The subscriber already holds the snapshot across the two reads.
+pub fn inventory_in(
+    store: &SqliteStore,
+    repo: &str,
+    query: &WorkListQuery<'_>,
+) -> anyhow::Result<Vec<InventoryRow>> {
+    let rows = store.work_list(repo, query)?;
+    let mut states = if query.closed || rows.is_empty() {
+        HashMap::new()
+    } else {
+        super::machine_state::machine_state(store)?
+            .works
+            .into_iter()
+            .map(|state| (state.work_id.clone(), state))
+            .collect()
+    };
+    Ok(rows
+        .into_iter()
+        .filter_map(|planning| {
+            let execution = states.remove(&planning.work.id);
+            let started = execution.as_ref().is_some_and(|state| {
+                !state.workspaces.is_empty()
+                    || !state.sessions.is_empty()
+                    || state.primary_run.is_some()
+            });
+            let run = execution
+                .as_ref()
+                .and_then(|state| state.primary_run.as_ref());
+            let local = match run.map(|run| run.state) {
+                _ if planning.held => TaskState::Idle,
+                Some(RunState::Running) => TaskState::Moving,
+                Some(RunState::Waiting) => TaskState::Active,
+                _ if started => TaskState::Idle,
+                _ => TaskState::Unstarted,
+            };
+            let remote = planning.runs_on.is_some();
+            let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
+            if query
+                .state
+                .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
+            {
+                return None;
+            }
+            let section = match planning.closed {
+                Some(TaskState::Abandoned) => TaskSection::Abandoned,
+                Some(TaskState::Done) => TaskSection::Done,
+                _ if started || remote || planning.held => TaskSection::Working,
+                _ if planning.work.short_name.is_some() => TaskSection::Area,
+                _ => TaskSection::Backlog,
+            };
+            Some(InventoryRow {
+                planning,
+                execution,
+                lifecycle,
+                section,
+            })
+        })
+        .collect())
 }
 
 pub fn sync_status() -> anyhow::Result<SyncStatus> {

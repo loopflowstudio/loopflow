@@ -136,7 +136,7 @@ paused, its review waits for your next turn in the primary conversation.
 The Task keeps its branch, dirty files,
 PR, and auto setting. Worker retries stay quiet across Machine restarts.
 Paused Tasks appear as **Idle** in **Working** and stay out of Ready.
-`lf work ls --json` marks them with `run_control.held`.
+`lf work ls --json` marks them with `held: true`.
 
 Once cleanup settles, `lf run LOO-12` or ▶ continues from the saved
 position. At a checkpoint it accepts the saved decision, or applies the
@@ -442,7 +442,7 @@ laptop$ lf repo tracker
 Hub mini.
 
 mini$ lf work list --work billing
-3e1c9a · — · Meter usage events
+3e1c9a · Meter usage events
 mini$ lf memory list --work billing
 mem_4d8b10e7  local  billing  Round line items before summing taxes.
 mini$ lf repo tracker

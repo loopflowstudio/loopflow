@@ -44,3 +44,9 @@ prints the same spend breakdown as the `spend` field in `work show`.
 
 Use `lf session attach`, `lf session ls`, and `lf session switch`.
 The previous Session spellings remain hidden aliases through Step 6.
+
+The `lf work ls --json` array keeps planning fields under `task`. The
+`execution` field now matches the Work entry in `lf machine state --json`.
+Read the last shared publication from `pr`, and a local hold from `held`.
+The previous roadmap-only fields are no longer part of the inventory. A claim on
+another Machine is visible in `runs_on` without implying its Run was observed.

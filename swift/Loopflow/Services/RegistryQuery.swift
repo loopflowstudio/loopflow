@@ -147,7 +147,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskContext(let task):
             return ["task", "context", task, "--json"]
         case .taskList(_, let wave, let after):
-            return ["work", "list", "--closed", "--work", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
+            return ["work", "closed-tasks", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
         case .machineStatus(let machine): return ["machine", "status", machine, "--json"]
         case .machineList:
             return ["machine", "list", "--json"]

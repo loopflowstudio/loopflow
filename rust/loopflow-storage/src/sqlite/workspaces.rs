@@ -8,7 +8,7 @@ use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
-use super::children::{clear_completion_request, invalid_column, task_on};
+use super::children::{invalid_column, task_on};
 use super::{planning_write, SqliteStore};
 use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
@@ -418,7 +418,7 @@ impl SqliteStore {
                     "UPDATE pull_requests SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
-                clear_completion_request(&tx, &pr.task_id)?;
+                super::work_local::clear_completion_in(&tx, &pr.task_id)?;
                 // A new PR respects completion; only `lf task reopen` uncompletes.
             }
         }

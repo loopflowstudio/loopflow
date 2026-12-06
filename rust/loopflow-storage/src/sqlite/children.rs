@@ -537,7 +537,7 @@ impl SqliteStore {
     pub fn task_completion_pending(&self, task: &TaskId) -> StoreResult<Option<(i64, String)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
-            "SELECT request,COALESCE(error,'Completion requested') FROM task_completion_requests WHERE task_id=?1",
+            "SELECT completion_request,COALESCE(completion_error,'Completion requested') FROM work_local WHERE work_id=?1 AND completion_request IS NOT NULL",
             [task.as_str()], |row| Ok((row.get(0)?,row.get(1)?))).optional()?)
     }
 
@@ -560,11 +560,7 @@ impl SqliteStore {
         error: &str,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "UPDATE task_completion_requests SET error=?3 WHERE task_id=?1 AND request=?2",
-            params![task.as_str(), request, error],
-        )?;
-        Ok(())
+        super::work_local::fail_completion_in(&conn, task, request, error)
     }
 
     /// Settle one completion request without changing execution.
@@ -594,7 +590,7 @@ impl SqliteStore {
         }
         // A pending request never settles children: that is a person's choice.
         if open_task_child_count(&tx, &task.id)? > 0 {
-            clear_completion_request(&tx, &task.id)?;
+            super::work_local::clear_completion_in(&tx, &task.id)?;
             tx.commit()?;
             return Ok(CompletionSettlement::WaitingForChildren);
         }
@@ -668,7 +664,7 @@ impl SqliteStore {
         })?;
         let mut children = Vec::new();
         if super::durable::abandon_task_in(&tx, &task, reason, now_unix())? {
-            clear_completion_request(&tx, &task)?;
+            super::work_local::clear_completion_in(&tx, &task)?;
             for child in children_where(&tx, &task, &open_task_children_where())? {
                 place_work_child(&tx, &repo, child.id.clone(), &parent)?;
                 children.push(child.id);
@@ -689,7 +685,7 @@ impl SqliteStore {
         let (completed, abandoned, pending): (bool, bool, bool) = tx.query_row(
             "SELECT planning_state IS 'completed',
                     abandoned_at IS NOT NULL OR planning_state IS 'canceled',
-                    EXISTS(SELECT 1 FROM task_completion_requests WHERE task_id=?1)
+                    EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND completion_request IS NOT NULL)
              FROM tasks WHERE id=?1",
             [id.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -700,7 +696,7 @@ impl SqliteStore {
                 "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL WHERE id=?1",
                 [id.as_str()],
             )?;
-            clear_completion_request(&tx, id)?;
+            super::work_local::clear_completion_in(&tx, id)?;
             // Ended Workspaces still count as prior work.
             let target = if has_prior_work(&tx, id)? {
                 "started"
@@ -929,7 +925,7 @@ impl SqliteStore {
              FROM subtree b CROSS JOIN tasks t ON t.id=b.id {TASK_JOINS}
              WHERE (b.depth>0 OR ?2) AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL
              AND (NOT ?3 OR t.short_name IS NOT NULL)
-             AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=t.id))
+             AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=t.id AND p.open_at IS NOT NULL))
              AND (?6='' OR instr(lower(t.issue_title),?6) OR instr(lower(t.issue_identifier),?6)
                 OR instr(lower(t.short_name),?6) OR instr(lower(t.id),?6))
              {project_filter} {closed}",
@@ -2164,8 +2160,8 @@ pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreRe
 
 fn completion_request(conn: &Connection, task: &TaskId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
-        "SELECT r.request,t.planning_state IS 'completed' FROM tasks t
-         LEFT JOIN task_completion_requests r ON r.task_id=t.id WHERE t.id=?1",
+        "SELECT r.completion_request,t.planning_state IS 'completed' FROM tasks t
+         LEFT JOIN work_local r ON r.work_id=t.id WHERE t.id=?1",
         [task.as_str()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
@@ -2188,24 +2184,13 @@ pub(super) fn request_completion_in(
     };
     insert_task_event_in(conn, task, &event)?;
     let request = conn.last_insert_rowid();
-    conn.execute(
-        "INSERT INTO task_completion_requests(task_id,request) VALUES(?1,?2)",
-        params![task.as_str(), request],
-    )?;
+    super::work_local::request_completion_in(conn, task, request)?;
     Ok(Some(request))
-}
-
-pub(super) fn clear_completion_request(conn: &Connection, task: &TaskId) -> StoreResult<()> {
-    conn.execute(
-        "DELETE FROM task_completion_requests WHERE task_id=?1",
-        [task.as_str()],
-    )?;
-    Ok(())
 }
 
 fn record_task_completion(conn: &Connection, task: &TaskId, note: Option<&str>) -> StoreResult<()> {
     super::task_pause::clear_in(conn, task)?;
-    clear_completion_request(conn, task)?;
+    super::work_local::clear_completion_in(conn, task)?;
     super::task_state::decide_in(conn, task, "completed")?;
     insert_task_event_in(
         conn,

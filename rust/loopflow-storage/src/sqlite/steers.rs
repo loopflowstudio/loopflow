@@ -573,7 +573,7 @@ fn naming() -> String {
 
 // A held Task keeps its review unread until its primary's next turn.
 const WAKE_ALLOWED: &str = "(p.source NOT LIKE 'breakpoint:%' OR NOT EXISTS(
-    SELECT 1 FROM task_pauses hold WHERE hold.task_id=p.task_id))";
+    SELECT 1 FROM work_local hold WHERE hold.work_id=p.task_id AND hold.paused_at IS NOT NULL))";
 
 fn waking(named: bool) -> String {
     let pending = if named { naming() } else { unread() };

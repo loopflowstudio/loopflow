@@ -182,7 +182,7 @@ pub(super) fn task_graph_row(
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(
         "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
-                (SELECT stopping_sessions IS NOT NULL FROM task_pauses WHERE task_id=?1), breakpoint, run_id
+                (SELECT stopping_sessions IS NOT NULL FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL), breakpoint, run_id
          FROM task_graphs WHERE task_id=?1",
     )?;
     let Some((graph, step, start, carrier, stopping, breakpoint, run_id)) = query
@@ -1018,7 +1018,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
             "SELECT task_id FROM task_graphs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
-             AND NOT EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=task_graphs.task_id)
+             AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=task_graphs.task_id AND p.paused_at IS NOT NULL)
              AND task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
         )?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;

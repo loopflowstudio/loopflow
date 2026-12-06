@@ -3723,7 +3723,7 @@ mod tests {
                 [id],
             ).unwrap();
         }
-        db.execute("INSERT INTO task_pauses(task_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [other]).unwrap();
+        db.execute("INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [other]).unwrap();
         let grouped = read(&store, "shipping_and_paused").await;
         check_order(&grouped, [active, other]);
         let plan = selections::view_plan(

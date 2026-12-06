@@ -38,6 +38,7 @@ mod pr_landings;
 mod processes;
 mod usage_rollups;
 pub mod work_detail;
+mod work_local;
 mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};

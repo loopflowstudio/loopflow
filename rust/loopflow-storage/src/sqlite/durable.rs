@@ -319,7 +319,7 @@ pub(crate) fn task_state_sql(t: &str) -> String {
     format!(
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
          WHEN {done} THEN 'done' \
-         WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'idle' \
+         WHEN EXISTS(SELECT 1 FROM work_local p WHERE p.work_id={t}.id AND p.paused_at IS NOT NULL) THEN 'idle' \
          WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
          THEN 'moving' \

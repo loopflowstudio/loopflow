@@ -433,7 +433,7 @@ fn sidebar_step_follows_the_captured_cursor_and_disappears_without_a_graph() {
     run_from("end", &past_end);
     assert_eq!(row().graph_step, None);
     store.conn.lock().unwrap().execute(
-        "INSERT INTO task_pauses(task_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [id.as_str()]
+        "INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [id.as_str()]
     ).unwrap();
     mark(loopflow_storage::sqlite::AutoState::On);
     let matched = view_plan(&store, &repo, Some("kind:task state:idle")).unwrap();

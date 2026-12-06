@@ -2828,7 +2828,7 @@ if (home / 'hold-turn').exists():
             os.setpgrp()
             def on_term(*_):
                 with sqlite3.connect(home / 'loopflow.db') as db:
-                    rows = db.execute('SELECT stopping_sessions FROM task_pauses WHERE stopping_sessions IS NOT NULL')
+                    rows = db.execute('SELECT stopping_sessions FROM work_local WHERE stopping_sessions IS NOT NULL')
                     if any(pid == os.getpid() for row, in rows for group in json.loads(row)
                            for pid, birth in group['members']):
                         Path('pause-observed').touch()

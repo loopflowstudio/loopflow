@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 19] = [
+const GROWING: [&str; 18] = [
     "agent_sessions",
     "processes",
     "session_activity",
@@ -21,10 +21,9 @@ const GROWING: [&str; 19] = [
     "steer_delivered",
     "steers",
     "workspaces",
-    "task_completion_requests",
     "task_events",
     "task_moves",
-    "task_pauses",
+    "work_local",
     "task_ownership",
     "task_primary_sessions",
     "task_retirements",

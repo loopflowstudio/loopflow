@@ -562,7 +562,7 @@ mod tests {
         );
         assert_eq!(
             next(
-                "INSERT INTO task_pauses(task_id,paused_at,paused_by)
+                "INSERT INTO work_local(work_id,paused_at,paused_by)
                  VALUES('task',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
             ),
             format!("the code Graph's next step reads it when T-1 runs · {conversation}")

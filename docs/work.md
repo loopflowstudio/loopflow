@@ -732,7 +732,7 @@ including open children of ended Work. Combine `--named`, `--pinned`, `--state`,
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
 Use `lf work list --named` for areas, and `lf work links platform/sync` to see
-the nearest tracker link of each kind. A pin is saved in `work_pins` on this Machine. Use
+the nearest tracker link of each kind. A pin opens the Work on this Machine. Use
 `lf work pin platform/sync`, `lf work list --pinned`, and
 `lf work unpin platform/sync` to manage it.
 

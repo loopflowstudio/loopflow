@@ -597,7 +597,7 @@ mod tests {
             "tracker_projects",
             "projects",
             "tasks",
-            "task_completion_requests",
+            "work_local",
             "workspaces",
             "pull_requests",
             "task_changes",

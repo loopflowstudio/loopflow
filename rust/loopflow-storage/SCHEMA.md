@@ -20,7 +20,8 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `local_work_settings`: work_id, key, value_json
 - `wave_lifecycle_operations`: id, repo, wave_id, kind, operation_json
 - `waves`: id, name, repo, created_at, parent_wave_id, promoted_at, retired_at, superseded_by_wave_id, retirement_reason, work_state, work_terminal_at, ~~current_project_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_lf_process_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_pid~~ (leaving → LOO-995, remove_chapters), ~~project_activation_os_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_ended_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_exit_code~~ (leaving → LOO-995, remove_chapters), ~~project_activation_error~~ (leaving → LOO-995, remove_chapters)
-- `work_pins`: work_id, pinned_at
+- `work_local`: work_id, open_at, paused_at, paused_by, stopping_sessions, completion_request, completion_error
+- `work_pins` — **leaving → LOO-1274, single_writer_run_session_steer_move**: work_id, pinned_at
 - `work_settings`: work_id, key, value_json, updated_at, cleared_at
 
 ## Tracker Project
@@ -35,13 +36,13 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
-- `task_completion_requests`: task_id, request, error
+- `task_completion_requests` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id
 - `task_events`: id, task_id, kind_json, created_at
 - `task_linear_ingested_comments`: task_id, comment_id, ingested_at
 - `task_linear_observations`: task_id, last_revision, last_title, last_description, last_success_at, degraded_reason, updated_at
 - `task_moves`: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
-- `task_pauses`: task_id, paused_at, paused_by, stopping_sessions
+- `task_pauses` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, paused_at, paused_by, stopping_sessions
 - `task_primary_sessions`: task_id, session_id
 - `task_retirements`: task_id, completion, checkout, branch, due_at, phase, reason, retry_at, failures
 - `task_ship_events` — **leaving → LOO-971, task_auto**: id, task_id, kind, at, lf_process_id, person, pid, os_started_at, ended_at, exit_code, error, caller_session_id

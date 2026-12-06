@@ -856,7 +856,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     assert_ne!(status["lifecycle"], "done");
     let written: (Option<i64>, i64) = database
         .query_row(
-            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1),
+            "SELECT (SELECT completion_request FROM work_local WHERE work_id=?1),
                     (SELECT COUNT(*) FROM task_events WHERE task_id=?1
                          AND json_extract(kind_json,'$.kind') LIKE '%complet%')",
             [&parent_id],
@@ -1044,7 +1044,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     }
     let request: Option<i64> = database
         .query_row(
-            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1)",
+            "SELECT (SELECT completion_request FROM work_local WHERE work_id=?1)",
             [&unmerged_id],
             |row| row.get(0),
         )

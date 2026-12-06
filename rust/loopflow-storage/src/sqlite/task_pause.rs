@@ -4,7 +4,7 @@ use loopflow_model::durable::TaskId;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
-use super::{children, durable, SqliteStore};
+use super::{children, durable, work_local, SqliteStore};
 use crate::execution::TaskState;
 use crate::process::Starter;
 use crate::rows::now_unix;
@@ -33,7 +33,7 @@ pub struct TaskPause {
 
 pub(super) fn require_settled_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     let pending: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM task_pauses WHERE task_id=?1 AND stopping_sessions IS NOT NULL)",
+        "SELECT EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND stopping_sessions IS NOT NULL)",
         [task.as_str()], |row| row.get(0))?;
     if pending {
         let issue = children::short_task_id(conn, task)?.unwrap_or_else(|| task.to_string());
@@ -46,7 +46,7 @@ pub(super) fn require_settled_in(conn: &Connection, task: &TaskId) -> StoreResul
 
 pub(super) fn clear_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     require_settled_in(conn, task)?;
-    Ok(conn.execute("DELETE FROM task_pauses WHERE task_id=?1", [task.as_str()])? != 0)
+    work_local::clear_pause_in(conn, task)
 }
 
 pub fn paused_sentence(issue: &str) -> String {
@@ -55,7 +55,7 @@ pub fn paused_sentence(issue: &str) -> String {
 
 pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM task_pauses WHERE task_id=?1)",
+        "SELECT EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL)",
         [task.as_str()],
         |row| row.get(0),
     )?)
@@ -74,7 +74,7 @@ fn stopping_sessions_in(
     task: &TaskId,
 ) -> StoreResult<Option<Vec<StoppingSession>>> {
     let sessions: Option<String> = conn.query_row(
-        "SELECT stopping_sessions FROM task_pauses WHERE task_id=?1 AND stopping_sessions IS NOT NULL",
+        "SELECT stopping_sessions FROM work_local WHERE work_id=?1 AND stopping_sessions IS NOT NULL",
         [task.as_str()], |r| r.get(0)).optional()?;
     Ok(sessions
         .map(|json| serde_json::from_str(&json))
@@ -108,7 +108,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let row = conn
             .query_row(
-                "SELECT paused_at,paused_by FROM task_pauses WHERE task_id=?1",
+                "SELECT paused_at,paused_by FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL",
                 [task.as_str()],
                 |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
             )
@@ -131,9 +131,12 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         clear_in(&tx, task)?;
         if let Some(pause) = pause {
-            tx.execute(
-                "INSERT INTO task_pauses(task_id,paused_at,paused_by) VALUES(?1,?2,?3)",
-                params![task.as_str(), pause.at, serde_json::to_string(&pause.by)?],
+            work_local::set_pause_in(
+                &tx,
+                task,
+                pause.at,
+                &serde_json::to_string(&pause.by)?,
+                None,
             )?;
         }
         tx.commit()?;
@@ -164,8 +167,13 @@ impl SqliteStore {
         if is_paused_in(&tx, task)? {
             return Ok(stopping_sessions_in(&tx, task)?.unwrap_or_default());
         }
-        tx.execute("INSERT INTO task_pauses(task_id,paused_at,paused_by,stopping_sessions) VALUES(?1,?2,?3,?4)",
-            params![task.as_str(), now_unix(), serde_json::to_string(by)?, serde_json::to_string(&sessions)?])?;
+        work_local::set_pause_in(
+            &tx,
+            task,
+            now_unix(),
+            &serde_json::to_string(by)?,
+            Some(&serde_json::to_string(&sessions)?),
+        )?;
         children::insert_task_event_in(&tx, task, &TaskEventKind::Paused)?;
         tx.commit()?;
         Ok(sessions)
@@ -181,7 +189,7 @@ impl SqliteStore {
                     WHERE retry_at IS NOT NULL AND lf_process_id IN (
                       SELECT gs.lf_process_id FROM graph_processes g JOIN graph_process_steps gs ON gs.graph_lf_process_id=g.lf_process_id WHERE g.task_id=?1)",
                     params![task.as_str(), now_unix()])?;
-        tx.execute("UPDATE task_pauses SET stopping_sessions=NULL WHERE task_id=?1 AND stopping_sessions IS NOT NULL", [task.as_str()])?;
+        work_local::settle_pause_in(&tx, task)?;
         tx.commit()?;
         Ok(())
     }
@@ -323,7 +331,7 @@ mod tests {
         .unwrap();
         conn.execute_batch(
             "INSERT INTO workspaces(work_id,repo_id,path,branch) SELECT id,repository_id,'/work/'||id,id FROM tasks WHERE rowid%10=0 AND issue_identifier LIKE 'OPS-%';
-             INSERT INTO task_pauses(task_id,paused_at,paused_by)
+             INSERT INTO work_local(work_id,paused_at,paused_by)
              SELECT work_id,1,'{\"kind\":\"person\",\"name\":\"test\"}' FROM workspaces WHERE path LIKE '/work/%';
              ANALYZE main;").unwrap();
         let query = format!(
@@ -338,9 +346,8 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert!(
-            plan.iter().any(|row| row.contains(
-                "SEARCH p USING COVERING INDEX sqlite_autoindex_task_pauses_1 (task_id=?)"
-            )),
+            plan.iter()
+                .any(|row| row.contains("SEARCH p USING PRIMARY KEY (work_id=?)")),
             "{plan:?}"
         );
         let now = std::time::Instant::now();

@@ -1802,6 +1802,45 @@ mod tests {
     }
 
     #[test]
+    fn work_local_backfills_overlapping_and_independent_machine_facts() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',1),
+                ('task_33333333333333333333333333333333','repo_11111111111111111111111111111111','PROOF-3',1);
+            INSERT INTO work_pins(work_id,pinned_at) VALUES
+                ('task_11111111111111111111111111111111',10);
+            INSERT INTO task_pauses(task_id,paused_at,paused_by,stopping_sessions) VALUES
+                ('task_11111111111111111111111111111111',20,'{"kind":"person","name":"Ada"}','[{"session":123,"members":[[123,456]]}]');
+            INSERT INTO task_completion_requests(task_id,request,error) VALUES
+                ('task_11111111111111111111111111111111',30,'Merge required'),
+                ('task_22222222222222222222222222222222',31,NULL);
+        "#).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let facts: Vec<serde_json::Value> = conn
+            .prepare("SELECT json_array(open_at,paused_at,json_extract(paused_by,'$.name'),
+                       json_extract(stopping_sessions,'$[0].session'),completion_request,completion_error)
+                      FROM work_local ORDER BY work_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                serde_json::json!([10, 20, "Ada", 123, 30, "Merge required"]),
+                serde_json::json!([null, null, null, null, 31, null]),
+            ],
+        );
+    }
+
+    #[test]
     fn run_admission_backfills_ids_and_mints_for_released_writers() {
         use loopflow_model::id::{RunId, WorkspaceId};
 

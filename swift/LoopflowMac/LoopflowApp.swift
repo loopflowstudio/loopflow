@@ -78,7 +78,13 @@ struct LoopflowApp: App {
         enrichProcessPathForGUILaunch()
         // Ghostty borrows the process environment when appearance initializes it.
         // Finish environment changes before publishing the initial theme.
-        _appearance = State(initialValue: AppearanceStore.shared)
+        if AppTestMode.current() == .atlas {
+            let themes = AtlasFixtureView.directory.appendingPathComponent("themes", isDirectory: true)
+            _appearance = State(initialValue: AppearanceStore(
+                paths: ThemePaths(themes: themes), systemDark: AppTestMode.forcesLightAppearance ? false : nil))
+        } else {
+            _appearance = State(initialValue: AppearanceStore.shared)
+        }
         if AppTestMode.current() == nil {
             _desktopServer = State(initialValue: DesktopServer.start())
             AppUpdater.shared.start()
@@ -96,7 +102,9 @@ struct LoopflowApp: App {
                 // the launch view hands off to a repository window, and opening
                 // another window during that hand-off aborts in AttributeGraph.
                 // A window restored from another Machine takes the launch path.
-                if let workspace = workspace?.opened() {
+                if AppTestMode.current() == .atlas {
+                    AtlasFixtureView()
+                } else if let workspace = workspace?.opened() {
                     RepositoryWorkspaceView(workspace: workspace, portfolioService: portfolioService,
                                             workspaces: workspaces,
                                             query: registryQuery, router: taskLinks,

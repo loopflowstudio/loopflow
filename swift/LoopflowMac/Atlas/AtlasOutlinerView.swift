@@ -1,0 +1,258 @@
+import Loopflow
+import SwiftUI
+
+struct AtlasOutlinerView: View {
+    let store: AtlasStore
+    let ready: Bool
+    let filterFocused: FocusState<Bool>.Binding
+    @Environment(\.palette) private var palette
+    @State private var filter = AtlasFilter.all
+    @State private var query = ""
+
+    private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                Text(ready ? "Ready" : "All Work").serif(.display)
+                if !ready {
+                    HStack(spacing: Spacing.md) {
+                        Picker("Scope", selection: $filter) {
+                            Text("Whole tree").tag(AtlasFilter.all)
+                            Text("Active only").tag(AtlasFilter.active)
+                            Text("Not started").tag(AtlasFilter.notStarted)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .fixedSize()
+                        SearchBox {
+                            TextField("Filter by title, ID, or Area", text: $query)
+                                .textFieldStyle(.plain)
+                                .focused(filterFocused)
+                                .accessibilityIdentifier("atlas-tree-filter")
+                        }
+                        .frame(maxWidth: 360)
+                    }
+                }
+            }
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.bottom, Spacing.md)
+            Rectangle().fill(palette.border).frame(height: 1)
+
+            if !ready && filter == .notStarted {
+                message("Work history is unavailable. Missing Machine reports don’t show whether Work has started.")
+            } else {
+                let entries = store.projection.entries(ready ? .ready : filter,
+                                                       open: store.preferences.openWork, search: ready ? "" : search)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        if !entries.isEmpty {
+                            Section {
+                                ForEach(entries) { entry in
+                                    AtlasWorkRow(store: store, entry: entry, ready: ready)
+                                }
+                            } header: {
+                                AtlasWorkColumns {
+                                    Text("Work")
+                                } state: {
+                                    Text("State")
+                                } flow: {
+                                    Text("Flow")
+                                } checkpoints: {
+                                    Text("Checkpoints")
+                                } actions: {
+                                    Color.clear
+                                }
+                                .font(Typography.meta)
+                                .foregroundStyle(palette.textSecondary)
+                                .padding(.vertical, Spacing.sm)
+                                .background(palette.background)
+                            }
+                        }
+                        if ready {
+                            if entries.isEmpty && store.projection.worklessReady.isEmpty {
+                                message("No Ready items in the reports available.")
+                            }
+                            ForEach(store.projection.worklessReady) { line in
+                                readyLine(line)
+                            }
+                        } else {
+                            unboundRows
+                            if entries.isEmpty { message(search.isEmpty ? "No Work reported in this scope." : "No matching Work.") }
+                        }
+                    }
+                    .padding(.horizontal, Spacing.xxl)
+                }
+            }
+        }
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(palette.textSecondary)
+            .padding(Spacing.xxl)
+    }
+
+    @ViewBuilder private var unboundRows: some View {
+        if filter == .all || filter == .active {
+            let workspaces = filter == .all ? store.projection.unboundWorkspaces :
+                store.projection.unboundWorkspaces.filter { $0.cachedAt == nil && $0.value.endedAt == nil }
+            let sessions = filter == .all ? store.projection.unboundSessions :
+                store.projection.unboundSessions.filter { $0.cachedAt == nil && AtlasTreeProjection.isAttachable($0.value) }
+            ForEach(workspaces.indices, id: \.self) { index in
+                let report = workspaces[index]
+                if let machine = report.machine.id, matches(report.value.branch, report.value.id.rawValue, report.value.path) {
+                    unboundRow(report.value.branch, "Unbound Workspace · \(atlasEvidence(report))",
+                               .workspace(machineId: machine, id: report.value.id))
+                }
+            }
+            ForEach(sessions.indices, id: \.self) { index in
+                let report = sessions[index]
+                if let machine = report.machine.id, matches(report.value.title, report.value.id) {
+                    unboundRow(report.value.title, "Unbound Session · \(atlasEvidence(report))",
+                               .session(machineId: machine, id: report.value.id))
+                }
+            }
+        }
+    }
+
+    private func matches(_ fields: String...) -> Bool {
+        search.isEmpty || fields.contains { $0.localizedStandardContains(search) }
+    }
+
+    private func unboundRow(_ title: String, _ subtitle: String, _ selection: AtlasSelection) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: Spacing.xxs) {
+                    Button(title) { store.show(.page(selection)) }.buttonStyle(.plain)
+                    Text(subtitle).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                }
+                Spacer()
+                Button("Page") { store.show(.page(selection)) }.buttonStyle(.borderless)
+            }
+            .padding(.vertical, Spacing.sm)
+            Rectangle().fill(palette.border).frame(height: 1)
+        }
+    }
+
+    private func readyLine(_ line: AtlasTreeProjection.ReadyLine) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
+                Text(line.reports.first?.value.sentence ?? "")
+                Spacer(minLength: Spacing.sm)
+                Text(line.reports.map(atlasEvidence).joined(separator: " · "))
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                if let report = line.reports.first, let machine = report.machine.id,
+                   case .landingBlocked(let id, _) = report.value.kind,
+                   store.projection.workspace(.workspace(machineId: machine, id: id)) != nil {
+                    Button("Page") { store.show(.page(.workspace(machineId: machine, id: id))) }
+                        .buttonStyle(.borderless)
+                }
+            }
+            .padding(.vertical, Spacing.sm)
+            Rectangle().fill(palette.border).frame(height: 1)
+        }
+    }
+}
+
+/// Shared column widths also let a Page show its children as a compact table.
+private struct AtlasWorkColumns<Title: View, State: View, Flow: View, Checkpoints: View, Actions: View>: View {
+    @ViewBuilder let title: () -> Title
+    @ViewBuilder let state: () -> State
+    @ViewBuilder let flow: () -> Flow
+    @ViewBuilder let checkpoints: () -> Checkpoints
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.md) {
+            title().frame(maxWidth: .infinity, alignment: .leading)
+            state().frame(width: 128, alignment: .leading)
+            flow().frame(width: 76, alignment: .leading)
+            checkpoints().frame(width: 120, alignment: .leading)
+            actions().frame(width: 82, alignment: .trailing)
+        }
+    }
+}
+
+struct AtlasWorkRow: View {
+    let store: AtlasStore
+    let entry: AtlasTreeProjection.Entry
+    var ready = false
+    @Environment(\.palette) private var palette
+
+    private var reports: [AtlasTreeProjection.Report<WorkState>] { store.projection.states[entry.id] ?? [] }
+    private var isOpen: Bool { store.preferences.openWork.contains(entry.id) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AtlasWorkColumns {
+                HStack(spacing: 0) {
+                    ForEach(0..<entry.depth, id: \.self) { _ in
+                        Rectangle().fill(palette.border).frame(width: 1, height: 23)
+                            .frame(width: Spacing.md)
+                            .accessibilityHidden(true)
+                    }
+                    Button { store.show(.page(.work(entry.id))) } label: {
+                        VStack(alignment: .leading, spacing: Spacing.xxs) {
+                            Text(entry.work.title).font(Typography.textStrong)
+                            if let name = entry.work.shortName {
+                                Text(name).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                        .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } state: {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    if reports.isEmpty { Text("—") }
+                    ForEach(reports, id: \.machine) { report in
+                        Text(report.value.sentence)
+                            .help(atlasEvidence(report))
+                        if report.cachedAt != nil || reports.count > 1 {
+                            Text(atlasEvidence(report))
+                        }
+                    }
+                }
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+            } flow: {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    if reports.allSatisfy({ $0.value.primaryRun == nil }) { Text("—") }
+                    ForEach(reports, id: \.machine) { report in
+                        if report.value.primaryRun != nil {
+                            AtlasRunRead(store: store, report: report) { run in
+                                Text(run.map(atlasFlowName) ?? "—").help(atlasEvidence(report))
+                            }
+                        }
+                    }
+                }
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+            } checkpoints: {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    let items = ready ? store.projection.readyReports(for: entry.id, open: store.preferences.openWork)
+                        : store.projection.ready[entry.id] ?? []
+                    if items.isEmpty { Text("—") }
+                    ForEach(items.indices, id: \.self) { index in
+                        Text(items[index].value.sentence).help(atlasEvidence(items[index]))
+                    }
+                }
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+            } actions: {
+                HStack(spacing: Spacing.sm) {
+                    Button("Page") { store.show(.page(.work(entry.id))) }
+                    Button(isOpen ? "Close" : "Open") {
+                        if isOpen { store.close(entry.id) } else { store.open(entry.id) }
+                    }
+                }
+                .buttonStyle(.borderless)
+                .font(Typography.meta)
+            }
+            .padding(.vertical, Spacing.xs)
+            Rectangle().fill(palette.border).frame(height: 1)
+        }
+    }
+}

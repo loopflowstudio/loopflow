@@ -441,12 +441,13 @@ struct WorkspaceRetentionTests {
         #expect(nextWindow.selection == selected?.reference)
         #expect(nextWindow.navigation.selectedSessionId == "session-11")
         for (index, workspace) in workspaces.enumerated() {
-            #expect(reopened.retained(workspace.key) === workspace)
-            let files = workspace.files(issue: workspace.key.id,
+            let key = try #require(workspace.key.legacy)
+            #expect(reopened.retained(key) === workspace)
+            let files = workspace.files(issue: key.id,
                                         cwd: "/checkout/\(index)", query: query)
             #expect(files.document("notes.md").editor.string == "Unsubmitted draft \(index)")
-            nextWindow.select(workspace.key.reference)
-            #expect(reopened.retained(workspace.key)?.multiplexer === workspace.multiplexer)
+            nextWindow.select(key.reference)
+            #expect(reopened.retained(key)?.multiplexer === workspace.multiplexer)
             #expect(nextWindow.navigation.selectedSessionId == "session-\(index)")
         }
     }

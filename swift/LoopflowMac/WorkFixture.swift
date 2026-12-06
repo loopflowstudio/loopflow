@@ -4,7 +4,7 @@ import Loopflow
 @MainActor
 enum WorkFixture {
     static func applyIfRequested(to model: WorkModel, sourceFile: String = #filePath) {
-        guard let mode = AppTestMode.current(), mode != .live else { return }
+        guard let mode = AppTestMode.current() else { return }
         do {
             switch mode {
             case .emptyWorkspaces:
@@ -44,7 +44,7 @@ enum WorkFixture {
                    let wave = fixture.roadmap.waves.first(where: { $0.wave.name == requested }) {
                     model.select(.wave(id: wave.wave.id))
                 }
-            case .live:
+            case .live, .atlas:
                 break
             }
         } catch {

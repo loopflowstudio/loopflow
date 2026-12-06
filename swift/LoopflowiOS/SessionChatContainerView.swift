@@ -1,5 +1,6 @@
 import Loopflow
 import LoopflowMobile
+import Observation
 import SwiftUI
 
 /// Chat uses the paired Machine's control connection. The raw terminal is
@@ -22,7 +23,7 @@ struct SessionChatContainerView: View {
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    @State private var referencePath: String?
+    @State private var fileReference = SessionFileReference()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,10 +40,10 @@ struct SessionChatContainerView: View {
             }
         }
         .navigationDestination(isPresented: Binding(
-            get: { referencePath != nil }, set: { if !$0 { referencePath = nil } }
+            get: { fileReference.path != nil }, set: { if !$0 { fileReference.dismiss() } }
         )) {
-            if let referencePath {
-                SessionFileReferenceView(client: client, task: task, path: referencePath)
+            if let path = fileReference.path {
+                SessionFileReferenceView(client: client, task: task, reference: fileReference, path: path)
             }
         }
     }
@@ -130,7 +131,7 @@ struct SessionChatContainerView: View {
                 notices.post(Notice("This file reference is outside the Task’s checkout.", key: "session-reference"))
                 return
             }
-            referencePath = relative
+            fileReference.open(relative)
         case .pullRequest(let number):
             guard let url = Self.pullRequestURL(number, from: pullRequest) else {
                 notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
@@ -167,16 +168,41 @@ struct SessionChatContainerView: View {
     }
 }
 
+/// One pending or open file reference. A new link starts a fresh lookup.
+@Observable @MainActor
+final class SessionFileReference {
+    private(set) var path: String?
+    private(set) var changed = Loaded<Bool>.loading
+
+    func open(_ path: String) {
+        self.path = path
+        changed = .loading
+    }
+
+    func dismiss() { path = nil }
+
+    func load(_ path: String, client: RemoteMobileClient, task: MobileTask) async {
+        let result: Loaded<Bool>
+        do {
+            let changes = try await client.query.taskChanges(issue: task.id)
+            result = .value(changes.files.contains { $0.path == path })
+        } catch {
+            result = .failed(machineConnectionMessage(error))
+        }
+        if self.path == path, !Task.isCancelled { changed = result }
+    }
+}
+
 /// Resolve against the Task's current changed files only when a link is tapped.
 struct SessionFileReferenceView: View {
     let client: RemoteMobileClient
     let task: MobileTask
+    let reference: SessionFileReference
     let path: String
-    @State private var changed = Loaded<Bool>.loading
 
     var body: some View {
         Group {
-            switch changed {
+            switch reference.changed {
             case .loading: ProgressView()
             case .failed(let reason):
                 StateView("Couldn’t open the file reference", sentence: reason) {
@@ -186,17 +212,10 @@ struct SessionFileReferenceView: View {
             case .value(false): TaskFileView(client: client, task: task, path: path)
             }
         }
-        .task { await load() }
+        .task(id: path) { await load() }
     }
 
-    private func load() async {
-        do {
-            let changes = try await client.query.taskChanges(issue: task.id)
-            changed = .value(changes.files.contains { $0.path == path })
-        } catch is CancellationError {
-            return
-        } catch {
-            changed = .failed(machineConnectionMessage(error))
-        }
+    func load() async {
+        await reference.load(path, client: client, task: task)
     }
 }

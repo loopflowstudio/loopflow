@@ -91,7 +91,6 @@ WORKSPACE_SQL_WRITE = re.compile(
 WORKSPACE_STORAGE = Path("rust/loopflow-storage/src/sqlite/workspaces.rs")
 WORKSPACE_OPS = Path("rust/loopflow-execution/src/ops/workspace.rs")
 GIT_WORKTREES = Path("rust/loopflow-execution/src/git/worktrees.rs")
-GIT_WORKTREE_ADD_OWNERS = {GIT_WORKTREES, GIT_WORKTREES.with_name("mod.rs")}
 MATERIALIZE_WORKSPACE = re.compile(r"\b(?:(?P<definition>fn)\s+)?materialize_workspace\b")
 WORKTREE_ADD_SHELL = re.compile(r"\bworktree\s+add\b")
 WORKTREE_ADD_ARGS = re.compile(r"\s*(?:,|\)\s*\.\s*arg\s*\()\s*")
@@ -615,10 +614,10 @@ def _workspace_checkout_errors(sources: dict[Path, str]) -> list[str]:
                     continue
                 line = source.count("\n", 0, call.start()) + 1
                 errors.append(f"materialize_workspace outside ops/workspace at {path}:{line}")
-        if path not in GIT_WORKTREE_ADD_OWNERS and "worktree" in source:
+        if path != GIT_WORKTREES and "worktree" in source:
             for offset in _raw_worktree_adds(source):
                 line = source.count("\n", 0, offset) + 1
-                errors.append(f"git worktree add outside git/worktrees or git/mod at {path}:{line}")
+                errors.append(f"git worktree add outside git/worktrees at {path}:{line}")
     return errors
 
 

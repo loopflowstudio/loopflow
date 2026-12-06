@@ -57,12 +57,12 @@ const COLUMNS: &str =
 pub(crate) const WORKSPACE_PR: &str =
     "SELECT github_number,github_url,github_head_sha,merge_mode,merge_requested_at,merge_head_sha,
             merge_commit IS NOT NULL OR abandoned_at IS NOT NULL
-     FROM pull_requests WHERE workspace_id=?1 AND historical=0 AND workspace_id IS NOT NULL";
+     FROM pull_requests WHERE workspace_id=?1 AND historical=0";
 
 pub(crate) const RESERVE_WORKSPACE_PR: &str =
     "UPDATE pull_requests SET publication_requested_at=COALESCE(publication_requested_at,?2),
             updated_at=?2
-     WHERE workspace_id=?1 AND historical=0 AND workspace_id IS NOT NULL
+     WHERE workspace_id=?1 AND historical=0
         AND merge_commit IS NULL AND abandoned_at IS NULL";
 
 pub(crate) const ATTACH_WORKSPACE_PR: &str =
@@ -71,7 +71,7 @@ pub(crate) const ATTACH_WORKSPACE_PR: &str =
             merge_mode=CASE WHEN NOT ?6 THEN merge_mode END,
             merge_requested_at=CASE WHEN NOT ?6 THEN merge_requested_at END,
             merge_head_sha=CASE WHEN NOT ?6 THEN merge_head_sha END
-     WHERE workspace_id=?1 AND historical=0 AND workspace_id IS NOT NULL
+     WHERE workspace_id=?1 AND historical=0
         AND merge_commit IS NULL AND abandoned_at IS NULL
         AND (github_number IS NULL OR (github_number=?2 AND github_url=?3))
         AND (?6 OR merge_head_sha IS NULL OR merge_head_sha=?4)
@@ -80,7 +80,7 @@ pub(crate) const ATTACH_WORKSPACE_PR: &str =
 
 pub(crate) const RECORD_WORKSPACE_PR_COPY: &str =
     "UPDATE pull_requests SET pr_title=?2,pr_body=?3,pr_copy_head_sha=?4,updated_at=?5
-     WHERE workspace_id=?1 AND historical=0 AND workspace_id IS NOT NULL
+     WHERE workspace_id=?1 AND historical=0
         AND publication_requested_at IS NOT NULL AND merge_commit IS NULL AND abandoned_at IS NULL
         AND (task_id IS NULL OR ?6)
         AND (merge_head_sha IS NULL OR merge_head_sha=?4)

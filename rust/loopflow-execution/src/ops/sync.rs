@@ -370,7 +370,7 @@ fn finish_sync(
     push: bool,
     delivery: &WorkspaceDelivery,
 ) -> OpsResult<SyncVerification> {
-    delivery.require_live()?;
+    delivery.live_checkout()?;
     let verification = verify_sync(repo, operation.owner(), expected)?;
     if !expected.stacked {
         task_delivery::validate_task_pr_range_for_integration(

@@ -13,9 +13,9 @@ use sha2::{Digest, Sha256};
 use crate::git::worktree_name::WorktreeName;
 use crate::git::worktrees::{
     branch_exists, checkout_path_exists, materialize_workspace, plan_branch_placement,
-    MaterializeOptions, PlacementPlan, PlacementStrategy, Worktree, WorktreeSegment,
+    CheckoutPurpose, PlacementPlan, PlacementStrategy, Worktree, WorktreeBranch, WorktreeSegment,
 };
-use crate::git::{fetch, merge_base, ref_exists, rev_parse, WorktreeBranch};
+use crate::git::{fetch, merge_base, ref_exists, rev_parse};
 use crate::naming::git_user;
 use crate::store::SharedStore;
 
@@ -294,10 +294,7 @@ pub(super) async fn restore_task_checkout(
         &repo,
         &workspace,
         mode,
-        MaterializeOptions {
-            force: true,
-            restore_scratch: Some(fetch_from_origin),
-        },
+        CheckoutPurpose::Restore { fetch_from_origin },
     )?;
     finish_task_checkout(store, &task.id, &workspace).await
 }
@@ -1139,32 +1136,18 @@ fn place_unowned(
         && crate::git::stash_including_untracked(main)?;
     let applied = (|| -> Result<(), crate::error::GitError> {
         if let Some(workspace) = workspace {
-            let remote;
             let mode = match plan.strategy {
                 PlacementStrategy::UseExistingWorktree => None,
                 PlacementStrategy::Create => Some(WorktreeBranch::New {
                     start_point: &workspace.base_commit,
                 }),
-                PlacementStrategy::CheckoutExisting => {
-                    Some(if branch_exists(main, &workspace.branch)? {
-                        WorktreeBranch::Existing
-                    } else {
-                        remote = format!("origin/{}", workspace.branch);
-                        WorktreeBranch::Track { remote: &remote }
-                    })
+                PlacementStrategy::CheckoutExisting if branch_exists(main, &workspace.branch)? => {
+                    Some(WorktreeBranch::Existing)
                 }
+                PlacementStrategy::CheckoutExisting => Some(WorktreeBranch::TrackOrigin),
             };
             if let Some(mode) = mode {
-                materialize_workspace(
-                    main,
-                    &workspace,
-                    mode,
-                    MaterializeOptions {
-                        force: false,
-                        restore_scratch: (plan.strategy == PlacementStrategy::CheckoutExisting)
-                            .then_some(true),
-                    },
-                )?;
+                materialize_workspace(main, &workspace, mode, CheckoutPurpose::Placement)?;
                 if plan.strategy == PlacementStrategy::Create && publish {
                     schedule_upstream_sync(workspace.path, workspace.branch);
                 }
@@ -1358,7 +1341,7 @@ impl WorkspaceDelivery {
         self.checkout.as_ref().map(|(record, _)| record)
     }
 
-    pub(super) fn require_live(&self) -> OpsResult<()> {
+    pub(super) fn live_checkout(&self) -> OpsResult<Option<&(WorkspaceRecord, SqliteStore)>> {
         if let Some((workspace, store)) = self.checkout.as_ref() {
             let current = store.live_workspace(&workspace.id).map_err(task_error)?;
             if !current.is_some_and(|row| {
@@ -1372,7 +1355,7 @@ impl WorkspaceDelivery {
                 )));
             }
         }
-        Ok(())
+        Ok(self.checkout.as_ref())
     }
 
     pub(super) fn reserve_pr(
@@ -1382,8 +1365,7 @@ impl WorkspaceDelivery {
         title: &str,
         body: &str,
     ) -> OpsResult<()> {
-        self.require_live()?;
-        let Some((workspace, store)) = self.checkout.as_ref() else {
+        let Some((workspace, store)) = self.live_checkout()? else {
             return Ok(());
         };
         if crate::git::current_branch(repo)?.as_deref() != Some(&workspace.branch) {
@@ -1394,39 +1376,35 @@ impl WorkspaceDelivery {
         }
         if matches!(self.task, ManagedTask::Managed { .. }) {
             delivery::validate_task_pr_copy(&self.task, title, body)?;
-        }
-        if workspace.work_id.is_none() {
-            if let Some(number) = store
-                .workspace_pr(&workspace.id)
-                .map_err(task_error)?
-                .filter(|pr| !pr.settled)
-                .and_then(|pr| pr.github)
-                .map(|pr| pr.number)
-                .filter(|number| Some(u64::from(*number)) != open_number)
-            {
-                // The open-list miss alone does not prove settlement. Do
-                // not release this reservation on a quota or network error.
-                use super::pr::{observe_pr_by_number, PrObservation, PrReadFreshness};
-                let old =
-                    observe_pr_by_number(repo, number, &workspace.branch, PrReadFreshness::Fresh);
-                let merge = match old {
-                    PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("merged") => {
-                        Some(pr.merge_commit.ok_or_else(|| {
-                            task_error(format!("GitHub omitted merge evidence for PR #{number}"))
-                        })?)
-                    }
-                    PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("closed") => None,
-                    PrObservation::Degraded { reason } => return Err(task_error(reason)),
-                    _ => {
-                        return Err(task_error(format!(
-                            "Could not confirm settlement for Workspace PR #{number}"
-                        )))
-                    }
-                };
-                store
-                    .settle_unowned_pr(&workspace.id, number, merge.as_deref())
-                    .map_err(task_error)?;
-            }
+        } else if let Some(number) = store
+            .workspace_pr(&workspace.id)
+            .map_err(task_error)?
+            .filter(|pr| !pr.settled)
+            .and_then(|pr| pr.github)
+            .map(|pr| pr.number)
+            .filter(|number| Some(u64::from(*number)) != open_number)
+        {
+            // The open-list miss alone does not prove settlement. Do
+            // not release this reservation on a quota or network error.
+            use super::pr::{observe_pr_by_number, PrObservation, PrReadFreshness};
+            let old = observe_pr_by_number(repo, number, &workspace.branch, PrReadFreshness::Fresh);
+            let merge = match old {
+                PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("merged") => {
+                    Some(pr.merge_commit.ok_or_else(|| {
+                        task_error(format!("GitHub omitted merge evidence for PR #{number}"))
+                    })?)
+                }
+                PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("closed") => None,
+                PrObservation::Degraded { reason } => return Err(task_error(reason)),
+                _ => {
+                    return Err(task_error(format!(
+                        "Could not confirm settlement for Workspace PR #{number}"
+                    )))
+                }
+            };
+            store
+                .settle_unowned_pr(&workspace.id, number, merge.as_deref())
+                .map_err(task_error)?;
         }
         store
             .reserve_workspace_pr(&workspace.id, time::OffsetDateTime::now_utc())
@@ -1434,8 +1412,7 @@ impl WorkspaceDelivery {
     }
 
     pub(super) fn attach_pr(&self, repo: &Path, pr: Option<&super::PrInfo>) -> OpsResult<()> {
-        self.require_live()?;
-        let Some((workspace, store)) = self.checkout.as_ref() else {
+        let Some((workspace, store)) = self.live_checkout()? else {
             return Ok(());
         };
         let pr =
@@ -1487,8 +1464,7 @@ impl WorkspaceDelivery {
     }
 
     pub(super) fn record_copy(&self, repo: &Path, title: &str, body: &str) -> OpsResult<()> {
-        self.require_live()?;
-        if let Some((workspace, store)) = self.checkout.as_ref() {
+        if let Some((workspace, store)) = self.live_checkout()? {
             store
                 .record_workspace_pr_copy(
                     &workspace.id,
@@ -1508,7 +1484,7 @@ impl WorkspaceDelivery {
         if let Some((workspace, store)) = self.checkout.as_ref() {
             // A Task's comparison fork is resolved from its PR range.
             if workspace.work_id.is_none() {
-                self.require_live()?;
+                self.live_checkout()?;
                 let parent = if clear_stack {
                     WorkspaceSyncParent::Clear
                 } else {
@@ -1560,10 +1536,10 @@ pub fn land(
             repair_of.as_ref(),
             progress,
         )?;
-        delivery.require_live()?;
+        let checkout = delivery.live_checkout()?;
         let landing = super::pr_landing::record_armed_pr(
             repo,
-            delivery.workspace(),
+            checkout.map(|(workspace, _)| workspace),
             &pr,
             repair_of.as_ref(),
         )?;

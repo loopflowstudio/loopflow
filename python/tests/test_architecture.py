@@ -398,22 +398,23 @@ def test_only_workspace_ops_can_materialize_workspaces(repo: Path) -> None:
         r'shell("git worktree\tadd checkout");',
     ],
 )
-def test_raw_worktree_add_must_stay_in_git_owners(repo: Path, command: str) -> None:
-    workspace = str(architecture.WORKSPACE_OPS)
-    other = "rust/loopflow/src/lf/commands/checkout.rs"
-    for path in (workspace, other):
+def test_raw_worktree_add_must_stay_in_git_worktrees(repo: Path, command: str) -> None:
+    paths = [
+        str(architecture.GIT_WORKTREES.with_name("mod.rs")),
+        str(architecture.WORKSPACE_OPS),
+        "rust/loopflow/src/lf/commands/checkout.rs",
+    ]
+    for path in paths:
         _write(repo, path, f"fn bypass() {{\n    {command}\n}}\n")
 
     assert sorted(error for error in _errors(repo).splitlines() if "git worktree add" in error) == [
-        f"git worktree add outside git/worktrees or git/mod at {workspace}:2",
-        f"git worktree add outside git/worktrees or git/mod at {other}:2",
+        f"git worktree add outside git/worktrees at {path}:2" for path in sorted(paths)
     ]
 
 
-def test_raw_worktree_add_check_allows_git_owners_comments_and_tests(repo: Path) -> None:
+def test_raw_worktree_add_check_allows_git_worktrees_comments_and_tests(repo: Path) -> None:
     add = 'fn add() { git(&["worktree", "add", path]); }\n'
-    for path in (architecture.GIT_WORKTREES, architecture.GIT_WORKTREES.with_name("mod.rs")):
-        _write(repo, str(path), add)
+    _write(repo, str(architecture.GIT_WORKTREES), add)
     _write(
         repo,
         "rust/loopflow-execution/src/ops/checkout.rs",

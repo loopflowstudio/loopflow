@@ -953,64 +953,6 @@ pub(crate) fn worktree_remove_owned(
     Ok(())
 }
 
-/// How to set up the branch when creating a worktree.
-#[derive(Debug)]
-pub(crate) enum WorktreeBranch<'a> {
-    /// `git worktree add --no-track -b <branch> <path> <start_point>`
-    New { start_point: &'a str },
-    /// `git worktree add --track -b <branch> <path> <remote>`
-    Track { remote: &'a str },
-    /// `git worktree add <path> <branch>`
-    Existing,
-}
-
-/// Create a worktree for a branch.
-pub(in crate::git) fn worktree_add(
-    repo: &Path,
-    path: &Path,
-    branch: &str,
-    mode: WorktreeBranch<'_>,
-    force: bool,
-) -> Result<(), GitError> {
-    let path_str = path.to_string_lossy();
-    let mut args = vec!["worktree", "add"];
-    if force {
-        args.push("--force");
-    }
-    match mode {
-        WorktreeBranch::New { start_point } => {
-            args.extend(["--no-track", "-b", branch, path_str.as_ref(), start_point]);
-        }
-        WorktreeBranch::Track { remote } => {
-            args.extend(["--track", "-b", branch, path_str.as_ref(), remote]);
-        }
-        WorktreeBranch::Existing => {
-            args.extend([path_str.as_ref(), branch]);
-        }
-    }
-    run_checkout_command(repo, path, &args)
-}
-
-fn run_checkout_command(repo: &Path, path: &Path, args: &[&str]) -> Result<(), GitError> {
-    let output = git_command(repo, args).output()?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git {}", args.join(" ")),
-            stderr: format!(
-                "{}{}{}",
-                if path.join(".git").exists() {
-                    format!("Checkout retained at {}; Git checkout/setup failed. Repair the reported failure before continuing.\n", path.display())
-                } else {
-                    String::new()
-                },
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr),
-            ),
-        });
-    }
-    Ok(())
-}
-
 /// Admin-dir file recording that lf created a worktree. Git removes it with
 /// the worktree; the working tree never sees it.
 const LF_CREATED_MARKER: &str = "loopflow-created";
@@ -1867,13 +1809,10 @@ mod tests {
         worktrees::materialize_workspace(
             repo.path(),
             &workspace,
-            WorktreeBranch::New {
+            worktrees::WorktreeBranch::New {
                 start_point: "main",
             },
-            worktrees::MaterializeOptions {
-                force: false,
-                restore_scratch: None,
-            },
+            worktrees::CheckoutPurpose::Placement,
         )
         .expect("worktree add");
 

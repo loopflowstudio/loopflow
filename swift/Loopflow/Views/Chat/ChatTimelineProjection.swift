@@ -85,7 +85,27 @@ struct ChatTimelineProjection: Equatable {
         }
     }
 
+    /// A flat scroll target list keeps row identity when an earlier page adds a
+    /// missing prompt to the first turn. The turn is context, not row identity.
+    struct Entry: Equatable, Identifiable {
+        enum ID: Hashable {
+            case seam(ChatConversation, ChatItemKey?)
+            case row(Row.ID)
+        }
+
+        enum Content: Equatable {
+            case seam(ChatConversation)
+            case row(Row, followsTool: Bool)
+        }
+
+        let id: ID
+        let turnIndex: Int
+        let content: Content
+    }
+
     let turns: [Turn]
+    let entries: [Entry]
+    let indexByID: [Entry.ID: Int]
 
     init(turns: [ChatTurn] = [], density: ChatDensity = .compact) {
         var precedingConversation: ChatConversation?
@@ -95,6 +115,20 @@ struct ChatTimelineProjection: Equatable {
             precedingConversation = turn.conversation
             return Turn(turn: turn, seam: seam, rows: Self.rows(turn.items, density: density))
         }
+        entries = self.turns.enumerated().flatMap { index, turn -> [Entry] in
+            var entries: [Entry] = []
+            if let seam = turn.seam {
+                entries.append(Entry(id: .seam(seam, turn.turn.key ?? turn.turn.items.first?.key),
+                                     turnIndex: index, content: .seam(seam)))
+            }
+            var followsTool = false
+            for row in turn.rows {
+                entries.append(Entry(id: .row(row.id), turnIndex: index, content: .row(row, followsTool: followsTool)))
+                followsTool = row.isTool
+            }
+            return entries
+        }
+        indexByID = Dictionary(entries.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     }
 
     private static func rows(_ items: [ChatItem], density: ChatDensity) -> [Row] {

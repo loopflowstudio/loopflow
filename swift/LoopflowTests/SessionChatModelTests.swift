@@ -137,6 +137,19 @@ struct SessionChatModelTests {
         #expect(timeline.turns.map(\.answeringPrompt) == [nil, prompt, nil, injected, nextPrompt])
     }
 
+    @Test func loadingTheOpeningPromptKeepsVisibleScrollTargets() throws {
+        let reply = item(2, .message(body: ChatText("A reply in the tail page")))
+        let tail = ChatTurn(key: nil, conversation: conversation, state: .ended, items: [reply])
+        let before = ChatTimelineProjection(turns: [tail])
+        let target = try #require(before.entries.first?.id)
+        let prompt = item(1, .request(from: .person, body: ChatText("The opening prompt")))
+        let after = ChatTimelineProjection(turns: [turn([prompt, reply])])
+        let index = try #require(after.indexByID[target])
+        #expect(index == 1)
+        #expect(after.entries[index].content == .row(.item(reply), followsTool: false))
+        #expect(after.turns[after.entries[index].turnIndex].answeringPrompt == prompt)
+    }
+
     @Test func copyTurnKeepsMarkdownAndMarksMissingTextWithoutCopyingToolChrome() throws {
         let items = [
             item(1, .request(from: .person, body: ChatText("**Why?**"))),

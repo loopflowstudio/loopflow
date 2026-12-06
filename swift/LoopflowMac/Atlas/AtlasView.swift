@@ -49,7 +49,7 @@ struct AtlasFixtureView: View {
     var body: some View {
         Group {
             if let store { AtlasView(store: store) }
-            else if let error { ContentUnavailableView("Could not open Atlas fixtures", systemImage: "exclamationmark.circle", description: Text(error)) }
+            else if let error { EmptyState(title: "Could not open Atlas fixtures", machine: error) }
             else { ProgressView() }
         }
         .task {

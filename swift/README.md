@@ -23,10 +23,8 @@ The next Desktop surface (`swift/LoopflowMac/Atlas/`) builds directly on the fro
 # Visual launch against tests/fixtures/dto/contract_*.json and a 2-Machine scenario
 LOOPFLOW_UI_TEST_MODE=atlas swift run --package-path swift LoopflowMac
 
-# Headless store, ViewInspector, and wire-contract suites
-swift test --package-path swift --filter AtlasStoreTests
-swift test --package-path swift --filter AtlasDesktopTests
-swift test --package-path swift --filter ContractFixtureTests
+# Headless store, ViewInspector, wire-contract, and design-discipline suites
+swift test --package-path swift --filter 'AtlasStoreTests|AtlasDesktopTests|ContractFixtureTests|DesignDisciplineTests'
 ```
 
 - **What opens:** the compact Pages sidebar separates Open Work from the All Work outliner. Use Search (⌘K) to focus the title, ID, or Area filter. Page visits don't change the working set. Open adds a Work, and the sidebar's hover × closes it or hands it back to its open parent. A Page shows only its available facets. Use Bind on a live unbound Workspace or Session to attach it to a Work.

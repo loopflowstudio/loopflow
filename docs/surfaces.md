@@ -596,6 +596,7 @@ lf work status LOO-12 --subscribe --json
 lf memory list --subscribe --json
 lf session list --subscribe --json
 lf session history --since 7d --subscribe --json
+lf session transcript <id> --subscribe --json
 lf repo tracker --subscribe --json
 lf desktop view list --subscribe --json
 ```
@@ -629,6 +630,11 @@ filters; see [Work](work.md#see-where-everything-stands)).
 `availability` is `"available"` when ready for your next turn and `null` while
 working. Raw provider sessions started outside `lf` appear with `"raw": true`
 and their provider conversation ID.
+
+`lf session transcript <id> --subscribe --json` streams replacement pages.
+Clients reading the same conversation share its cached tail. Each page holds
+up to 64 items and 256 KiB. For paging, text chunks, and the JSON contract, see
+[Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
 One-shot helpers for custom hosts (these work without macOS or Desktop):
 

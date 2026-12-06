@@ -4,15 +4,17 @@
 use serde_json::{json, Map, Value};
 
 use super::live::{TurnState, TurnUsage};
-use super::{text_of, RequestSource, Turn, Turns};
+use super::{text_of, RequestSource, Row, Turns};
 
 /// Turns are marked by `task_started`, `task_complete` and `turn_aborted`
 /// events and named by their `turn_id`. `token_count` reports the
 /// conversation's running total; a turn's usage is the total's growth across it.
-pub fn read(rows: &[Value]) -> Vec<Turn> {
-    let mut turns = Turns::default();
+pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turns) -> Turns {
     let mut tally = Tally::default();
     for row in rows {
+        let Some(row) = turns.enter(row) else {
+            continue;
+        };
         let payload = &row["payload"];
         let stamp = || row["timestamp"].as_str().map(str::to_owned);
         match (row["type"].as_str(), payload["type"].as_str()) {
@@ -49,14 +51,14 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                     TurnState::Interrupted
                 };
                 turns.end(state, stamp());
-                if let Some(turn) = turns.turns.last_mut() {
+                if let Some(turn) = turns.last_mut() {
                     turn.receipt.duration_ms = payload["duration_ms"].as_u64();
                 }
             }
             _ => {}
         }
     }
-    turns.finish()
+    turns
 }
 
 /// The conversation's running token total, and where the current turn began.
@@ -194,7 +196,7 @@ fn item(turns: &mut Turns, row: &Value) {
         Some("function_call_output" | "custom_tool_call_output") => {
             let output = text_of(&item["output"]);
             turns.resolve(
-                item["call_id"].as_str().unwrap_or_default(),
+                Some(item["call_id"].as_str().unwrap_or_default()),
                 exited_nonzero(&output),
                 output,
             );

@@ -1,31 +1,53 @@
 import Foundation
-import Loopflow
+import OSLog
 import SwiftUI
 
-/// Renders a Task's source Markdown through Foundation's parser: each run's
+/// Renders source Markdown through Foundation's parser: each run's
 /// presentation intent supplies its block (heading, list item, quote, code,
 /// table row, rule); inline emphasis, code and links stay attributes. Authored
 /// line breaks inside a paragraph are kept. Unparseable source shows verbatim.
-struct MarkdownBlocks: View, Equatable {
-    struct Block: Equatable {
-        enum Kind: Equatable {
+public struct MarkdownBlocks: View, Equatable {
+    public struct Block: Equatable, Sendable {
+        public enum Kind: Equatable, Sendable {
             case heading(Int), paragraph, quote, code, rule, row(header: Bool)
         }
-        var kind: Kind
+        public let kind: Kind
+        public var language: String? = nil
         /// List marker on the first block of an item.
-        var marker: String?
+        public let marker: String?
         /// List nesting depth.
-        var depth: Int
+        public let depth: Int
         /// One entry for text blocks; one per cell for table rows.
-        var cells: [AttributedString]
-        var text: AttributedString { cells.first ?? AttributedString() }
+        public var cells: [AttributedString]
+        public var text: AttributedString { cells.first ?? AttributedString() }
     }
 
-    let source: String
-    var find: FileFind?
+    public struct Highlight: Equatable, Sendable {
+        public let block: Int
+        public let cell: Int
+        public let range: NSRange
+
+        public init(block: Int, cell: Int, range: NSRange) {
+            self.block = block
+            self.cell = cell
+            self.range = range
+        }
+    }
+
+    public let source: String
+    let highlight: Highlight?
+    let referencePrefixes: Set<String>?
+    @Environment(\.palette) private var palette
+
+    /// An empty prefix set enables file and PR references, but not tracker IDs.
+    public init(source: String, highlight: Highlight? = nil, referencePrefixes: Set<String>? = nil) {
+        self.source = source
+        self.highlight = highlight
+        self.referencePrefixes = referencePrefixes
+    }
 
     /// Each block's scroll id, for an outline to jump to.
-    static func anchor(_ block: Int) -> String { "markdown-block-\(block)" }
+    public static func anchor(_ block: Int) -> String { "markdown-block-\(block)" }
 
     /// Reading copy at about 1.55 line height over the `text` step (13 pt).
     static let lineSpacing: CGFloat = 4.5
@@ -34,39 +56,28 @@ struct MarkdownBlocks: View, Equatable {
         Spacing.lg * CGFloat(max(block.depth - 1, 0))
     }
 
-    var body: some View {
-        let blocks = Perf.measure(Perf.markdownParse, "bytes=\(source.utf8.count)") { Self.blocks(source) }
-        Rows(blocks: blocks, find: find)
-    }
-
-    private struct Rows: View {
-        let blocks: [Block]
-        let find: FileFind?
-        @Environment(\.palette) private var palette
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                    Row(block: block.highlighted(find, index: index, color: palette.keyboardFocus.opacity(0.45))).id(MarkdownBlocks.anchor(index))
-                }
+    public var body: some View {
+        let blocks = Self.blocks(source, referencePrefixes: referencePrefixes)
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                Row(block: block.highlighted(highlight, index: index, color: palette.keyboardFocus.opacity(0.45)))
+                    .id(Self.anchor(index))
             }
-            .textSelection(.enabled)
-            .task(id: FileFind.Scan(query: find?.query, revision: blocks)) {
-                if let find, !find.query.isEmpty {
-                    await find.search(blocks.enumerated().flatMap { $0.element.searchCells(index: $0.offset) })
-                }
-            }
-            .tint(palette.linkInk)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .textSelection(.enabled)
+        .tint(palette.linkInk)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One block as it reads: its list marker, then its text in the block's style.
-    struct Row: View {
+    public struct Row: View {
         let block: Block
         @Environment(\.palette) private var palette
+        @Environment(\.copyText) private var copyText
 
-        var body: some View {
+        public init(block: Block) { self.block = block }
+
+        public var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
                 if let marker = block.marker {
                     Text(marker).foregroundStyle(palette.textSecondary)
@@ -93,14 +104,25 @@ struct MarkdownBlocks: View, Equatable {
                 Text(block.text)
                     .foregroundStyle(palette.textSecondary)
                     .padding(.leading, Spacing.sm)
-                    .overlay(alignment: .leading) { Rectangle().fill(palette.border).frame(width: 2) }
+                    .overlay(alignment: .leading) { Rectangle().fill(palette.border).frame(width: Spacing.xxs) }
             case .code:
-                Text(block.text)
-                    .font(Typography.mono)
-                    .padding(Spacing.sm)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.surfaceMuted)
-                    .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control))
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    if let copyText {
+                        HStack(spacing: Spacing.sm) {
+                            if let language = block.language {
+                                Text(language).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                            }
+                            Spacer(minLength: 0)
+                            Button("Copy code") { copyText(String(block.text.characters)) }
+                                .buttonStyle(LoopflowButtonStyle())
+                        }
+                    }
+                    Text(block.text).font(Typography.mono)
+                }
+                .padding(Spacing.sm)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(palette.surfaceMuted)
+                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control))
             case .rule:
                 Divider()
             case .row(let header):
@@ -114,7 +136,24 @@ struct MarkdownBlocks: View, Equatable {
         }
     }
 
-    nonisolated static func blocks(_ source: String) -> [Block] {
+    public nonisolated static func blocks(_ source: String, referencePrefixes: Set<String>? = nil) -> [Block] {
+        let signposter = PerfClock.signposter
+        return signposter.withIntervalSignpost("markdown_parse", id: signposter.makeSignpostID(), "bytes=\(source.utf8.count)") {
+            var blocks = parse(source)
+            for index in blocks.indices {
+                if blocks[index].kind == .code {
+                    while blocks[index].cells[0].characters.last == "\n" {
+                        blocks[index].cells[0].characters.removeLast()
+                    }
+                } else if let referencePrefixes {
+                    blocks[index].cells = blocks[index].cells.map { MarkdownReference.linking($0, trackerPrefixes: referencePrefixes) }
+                }
+            }
+            return blocks
+        }
+    }
+
+    private nonisolated static func parse(_ source: String) -> [Block] {
         guard let parsed = try? AttributedString(markdown: source) else {
             return [Block(kind: .paragraph, marker: nil, depth: 0, cells: [AttributedString(source)])]
         }
@@ -145,21 +184,21 @@ struct MarkdownBlocks: View, Equatable {
                     marker = ordered ? "\(ordinal)." : "•"
                 }
                 let depth = components.filter { if case .listItem = $0.kind { true } else { false } }.count
-                blocks.append(Block(kind: kind(leaf.kind, in: components), marker: marker, depth: depth, cells: [text]))
+                var block = Block(kind: kind(leaf.kind, in: components), marker: marker, depth: depth, cells: [text])
+                if case .codeBlock(let language) = leaf.kind { block.language = language }
+                blocks.append(block)
             }
             blockID = identity
             cellID = isCell ? leaf.identity : nil
         }
-        return blocks.map { block in
-            guard block.kind == .code, var text = block.cells.first else { return block }
-            while text.characters.last == "\n" { text.characters.removeLast() }
-            return Block(kind: .code, marker: block.marker, depth: block.depth, cells: [text])
-        }
+        return blocks
     }
 
     /// Same source, same blocks: `.equatable()` callers skip the parse when a
     /// parent re-renders for unrelated state.
-    nonisolated static func == (lhs: MarkdownBlocks, rhs: MarkdownBlocks) -> Bool { lhs.source == rhs.source && lhs.find === rhs.find }
+    public nonisolated static func == (lhs: MarkdownBlocks, rhs: MarkdownBlocks) -> Bool {
+        lhs.source == rhs.source && lhs.highlight == rhs.highlight && lhs.referencePrefixes == rhs.referencePrefixes
+    }
 
     private nonisolated static func kind(_ leaf: PresentationIntent.Kind, in components: [PresentationIntent.IntentType]) -> Block.Kind {
         switch leaf {
@@ -172,17 +211,12 @@ struct MarkdownBlocks: View, Equatable {
     }
 }
 
-
 extension MarkdownBlocks.Block {
-    func searchCells(index: Int) -> [(FileFind.Cell, String)] {
-        cells.enumerated().map { (.markdown(block: index, cell: $0.offset), String($0.element.characters)) }
-    }
-
-    @MainActor func highlighted(_ find: FileFind?, index: Int, color: Color) -> Self {
-        guard let find, case .markdown(let block, let cell) = find.current?.cell,
-              block == index, cells.indices.contains(cell) else { return self }
+    public func highlighted(_ highlight: MarkdownBlocks.Highlight?, index: Int, color: Color) -> Self {
+        guard let highlight, highlight.block == index, cells.indices.contains(highlight.cell),
+              let range = Range(highlight.range, in: cells[highlight.cell]) else { return self }
         var result = self
-        result.cells[cell] = find.highlight(cells[cell], in: .markdown(block: index, cell: cell), color: color)
+        result.cells[highlight.cell][range].backgroundColor = color
         return result
     }
 }

@@ -3,9 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
-use crate::transcript::{self, Turn};
+use crate::transcript;
 use crate::{command_program, Antigravity, Harness, HarnessKind};
 
 impl Harness for Antigravity {
@@ -39,9 +37,6 @@ impl Harness for Antigravity {
         dirs::home_dir()
             .unwrap_or_default()
             .join(".gemini/antigravity-cli")
-    }
-    fn transcript_reader(&self) -> fn(&[Value]) -> Vec<Turn> {
-        transcript::antigravity::read
     }
     fn direct_transcript(&self, home: &Path, _cwd: &Path, id: &str) -> Option<PathBuf> {
         Some(transcript::antigravity::file(home, id))

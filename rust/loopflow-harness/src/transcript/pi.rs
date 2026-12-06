@@ -1,12 +1,13 @@
 //! Pi session files: `sessions/--<directory>--/<time>_<id>.jsonl` under
 //! Pi's home, one entry per line.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
 use serde_json::Value;
 
 use super::live::TurnState;
-use super::{text_of, Calls, Launch, RequestSource, Turn, Turns};
+use super::{text_of, Calls, Launch, RequestSource, Row, Turns};
 
 /// A user message starts a turn, named by its entry id; a Loopflow
 /// `custom_message` starts one once Pi answers it. Each assistant message is
@@ -14,10 +15,17 @@ use super::{text_of, Calls, Launch, RequestSource, Turn, Turns};
 /// the turn goes on (`toolUse`), was cut off (`aborted`, `error`) or handed
 /// back. Loopflow's own recording of a Pi turn names it by Loopflow's request
 /// id, which the session file never holds.
-pub fn read(rows: &[Value]) -> Vec<Turn> {
-    let mut turns = Turns::default();
+#[cfg(test)]
+fn read(rows: &[Value]) -> Vec<super::Turn> {
+    super::read_values(crate::HarnessKind::Pi, rows)
+}
+
+pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turns) -> Turns {
     let mut calls = Calls::default();
-    for entry in branch(rows) {
+    for row in rows {
+        let Some(entry) = turns.enter(row) else {
+            continue;
+        };
         let id = entry["id"].as_str().unwrap_or_default();
         let stamp = || entry["timestamp"].as_str().map(str::to_owned);
         let message = &entry["message"];
@@ -79,40 +87,75 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                 }
             }
             (Some("message"), Some("toolResult")) => turns.resolve(
-                message["toolCallId"].as_str().unwrap_or_default(),
+                Some(message["toolCallId"].as_str().unwrap_or_default()),
                 message["isError"].as_bool() == Some(true),
                 text_of(&message["content"]),
             ),
             _ => {}
         }
     }
-    turns.finish()
+    turns
 }
 
-/// Entries form a tree through `parentId`; a fork leaves sibling branches in
-/// one file. The active branch, the one Pi resumes, is the ancestor chain of
-/// the last entry, oldest first.
-fn branch(rows: &[Value]) -> Vec<&Value> {
-    let by_id: HashMap<&str, &Value> = rows
-        .iter()
-        .filter_map(|row| Some((row["id"].as_str()?, row)))
-        .collect();
-    let mut branch = Vec::new();
-    let mut next = rows
-        .iter()
-        .rev()
-        .find(|row| row["type"] != "session" && row["id"].is_string());
-    while let Some(entry) = next {
-        if branch.len() > rows.len() {
-            break; // a parent cycle; the file is malformed
+/// Pi resumes the ancestors of the last entry. Keep just topology so a page
+/// does not have to retain the bodies of abandoned or old entries.
+#[derive(Debug)]
+pub(super) struct Branch<K> {
+    entries: HashMap<String, (Option<String>, K)>,
+    head: Option<String>,
+}
+
+impl<K> Default for Branch<K> {
+    fn default() -> Self {
+        Self {
+            entries: HashMap::new(),
+            head: None,
         }
-        branch.push(entry);
-        next = entry["parentId"]
-            .as_str()
-            .and_then(|parent| by_id.get(parent).copied());
     }
-    branch.reverse();
-    branch
+}
+
+impl<K: Copy + Ord> Branch<K> {
+    pub(super) fn is_empty(&self) -> bool {
+        self.head.is_none()
+    }
+
+    pub(super) fn add(
+        &mut self,
+        kind: Option<&str>,
+        id: Option<&str>,
+        parent: Option<&str>,
+        key: K,
+    ) {
+        let Some(id) = id.filter(|_| kind != Some("session")) else {
+            return;
+        };
+        self.entries
+            .insert(id.to_owned(), (parent.map(str::to_owned), key));
+        self.head = Some(id.to_owned());
+    }
+
+    /// The newest abandoned ancestor changes on a fork and stays put on a
+    /// normal append to the active head.
+    pub(super) fn active(self) -> Option<(Vec<K>, Option<K>)> {
+        let mut branch = Vec::new();
+        let mut next = self.head.as_deref();
+        let mut active = HashSet::new();
+        while let Some((id, (parent, key))) = next.and_then(|id| self.entries.get_key_value(id)) {
+            if !active.insert(id) {
+                return None;
+            }
+            branch.push(*key);
+            next = parent.as_deref();
+        }
+        branch.reverse();
+        let abandoned = self
+            .entries
+            .iter()
+            .filter(|(id, _)| !active.contains(*id))
+            .map(|(_, (_, key))| *key)
+            .max();
+        Some((branch, abandoned))
+    }
 }
 
 #[cfg(test)]

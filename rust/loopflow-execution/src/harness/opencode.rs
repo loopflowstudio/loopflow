@@ -322,7 +322,7 @@ impl super::Launcher for loopflow_harness::OpenCode {
     ) -> Result<crate::transcript::Located> {
         let home = self.transcript_home();
         let store = loopflow_harness::transcript::opencode::store(&home);
-        Ok(if store.is_file() {
+        Ok(if store.is_file() || crate::observe::try_is_file(&store)? {
             crate::transcript::Located::Found {
                 source: loopflow_harness::transcript::Source::OpenCode {
                     store,

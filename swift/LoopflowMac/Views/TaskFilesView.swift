@@ -550,10 +550,16 @@ struct TaskFileReadingView: View {
         case "md" where store.visit?.showsSource != true:
             ScrollViewReader { proxy in
                 ScrollView {
-                    MarkdownBlocks(source: document.text, find: store.find).equatable()
+                    MarkdownBlocks(source: document.text, highlight: store.find?.markdownHighlight).equatable()
                         .frame(maxWidth: 720, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(Spacing.md).textSelection(.enabled)
+                }
+                .task(id: FileFind.Scan(query: store.find?.query, revision: document.text)) {
+                    if let find = store.find, !find.query.isEmpty {
+                        let blocks = MarkdownBlocks.blocks(document.text)
+                        await find.search(blocks.enumerated().flatMap { $0.element.searchCells(index: $0.offset) })
+                    }
                 }
                 .onChange(of: store.find?.current) {
                     if case .markdown(let index, _) = store.find?.current?.cell { proxy.scrollTo(MarkdownBlocks.anchor(index), anchor: .center) }

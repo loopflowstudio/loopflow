@@ -55,7 +55,13 @@ enforces branch protection and merge queues.
 
 ### Publish, submit, or use `gh`
 
-`lf publish` leaves the branch on its current base and prints the PR URL.
+`lf publish` leaves the branch on its current base and prints the PR URL. Before
+creating a PR, it checks GitHub for an open PR on the same head branch, so
+retrying after a lost reply does not open a duplicate; running `lf publish`
+again updates the open PR's head and copy. If more than one open PR exists on
+the same head branch (for example, opened by hand), `lf publish` and `lf land`
+refuse and print every open PR URL so you can close the extra one before
+retrying.
 `lf submit` prepares it for a reviewer to merge and keeps its reviewers and
 assignees.
 
@@ -143,10 +149,43 @@ lf commit --no-push -m "draft"      # keep the commit local
 lf sync --plan                      # preview what sync would do without touching git
 lf sync                             # merge main (or stack parent) into this branch
 lf sync LOO-12                      # stack this Task on LOO-12 and merge its branch
-lf wt create spike                  # create a sibling worktree
+lf wt create spike                  # create a managed worktree under ~/.lf/workspaces/
 lf wt create spike --stack          # branch from this checkout's branch; sync and PRs follow it
+lf wt list --json                   # inspect worktrees and their workspace_id
 lf wt prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
 ```
+
+```text
+$ lf wt create spike
+Created worktree: /Users/you/.lf/workspaces/app-30115cfb/spike
+Branch: you/spike
+Base: origin/main
+
+$ lf wt list --json
+[
+  {
+    "workspace_id": "ws_019a...",
+    "branch": "you/spike",
+    "path": "/Users/you/.lf/workspaces/app-30115cfb/spike",
+    "merged": false,
+    "dirty": false
+  }
+]
+```
+
+New worktrees land under `~/.lf/workspaces/<repo>/<slot>` (`$LF_HOME/workspaces`
+when `LF_HOME` is set). To place new worktrees elsewhere on this Machine, set
+[`workspaces_dir`](config.md#workspaces-directory) in `~/.lf/config.yaml`.
+
+- **Existing worktrees stay where they are.** Upgrading never bulk-moves
+  checkouts. Recorded Task checkouts keep their path and `workspace_id`; an
+  unowned worktree created earlier is adopted in place the first time an `lf wt`
+  command runs in it.
+- **Guardrails.** Creating or publishing from a detached HEAD or a bare
+  repository refuses with a plain hint (`git switch -c <branch>` or clone a
+  working checkout). Running from a second clone of a repository that already
+  has a selected checkout on this Machine refuses and points to `lf repo path`
+  and `lf wt create <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes

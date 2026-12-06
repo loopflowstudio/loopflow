@@ -229,6 +229,7 @@ high as `agents`.
 | Claude Chrome tool | `--chrome on` / `--chrome off` | `chrome: true` / `false` |
 | Permission prompts | `--yolo` (skip) · `--setting yolo=false` (ask) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
+| Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
 
@@ -494,6 +495,24 @@ host-local (it never forwards to remote Machines or rentals) and sits beside
 `machine` placement settings (`lf set --global machine.jobs 4` preserves an
 existing `machine: mini` shorthand by expanding it to `tasks` and `session`).
 Interactive conversations opened in a terminal or Desktop are not throttled.
+
+## Workspaces directory
+
+```bash
+lf set --global workspaces_dir /Volumes/fast/lf-workspaces
+lf unset --global workspaces_dir
+```
+
+```yaml
+# ~/.lf/config.yaml
+workspaces_dir: /Volumes/fast/lf-workspaces
+```
+
+New worktrees land under `~/.lf/workspaces/<repo>/<slot>` (`$LF_HOME/workspaces`
+when `LF_HOME` is set). Set `workspaces_dir` in `~/.lf/config.yaml` to place
+new worktrees on another path or volume on this Machine. The setting is
+host-local (it never syncs across Machines or forwards to remote Machines) and
+leaves existing worktrees at their current paths.
 
 ## Remote work
 

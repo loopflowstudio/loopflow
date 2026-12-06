@@ -15,16 +15,18 @@ lf work run LOO-13 --stack-on LOO-12         # forks from LOO-12's branch before
 lf capture-tasks                             # talk through an idea; the agent files the Tasks
 ```
 
-Each Task gets its own sibling worktree (`../<repo>.<task>`), its own branch,
-and at most one open pull request. Every agent working on a Task starts from
+Each Task gets its own worktree under `~/.lf/workspaces/<repo>/<slot>`
+(override per Machine with [`workspaces_dir`](config.md#workspaces-directory)),
+its own branch, and at most one open pull request. Existing worktrees stay at
+their current paths. Every agent working on a Task starts from
 the same shared context: the Task's title, notes, thread, checkout, the scratch directory,
 [work memory](#memory), and briefs inherited from parent Work.
 
 A new Task branches from `origin/<default>` as of the
 last background fetch (its first `lf sync` catches up). Loopflow keeps one
-warm worktree at `<repo>.ready` beside your repo so creation is instant, then
-replenishes it in the background. `lf wt prune` leaves it alone, and deleting
-it is safe.
+warm `ready` worktree in the repository's workspace directory so creation is
+instant, then replenishes it in the background. `lf wt prune` leaves it alone,
+and deleting it is safe.
 
 To stack a dependent Task, pass `--stack-on LOO-12` when starting it, or
 run `lf sync LOO-12` inside an existing Task's worktree to stack it on `LOO-12`.
@@ -816,7 +818,7 @@ in `machine_id`. An unregistered repository returns an empty list with
 ### How memory travels
 
 Entries live in `~/.lf/loopflow.db`, so an entry added in one worktree appears
-immediately in sibling worktrees on the same Machine with no commit and no
+immediately in other worktrees on the same Machine with no commit and no
 network.
 
 Across Machines, memory travels through your configured

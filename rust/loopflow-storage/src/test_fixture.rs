@@ -95,11 +95,28 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
                 &page.records,
                 page.seq,
                 &Default::default(),
+                &held.peer,
             )
             .unwrap()
     };
-    if !held.bootstrapped {
-        pull(held.seen_seq);
+    if !held.may_upload() {
+        let skipped = pull(held.seen_seq);
+        if !local
+            .plan_sync_carrier(local_repo, &repository)
+            .unwrap()
+            .unwrap()
+            .may_upload()
+        {
+            local
+                .record_carrier_exchange(
+                    local_repo,
+                    &repository,
+                    &held.peer,
+                    Ok(NotTaken::of(&skipped).as_ref()),
+                )
+                .unwrap();
+            return;
+        }
     }
     let mut skipped = Vec::new();
     if let Some((request, _)) = local

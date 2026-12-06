@@ -74,7 +74,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, ~~scope~~ (leaving → LOO-1187, work_plan_carrier), bootstrapped, tracker_reading, tracker_read_at, tracker_read_error
+- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, ~~scope~~ (leaving → LOO-1187, work_plan_carrier), bootstrapped, tracker_reading, tracker_read_at, tracker_read_error, replay_before_upload
 - `plan_changes`: seq, repo, owner_table, owner_id
 - `plan_epoch`: singleton, protocol_version
 - `plan_outgoing`: repository_id, hub_id, seq, page

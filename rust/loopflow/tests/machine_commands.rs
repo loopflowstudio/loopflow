@@ -2505,8 +2505,13 @@ esac
         .unwrap()
         .unwrap();
     assert_eq!(registered.route, private_route);
+    // A hub refresh can update the uptime estimate after issuing the receipt.
+    assert_success(&mini_cli(&["ondemand", "list", "--json"]));
     let recorded = hub.rental_for_machine(&by_hand_id).unwrap().unwrap();
-    assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
+    let mut recorded = serde_json::to_value(&recorded).unwrap();
+    assert!(recorded["cost_usd"].is_string());
+    recorded["cost_usd"] = receipt.get("cost_usd").unwrap().clone();
+    assert_eq!(recorded, receipt);
     let login = fixture.run(&["machine", "login", "github", "code-1"]);
     let refused = String::from_utf8_lossy(&login.stderr);
     assert!(!login.status.success());

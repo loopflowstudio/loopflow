@@ -1,0 +1,11 @@
+<h1>QA: Linear over ssh without a Keychain</h1>
+<h2>Walked</h2>
+<ul>
+<li><code>store::token_key::</code> (2 pass): locked Keychain blocks only existing encrypted rows; one unlocked read retains the key as a <code>0600</code> file; invalid key bytes are never replaced.</li>
+<li><code>ops::linear::oauth_tests::</code> (15 pass, 1 ignored).</li>
+<li><code>integration machine_credentials::</code> (2 pass): real <code>lf</code> in an isolated <code>LF_HOME</code> receives a Linear credential, reports it signed in, publishes a Task against a mock endpoint, reports <code>unknown</code> with a missing key, and recovers after logout or key restore.</li>
+</ul>
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2>
+<p>A real Mac mini upgrading from <code>v0.16.1</code> with a locked login Keychain, and real Linear. Both need a person with that hardware and account. Nothing was installed on the live Machine.</p>
+<h2>Still broken</h2><p>Nothing found.</p>

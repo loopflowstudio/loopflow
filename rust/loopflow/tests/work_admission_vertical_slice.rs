@@ -163,7 +163,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     let wait_for_breakpoint = |work: &str, step: &str| {
         wait_for(|| {
             db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM task_graphs
+                "SELECT EXISTS(SELECT 1 FROM standing_runs
                   WHERE task_id=?1 AND step=?2 AND breakpoint IS NOT NULL)",
                 [work, step],
                 |r| r.get::<_, bool>(0),
@@ -230,7 +230,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     // Wait for the commit without reading the reply (or any later frame).
     let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
         db.query_row("SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),g.run_pid
-                      FROM creation_receipts r JOIN task_graphs g ON g.task_id=r.task_id
+                      FROM creation_receipts r JOIN standing_runs g ON g.task_id=r.task_id
                       WHERE r.request_id='req-1' AND r.milestone='admitted'",
             [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()
     });
@@ -265,10 +265,19 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(cli.workspace.primary_run_id.as_ref(), Some(&cli.run_id));
     assert_eq!(Path::new(&cli.workspace.path), checkout);
     assert!(checkout.join(".git").is_file());
-    assert_eq!(count("graph_processes"), 1);
+    assert_eq!(count("run_attempts"), 1);
     assert_eq!(count_workspaces(), 1);
-    assert_eq!(count("task_graphs"), 1);
+    assert_eq!(count("standing_runs"), 1);
     wait_for_breakpoint(work, "review");
+    let legacy: (i64, i64, i64) = db
+        .query_row(
+            "SELECT (SELECT count(*) FROM task_graphs),
+                (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM graph_process_steps)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(legacy, (0, 0, 0));
 
     // A new server and a different envelope ID still find the same admission.
     drop(server);

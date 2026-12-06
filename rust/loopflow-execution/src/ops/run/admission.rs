@@ -156,7 +156,7 @@ pub(in crate::ops) async fn admit(
             .as_deref()
             .filter(|path| path.join(".git").is_file())
             .unwrap_or(repo);
-        let selection = task::select_task_run(
+        let selection = task::select_task_run_at(
             store,
             &task,
             checkout,
@@ -166,6 +166,7 @@ pub(in crate::ops) async fn admit(
                 ..opts.clone()
             },
             merges,
+            None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
         let configured = auto::configured_mark(store, &task)?;

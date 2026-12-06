@@ -3450,7 +3450,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         db.execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
             rusqlite::params![active, serde_json::to_string(&graph).unwrap()],
         )
         .unwrap();
@@ -4928,7 +4928,7 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2, run_start='{}', breakpoint=NULL WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
                 rusqlite::params![task.id.as_str(), carrier.as_str()],
             )
             .unwrap();

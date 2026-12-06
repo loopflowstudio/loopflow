@@ -904,7 +904,7 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     // A Graph launched in a Task's checkout records that Task; fixture
     // checkouts nest no Git worktrees, so the deepest one holding `cwd` is it.
     db.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,
             (SELECT work_id FROM workspaces
              WHERE ended_at IS NULL AND work_id IS NOT NULL
                AND (?4=rtrim(path,'/') OR instr(?4,rtrim(path,'/')||'/')=1)
@@ -918,7 +918,8 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     )
     .expect("record GraphExecution");
     db.execute(
-        "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations) VALUES(?1,?2,0,'[[]]')",
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations)
+         VALUES((SELECT run_id FROM run_attempts WHERE lf_process_id=?1),?1,?2,0,'[[]]')",
         rusqlite::params![graph_process.as_str(), step.as_str()],
     )
     .expect("record Graph step");
@@ -936,7 +937,7 @@ pub fn recorded_graphs(home: &Path) -> Vec<(Option<String>, Vec<serde_json::Valu
             "SELECT lf_process_id,CASE WHEN ended_at IS NULL OR exit_code IS NULL THEN NULL
                  WHEN exit_code=0 THEN 'succeeded'
                  WHEN exit_code=130 AND error IS NULL THEN 'interrupted' ELSE 'failed' END,
-                 graph,compiled FROM graph_processes ORDER BY rowid",
+                 graph,compiled FROM run_attempts ORDER BY rowid",
         )
         .expect("select Graph processes");
     let rows = graph_processes
@@ -960,7 +961,7 @@ pub fn recorded_graphs(home: &Path) -> Vec<(Option<String>, Vec<serde_json::Valu
             }
             let mut steps = db
                 .prepare(
-                    "SELECT node,iterations FROM graph_process_steps
+                    "SELECT node,iterations FROM run_steps
                      WHERE graph_lf_process_id=?1 ORDER BY seq",
                 )
                 .expect("select Graph steps");

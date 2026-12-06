@@ -953,7 +953,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let (_, follow_up) = file("Cache responses per host", Some(&planned));
     database
         .execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
             rusqlite::params![
                 planned_id,
                 serde_json::json!({"name": "code", "steps": []}).to_string()

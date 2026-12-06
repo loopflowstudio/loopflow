@@ -283,7 +283,7 @@ mod tests {
             .lock()
             .unwrap()
             .query_row(
-                "SELECT ended_at,exit_code,error FROM graph_process_steps WHERE lf_process_id=?1",
+                "SELECT ended_at,exit_code,error FROM run_steps WHERE lf_process_id=?1",
                 [launcher],
                 |row| {
                     Ok((

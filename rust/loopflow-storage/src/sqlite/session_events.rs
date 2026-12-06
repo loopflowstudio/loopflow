@@ -603,8 +603,8 @@ impl SqliteStore {
              FROM agent_sessions s
              LEFT JOIN tasks t ON t.id=s.task_id
              LEFT JOIN session_events c ON c.seq=s.current_capture
-             LEFT JOIN graph_process_steps gs ON gs.lf_process_id=c.lf_process_id
-             LEFT JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
+             LEFT JOIN run_steps gs ON gs.lf_process_id=c.lf_process_id
+             LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
              WHERE s.id=?1 AND s.attachment_token=?2 AND s.attached_lf_process_id=?3
                AND s.agent_process_id=?4",
             params![

@@ -124,8 +124,8 @@ fn completed_graph_steps(
     tasks: &[&TaskId],
 ) -> StoreResult<HashMap<TaskId, HashSet<LfProcessId>>> {
     let mut query = conn.prepare_cached(
-        "SELECT g.task_id, gs.lf_process_id FROM graph_processes g
-         JOIN graph_process_steps gs ON gs.graph_lf_process_id=g.lf_process_id
+        "SELECT g.task_id, gs.lf_process_id FROM run_attempts g
+         JOIN run_steps gs ON gs.graph_lf_process_id=g.lf_process_id
          WHERE g.task_id IN (SELECT value FROM json_each(?1)) AND gs.ended_at IS NOT NULL",
     )?;
     let ids = super::children::ids_json(tasks.iter().map(|id| id.as_str()));
@@ -183,7 +183,7 @@ pub(super) fn task_graph_row(
     let mut query = conn.prepare_cached(
         "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
                 (SELECT stopping_sessions IS NOT NULL FROM work_local WHERE work_id=?1 AND paused_at IS NOT NULL), breakpoint, run_id
-         FROM task_graphs WHERE task_id=?1",
+         FROM standing_runs WHERE task_id=?1",
     )?;
     let Some((graph, step, start, carrier, stopping, breakpoint, run_id)) = query
         .query_row([task.as_str()], |row| {
@@ -249,12 +249,14 @@ pub(super) fn start_run_in(
     (by, start): (&LfProcessId, &ExecutionStart),
 ) -> StoreResult<bool> {
     let left = tx.execute(
-        "UPDATE task_graphs SET continuing_from=CASE
-             WHEN ?6 IS NULL THEN json_extract(breakpoint,'$.graph_process')
+        "UPDATE runs SET continuing_from=CASE
+             WHEN ?6 IS NULL THEN (SELECT json_extract(breakpoint,'$.graph_process')
+                                   FROM standing_runs WHERE run_id=runs.run_id)
              ELSE continuing_from END,
-            breakpoint=NULL,run_start=?2,lf_process_id=?3,run_pid=?7,run_os_started_at=?8,
+            run_start=?2,lf_process_id=?3,run_pid=?7,run_os_started_at=?8,
             run_died_at=NULL,updated_at=?4
-         WHERE task_id=?1 AND step=?5 AND lf_process_id IS ?6 AND json_extract(breakpoint,'$.id') IS ?9 AND graph=?10",
+         WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1
+             AND step=?5 AND lf_process_id IS ?6 AND json_extract(breakpoint,'$.id') IS ?9 AND graph=?10)",
         rusqlite::params![
             task.as_str(),
             cursor,
@@ -277,33 +279,10 @@ pub(super) fn rewrite_capture_in(
     graph: &str,
 ) -> StoreResult<()> {
     tx.execute(
-                "INSERT OR REPLACE INTO task_graphs
-                 (task_id,graph,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,run_id,restarts,restarted_at,continuing_from)
-                 SELECT task_id,?2,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,run_id,restarts,restarted_at,continuing_from
-                 FROM task_graphs WHERE task_id=?1",
-                rusqlite::params![task.as_str(), graph],
-            )?;
+        "UPDATE runs SET graph=?2 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND graph IS NOT ?2",
+        rusqlite::params![task.as_str(), graph],
+    )?;
     Ok(())
-}
-
-/// Take up a new Graph at `step`. Replacing the row also replaces its Run ID.
-pub(super) fn admit_run_in(
-    conn: &rusqlite::Connection,
-    task: &TaskId,
-    graph: &str,
-    step: &str,
-    replace: bool,
-) -> StoreResult<bool> {
-    let sql = if replace {
-        "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)"
-    } else {
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)
-         ON CONFLICT(task_id) DO NOTHING"
-    };
-    Ok(conn.execute(
-        sql,
-        rusqlite::params![task.as_str(), graph, step, crate::rows::now_unix()],
-    )? > 0)
 }
 
 /// How many times a Task's run was carried again after its carrier died, since
@@ -317,7 +296,7 @@ pub struct TaskRunRestarts {
 fn run_restarts_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult<TaskRunRestarts> {
     Ok(conn
         .query_row(
-            "SELECT restarts,restarted_at FROM task_graphs WHERE task_id=?1",
+            "SELECT restarts,restarted_at FROM standing_runs WHERE task_id=?1",
             [task.as_str()],
             |row| {
                 Ok(TaskRunRestarts {
@@ -450,21 +429,21 @@ fn arrive_in(
     breakpoint: Option<(&str, &str)>,
 ) -> StoreResult<bool> {
     let arrived = tx.execute(
-        "UPDATE task_graphs SET breakpoint=?5,continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
+        "UPDATE runs SET continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
              run_died_at=NULL,
              updated_at=?3,restarts=0,restarted_at=NULL
-         WHERE task_id=?1 AND lf_process_id=?4",
+         WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?4",
         rusqlite::params![
             task.as_str(),
             step,
             crate::rows::now_unix(),
-            carrier.as_str(),
-            breakpoint.map(|(record, _)| record)
+            carrier.as_str()
         ],
     )? > 0;
     if let Some((record, review)) = breakpoint.filter(|_| arrived) {
+        super::runs::park_in(tx, task, record)?;
         tx.execute(
-            "UPDATE graph_processes
+            "UPDATE run_attempts
              SET parked=json_object('name',?2,'position',json_extract(?1,'$.position'))
              WHERE lf_process_id=json_extract(?1,'$.graph_process') AND task_id=?3",
             rusqlite::params![record, step, task.as_str()],
@@ -490,10 +469,11 @@ pub(super) fn set_step_in(
     task: &TaskId,
     step: &str,
 ) -> StoreResult<bool> {
+    super::runs::close_stop_in(tx, task)?;
     Ok(tx.execute(
-        "UPDATE task_graphs SET breakpoint=NULL,continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
-             run_died_at=NULL,
-             updated_at=?3,restarts=0,restarted_at=NULL WHERE task_id=?1",
+        "UPDATE runs SET continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
+             run_died_at=NULL,updated_at=?3,restarts=0,restarted_at=NULL
+         WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
         rusqlite::params![task.as_str(), step, crate::rows::now_unix()],
     )? > 0)
 }
@@ -506,7 +486,7 @@ pub(super) fn set_step_in(
 pub(super) fn task_open_graph_pairs(selector: &str) -> String {
     format!(
         "SELECT tw.id AS task_id,g.lf_process_id AS graph
-         FROM graph_processes g INDEXED BY graph_processes_unended
+         FROM run_attempts g INDEXED BY run_attempts_unended
          JOIN tasks tw ON tw.id IN ({selector}) AND (g.task_id=tw.id OR (g.task_id IS NULL
             AND EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=tw.id AND c.ended_at IS NULL
                        AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))
@@ -577,7 +557,7 @@ fn open_work_in(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let runs = conn
         .prepare(&format!(
-            "SELECT {},g.held_terminal_id FROM graph_processes g INDEXED BY graph_processes_unended
+            "SELECT {},g.held_terminal_id FROM run_attempts g INDEXED BY run_attempts_unended
              WHERE g.ended_at IS NULL AND ({graphs}) ORDER BY g.rowid",
             super::graph_inventory::run_columns("g")
         ))?
@@ -814,7 +794,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let Some((graph, step, run_start, breakpoint)) = conn
             .query_row(
-                "SELECT graph,step,run_start,breakpoint FROM task_graphs WHERE task_id=?1",
+                "SELECT graph,step,run_start,breakpoint FROM standing_runs WHERE task_id=?1",
                 [task.as_str()],
                 |row| {
                     Ok((
@@ -846,21 +826,20 @@ impl SqliteStore {
         record: &SavedTaskGraphRecord,
         by: Option<&LfProcessId>,
     ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let run = record.run_start.as_ref().zip(by);
-        conn.execute(
-            "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,run_start,lf_process_id,updated_at,breakpoint)
-             VALUES(?1,?2,?3,?4,?5,?6,?7)",
-            rusqlite::params![
-                task.as_str(),
-                record.graph,
-                record.step,
-                run.map(|(start, _)| start),
-                run.map(|(_, by)| by.as_str()),
-                crate::rows::now_unix(),
-                record.breakpoint
-            ],
-        )?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        super::runs::admit_in(&tx, task, &record.graph, &record.step, true)?;
+        if let Some((cursor, by)) = record.run_start.as_ref().zip(by) {
+            tx.execute(
+                "UPDATE runs SET run_start=?2,lf_process_id=?3
+                 WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
+                rusqlite::params![task.as_str(), cursor, by],
+            )?;
+        }
+        if let Some(payload) = &record.breakpoint {
+            super::runs::park_in(&tx, task, payload)?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -878,8 +857,10 @@ impl SqliteStore {
     /// replaces the Task's earlier Graph.
     #[cfg(any(test, feature = "test-support"))]
     pub fn take_up_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        admit_run_in(&conn, task, graph, START, true)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        super::runs::admit_in(&tx, task, graph, START, true)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -919,8 +900,8 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE task_graphs SET run_start=?3,updated_at=?4,restarts=0,restarted_at=NULL
-             WHERE task_id=?1 AND lf_process_id=?2 AND run_start IS NOT ?3",
+            "UPDATE runs SET run_start=?3,updated_at=?4,restarts=0,restarted_at=NULL
+             WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2 AND run_start IS NOT ?3",
             rusqlite::params![
                 task.as_str(),
                 carrier.as_str(),
@@ -962,11 +943,20 @@ impl SqliteStore {
             arrive_in(&tx, task, carrier, END, None)?
         } else {
             let ended = tx.execute(
-                "UPDATE task_graphs SET breakpoint=NULL,step=?2,updated_at=?3
-                 WHERE task_id=?1 AND (step!=?2 OR ?5) AND lf_process_id IS NULL AND json_extract(breakpoint,'$.id') IS ?4",
-                rusqlite::params![task.as_str(), END, crate::rows::now_unix(), arrival.map(LfProcessId::as_str), released],
+                "UPDATE runs SET step=?2,updated_at=?3
+                 WHERE run_id=(SELECT run_id FROM standing_runs
+                     WHERE task_id=?1 AND (step!=?2 OR ?5) AND lf_process_id IS NULL
+                     AND json_extract(breakpoint,'$.id') IS ?4)",
+                rusqlite::params![
+                    task.as_str(),
+                    END,
+                    crate::rows::now_unix(),
+                    arrival.map(LfProcessId::as_str),
+                    released
+                ],
             )? > 0;
             if ended {
+                super::runs::close_stop_in(&tx, task)?;
                 super::children::request_completion_in(&tx, task, None)?;
             }
             ended
@@ -1017,8 +1007,8 @@ impl SqliteStore {
     pub fn local_task_runs(&self) -> StoreResult<Vec<TaskId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT task_id FROM task_graphs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
-             AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=task_graphs.task_id AND p.paused_at IS NOT NULL)
+            "SELECT task_id FROM standing_runs WHERE (run_pid IS NOT NULL OR run_died_at IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=standing_runs.task_id AND p.paused_at IS NOT NULL)
              AND task_id IN (SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL)",
         )?;
         let rows = query.query_map([], |row| row.get::<_, String>(0))?;
@@ -1046,8 +1036,8 @@ impl SqliteStore {
     ) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.execute(
-            "UPDATE task_graphs SET restarts=restarts+1,restarted_at=?4
-             WHERE task_id=?1 AND lf_process_id=?2 AND restarts=?3
+            "UPDATE runs SET restarts=restarts+1,restarted_at=?4
+             WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2 AND restarts=?3
                AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
             rusqlite::params![
                 task.as_str(),
@@ -1069,7 +1059,7 @@ impl SqliteStore {
         // The task_id index ends in rowid, so each Task needs only its last entry.
         let graphs = super::graph_inventory::graphs_in(
             &snapshot,
-            "g.rowid IN (SELECT (SELECT last.rowid FROM graph_processes last
+            "g.rowid IN (SELECT (SELECT last.rowid FROM run_attempts last
                 WHERE last.task_id=task.value ORDER BY last.rowid DESC LIMIT 1)
                 FROM json_each(?1) task)",
             &[&ids],
@@ -1546,14 +1536,14 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "INSERT INTO task_graphs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,'{\"name\":\"findings\",\"steps\":[]}','start','{\"index\":0}',?2,1)",
+                "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,'{\"name\":\"findings\",\"steps\":[]}','start','{\"index\":0}',?2,1)",
                 params![task.as_str(), carrier],
             )
             .unwrap();
             conn.execute_batch("CREATE TRIGGER refuse_request BEFORE INSERT ON task_events WHEN json_extract(NEW.kind_json,'$.kind')='completion_requested' BEGIN SELECT RAISE(ABORT,'unavailable'); END").unwrap();
             let at_end = |conn: &rusqlite::Connection| -> bool {
                 conn.query_row(
-                    "SELECT step='end' FROM task_graphs WHERE task_id=?1",
+                    "SELECT step='end' FROM standing_runs WHERE task_id=?1",
                     [task.as_str()],
                     |row| row.get(0),
                 )

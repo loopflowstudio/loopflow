@@ -109,15 +109,16 @@ impl Table {
                 id: loopflow_model::id::LfProcessId::new(),
                 cursor: graph.find(step).unwrap().cursor(),
             };
+            assert!(sqlite.set_task_graph_step(&self.task.id, step).unwrap());
             sqlite
                 .conn
                 .lock()
                 .unwrap()
                 .execute(
-                    "UPDATE task_graphs SET step=?2,breakpoint=?3 WHERE task_id=?1",
+                    "INSERT INTO run_steps(run_id,stop_kind,stop_generation,stop_payload)
+                 SELECT run_id,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
                     rusqlite::params![
                         self.task.id.as_str(),
-                        step,
                         serde_json::to_string(&arrival).unwrap()
                     ],
                 )

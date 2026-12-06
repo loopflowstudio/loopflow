@@ -320,13 +320,13 @@ pub(crate) fn task_state_sql(t: &str) -> String {
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
          WHEN {done} THEN 'done' \
          WHEN EXISTS(SELECT 1 FROM work_local p WHERE p.work_id={t}.id AND p.paused_at IS NOT NULL) THEN 'idle' \
-         WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
+         WHEN EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
          THEN 'moving' \
-         WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id \
+         WHEN EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id={t}.id \
              AND tg.lf_process_id IS NULL AND tg.step NOT IN ('start','end')) THEN 'active' \
          WHEN NOT EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id={t}.id AND c.ended_at IS NULL) \
-             AND NOT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
+             AND NOT EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
          ELSE 'idle' END",
         done = ended_as_done(t),
         open_graphs = super::task_work::task_open_graph_pairs(&format!("{t}.id")),

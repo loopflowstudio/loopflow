@@ -83,8 +83,8 @@ fn stopping_sessions_in(
 
 fn settle_carrier(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     conn.execute(
-        "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=NULL
-                  WHERE task_id=?1 AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
+        "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=NULL
+                  WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
         [task.as_str()],
     )?;
     Ok(())
@@ -187,7 +187,7 @@ impl SqliteStore {
         }
         tx.execute("UPDATE agent_limit_recoveries SET retry_at=NULL,updated_at=?2
                     WHERE retry_at IS NOT NULL AND lf_process_id IN (
-                      SELECT gs.lf_process_id FROM graph_processes g JOIN graph_process_steps gs ON gs.graph_lf_process_id=g.lf_process_id WHERE g.task_id=?1)",
+                      SELECT gs.lf_process_id FROM run_attempts g JOIN run_steps gs ON gs.graph_lf_process_id=g.lf_process_id WHERE g.task_id=?1)",
                     params![task.as_str(), now_unix()])?;
         work_local::settle_pause_in(&tx, task)?;
         tx.commit()?;

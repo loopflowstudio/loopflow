@@ -312,11 +312,11 @@ fn admit_in(
     admission: &super::creation::TaskAdmission,
 ) -> StoreResult<(String, crate::session::LfSession)> {
     if let Some(graph) = &admission.graph {
-        super::task_work::admit_run_in(conn, task_id, graph, super::task_work::START, false)?;
+        super::runs::admit_in(conn, task_id, graph, super::task_work::START, false)?;
     }
     let graph: String = conn
         .query_row(
-            "SELECT json_extract(graph,'$.name') FROM task_graphs WHERE task_id=?1",
+            "SELECT json_extract(graph,'$.name') FROM standing_runs WHERE task_id=?1",
             [task_id.as_str()],
             |row| row.get(0),
         )
@@ -1394,7 +1394,7 @@ fn under_way(conn: &Connection, task: &Task) -> StoreResult<bool> {
         super::durable::task_state_in(conn, &task.id)?,
         TaskState::Done | TaskState::Abandoned
     ) && conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM task_graphs WHERE task_id=?1 \
+        "SELECT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1 \
              AND NOT (step='start' AND lf_process_id IS NULL))",
         [task.id.as_str()],
         |row| row.get(0),
@@ -2345,7 +2345,7 @@ fn open_descendants_in(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<Op
 fn parked_step(conn: &Connection, task: &TaskId) -> StoreResult<Option<String>> {
     Ok(conn
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1 AND run_start IS NULL",
+            "SELECT step FROM standing_runs WHERE task_id=?1 AND run_start IS NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -2358,7 +2358,7 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     }
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM graph_processes WHERE task_id=?1)
+            OR EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
             OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)",
         [task.as_str()],

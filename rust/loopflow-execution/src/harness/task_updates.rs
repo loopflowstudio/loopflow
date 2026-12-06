@@ -484,7 +484,7 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "UPDATE graph_processes SET started_at=1 WHERE lf_process_id=?1",
+                "UPDATE run_attempts SET started_at=1 WHERE lf_process_id=?1",
                 [&run],
             )
             .unwrap();
@@ -1079,7 +1079,7 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 rusqlite::params![child.as_str(), carrier.as_str()],
             )
             .unwrap();

@@ -344,7 +344,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
             params![graph_process, pid, started + 60],
         )
         .unwrap();
@@ -355,7 +355,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET os_started_at=?2 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET os_started_at=?2 WHERE lf_process_id=?1",
             params![graph_process, started],
         )
         .unwrap();
@@ -365,7 +365,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET ended_at=2,exit_code=0,pid=NULL,os_started_at=NULL
+            "UPDATE run_attempts SET ended_at=2,exit_code=0,pid=NULL,os_started_at=NULL
              WHERE lf_process_id=?1",
             params![graph_process],
         )
@@ -381,7 +381,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET continued_by=?2 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET continued_by=?2 WHERE lf_process_id=?1",
             params![graph_process, successor],
         )
         .unwrap();

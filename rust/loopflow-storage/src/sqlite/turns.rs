@@ -713,8 +713,8 @@ fn dispatch_grouping(
                      WHERE json_extract(step.value,'$.key')=gs.node)
              FROM agent_sessions s
              LEFT JOIN session_events c ON c.seq=?2 AND c.kind='captured'
-             LEFT JOIN graph_process_steps gs ON gs.lf_process_id=c.lf_process_id
-             LEFT JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
+             LEFT JOIN run_steps gs ON gs.lf_process_id=c.lf_process_id
+             LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
              WHERE s.id=?1",
             params![session, captured, task],
             |row| {

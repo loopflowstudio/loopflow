@@ -29,7 +29,7 @@ pub(super) fn task_begun_in(conn: &rusqlite::Connection, task: &TaskId) -> Store
                  OR EXISTS(SELECT 1 FROM task_events WHERE task_id=?1
                     AND json_extract(kind_json,'$.kind')='started')
                  OR EXISTS(SELECT 1 FROM agent_sessions s WHERE {})
-                 OR EXISTS(SELECT 1 FROM graph_processes g JOIN graph_process_steps gs
+                 OR EXISTS(SELECT 1 FROM run_attempts g JOIN run_steps gs
                     ON gs.graph_lf_process_id=g.lf_process_id WHERE g.task_id=?1)",
             super::task_work::session_in_task("s", "?1"),
         ),
@@ -40,7 +40,7 @@ pub(super) fn task_begun_in(conn: &rusqlite::Connection, task: &TaskId) -> Store
         return Ok(true);
     }
     conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id=t.id AND NOT (tg.step='start' AND tg.lf_process_id IS NULL)) FROM tasks t WHERE t.id=?1",
+            "SELECT EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id=t.id AND NOT (tg.step='start' AND tg.lf_process_id IS NULL)) FROM tasks t WHERE t.id=?1",
             [task.as_str()],
             |row| row.get(0),
         )

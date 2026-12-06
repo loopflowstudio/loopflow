@@ -1509,8 +1509,8 @@ fn headless_run(command: &[&str], resume: bool) {
     // ends with its agent, whose exit lf may not see.
     let graph_row = |id: &str| -> bool {
         sql.query_row(
-            "SELECT EXISTS(SELECT 1 FROM graph_process_steps WHERE lf_process_id=?1)
-                 OR EXISTS(SELECT 1 FROM graph_processes WHERE lf_process_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM run_steps WHERE lf_process_id=?1)
+                 OR EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=?1)",
             [id],
             |r| r.get(0),
         )
@@ -1520,8 +1520,8 @@ fn headless_run(command: &[&str], resume: bool) {
         let (ended, exit): (bool, Option<i64>) = sql
             .query_row(
                 "SELECT ended_at IS NOT NULL,exit_code FROM (
-                     SELECT ended_at,exit_code FROM graph_process_steps WHERE lf_process_id=?1
-                     UNION ALL SELECT ended_at,exit_code FROM graph_processes WHERE lf_process_id=?1
+                     SELECT ended_at,exit_code FROM run_steps WHERE lf_process_id=?1
+                     UNION ALL SELECT ended_at,exit_code FROM run_attempts WHERE lf_process_id=?1
                      UNION ALL SELECT agent_ended_at,agent_exit_code FROM agent_sessions
                          WHERE agent_launcher_lf_process_id=?1)
                  LIMIT 1",
@@ -1564,7 +1564,7 @@ fn headless_run(command: &[&str], resume: bool) {
     settles(&step, "step");
     let graph: Option<String> = sql
         .query_row(
-            "SELECT graph_lf_process_id FROM graph_process_steps WHERE lf_process_id=?1",
+            "SELECT graph_lf_process_id FROM run_steps WHERE lf_process_id=?1",
             [&step],
             |r| r.get(0),
         )

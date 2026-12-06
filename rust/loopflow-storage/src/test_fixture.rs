@@ -302,14 +302,14 @@ pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
 pub fn capture_as_graph_step(conn: &rusqlite::Connection, session: &str) {
     let [graph, step] = [LfProcessId::new(), LfProcessId::new()];
     conn.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at)
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at)
          SELECT ?1,'fixture','{}',task_id,1 FROM agent_sessions WHERE id=?2",
         rusqlite::params![graph, session],
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at)
-         VALUES(?1,?2,0,'[]',1)",
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
+         VALUES((SELECT run_id FROM run_attempts WHERE lf_process_id=?1),?1,?2,0,'[]',1)",
         rusqlite::params![graph, step],
     )
     .unwrap();

@@ -534,7 +534,7 @@ fn scopes(filter: &str) -> String {
              AND p.source NOT LIKE 'update:'||?1||':%'))
         AND (p.source NOT LIKE 'breakpoint:%' OR p.revision=(
             SELECT json_extract(g.breakpoint,'$.id') FROM task_primary_sessions tp
-            JOIN task_graphs g ON g.task_id=tp.task_id
+            JOIN standing_runs g ON g.task_id=tp.task_id
             JOIN tasks t ON t.id=tp.task_id
             JOIN agent_sessions s ON s.id=tp.session_id
             WHERE tp.task_id=p.task_id AND tp.session_id=?1 AND s.interactive=1
@@ -663,7 +663,7 @@ fn steer_task(conn: &Connection, steer: &SteerId) -> StoreResult<Option<SteerTas
             "SELECT p.task_id, CASE WHEN {SHARED_SOURCE} AND g.step!='end'
                AND NOT {READ_BY_A_WORKER}
                THEN json_extract(g.graph,'$.name') END
-             FROM steers p LEFT JOIN task_graphs g ON g.task_id=p.task_id
+             FROM steers p LEFT JOIN standing_runs g ON g.task_id=p.task_id
              WHERE p.id=?1 AND p.task_id IS NOT NULL"
         ))?
         .query_row([steer], |row| {
@@ -777,9 +777,9 @@ impl SqliteStore {
              ), starting_workers AS MATERIALIZED (
                  SELECT s.id,gs.pid,gs.os_started_at
                  FROM saved p
-                 CROSS JOIN graph_processes g INDEXED BY graph_processes_unended ON g.task_id=p.task_id
-                 CROSS JOIN graph_process_steps gs ON gs.seq=(
-                     SELECT MAX(seq) FROM graph_process_steps WHERE graph_lf_process_id=g.lf_process_id)
+                 CROSS JOIN run_attempts g INDEXED BY run_attempts_unended ON g.task_id=p.task_id
+                 CROSS JOIN run_steps gs ON gs.seq=(
+                     SELECT MAX(seq) FROM run_steps WHERE graph_lf_process_id=g.lf_process_id)
                  CROSS JOIN session_events c ON c.lf_process_id=gs.lf_process_id
                  CROSS JOIN agent_sessions s ON s.id=c.session_id AND s.current_capture=c.seq
                  WHERE g.ended_at IS NULL AND gs.ended_at IS NULL

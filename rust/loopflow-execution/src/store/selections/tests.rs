@@ -1125,7 +1125,7 @@ fn saved_selections_upgrade_reload_and_edit_atomically_without_execution() {
     restored.hide(&hidden, false).unwrap();
     assert_eq!(restored.order, arrangement.order);
     let conn = store.conn.lock().unwrap();
-    for table in ["agent_sessions", "processes", "graph_processes"] {
+    for table in ["agent_sessions", "processes", "run_attempts"] {
         assert_eq!(
             conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
                 .get::<_, i64>(0))

@@ -799,7 +799,7 @@ fn conversation_cleanup_owns_grace_membership_and_work() {
     assert_eq!(request(), Some(false));
     let graph = store.test_lf_process();
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
+        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
         VALUES(?1,'{\"name\":\"test\",\"steps\":[]}','start','{\"index\":0}',?2,?3,?4,1)",
         params![task.as_str(), graph, live.pid, live.started_at],
     )

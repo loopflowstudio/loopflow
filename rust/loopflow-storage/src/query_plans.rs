@@ -13,9 +13,12 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 18] = [
+const GROWING: [&str; 21] = [
     "agent_sessions",
     "processes",
+    "run_attempts",
+    "run_steps",
+    "runs",
     "session_activity",
     "session_events",
     "steer_delivered",
@@ -59,13 +62,36 @@ const GROWING: [&str; 18] = [
 /// December 4 upgrade.
 /// Daily rollup index statistics come from the laptop's December 5 history
 /// rehearsal (12,724 buckets).
+/// Run statistics are from the December 6 execution-only replay of 1,023
+/// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
+/// predates durable breakpoint payloads; the migration test supplies a parked one.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
-         'task_ownership','task_update_readings','session_activity','usage_daily_rollups');
+         'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
+         'run_attempts','run_steps','runs');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('run_attempts','run_attempts_carrier','0 0 0 0 0'),
+         ('run_attempts','run_attempts_run','4186 1'),
+         ('run_attempts','run_attempts_task','3968 5'),
+         ('run_attempts','run_attempts_unended','10 2'),
+         ('run_attempts','run_attempts_waiting','0 0'),
+         ('run_attempts','sqlite_autoindex_run_attempts_1','4186 1'),
+         ('run_steps','run_steps_graph','33879 9 1'),
+         ('run_steps','run_steps_open_stops','0 0'),
+         ('run_steps','run_steps_run','33879 9 1'),
+         ('run_steps','run_steps_unended','10 1'),
+         ('run_steps','sqlite_autoindex_run_steps_1','33879 1'),
+         ('run_steps','sqlite_autoindex_run_steps_2','33879 1'),
+         ('runs','runs_carrier','65 1'),
+         ('runs','runs_live_primary_unplaced','1 1'),
+         ('runs','runs_live_primary_workspace','250 1'),
+         ('runs','runs_standing_work','1023 1'),
+         ('runs','runs_work','4991 5'),
+         ('runs','runs_workspace','1022 1'),
+         ('runs','sqlite_autoindex_runs_1','5209 1'),
          ('usage_daily_rollups','usage_daily_rollups','12724 12724 196 7 2 1'),
          ('usage_daily_rollups','usage_daily_rollups_day_skill_agent','12724 196 11 7'),
          ('usage_daily_rollups','usage_daily_rollups_work_day','12724 13 7'),

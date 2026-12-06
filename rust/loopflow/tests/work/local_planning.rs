@@ -1242,8 +1242,8 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         let settled: bool = db
             .query_row(
                 "SELECT run_pid IS NULL AND EXISTS(
-                    SELECT 1 FROM graph_processes WHERE task_id=?1 AND ended_at IS NOT NULL
-                 ) FROM task_graphs WHERE task_id=?1",
+                    SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NOT NULL
+                 ) FROM standing_runs WHERE task_id=?1",
                 [id],
                 |row| row.get(0),
             )
@@ -1786,7 +1786,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .all(|task| task.worktree.is_none()));
         let (sessions, graphs): (i64, i64) = conn
             .query_row(
-                "SELECT (SELECT count(*) FROM agent_sessions),(SELECT count(*) FROM task_graphs)",
+                "SELECT (SELECT count(*) FROM agent_sessions),(SELECT count(*) FROM standing_runs)",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -2756,7 +2756,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     )
     .unwrap();
     db.execute("INSERT INTO processes(id,trace_id,command,cwd,started_at) VALUES('11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','lf run code','/retained/task',2)", []).unwrap();
-    db.execute("INSERT INTO task_graphs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,?2,'review','{\"index\":1}','11111111-1111-4111-8111-111111111111',7)", rusqlite::params![id.as_str(),json!({"name":"review","steps":[{"Skill":{"skill":{"name":"review"},"id":null,"interactive":true,"returns":null,"sources":[]}},{"Skill":{"skill":{"name":"implement"},"id":null,"interactive":false,"returns":null,"sources":[]}}]}).to_string()]).unwrap();
+    db.execute("INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,updated_at) VALUES(?1,?2,'review','{\"index\":1}','11111111-1111-4111-8111-111111111111',7)", rusqlite::params![id.as_str(),json!({"name":"review","steps":[{"Skill":{"skill":{"name":"review"},"id":null,"interactive":true,"returns":null,"sources":[]}},{"Skill":{"skill":{"name":"implement"},"id":null,"interactive":false,"returns":null,"sources":[]}}]}).to_string()]).unwrap();
     let saved = store.task(&id).unwrap().unwrap();
     let read = || {
         lf(
@@ -2824,7 +2824,7 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     assert_eq!(after_removal.project_id, saved.project_id);
     let step: String = db
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
+            "SELECT step FROM standing_runs WHERE task_id=?1",
             [id.as_str()],
             |row| row.get(0),
         )

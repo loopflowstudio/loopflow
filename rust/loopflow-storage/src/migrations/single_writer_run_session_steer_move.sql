@@ -36,3 +36,368 @@ WHEN NEW.work_id IS NOT OLD.work_id OR NEW.open_at IS NOT OLD.open_at
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 CREATE TRIGGER store_revision_work_local_delete AFTER DELETE ON work_local
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+-- leaving: task_graphs LOO-1274
+-- leaving: graph_processes LOO-1274
+-- leaving: graph_process_steps LOO-1274
+
+-- A Run owns the frozen definition and the primary cursor. A carrier may die
+-- or exit at a checkpoint without relinquishing the Run's Workspace.
+CREATE TABLE runs (
+    run_id TEXT PRIMARY KEY DEFAULT ('run_' || lower(hex(randomblob(16)))),
+    task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    workspace_id TEXT REFERENCES workspaces(id),
+    is_primary INTEGER NOT NULL DEFAULT 1 CHECK (is_primary IN (0,1)),
+    graph TEXT NOT NULL CHECK (json_valid(graph)),
+    step TEXT NOT NULL,
+    run_start TEXT CHECK (json_valid(run_start)),
+    lf_process_id TEXT,
+    updated_at INTEGER NOT NULL,
+    run_pid INTEGER,
+    run_os_started_at INTEGER,
+    run_died_at INTEGER,
+    restarts INTEGER NOT NULL DEFAULT 0,
+    restarted_at INTEGER,
+    continuing_from TEXT,
+    replaced_at INTEGER,
+    ended_at INTEGER GENERATED ALWAYS AS (
+        CASE WHEN step='end' AND lf_process_id IS NULL THEN updated_at ELSE replaced_at END
+    ) VIRTUAL,
+    CHECK ((run_start IS NULL) = (lf_process_id IS NULL)),
+    CHECK (is_primary=0 OR task_id IS NOT NULL)
+) STRICT;
+-- The last primary is still the Work's saved position when it reaches end.
+CREATE UNIQUE INDEX runs_standing_work ON runs(task_id) WHERE is_primary=1 AND replaced_at IS NULL;
+CREATE INDEX runs_work ON runs(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX runs_workspace ON runs(workspace_id) WHERE workspace_id IS NOT NULL;
+CREATE UNIQUE INDEX runs_live_primary_workspace ON runs(workspace_id)
+    WHERE workspace_id IS NOT NULL AND is_primary=1 AND ended_at IS NULL;
+CREATE UNIQUE INDEX runs_live_primary_unplaced ON runs(task_id)
+    WHERE workspace_id IS NULL AND is_primary=1 AND ended_at IS NULL;
+CREATE INDEX runs_carrier ON runs(lf_process_id) WHERE lf_process_id IS NOT NULL;
+
+CREATE TABLE run_attempts (
+    lf_process_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL DEFAULT ('run_' || lower(hex(randomblob(16)))) REFERENCES runs(run_id),
+    graph TEXT NOT NULL,
+    compiled TEXT NOT NULL CHECK (json_valid(compiled)),
+    task_id TEXT REFERENCES tasks(id),
+    started_at INTEGER,
+    ended_at INTEGER,
+    pid INTEGER,
+    os_started_at INTEGER,
+    exit_code INTEGER,
+    error TEXT,
+    repo TEXT,
+    cwd TEXT,
+    held_terminal_id TEXT,
+    caller_session_id TEXT,
+    task_carrier_id TEXT,
+    parked TEXT CHECK (json_valid(parked)),
+    continued_by TEXT
+) STRICT;
+CREATE INDEX run_attempts_run ON run_attempts(run_id);
+CREATE INDEX run_attempts_task ON run_attempts(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX run_attempts_unended ON run_attempts(held_terminal_id) WHERE ended_at IS NULL;
+CREATE INDEX run_attempts_carrier ON run_attempts(task_carrier_id,task_id,started_at DESC,lf_process_id DESC)
+    WHERE task_carrier_id IS NOT NULL;
+CREATE INDEX run_attempts_waiting ON run_attempts(lf_process_id)
+    WHERE parked IS NOT NULL AND continued_by IS NULL;
+
+CREATE TABLE run_steps (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE DEFAULT ('step_' || lower(hex(randomblob(16)))),
+    run_id TEXT NOT NULL REFERENCES runs(run_id) ON DELETE CASCADE,
+    graph_lf_process_id TEXT REFERENCES run_attempts(lf_process_id),
+    lf_process_id TEXT UNIQUE,
+    node INTEGER,
+    iterations TEXT CHECK (json_valid(iterations)),
+    session_id TEXT,
+    started_at INTEGER,
+    ended_at INTEGER,
+    pid INTEGER,
+    os_started_at INTEGER,
+    exit_code INTEGER,
+    error TEXT,
+    stop_kind TEXT CHECK (stop_kind IN ('checkpoint','external_wait')),
+    stop_generation INTEGER CHECK (stop_generation>0),
+    stop_payload TEXT CHECK (json_valid(stop_payload)),
+    answered_at INTEGER,
+    answered_value TEXT,
+    answered_from TEXT,
+    CHECK ((stop_kind IS NULL) = (stop_generation IS NULL)),
+    CHECK ((stop_kind IS NULL) = (stop_payload IS NULL)),
+    CHECK ((stop_kind IS NULL) = (lf_process_id IS NOT NULL)),
+    CHECK ((lf_process_id IS NULL) = (graph_lf_process_id IS NULL)),
+    CHECK (lf_process_id IS NULL OR (node IS NOT NULL AND iterations IS NOT NULL)),
+    CHECK ((answered_at IS NULL) = (answered_value IS NULL)),
+    CHECK ((answered_at IS NULL) = (answered_from IS NULL)),
+    CHECK (answered_at IS NULL OR (stop_kind IS NOT NULL AND ended_at IS NOT NULL))
+) STRICT;
+CREATE INDEX run_steps_run ON run_steps(run_id,seq);
+CREATE INDEX run_steps_graph ON run_steps(graph_lf_process_id,seq);
+CREATE INDEX run_steps_unended ON run_steps(lf_process_id)
+    WHERE ended_at IS NULL AND lf_process_id IS NOT NULL;
+CREATE UNIQUE INDEX run_steps_open_stops ON run_steps(run_id)
+    WHERE stop_kind IS NOT NULL AND ended_at IS NULL;
+
+INSERT INTO runs(run_id,task_id,workspace_id,graph,step,run_start,lf_process_id,updated_at,
+                 run_pid,run_os_started_at,run_died_at,restarts,restarted_at,continuing_from)
+SELECT g.run_id,g.task_id,w.id,g.graph,g.step,g.run_start,g.lf_process_id,g.updated_at,
+       g.run_pid,g.run_os_started_at,g.run_died_at,g.restarts,g.restarted_at,g.continuing_from
+FROM task_graphs g JOIN tasks t ON t.id=g.task_id
+LEFT JOIN workspaces w ON w.work_id=t.id AND w.repo_id=t.repository_id AND w.ended_at IS NULL;
+
+-- Only attach an old attempt to a primary when the released cursor names it,
+-- or it names that cursor's carrier. A shared checkout proves no such link.
+INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,task_id,started_at,ended_at,
+                         pid,os_started_at,exit_code,error,repo,cwd,held_terminal_id,
+                         caller_session_id,task_carrier_id,parked,continued_by)
+SELECT a.lf_process_id,coalesce(r.run_id,'run_' || lower(hex(randomblob(16)))),
+       a.graph,a.compiled,a.task_id,a.started_at,a.ended_at,a.pid,a.os_started_at,a.exit_code,
+       a.error,a.repo,a.cwd,a.held_terminal_id,a.caller_session_id,a.task_carrier_id,a.parked,a.continued_by
+FROM graph_processes a LEFT JOIN task_graphs r ON r.task_id=a.task_id
+  AND (r.lf_process_id=a.task_carrier_id OR r.continuing_from=a.lf_process_id
+       OR json_extract(r.breakpoint,'$.graph_process')=a.lf_process_id)
+ORDER BY a.rowid;
+
+INSERT INTO runs(run_id,task_id,is_primary,graph,step,updated_at)
+SELECT a.run_id,a.task_id,0,a.compiled,
+       CASE WHEN a.ended_at IS NOT NULL AND (a.parked IS NULL OR a.continued_by IS NOT NULL) THEN 'end' ELSE 'start' END,
+       coalesce(a.ended_at,a.started_at,0)
+FROM run_attempts a WHERE NOT EXISTS(SELECT 1 FROM runs r WHERE r.run_id=a.run_id);
+
+INSERT INTO run_steps(seq,run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,
+                      ended_at,pid,os_started_at,exit_code,error)
+SELECT s.seq,a.run_id,s.graph_lf_process_id,s.lf_process_id,s.node,s.iterations,s.started_at,
+       s.ended_at,s.pid,s.os_started_at,s.exit_code,s.error
+FROM graph_process_steps s JOIN run_attempts a ON a.lf_process_id=s.graph_lf_process_id;
+INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+SELECT run_id,updated_at,'checkpoint',1,breakpoint FROM task_graphs WHERE breakpoint IS NOT NULL;
+
+-- Rows from the attempt ledger never compete with the primary cursor.
+CREATE VIEW standing_runs AS
+SELECT runs.*, (SELECT stop_payload FROM run_steps WHERE run_steps.run_id=runs.run_id
+                 AND stop_kind IS NOT NULL AND run_steps.ended_at IS NULL) AS breakpoint
+FROM runs WHERE is_primary=1 AND replaced_at IS NULL;
+
+-- A new carrier claims the stop in the same write as the cursor. An
+-- explicit jump or replacement closes it through the same step ledger.
+CREATE TRIGGER run_consume_stop_on_start AFTER UPDATE OF lf_process_id ON runs
+WHEN OLD.lf_process_id IS NULL AND NEW.lf_process_id IS NOT NULL
+BEGIN
+    UPDATE run_steps SET ended_at=NEW.updated_at
+    WHERE run_id=NEW.run_id AND stop_kind IS NOT NULL AND ended_at IS NULL;
+END;
+
+CREATE TRIGGER attach_standing_run_to_workspace AFTER INSERT ON workspaces
+WHEN NEW.ended_at IS NULL AND NEW.work_id IS NOT NULL
+BEGIN
+    UPDATE runs SET workspace_id=NEW.id
+    WHERE task_id=NEW.work_id AND is_primary=1 AND replaced_at IS NULL AND ended_at IS NULL
+      AND workspace_id IS NULL
+      AND EXISTS(SELECT 1 FROM tasks WHERE id=NEW.work_id AND repository_id=NEW.repo_id);
+END;
+CREATE TRIGGER detach_standing_run_from_workspace AFTER UPDATE OF ended_at ON workspaces
+WHEN OLD.ended_at IS NULL AND NEW.ended_at IS NOT NULL
+BEGIN
+    UPDATE runs SET workspace_id=NULL
+    WHERE workspace_id=NEW.id AND is_primary=1 AND ended_at IS NULL;
+END;
+
+CREATE TABLE agent_limit_recoveries_on_run_steps (
+    lf_process_id TEXT PRIMARY KEY REFERENCES run_steps(lf_process_id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    retry_at INTEGER,
+    agent TEXT,
+    updated_at INTEGER NOT NULL
+);
+INSERT INTO agent_limit_recoveries_on_run_steps SELECT * FROM agent_limit_recoveries;
+DROP TABLE agent_limit_recoveries;
+ALTER TABLE agent_limit_recoveries_on_run_steps RENAME TO agent_limit_recoveries;
+
+-- A standalone attempt supplies the definition of its own non-primary Run.
+CREATE TRIGGER run_attempt_admit_standalone AFTER INSERT ON run_attempts
+WHEN NOT EXISTS(SELECT 1 FROM runs WHERE run_id=NEW.run_id)
+BEGIN
+    INSERT INTO runs(run_id,task_id,is_primary,graph,step,updated_at)
+    VALUES(NEW.run_id,NEW.task_id,0,NEW.compiled,'start',coalesce(NEW.started_at,0));
+END;
+CREATE TRIGGER run_attempt_settle_standalone AFTER UPDATE OF ended_at ON run_attempts
+WHEN NEW.ended_at IS NOT NULL AND OLD.ended_at IS NULL AND NEW.parked IS NULL
+BEGIN
+    UPDATE runs SET step='end',updated_at=NEW.ended_at WHERE run_id=NEW.run_id AND is_primary=0;
+END;
+CREATE TRIGGER run_attempts_launch_is_immutable BEFORE UPDATE ON run_attempts
+WHEN NEW.lf_process_id IS NOT OLD.lf_process_id OR NEW.run_id IS NOT OLD.run_id
+    OR NEW.graph IS NOT OLD.graph OR NEW.compiled IS NOT OLD.compiled OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.caller_session_id IS NOT OLD.caller_session_id
+BEGIN SELECT RAISE(ABORT,'A Graph record is append-only'); END;
+CREATE TRIGGER run_steps_launch_is_immutable BEFORE UPDATE ON run_steps
+WHEN NEW.seq IS NOT OLD.seq OR NEW.id IS NOT OLD.id OR NEW.run_id IS NOT OLD.run_id
+    OR NEW.graph_lf_process_id IS NOT OLD.graph_lf_process_id OR NEW.lf_process_id IS NOT OLD.lf_process_id
+    OR NEW.node IS NOT OLD.node OR NEW.iterations IS NOT OLD.iterations
+    OR NEW.stop_kind IS NOT OLD.stop_kind OR NEW.stop_generation IS NOT OLD.stop_generation
+    OR NEW.stop_payload IS NOT OLD.stop_payload
+BEGIN SELECT RAISE(ABORT,'A Graph record is append-only'); END;
+
+CREATE TABLE store_revisions_with_runs (
+    domain TEXT PRIMARY KEY NOT NULL CHECK (domain IN ('planning','sessions','graphs','processes','usage','task_updates','runs')),
+    revision INTEGER NOT NULL
+) WITHOUT ROWID;
+INSERT INTO store_revisions_with_runs SELECT * FROM store_revisions;
+INSERT INTO store_revisions_with_runs VALUES('runs',0);
+PRAGMA legacy_alter_table = ON;
+DROP TABLE store_revisions;
+ALTER TABLE store_revisions_with_runs RENAME TO store_revisions;
+PRAGMA legacy_alter_table = OFF;
+CREATE TRIGGER store_revision_runs_insert AFTER INSERT ON runs
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='runs';
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning','task_updates') AND NEW.is_primary=1;
+END;
+CREATE TRIGGER store_revision_runs_update AFTER UPDATE ON runs
+WHEN NEW.run_id IS NOT OLD.run_id OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.workspace_id IS NOT OLD.workspace_id OR NEW.is_primary IS NOT OLD.is_primary
+    OR NEW.graph IS NOT OLD.graph OR NEW.step IS NOT OLD.step OR NEW.run_start IS NOT OLD.run_start
+    OR NEW.lf_process_id IS NOT OLD.lf_process_id OR NEW.updated_at IS NOT OLD.updated_at
+    OR NEW.run_pid IS NOT OLD.run_pid OR NEW.run_os_started_at IS NOT OLD.run_os_started_at
+    OR NEW.run_died_at IS NOT OLD.run_died_at OR NEW.restarts IS NOT OLD.restarts
+    OR NEW.restarted_at IS NOT OLD.restarted_at OR NEW.continuing_from IS NOT OLD.continuing_from
+    OR NEW.replaced_at IS NOT OLD.replaced_at
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='runs';
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning','task_updates') AND NEW.is_primary=1;
+END;
+CREATE TRIGGER store_revision_runs_delete AFTER DELETE ON runs
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='runs';
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning','task_updates') AND OLD.is_primary=1;
+END;
+CREATE TRIGGER store_revision_run_attempts_insert AFTER INSERT ON run_attempts
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('runs', 'graphs', 'task_updates');
+END;
+CREATE TRIGGER store_revision_run_attempts_update AFTER UPDATE ON run_attempts
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('runs', 'graphs', 'task_updates');
+END;
+CREATE TRIGGER store_revision_run_attempts_delete AFTER DELETE ON run_attempts
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('runs', 'graphs', 'task_updates');
+END;
+CREATE TRIGGER store_revision_run_steps_insert AFTER INSERT ON run_steps
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('runs', 'graphs', 'task_updates');
+END;
+CREATE TRIGGER store_revision_run_steps_update AFTER UPDATE ON run_steps
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('runs', 'graphs', 'task_updates');
+END;
+CREATE TRIGGER store_revision_run_steps_delete AFTER DELETE ON run_steps
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('runs', 'graphs', 'task_updates');
+END;
+CREATE TRIGGER store_revision_agent_limit_recoveries_insert AFTER INSERT ON agent_limit_recoveries
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain = 'processes';
+END;
+CREATE TRIGGER store_revision_agent_limit_recoveries_update AFTER UPDATE ON agent_limit_recoveries
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain = 'processes';
+END;
+CREATE TRIGGER store_revision_agent_limit_recoveries_delete AFTER DELETE ON agent_limit_recoveries
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain = 'processes';
+END;
+
+-- Legacy Process bridges still serve activations and ship events. The Run
+-- branches settle the new owner rows only.
+DROP TRIGGER graph_run_end_from_process_insert;
+DROP TRIGGER graph_run_end_from_process_update;
+CREATE TRIGGER run_attempt_start_from_process AFTER INSERT ON run_attempts
+WHEN NEW.started_at IS NULL
+BEGIN
+    UPDATE run_attempts SET (started_at,ended_at,pid,os_started_at,exit_code,error,repo,cwd,held_terminal_id)=(
+        SELECT started_at,completed_at,CASE WHEN completed_at IS NULL THEN pid END,
+            CASE WHEN completed_at IS NULL THEN os_started_at END,exit_code,error,repo,cwd,held_terminal_id
+        FROM processes WHERE id=NEW.lf_process_id)
+    WHERE lf_process_id=NEW.lf_process_id;
+END;
+CREATE TRIGGER run_step_start_from_process AFTER INSERT ON run_steps
+WHEN NEW.started_at IS NULL
+BEGIN
+    UPDATE run_steps SET (started_at,ended_at,pid,os_started_at,exit_code,error)=(
+        SELECT started_at,completed_at,CASE WHEN completed_at IS NULL THEN pid END,
+            CASE WHEN completed_at IS NULL THEN os_started_at END,exit_code,error
+        FROM processes WHERE id=NEW.lf_process_id)
+    WHERE lf_process_id=NEW.lf_process_id;
+END;
+CREATE TRIGGER graph_run_end_from_process_insert AFTER INSERT ON processes
+WHEN NEW.completed_at IS NOT NULL
+BEGIN
+    UPDATE run_attempts SET ended_at=NEW.completed_at,exit_code=NEW.exit_code,error=NEW.error,
+        pid=NULL,os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND ended_at IS NULL;
+    UPDATE run_steps SET ended_at=NEW.completed_at,exit_code=NEW.exit_code,error=NEW.error,
+        pid=NULL,os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND ended_at IS NULL;
+    UPDATE waves SET project_activation_ended_at=NEW.completed_at,
+        project_activation_exit_code=NEW.exit_code,project_activation_error=NEW.error,
+        project_activation_pid=NULL,project_activation_os_started_at=NULL
+    WHERE project_activation_lf_process_id=NEW.id AND project_activation_ended_at IS NULL;
+    UPDATE runs SET run_pid=NULL,run_os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND run_pid IS NOT NULL;
+    UPDATE task_ship_events SET ended_at=NEW.completed_at,exit_code=NEW.exit_code,error=NEW.error,
+        pid=NULL,os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND kind IN ('approved','carried') AND ended_at IS NULL;
+END;
+CREATE TRIGGER graph_run_end_from_process_update AFTER UPDATE OF completed_at ON processes
+WHEN OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL
+BEGIN
+    UPDATE run_attempts SET ended_at=NEW.completed_at,exit_code=NEW.exit_code,error=NEW.error,
+        pid=NULL,os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND ended_at IS NULL;
+    UPDATE run_steps SET ended_at=NEW.completed_at,exit_code=NEW.exit_code,error=NEW.error,
+        pid=NULL,os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND ended_at IS NULL;
+    UPDATE waves SET project_activation_ended_at=NEW.completed_at,
+        project_activation_exit_code=NEW.exit_code,project_activation_error=NEW.error,
+        project_activation_pid=NULL,project_activation_os_started_at=NULL
+    WHERE project_activation_lf_process_id=NEW.id AND project_activation_ended_at IS NULL;
+    UPDATE runs SET run_pid=NULL,run_os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND run_pid IS NOT NULL;
+    UPDATE task_ship_events SET ended_at=NEW.completed_at,exit_code=NEW.exit_code,error=NEW.error,
+        pid=NULL,os_started_at=NULL
+    WHERE lf_process_id=NEW.id AND kind IN ('approved','carried') AND ended_at IS NULL;
+END;
+CREATE TRIGGER run_carrier_start_from_process AFTER UPDATE OF lf_process_id ON runs
+WHEN NEW.lf_process_id IS NOT NULL AND NEW.lf_process_id IS NOT OLD.lf_process_id
+    AND NEW.run_pid IS NULL
+BEGIN
+    UPDATE runs SET (run_pid,run_os_started_at)=(
+        SELECT pid,os_started_at FROM processes WHERE id=NEW.lf_process_id AND completed_at IS NULL)
+    WHERE run_id=NEW.run_id;
+END;
+DROP TRIGGER task_update_session_events_insert;
+CREATE TRIGGER task_update_session_events_insert AFTER INSERT ON session_events
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=NEW.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+
+DROP TRIGGER task_update_session_events_update;
+CREATE TRIGGER task_update_session_events_update AFTER UPDATE ON session_events
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
+    OR EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=NEW.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+
+DROP TRIGGER task_update_session_events_delete;
+CREATE TRIGGER task_update_session_events_delete AFTER DELETE ON session_events
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;

@@ -970,7 +970,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         );
         assert_eq!(
             connection
-                .query_row("SELECT count(*) FROM task_graphs", [], |row| row
+                .query_row("SELECT count(*) FROM standing_runs", [], |row| row
                     .get::<_, i64>(0))
                 .unwrap(),
             0
@@ -3653,7 +3653,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         "Task created; start unconfirmed"
     );
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
         rusqlite::params![
             first["task"]["id"].as_str().unwrap(),
             r#"{"name":"unrelated","nodes":[]}"#

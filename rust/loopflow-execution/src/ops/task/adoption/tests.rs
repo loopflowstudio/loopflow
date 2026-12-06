@@ -823,5 +823,5 @@ fn checkout_adoption_records_its_open_pull_request() {
         .unwrap();
     assert_eq!(publication, "https://github.com/test/repo/pull/42");
     assert_eq!(table.count("agent_sessions"), 0);
-    assert_eq!(table.count("task_graphs"), 0);
+    assert_eq!(table.count("standing_runs"), 0);
 }

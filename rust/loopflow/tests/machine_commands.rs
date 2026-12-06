@@ -2608,7 +2608,7 @@ esac
     let graphs: (i64, String) = rusqlite::Connection::open(rental.join("loopflow.db"))
         .unwrap()
         .query_row(
-            "SELECT count(*), min(graph) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*), min(graph) FROM run_attempts WHERE task_id=?1",
             [parent.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -4348,7 +4348,7 @@ fn at_explore(db: &Path, task: &loopflow_execution::durable::TaskId) {
     let graph = serde_json::json!({"name": "feature", "steps": [{"Skill": {"skill": {"name": "explore"}, "id": null, "interactive": true, "returns": null, "sources": []}}]});
     let db = rusqlite::Connection::open(db).unwrap();
     db.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
         rusqlite::params![task.as_str(), graph.to_string()],
     )
     .unwrap();
@@ -4397,7 +4397,7 @@ fn task_move_carries_ownership_graph_and_session() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
     let step: String = remote_db
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
+            "SELECT step FROM standing_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -5259,7 +5259,7 @@ fn resume_task_on_another_machine_moves_the_task_there() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db"))
             .unwrap()
             .query_row(
-                "SELECT step FROM task_graphs WHERE task_id=?1",
+                "SELECT step FROM standing_runs WHERE task_id=?1",
                 [task.as_str()],
                 |row| row.get(0),
             )
@@ -5586,7 +5586,7 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     let ships: i64 = rusqlite::Connection::open(&remote_db)
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -6144,7 +6144,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT lf_process_id FROM task_graphs WHERE task_id=?1 AND run_pid IS NOT NULL",
+            "SELECT lf_process_id FROM standing_runs WHERE task_id=?1 AND run_pid IS NOT NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -6156,8 +6156,8 @@ fn first_steps_run(db: &Path, task: &loopflow_execution::durable::TaskId) -> i64
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM graph_process_steps s
-             JOIN graph_processes g ON g.lf_process_id=s.graph_lf_process_id
+            "SELECT count(*) FROM run_steps s
+             JOIN run_attempts g ON g.lf_process_id=s.graph_lf_process_id
              WHERE g.task_id=?1 AND s.node=0",
             [task.as_str()],
             |row| row.get(0),
@@ -6173,7 +6173,7 @@ fn wait_step_live(db: &Path) -> bool {
         let waiting: i64 = rusqlite::Connection::open(db)
             .and_then(|sql| {
                 sql.query_row(
-                    "SELECT count(*) FROM graph_process_steps
+                    "SELECT count(*) FROM run_steps
                      WHERE node=1 AND pid IS NOT NULL AND ended_at IS NULL",
                     [],
                     |row| row.get(0),

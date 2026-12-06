@@ -452,7 +452,7 @@ mod tests {
                  VALUES('repo_00000000000040008000000000000001','task','T-1',1);
                  INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
                  INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','primary');
-                 INSERT INTO task_graphs(task_id,graph,step,updated_at)
+                 INSERT INTO runs(task_id,graph,step,updated_at)
                  VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);
                  UPDATE agent_sessions SET cwd='/task',task_id='task',title='T-1 memory store'
                  WHERE id='primary';",
@@ -539,7 +539,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "UPDATE agent_sessions SET agent_ended_at=2 WHERE id IN ('worker','chat-a','chat-b');
-                 UPDATE graph_processes SET ended_at=2;",
+                 UPDATE run_attempts SET ended_at=2;",
             )
             .unwrap();
         let conversation =
@@ -549,14 +549,14 @@ mod tests {
             summary(&store).1
         };
         assert_eq!(
-            next("UPDATE task_graphs SET run_pid=1,run_os_started_at=1"),
+            next("UPDATE runs SET run_pid=1,run_os_started_at=1"),
             format!("the code Graph's next step reads it when it starts · {conversation}")
         );
         // A stopped Graph: nothing runs until someone runs the Task.
         assert_eq!(
             next(
-                "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
-                   lf_process_id=(SELECT lf_process_id FROM graph_processes)"
+                "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
+                   lf_process_id=(SELECT lf_process_id FROM run_attempts)"
             ),
             format!("the code Graph's next step reads it when T-1 runs · {conversation}")
         );
@@ -585,12 +585,12 @@ mod tests {
             conn.execute_batch(
                 "UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=0,
                    skill='implement',title='T-1 implement' WHERE id='worker';
-                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
             )
             .unwrap();
             test_fixture::capture_as_graph_step(&conn, "worker");
             conn.execute(
-                "UPDATE graph_process_steps SET pid=?1,os_started_at=?2",
+                "UPDATE run_steps SET pid=?1,os_started_at=?2",
                 rusqlite::params![pid, started],
             )
             .unwrap();
@@ -609,8 +609,8 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at)
-                 SELECT lf_process_id,?1,1,'[]',2 FROM graph_processes",
+                "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
+                 SELECT run_id,lf_process_id,?1,1,'[]',2 FROM run_attempts",
                 [loopflow_model::id::LfProcessId::new()],
             )
             .unwrap();
@@ -635,7 +635,7 @@ mod tests {
             .execute_batch(
                 "UPDATE agent_sessions SET interactive=1,skill='debug',title='T-1 debug'
                  WHERE id='debugger';
-                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
             )
             .unwrap();
         let (sessions, text) = summary(&store);
@@ -688,7 +688,7 @@ mod tests {
             .execute_batch(
                 "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
                  WHERE id='batch';
-                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
             )
             .unwrap();
         let (sessions, text) = summary(&store);
@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(
             next(
                 "DELETE FROM task_primary_sessions;
-                 DELETE FROM task_graphs;"
+                 DELETE FROM runs;"
             ),
             "nothing reads it until T-1 runs"
         );

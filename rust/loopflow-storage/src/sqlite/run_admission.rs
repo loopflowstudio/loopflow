@@ -66,7 +66,7 @@ pub(super) fn ids_in(conn: &Connection, task: &str) -> StoreResult<Option<RunAdm
         .query_row(
             "SELECT c.id,g.run_id FROM tasks t
          JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
-         JOIN task_graphs g ON g.task_id=t.id
+         JOIN standing_runs g ON g.task_id=t.id AND g.workspace_id=c.id
          WHERE t.id=?1 AND t.planning_deleted_at IS NULL",
             [task],
             |row| {
@@ -101,7 +101,7 @@ pub(super) fn registered_in(
     carrier: &LfProcessId,
 ) -> StoreResult<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM graph_processes WHERE task_carrier_id=?1 AND task_id=?2)",
+        "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE task_carrier_id=?1 AND task_id=?2)",
         params![carrier, task.as_str()],
         |row| row.get(0),
     )?)
@@ -170,20 +170,21 @@ impl SqliteStore {
             None
         };
         let graph = task_work::task_graph_row(&conn, task_id)?.ok_or(StoreError::NotFound)?;
-        let latest_attempt = graph
-            .run
-            .as_ref()
-            .map(|(_, carrier)| -> StoreResult<_> {
-                use super::graph_inventory::{read_run, run_columns};
-                Ok(conn.query_row(
-                &format!("SELECT {} FROM graph_processes g WHERE task_carrier_id=?1 AND task_id=?2
+        let latest_attempt =
+            graph
+                .run
+                .as_ref()
+                .map(|(_, carrier)| -> StoreResult<_> {
+                    use super::graph_inventory::{read_run, run_columns};
+                    Ok(conn.query_row(
+                &format!("SELECT {} FROM run_attempts g WHERE task_carrier_id=?1 AND task_id=?2
                     ORDER BY started_at DESC, lf_process_id DESC LIMIT 1", run_columns("g")),
                 params![carrier.id, task_id.as_str()],
                 read_run,
             ).optional()?)
-            })
-            .transpose()?
-            .flatten();
+                })
+                .transpose()?
+                .flatten();
         Ok(Some(AdmittedWorkspace {
             ids,
             task,
@@ -270,13 +271,24 @@ impl SqliteStore {
             InitialRun::At(step) => step,
             InitialRun::Carried { .. } => START,
         };
-        if existing.is_none() {
-            task_work::admit_run_in(
+        if let Some(current) = &existing {
+            tx.execute(
+                "UPDATE runs SET workspace_id=w.id
+                 FROM workspaces w
+                 WHERE w.work_id=?1 AND w.ended_at IS NULL
+                   AND runs.run_id=?2 AND runs.workspace_id IS NOT w.id",
+                params![task.as_str(), current.run_id.as_str()],
+            )?;
+        } else {
+            super::runs::admit_in(
                 &tx,
                 task,
                 graph,
                 initial_step,
-                matches!(standing, StandingRun::Continue { replace: true, .. }),
+                matches!(
+                    standing,
+                    StandingRun::Refuse(_) | StandingRun::Continue { replace: true, .. }
+                ),
             )?;
         }
         match initial {
@@ -369,8 +381,8 @@ impl SqliteStore {
             return Ok(false);
         }
         let changed = tx.execute(
-            "UPDATE task_graphs SET lf_process_id=?4,run_pid=?5,run_os_started_at=?6,run_died_at=NULL,updated_at=?7
-             WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3",
+            "UPDATE runs SET lf_process_id=?4,run_pid=?5,run_os_started_at=?6,run_died_at=NULL,updated_at=?7
+             WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3 AND replaced_at IS NULL",
             params![task.as_str(), run.as_str(), old, new, started.pid, started.os_started_at, crate::rows::now_unix()],
         )? != 0;
         if changed {
@@ -384,7 +396,7 @@ impl SqliteStore {
 fn require_new_run_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     let run: Option<String> = conn
         .query_row(
-            "SELECT run_id FROM task_graphs WHERE task_id=?1",
+            "SELECT run_id FROM standing_runs WHERE task_id=?1 AND ended_at IS NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -624,6 +636,43 @@ mod tests {
     }
 
     #[test]
+    fn run_admission_reuses_the_slot_of_an_ended_run_without_erasing_it() {
+        let (_home, store, task) = fixture::store_with_task();
+        let ownership = fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let request = |identity, step: &str| {
+            store.admit_workspace_and_run(PreparedRunAdmission {
+                task: &task,
+                standing: StandingRun::Refuse(identity),
+                ownership: &ownership,
+                placement: None,
+                graph: GRAPH,
+                initial: &InitialRun::At(step.into()),
+                expected_auto: None,
+                auto: None,
+            })
+        };
+        let first = identity("first");
+        let old = request(&first, END).unwrap();
+        let second = identity("second");
+        let new = request(&second, START).unwrap();
+        assert_eq!(old.workspace_id, new.workspace_id);
+        assert_ne!(old.run_id, new.run_id);
+        assert_eq!(request(&first, END).unwrap(), old);
+        assert!(
+            matches!(store.require_new_run(&task), Err(StoreError::Stale(message)) if message.contains(new.run_id.as_str()))
+        );
+        let conn = store.conn.lock().unwrap();
+        let retained: bool = conn
+            .query_row(
+                "SELECT ended_at IS NOT NULL AND replaced_at IS NOT NULL FROM runs WHERE run_id=?1",
+                [old.run_id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(retained);
+    }
+
+    #[test]
     fn run_admission_consumes_a_held_breakpoint_once() {
         let (_home, store, task) = fixture::store_with_task();
         let ownership = fixture::ownership(&store, store.task_scope(&task).unwrap());
@@ -725,7 +774,7 @@ mod tests {
         let conn = store.conn.lock().unwrap();
         let continued_by: LfProcessId = conn
             .query_row(
-                "SELECT continued_by FROM graph_processes WHERE lf_process_id=?1",
+                "SELECT continued_by FROM run_attempts WHERE lf_process_id=?1",
                 [&before],
                 |row| row.get(0),
             )

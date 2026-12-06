@@ -253,7 +253,7 @@ fn graph_steps_keep_the_explicit_home() {
     let connection = Connection::open(home.path().join("loopflow.db")).unwrap();
     let child_commands: i64 = connection
         .query_row(
-            "SELECT count(*) FROM graph_process_steps WHERE exit_code=0",
+            "SELECT count(*) FROM run_steps WHERE exit_code=0",
             [],
             |row| row.get(0),
         )

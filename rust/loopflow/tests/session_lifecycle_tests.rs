@@ -557,7 +557,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         "roadmap": fixture.json(&["desktop", "plan", "--all", "--json"]),
     });
     assert_eq!(fixture.count("agent_sessions"), 3);
-    assert_eq!(fixture.count("graph_processes"), 0);
+    assert_eq!(fixture.count("run_attempts"), 0);
     assert!(task.task.worktree.is_some());
     assert_work_first_capture(&population);
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1746,7 +1746,7 @@ fn declared_agent_can_start_another_tasks_graph() {
         fixture
             .db()
             .query_row(
-                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM graph_processes g
+                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM run_attempts g
              JOIN agent_sessions s ON s.id=g.caller_session_id
              JOIN task_primary_sessions p ON p.task_id=g.task_id
              WHERE g.task_id=?1",
@@ -2108,7 +2108,7 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
     assert_eq!(stopped["iterations"], serde_json::json!([[0]]));
     let error: String = fixture
         .db()
-        .query_row("SELECT error FROM graph_processes", [], |row| row.get(0))
+        .query_row("SELECT error FROM run_attempts", [], |row| row.get(0))
         .unwrap();
     assert!(error.contains("Release target is missing"), "{error}");
     assert!(fixture.sessions().is_empty());
@@ -2198,7 +2198,7 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
     fixture
         .db()
         .execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
             rusqlite::params![
                 task,
                 serde_json::json!({"name": "code", "steps": []}).to_string()
@@ -2762,7 +2762,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         assert_eq!(status["sessions"][0]["cwd"], after["cwd"]);
         assert_eq!(fixture.captures(), captures);
         assert_eq!(fixture.launches().len(), 1);
-        assert_eq!(fixture.count("task_graphs"), 0);
+        assert_eq!(fixture.count("standing_runs"), 0);
         id
     });
     let native_before: Value = serde_json::from_str(

@@ -43,7 +43,7 @@ fn terminal_retention_names_the_graph_run_or_absence_that_holds_an_idle_terminal
     assert_eq!(
         retention_after(|conn, terminal| {
             conn.execute(
-                "INSERT INTO graph_processes(lf_process_id,graph,compiled,held_terminal_id,started_at)
+                "INSERT INTO run_attempts(lf_process_id,graph,compiled,held_terminal_id,started_at)
                  VALUES(?1,'fixture','{}',?2,1)",
                 params![LfProcessId::new(), terminal],
             )
@@ -1052,7 +1052,7 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET breakpoint=NULL,lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 params![task.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -1176,7 +1176,7 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
             "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
                WHERE id='worker';
              UPDATE agent_sessions SET title='T-1 conversation' WHERE id='primary';
-             INSERT INTO task_graphs(task_id,graph,step,updated_at)
+             INSERT INTO runs(task_id,graph,step,updated_at)
                VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);",
         )
         .unwrap();

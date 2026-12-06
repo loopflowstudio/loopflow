@@ -243,12 +243,12 @@ pub enum Owner {
 /// Every unended owner, each with the OS process it recorded. A Task's
 /// carrier counts only while it records one: its end clears the pid alone.
 const RUNNING_OWNERS: &str = "
-    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,NULL FROM graph_processes
+    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,NULL FROM run_attempts
         WHERE ended_at IS NULL
     UNION ALL SELECT 'graph_step',lf_process_id,pid,os_started_at,started_at,NULL
-        FROM graph_process_steps WHERE ended_at IS NULL
+        FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
     UNION ALL SELECT 'task_carrier',lf_process_id,run_pid,run_os_started_at,NULL,NULL
-        FROM task_graphs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
+        FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
     UNION ALL SELECT 'session_agent',agent_process_id,agent_pid,agent_os_started_at,
         agent_started_at,id FROM agent_sessions
         WHERE agent_process_id IS NOT NULL AND agent_pid IS NOT NULL AND agent_ended_at IS NULL";
@@ -295,7 +295,7 @@ fn end_dead_owners(conn: &Connection, dead: &[(RunningOwner, i64)]) -> StoreResu
                 // more; a death is told apart by when it was found.
                 Owner::Run(RunOwner::TaskCarrier) => {
                     tx.execute(
-                        "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=?2
+                        "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=?2
                          WHERE lf_process_id=?1 AND run_pid IS NOT NULL",
                         params![observed.id, at],
                     )?;
@@ -377,7 +377,7 @@ mod observation_tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO task_graphs(task_id,graph,step,updated_at,run_pid,run_os_started_at)
+                "INSERT INTO runs(task_id,graph,step,updated_at,run_pid,run_os_started_at)
                  VALUES(?1,'{}','end',1,123,456)",
                 [task.as_str()],
             )

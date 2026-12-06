@@ -110,7 +110,7 @@ impl SqliteStore {
             let mut query = snapshot.prepare(
                 "SELECT task_id,json_extract(graph,'$.name'),step,run_start,
                         CASE WHEN task_id IN (SELECT value FROM json_each(?2)) THEN graph END,breakpoint
-                 FROM task_graphs WHERE task_id IN (SELECT value FROM json_each(?1))",
+                 FROM standing_runs WHERE task_id IN (SELECT value FROM json_each(?1))",
             )?;
             let mut rows = query.query(params![&json, need_graph])?;
             while let Some(row) = rows.next()? {

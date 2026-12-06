@@ -81,7 +81,7 @@ fn kill_recorded_graph(home: &Path, id: &str) {
     let pid: u32 = rusqlite::Connection::open(home.join("loopflow.db"))
         .unwrap()
         .query_row(
-            "SELECT pid FROM graph_processes WHERE lf_process_id=?1",
+            "SELECT pid FROM run_attempts WHERE lf_process_id=?1",
             [id],
             |row| row.get(0),
         )
@@ -160,7 +160,7 @@ PYTHON
         assert_eq!(steps.len(), if upgrade { 1 } else { 2 });
         let succeeded: i64 = conn
             .query_row(
-                "SELECT count(*) FROM graph_process_steps WHERE ended_at IS NOT NULL AND exit_code=0",
+                "SELECT count(*) FROM run_steps WHERE ended_at IS NOT NULL AND exit_code=0",
                 [],
                 |row| row.get(0),
             )
@@ -189,7 +189,7 @@ PYTHON
             String::from_utf8_lossy(&output.stderr)
         );
         let graph_process: String = conn
-            .query_row("SELECT lf_process_id FROM graph_processes", [], |row| {
+            .query_row("SELECT lf_process_id FROM run_attempts", [], |row| {
                 row.get(0)
             })
             .unwrap();

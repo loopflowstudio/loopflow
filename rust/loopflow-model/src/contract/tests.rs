@@ -278,4 +278,11 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
 
     assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
     assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
+
+    for content in [
+        json!({"kind": "read", "turns": [], "reason": "unexpected"}),
+        json!({"kind": "facts_only", "reason": "missing", "facts": [], "turns": []}),
+    ] {
+        assert!(serde_json::from_value::<TranscriptContent>(content).is_err());
+    }
 }

@@ -138,6 +138,20 @@ Use the Loopflow Session ID on the Machine that recorded it, or pass
 to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
 For collected copies, use `lf session history show <id> --transcript`.
 
+Each JSON page contains `session_id` and `conversation`. Before a provider
+thread exists, `conversation` is `null`. An empty provider page looks like this.
+
+```json
+{"session_id": "session_21fe…",
+ "conversation": {
+   "harness": "claude",
+   "agent_session_id": "0199a213",
+   "retention": {"path": "/…/0199a213.jsonl", "policy": {"kind": "claude_cleanup", "days": 30, "settings": null}, "expires_after": 1799100000},
+   "window": {"source_gen": "gen_a91c", "older": null, "trailing_partial": false, "source_bytes": 0, "last_written_at": 1796508000},
+   "content": {"kind": "read", "turns": []}
+ }}
+```
+
 Each `tool` item's `content` in `--json` carries server-classified `effect` and
 required-nullable `duration_ms`:
 
@@ -148,9 +162,9 @@ required-nullable `duration_ms`:
  "duration_ms": 18}
 ```
 
-- **Earlier pages.** Pass `window.older` to `--before` until it is null.
-  At a provider thread's start, the next page opens the preceding conversation
-  and names its `harness` and `agent_session_id`.
+- **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
+  `null`. At the start of a provider thread, the next page opens the preceding
+  conversation.
 - **Tool effect and duration.** `effect` is one of `reads`, `runs`, `edits`, or
   `other`. Unrecognized and `mcp__*` tools stay `other` so views never fold
   unknown calls as reads. On Codex, where most calls run through `exec`, scripts
@@ -175,11 +189,12 @@ required-nullable `duration_ms`:
 - **Partial turns and records.** If the opening of a turn is on an earlier page,
   its `key`, `started_at`, and `usage` are null. A JSONL record larger than
   16 MiB appears as `omitted_record`.
-- **Source state.** `no_conversation` means the Session has no provider thread
-  yet. A `read` page contains provider turns. A missing or expired source
-  yields `facts_only`. An open, query, or parse failure yields `unreadable`.
-  Both carry Loopflow's recorded turn facts so a live view can retain its last
-  good page. [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
+- **Conversation and content.** `conversation.harness` is `null` when the
+  thread's provider was never recorded. In `conversation.content`, a `read`
+  carries provider turns. A missing or expired source yields `facts_only`.
+  An unknown provider or an open, query, or parse failure yields `unreadable`.
+  Both fallback kinds carry a `reason` and recorded turn `facts`.
+  [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of

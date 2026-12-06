@@ -6969,18 +6969,21 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         before: None,
     };
     let page = phone.request(Operation::Read(tail.clone()));
-    assert_eq!(page["agent_session_id"], remote_thread, "{page}");
-    let before = page["window"]["older"].as_str().unwrap();
+    assert_eq!(
+        page["conversation"]["agent_session_id"], remote_thread,
+        "{page}"
+    );
+    let before = page["conversation"]["window"]["older"].as_str().unwrap();
     let earlier = phone.request(Operation::Read(Read::SessionTranscript {
         id: id.into(),
         task: Some(task.to_string()),
         before: Some(before.into()),
     }));
     assert_eq!(
-        earlier["turns"][0]["items"][0]["content"]["body"]["text"],
+        earlier["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"]["text"],
         "opening on mini"
     );
-    let cut = &page["turns"][0]["items"]
+    let cut = &page["conversation"]["content"]["turns"][0]["items"]
         .as_array()
         .unwrap()
         .last()
@@ -7133,8 +7136,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         before: None,
     };
     let local_page = client.request(local).unwrap().result;
-    assert_eq!(local_page["agent_session_id"], local_thread);
-    let cut = &local_page["turns"][0]["items"][0]["content"]["body"];
+    assert_eq!(local_page["conversation"]["agent_session_id"], local_thread);
+    let cut = &local_page["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"];
     let local_chunk = client
         .request(Read::SessionTranscriptChunk {
             id: id.into(),
@@ -7170,13 +7173,16 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     fs::remove_file(offline).unwrap();
     let recovered = live(&mut phone);
     assert_eq!(
-        recovered["body"]["agent_session_id"], remote_thread,
+        recovered["body"]["conversation"]["agent_session_id"], remote_thread,
         "{recovered}"
     );
     ownership::move_claim(&plan.remote, &task, &laptop.id).unwrap();
     plan.exchange();
     let moved = live(&mut phone);
-    assert_eq!(moved["body"]["agent_session_id"], local_thread, "{moved}");
+    assert_eq!(
+        moved["body"]["conversation"]["agent_session_id"], local_thread,
+        "{moved}"
+    );
 }
 
 #[test]

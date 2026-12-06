@@ -634,9 +634,9 @@ private actor RecordedArguments {
 private func recoveryPane(_ store: SessionsStore) -> SessionPaneView {
     let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
         title: "Task", location: nil, localMachineId: fixtureMachineId)
-    let model = WorkModel(query: store.query, repoPath: store.repoPath)
+    let notices = NoticeCenter()
     return SessionPaneView(pane: workspace.multiplexer.focusedPane, isFocused: true,
-        sessions: store, workspace: workspace, model: model, onFocus: { _, _ in })
+        sessions: store, workspace: workspace, context: PaneContext(notices: { notices }), onFocus: { _, _ in })
 }
 
 private func consumedLaunchSession() throws -> SessionRecord {

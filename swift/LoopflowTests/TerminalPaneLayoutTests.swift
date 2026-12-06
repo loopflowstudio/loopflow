@@ -22,9 +22,9 @@ struct TerminalPaneLayoutTests {
             .environment(\.theme, theme).environment(\.palette, theme.palette)
         // Only a Task has panes to nest: its session beside the shell.
         let location = WorkspaceIdentity(machineId: fixtureMachineId, worktree: "/repo")
-        let workspace = registry.workspace(for: .init(repository: "repo", kind: .task, id: "task-a"),
-            title: "Task A", location: location)
-        model.select(workspace.key.reference)
+        let key = WorkWorkspaceKey(repository: "repo", kind: .task, id: "task-a")
+        let workspace = registry.workspace(for: key, title: "Task A", location: location)
+        model.select(key.reference)
         workspace.presentation.content = .terminals
         workspace.multiplexer.load(sessionId: "first")
         let first = workspace.multiplexer.focusedPane
@@ -48,7 +48,7 @@ struct TerminalPaneLayoutTests {
         #expect(try layout.padding(.bottom) == 10)
         #expect(try layout.padding(.leading) == layout.padding(.bottom))
         #expect(try layout.padding(.trailing) == layout.padding(.bottom))
-        let outer = try inspection.find(viewWithAccessibilityIdentifier: "work-workspace-\(workspace.key.id)")
+        let outer = try inspection.find(viewWithAccessibilityIdentifier: "work-workspace-\(key.id)")
         #expect((try? outer.overlay()) == nil)
         let shape = try outer.clipShape(UnevenRoundedRectangle.self)
         let radius = shape.cornerRadii.bottomLeading

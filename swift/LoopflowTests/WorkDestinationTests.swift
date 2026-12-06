@@ -145,7 +145,7 @@ struct WorkDestinationTests {
         let workspace = try #require(registry.selectedWork.flatMap(registry.retained))
         if evicted {
             registry.open(WorkWorkspaceKey(repository: "repo", kind: .task, id: "other"), title: "Other", location: nil)
-            registry.evict(workspace.key)
+            registry.evict(try #require(workspace.key.legacy))
         } else {
             workspace.closePane(workspace.multiplexer.focusedPaneId)
         }
@@ -386,7 +386,7 @@ struct WorkDestinationTests {
         if onRepositoryPage { model.select(nil) } else { model.selectWorkingTasksDashboard() }
         let tile = registry.workspace(for: key, title: task.task.title, location: location)
         let store = registry.sessionStore(repository: "repo", repoPath: task.task.repo, query: query)
-        return (model, registry, tile, ConversationPlaceholder(workspace: tile, model: model, sessions: store))
+        return (model, registry, tile, ConversationPlaceholder(workspace: tile, context: model.paneContext(in: tile, sessions: store)))
     }
 
     private func tileRecord(_ task: RoadmapTask, at location: WorkspaceIdentity) throws -> SessionRecord {
@@ -416,7 +416,8 @@ struct WorkDestinationTests {
             throw RegistryQueryError("Opening in a tile reads nothing else")
         }
         let (model, registry, tile, placeholder) = dashboardTile(task, snapshot: snapshot, query: query, location: location)
-        #expect(registry.visibleWork.contains(tile.key))
+        let tileKey = try #require(tile.key.legacy)
+        #expect(registry.visibleWork.contains(tileKey))
         let open = try placeholder.inspect().find(viewWithAccessibilityIdentifier: "open-conversation").button()
         #expect(try open.labelView().text().string() == "Open conversation")
         try open.tap()
@@ -434,7 +435,7 @@ struct WorkDestinationTests {
         #expect(tile.multiplexer.pane(forSessionId: record.id) != nil)
         #expect(tile.conversationError == nil)
         #expect(model.navigation.destination == .workingTasks)
-        #expect(registry.visibleWork == [tile.key])
+        #expect(registry.visibleWork == [tileKey])
     }
 
     @Test("A repository page tile whose opening failed retries in place and the page stays")
@@ -457,9 +458,10 @@ struct WorkDestinationTests {
         }
         let (model, registry, tile, placeholder) = dashboardTile(task, snapshot: snapshot, query: query,
                                                                  location: location, onRepositoryPage: true)
+        let tileKey = try #require(tile.key.legacy)
         #expect(model.navigation.destination == .work(nil))
         #expect(model.navigation.waveView == .repository)
-        #expect(registry.visibleWork.contains(tile.key))
+        #expect(registry.visibleWork.contains(tileKey))
         try placeholder.inspect().find(viewWithAccessibilityIdentifier: "open-conversation").button().tap()
         for _ in 0..<200 where tile.conversationError == nil || tile.openingConversation {
             try await Task.sleep(for: .milliseconds(10))
@@ -475,7 +477,7 @@ struct WorkDestinationTests {
         #expect(tile.conversationError == nil)
         #expect(model.navigation.destination == .work(nil))
         #expect(model.selection == nil)
-        #expect(registry.visibleWork.contains(tile.key))
+        #expect(registry.visibleWork.contains(tileKey))
     }
 
     @Test("A finished tile without a Session opens one in place only when asked")
@@ -493,6 +495,7 @@ struct WorkDestinationTests {
             throw RegistryQueryError("Opening in a tile reads nothing else")
         }
         let (model, registry, tile, placeholder) = dashboardTile(task, snapshot: snapshot, query: query, location: location)
+        let tileKey = try #require(tile.key.legacy)
         #expect(registry.preparationCount == 0)
         #expect(tile.multiplexer.pane(forSessionId: record.id) == nil)
         let open = try placeholder.inspect().find(viewWithAccessibilityIdentifier: "open-conversation").button()
@@ -504,7 +507,7 @@ struct WorkDestinationTests {
         #expect(tile.multiplexer.pane(forSessionId: record.id) != nil)
         #expect(tile.conversationError == nil)
         #expect(model.navigation.destination == .workingTasks)
-        #expect(registry.visibleWork == [tile.key])
+        #expect(registry.visibleWork == [tileKey])
     }
 
     @Test("Task entry takes over a conversation another client holds", arguments: [false, true])
@@ -1045,7 +1048,7 @@ struct WorkDestinationTests {
             if layout.subject == record.id { return layout.attachment }
             return layout.children.compactMap { attachment(in: $0) }.first
         }
-        let inspected = try #require(registry.inspect().first { $0.work == workspace.key })
+        let inspected = try #require(registry.inspect().first { $0.work == workspace.key.legacy })
         #expect(attachment(in: inspected.layout) == .failed)
         store.reconcile([record])
         #expect(store.attachment(record.id) == .failed)
@@ -1062,7 +1065,7 @@ struct WorkDestinationTests {
         store.recordPaneLive(record.id)
         try await waitForOpening(model)
         #expect(model.taskOpening?.status == .usable)
-        let ready = try #require(registry.inspect().first { $0.work == workspace.key })
+        let ready = try #require(registry.inspect().first { $0.work == workspace.key.legacy })
         #expect(attachment(in: ready.layout) == .usable)
     }
 
@@ -1866,7 +1869,7 @@ struct WorkDestinationTests {
             try router.perform(DesktopActionRequest("hide", at: stale))
         }
         let current = DesktopPaneTarget(repository: "plan", window: report.windows[0].window,
-            work: retained.key, pane: pane.id, incarnation: pane.incarnation, tab: nil)
+            work: try #require(retained.key.legacy), pane: pane.id, incarnation: pane.incarnation, tab: nil)
         _ = try router.perform(DesktopActionRequest("hide", at: current))
         _ = try router.perform(DesktopActionRequest("show", at: current))
         #expect(store.layout == layout)

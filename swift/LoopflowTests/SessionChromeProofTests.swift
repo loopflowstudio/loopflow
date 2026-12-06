@@ -24,7 +24,9 @@ struct SessionChromeProofTests {
         try #require(GhosttyManager.shared.state == .ready)
         let repo = "/tmp"
         let registry = SessionsWorkspaceRegistry(localMachineId: fixtureMachineId)
-        let workspace = fixtureWork(registry, fixtureWorkspace(repo))
+        let location = fixtureWorkspace(repo)
+        let key = fixtureWorkKey(location)
+        let workspace = fixtureWork(registry, location)
         workspace.multiplexer.newShell(location: workspace.location)
         let pane = workspace.multiplexer.focusedPane.content.selectedShell!.id
         let terminal = registry.surfaces.view(for: .shell(pane, machineId: fixtureMachineId))
@@ -44,11 +46,11 @@ struct SessionChromeProofTests {
         }
         let model = WorkModel(query: query, repoPath: repo)
         await model.refreshSessions()
-        model.bindWorkspaces(registry, repository: workspace.key.repository)
-        model.select(.task(id: workspace.key.id))
+        model.bindWorkspaces(registry, repository: key.repository)
+        model.select(.task(id: key.id))
         model.navigation.content = .terminals
         let view = SessionsContentView(model: model, repoPath: repo, workspaces: registry,
-            machineId: fixtureMachineId, repository: workspace.key.repository, query: query)
+            machineId: fixtureMachineId, repository: key.repository, query: query)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 700),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: view)

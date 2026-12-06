@@ -255,7 +255,8 @@ struct WorkCacheTests {
         let workspace = try #require(registry.retained(queued))
         #expect(!workspace.openingConversation)
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        let view = WorkspacePanesView(workspace: workspace, isFocused: true, sessions: store, model: model,
+        let view = WorkspacePanesView(workspace: workspace, isFocused: true, sessions: store,
+            context: model.paneContext(in: workspace, sessions: store),
             onFocus: { id, _ in workspace.multiplexer.setFocusedPane(id) })
         #expect(throws: (any Error).self) {
             try view.inspect().find(viewWithAccessibilityIdentifier: "open-conversation")
@@ -371,11 +372,11 @@ struct WorkCacheTests {
         let prepared = await source.preparedTasks
         let queued = try #require(working.first { !prepared.contains($0) })
         let tile = try #require(registry.retained(key(queued)))
-        #expect(registry.visibleWork.contains(tile.key))
+        #expect(registry.visibleWork.contains(key(queued)))
         #expect(!tile.openingConversation)
         // The tile shows the pane's placeholder: a queued working Task is opening, never a gate.
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        let offer = ConversationPlaceholder(workspace: tile, model: model, sessions: store)
+        let offer = ConversationPlaceholder(workspace: tile, context: model.paneContext(in: tile, sessions: store))
         #expect(throws: (any Error).self) {
             try offer.inspect().find(viewWithAccessibilityIdentifier: "open-conversation")
         }
@@ -493,7 +494,8 @@ struct WorkCacheTests {
         #expect(!queued.openingConversation)
         #expect(model.conversationIsOpening(queued))
         let store = registry.sessionStore(repository: repository, repoPath: Self.repo, query: source.query)
-        let view = WorkspacePanesView(workspace: queued, isFocused: true, sessions: store, model: model,
+        let view = WorkspacePanesView(workspace: queued, isFocused: true, sessions: store,
+            context: model.paneContext(in: queued, sessions: store),
             onFocus: { id, _ in queued.multiplexer.setFocusedPane(id) })
         _ = try view.inspect().find(SessionOpeningView.self)
         #expect(throws: (any Error).self) { try view.inspect().find(viewWithAccessibilityIdentifier: "open-conversation") }
@@ -505,7 +507,8 @@ struct WorkCacheTests {
         await spin { failed.conversationError == nil }
         #expect(failed.conversationError == "Claude account unavailable")
         #expect(!model.conversationIsOpening(failed))
-        let failedView = WorkspacePanesView(workspace: failed, isFocused: true, sessions: store, model: model,
+        let failedView = WorkspacePanesView(workspace: failed, isFocused: true, sessions: store,
+            context: model.paneContext(in: failed, sessions: store),
             onFocus: { id, _ in failed.multiplexer.setFocusedPane(id) })
         _ = try failedView.inspect().find(text: "Claude account unavailable")
         let button = try failedView.inspect().find(viewWithAccessibilityIdentifier: "open-conversation").button()

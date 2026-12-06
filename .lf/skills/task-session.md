@@ -3,10 +3,10 @@ extends: builtin
 ---
 ## A step that keeps failing
 
-**The second failure for one cause is yours to repair.** Once a step fails
-twice for the same reason, read its log, wait until no run is live, make the
-routine fix (for quota, `lf task run <issue> -a <agent>`), and report the
-relaunch and next stop.
+**The second failure for one cause is yours to repair.** Read the log, wait
+until no run is live, make the routine fix (for provider failures, `--setting
+default_agent=<agent>` — not `-a`, which disables `agents` failover), and
+report the relaunch and next stop.
 
 ## Scope added mid-run
 

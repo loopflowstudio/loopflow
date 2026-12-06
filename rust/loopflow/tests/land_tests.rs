@@ -1250,9 +1250,13 @@ fn submit_does_not_rotate_worktree() {
 #[test]
 fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
     let log_path = repo.bare_path().join("gh.log");
     let script = gh_land_script(log_path.to_string_lossy().as_ref());
-    let _env = EnvGuard::new(&[("gh", script.as_str()), ("open", noop_open_script())]);
+    let _env = EnvGuard::with_lf_home(
+        &[("gh", script.as_str()), ("open", noop_open_script())],
+        home.path(),
+    );
 
     let worktree = repo.create_named_worktree("land");
     let branch = "land";
@@ -1278,6 +1282,7 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let directive_path = repo.path().join("directive.txt");
     let status = Command::new(env!("CARGO_BIN_EXE_lf"))
         .args([
+            "wt",
             "land",
             "--no-wait",
             "--strict",
@@ -1303,6 +1308,19 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
         "lf land --no-wait should create its missing PR, got: {gh_log}"
     );
 
+    let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let receipt: (String, String, Option<String>) = database.query_row(
+        "SELECT w.id, w.path, w.work_id FROM pr_landings l JOIN workspaces w ON w.id=l.workspace_id
+         WHERE l.pr_number=1 AND w.branch='land'",
+        [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).unwrap();
+    assert!(receipt.0.starts_with("ws_"));
+    assert_eq!(
+        std::path::Path::new(&receipt.1),
+        worktree.canonicalize().unwrap()
+    );
+    assert!(receipt.2.is_none());
+
     // The wave home is permanent: arm never rotates the worktree or cds away.
     assert!(
         worktree.exists(),
@@ -1313,6 +1331,58 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
         !directive.contains("cd "),
         "land should not emit a cd directive, got: {directive}"
     );
+}
+
+#[test]
+fn wt_delivery_refuses_two_open_prs_for_the_head() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let log = home.path().join("gh.log");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then exit 0; fi
+echo "$@" >> '{}'
+if [ "$1 $2" = "pr list" ]; then
+    echo '[{{"url":"https://example.com/pr/17","state":"OPEN","number":17}},{{"url":"https://example.com/pr/29","state":"OPEN","number":29}}]'
+    exit 0
+fi
+exit 1
+"#,
+        log.display(),
+    );
+    let _env = EnvGuard::with_lf_home(&[("gh", &script)], home.path());
+    let worktree = repo.create_named_worktree("ambiguous");
+    fs::write(
+        worktree.join("authored.txt"),
+        "one branch
+",
+    )
+    .unwrap();
+    for args in [&["add", "."][..], &["commit", "-m", "Authored change"][..]] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&worktree)
+            .status()
+            .unwrap()
+            .success());
+    }
+    for verb in ["publish", "land"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
+        command.args(["wt", verb, "--title", "A change", "--body", "Authored work"]);
+        if verb == "land" {
+            command.arg("--no-wait");
+        }
+        let output = command.current_dir(&worktree).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{verb} unexpectedly picked a PR");
+        for url in ["https://example.com/pr/17", "https://example.com/pr/29"] {
+            assert!(stderr.contains(url), "{verb}: {stderr}");
+        }
+    }
+    assert!(fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .all(|line| line.starts_with("pr list ")));
 }
 
 #[test]
@@ -1590,7 +1660,13 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     )
     .unwrap();
     fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
-    let fixture = register_task_with_pr(home.path(), &worktree, "waited-repair", &base);
+    let fixture = support::register_task_with_pr_in_repo(
+        home.path(),
+        repo.path(),
+        &worktree,
+        "waited-repair",
+        &base,
+    );
     support::seed_store(home.path());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     // The Task's own Session stays open in the checkout for the whole landing,
@@ -1945,7 +2021,8 @@ esac
         &[("gh", &script), ("open", noop_open_script())],
         home.path(),
     );
-    let fixture = register_task_with_pr(home.path(), &worktree, branch, &base);
+    let fixture =
+        support::register_task_with_pr_in_repo(home.path(), repo.path(), &worktree, branch, &base);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let command = || {
@@ -2549,7 +2626,13 @@ fi
         home.path(),
     );
 
-    let parent = register_task_with_pr(home.path(), &parent_path, "parent", &parent_head);
+    let parent = support::register_task_with_pr_in_repo(
+        home.path(),
+        repo.path(),
+        &parent_path,
+        "parent",
+        &parent_head,
+    );
     let child = support::register_sibling_task(&parent, "INF-124", "child", &child_path);
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()

@@ -54,7 +54,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## PR landing
 
 - `ci_incidents`: identity, landing_id, task_id, pr_id, repo, pr_number, failed_head_sha, failure_set_json, provider_completed_at, poll_observed_at, webhook_received_at, claimed_landing_generation, responded_at, green_at, merged_at, blocked_at, blocked_reason, created_at, updated_at, repaired_head_sha, repair_lf_process_id, repair_session_id, repair_retries, repair_finished_at, repair_error, repair_conclusion, repair_started_at, repair_pid, repair_os_started_at
-- `pr_landings`: id, repo, pr_number, worktree, branch, task_id, requested_head_sha, observed_head_sha, merge_commit, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), state, generation, supervisor_placement, supervisor_machine_id, supervisor_process_id, supervisor_heartbeat_at, blocked_reason, created_at, updated_at, retired_supervisor_json
+- `pr_landings`: id, repo, pr_number, worktree, branch, task_id, requested_head_sha, observed_head_sha, merge_commit, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), state, generation, supervisor_placement, supervisor_machine_id, supervisor_process_id, supervisor_heartbeat_at, blocked_reason, created_at, updated_at, retired_supervisor_json, workspace_id
 
 ## Workspace
 

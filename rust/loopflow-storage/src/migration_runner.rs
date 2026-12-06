@@ -1744,7 +1744,13 @@ mod tests {
                 WHERE branch='child';
              INSERT INTO task_retirements(task_id,completion,checkout,branch,phase) VALUES
                 ('task_11111111111111111111111111111111','closed','/repo.retired','parent','retired'),
-                ('task_22222222222222222222222222222222','closed','/repo.previous','previous','retired');",
+                ('task_22222222222222222222222222222222','closed','/repo.previous','previous','retired');
+             INSERT INTO pr_landings(id,repo,pr_number,worktree,branch,task_id,
+                                    requested_head_sha,observed_head_sha,state,generation,created_at,updated_at)
+             VALUES ('landing_11111111111111111111111111111111','proof/repo',1,'/repo.retired','parent',
+                     'task_11111111111111111111111111111111','a','a','closed',1,1,1),
+                    ('landing_22222222222222222222222222222222','proof/repo',2,'/repo.previous','previous',
+                     'task_22222222222222222222222222222222','b','b','closed',1,1,1);",
         )
         .unwrap();
 
@@ -1775,6 +1781,20 @@ mod tests {
             .unwrap();
         assert_eq!(stack.0, "task_11111111111111111111111111111111");
         assert_eq!(stack.1, "parent");
+        let landing_workspace: (Option<String>, Option<String>, String) = conn
+            .query_row(
+                "SELECT (SELECT workspace_id FROM pr_landings WHERE pr_number=1),
+                    (SELECT workspace_id FROM pr_landings WHERE pr_number=2),
+                    (SELECT id FROM workspaces WHERE path='/repo.retired')",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(landing_workspace.0.as_ref(), Some(&landing_workspace.2));
+        assert!(
+            landing_workspace.1.is_none(),
+            "a different checkout must not be inferred"
+        );
         let claim = |path| {
             conn.execute(
                 "INSERT INTO workspaces(id,repo_id,path,branch,base_commit,slug,created_at)

@@ -1859,10 +1859,18 @@ fn find_open_branch_pr(repo: &Path, branch: &str) -> OpsResult<Option<GhPr>> {
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let list: Vec<GhPr> = serde_json::from_str(&stdout)
         .map_err(|e| OpsError::Message(format!("failed to parse gh pr list output: {e}")))?;
-    let open = list
+    let mut open: Vec<_> = list
         .into_iter()
-        .find(|pr| pr.state.to_uppercase() == "OPEN");
-    Ok(open)
+        .filter(|pr| pr.state.eq_ignore_ascii_case("open"))
+        .collect();
+    if open.len() > 1 {
+        let urls = open.iter().map(|pr| pr.url.as_str()).collect::<Vec<_>>();
+        return Err(OpsError::Message(format!(
+            "Multiple open pull requests use head branch {branch}; close the unintended PR before retrying: {}",
+            urls.join(", ")
+        )));
+    }
+    Ok(open.pop())
 }
 
 pub(super) fn update_pr_copy(

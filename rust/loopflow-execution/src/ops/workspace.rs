@@ -23,7 +23,7 @@ use super::task::{
 };
 use super::{OpsError, OpsResult};
 use loopflow_storage::work::task::{
-    GithubPr, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
+    GithubPr, PrMergeMode, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 
 use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace};
@@ -784,8 +784,11 @@ fn placement_base(main: &Path, plan: &PlacementPlan, base: &str) -> OpsResult<St
 
 /// Take the identity of an existing linked worktree without moving it or
 /// claiming it for a Task. Primary checkouts keep their repository identity.
-pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceId>> {
-    let path = repo.canonicalize()?;
+pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceRecord>> {
+    let path = crate::repo::discover_repo_root(repo)
+        .map_err(task_error)?
+        .ok_or_else(|| task_error("not in a Git checkout"))?
+        .canonicalize()?;
     let main = crate::git::worktrees::main_repo_root(&path)?.canonicalize()?;
     if path == main {
         return Ok(None);
@@ -801,10 +804,10 @@ pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceId>> {
     )?;
     let store =
         crate::store::open_sqlite(&crate::store::database_path_from_env()?).map_err(task_error)?;
-    let id = selected_or_register(&store, &main)?;
     if let Some(saved) = store.workspace_at(&path).map_err(task_error)? {
-        if saved.repo_id == id && saved.branch == branch {
-            return Ok(Some(saved.id));
+        require_selected(&store, &main, &saved.repo_id)?;
+        if saved.branch == branch {
+            return Ok(Some(saved));
         }
         return Err(task_error(format!(
             "Workspace path {} is already reserved for branch {}",
@@ -812,6 +815,7 @@ pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceId>> {
             saved.branch
         )));
     }
+    let id = selected_or_register(&store, &main)?;
     if store
         .workspaces_on_branch(&id, &branch)
         .map_err(task_error)?
@@ -852,6 +856,43 @@ pub(crate) fn sync(
         adopt(repo)?;
     }
     super::sync_execution::run_sync_in(repo, input, progress)
+}
+
+/// Arm and record delivery against the Workspace selected before Git changes.
+pub fn land(
+    repo: &Path,
+    options: &super::land::LandOptions,
+    progress: &impl super::Progress,
+) -> OpsResult<super::land::ArmedPr> {
+    let workspace = adopt(repo)?;
+    super::sync_execution::with_sync_retry(repo, "land", progress, |integration| {
+        let pr = super::land::prepare_pr(repo, options, PrMergeMode::Auto, integration, progress)?;
+        let landing = super::pr_landing::record_armed_pr(repo, workspace.as_ref(), &pr)?;
+        Ok(super::land::ArmedPr {
+            pr,
+            landing_id: landing.id,
+        })
+    })
+}
+
+/// A landing must not use a different Workspace that now occupies its path.
+pub(super) fn require_landing_workspace(
+    store: &SqliteStore,
+    landing: &loopflow_storage::pr_landing::PrLanding,
+) -> OpsResult<()> {
+    if let Some(id) = &landing.workspace_id {
+        let workspace = store.workspace_at(&landing.worktree).map_err(task_error)?;
+        if !workspace.is_some_and(|row| {
+            &row.id == id && row.branch == landing.branch && row.work_id == landing.task_id
+        }) || crate::git::current_branch(&landing.worktree)?.as_deref() != Some(&landing.branch)
+        {
+            return Err(task_error(format!(
+                "Workspace {id} no longer owns the checkout for landing {}",
+                landing.id
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// End only the identities observed before removing their Git worktrees.

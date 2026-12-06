@@ -26,7 +26,7 @@ pub struct LandOptions {
 /// Prepare one PR: commit, merge main when GitHub needs it, push, mark ready,
 /// and record the merge mode. `arm` requests auto-merge;
 /// `submit` leaves the PR for manual merge. Neither rotates the worktree.
-fn prepare_pr(
+pub(super) fn prepare_pr(
     repo_root: &Path,
     options: &LandOptions,
     mode: PrMergeMode,
@@ -49,22 +49,23 @@ fn prepare_pr(
     let task_context = crate::ops::task::task_pr_context(repo_root)?;
     let resync = {
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
+        let current_pr = crate::ops::pr::current_pr(repo_root)?;
         if mode == PrMergeMode::Auto && matches!(integration, Integration::Required) {
             if let Some((number, head)) =
                 crate::ops::task::matching_task_pr_merge_request(repo_root, mode)?
             {
-                if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
+                if let Some(pr) = current_pr.as_ref() {
                     if pr.number == u64::from(number)
                         && pr.head_sha.as_deref() == Some(head.as_str())
                         && crate::ops::pr::observe_merge_request(repo_root, pr.number)?.is_some()
                     {
                         progress.status("Pull request is already armed for this exact head");
-                        return Ok(pr);
+                        return Ok(pr.clone());
                     }
                 }
             } else if task_context.is_none() && is_clean(repo_root)? {
                 let head = crate::git::rev_parse(repo_root, "HEAD")?;
-                if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
+                if let Some(pr) = current_pr.as_ref() {
                     if pr.head_sha.as_deref() == Some(head.as_str())
                         && crate::ops::pr::observe_merge_request(repo_root, pr.number)?.is_some()
                     {
@@ -75,14 +76,15 @@ fn prepare_pr(
                             options.pr_body.as_deref(),
                         )?;
                         progress.status("Pull request is already armed for this exact head");
-                        return Ok(pr);
+                        return Ok(pr.clone());
                     }
                 }
             }
         }
         // Read GitHub's merge state before disarming: a dequeue replaces the
         // eviction that may be the only record of a conflict.
-        let resync = matches!(integration, Integration::Required) && needs_resync(repo_root)?;
+        let resync = matches!(integration, Integration::Required)
+            && needs_resync(repo_root, current_pr.as_ref())?;
         let cleared_task_request =
             crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true)?;
         if !cleared_task_request {
@@ -90,7 +92,7 @@ fn prepare_pr(
             // revoke, but GitHub may still have this branch in its merge queue.
             // Dequeue it before sync/push; otherwise GitHub rejects the head
             // update and the repair cannot publish.
-            if let Some(pr) = crate::ops::pr::current_pr(repo_root)? {
+            if let Some(pr) = current_pr.as_ref() {
                 let number = u32::try_from(pr.number).map_err(|_| {
                     OpsError::Message(format!(
                         "pull request #{} exceeds supported range",
@@ -202,16 +204,7 @@ pub struct ArmedPr {
     pub landing_id: PrLandingId,
 }
 
-pub fn arm(repo: &Path, options: &LandOptions, progress: &impl Progress) -> OpsResult<ArmedPr> {
-    with_sync_retry(repo, "land", progress, |integration| {
-        let pr = prepare_pr(repo, options, PrMergeMode::Auto, integration, progress)?;
-        let landing = crate::ops::pr_landing::record_armed_pr(repo, &pr)?;
-        Ok(ArmedPr {
-            pr,
-            landing_id: landing.id,
-        })
-    })
-}
+pub use super::workspace::land as arm;
 
 /// Prepare the exact head for a person to merge.
 pub fn submit(repo: &Path, options: &LandOptions, progress: &impl Progress) -> OpsResult<PrInfo> {
@@ -277,11 +270,11 @@ fn prepare_land(
 /// Merge main for a first publication, a stacked child whose parent landed,
 /// or a PR GitHub cannot merge as it is.
 /// A CI repair on a mergeable PR goes on top and keeps its tested base.
-fn needs_resync(repo_root: &Path) -> OpsResult<bool> {
+fn needs_resync(repo_root: &Path, current_pr: Option<&PrInfo>) -> OpsResult<bool> {
     if crate::ops::task::stack_for_landing(repo_root)?.is_some() {
         return Ok(true);
     }
-    match crate::ops::pr::current_pr(repo_root)? {
+    match current_pr {
         Some(pr) => crate::ops::pr::pr_requires_resync(
             &crate::ops::pr::observe_pr_merge(repo_root, pr.number)?,
             || crate::ops::pr::merge_request_removal(repo_root, pr.number, &[]),

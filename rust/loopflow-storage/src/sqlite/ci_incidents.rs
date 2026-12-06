@@ -419,9 +419,17 @@ impl super::SqliteStore {
                 ));
             }
         }
-        let changed = tx.execute("UPDATE ci_incidents SET repair_lf_process_id=?3,repair_session_id=NULL,repair_retries=repair_retries+?4,repair_finished_at=NULL,repair_error=NULL,claimed_landing_generation=?2,
-                repair_started_at=?5,repair_pid=?6,repair_os_started_at=?7
-            WHERE identity=?1 AND EXISTS(SELECT 1 FROM pr_landings p WHERE p.id=ci_incidents.landing_id AND p.generation=?2 AND p.state IN ('watching','repairing','blocked'))",params![identity,generation as i64,process.as_str(),retry,start.started_at,start.pid,start.os_started_at])? == 1;
+        let live_workspace = super::pr_landings::LANDING_WORKSPACE_LIVE;
+        let changed = tx.execute(
+            &format!("UPDATE ci_incidents SET repair_lf_process_id=?3,repair_session_id=NULL,
+                 repair_retries=repair_retries+?4,repair_finished_at=NULL,repair_error=NULL,
+                 claimed_landing_generation=?2,repair_started_at=?5,repair_pid=?6,repair_os_started_at=?7
+                 WHERE identity=?1 AND EXISTS (
+                     SELECT 1 FROM pr_landings WHERE id=ci_incidents.landing_id AND generation=?2
+                     AND state IN ('watching','repairing','blocked') AND {live_workspace}
+                 )"),
+            params![identity,generation as i64,process.as_str(),retry,start.started_at,start.pid,start.os_started_at],
+        )? == 1;
         if changed {
             tx.commit()?;
         }

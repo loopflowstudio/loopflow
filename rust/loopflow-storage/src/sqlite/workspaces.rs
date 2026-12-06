@@ -83,12 +83,14 @@ impl SqliteStore {
         base_commit: &str,
         slug: &str,
         stack_parent_branch: Option<&str>,
-    ) -> StoreResult<WorkspaceId> {
+    ) -> StoreResult<WorkspaceRecord> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
-            "INSERT INTO workspaces(repo_id,path,branch,base_commit,slug,stack_parent_branch)
+            &format!(
+                "INSERT INTO workspaces(repo_id,path,branch,base_commit,slug,stack_parent_branch)
              VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(path) WHERE ended_at IS NULL DO NOTHING
-             RETURNING id",
+             RETURNING {COLUMNS}"
+            ),
             params![
                 repo.as_str(),
                 path.to_string_lossy(),
@@ -97,7 +99,7 @@ impl SqliteStore {
                 slug,
                 stack_parent_branch
             ],
-            |r| Ok(WorkspaceId::from_raw(r.get::<_, String>(0)?)),
+            row,
         )
         .optional()?
         .ok_or_else(|| {

@@ -104,3 +104,18 @@ BEGIN
     UPDATE workspaces SET ended_at=unixepoch()
     WHERE work_id=NEW.task_id AND ended_at IS NULL AND path=NEW.checkout AND branch=NEW.branch;
 END;
+
+-- Bind only receipts whose old checkout, branch, and owner all still match.
+-- Older receipts with no matching Workspace keep their recorded location.
+-- The path and branch still serve receipts with no Workspace, including the
+-- primary checkout. Mark them leaving only once those reads are retired.
+ALTER TABLE pr_landings ADD COLUMN workspace_id TEXT REFERENCES workspaces(id);
+UPDATE pr_landings
+SET workspace_id=(
+    SELECT w.id FROM workspaces w WHERE w.path=pr_landings.worktree
+    AND w.branch=pr_landings.branch AND w.work_id=pr_landings.task_id
+)
+WHERE task_id IS NOT NULL;
+CREATE INDEX pr_landings_workspace_pr ON pr_landings(workspace_id,pr_number,updated_at DESC,id DESC)
+    WHERE workspace_id IS NOT NULL;
+CREATE INDEX pr_landings_pr_head ON pr_landings(repo,pr_number,requested_head_sha,created_at DESC);

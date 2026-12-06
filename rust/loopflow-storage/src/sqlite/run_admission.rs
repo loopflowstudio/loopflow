@@ -147,7 +147,7 @@ impl SqliteStore {
             .ok_or(StoreError::NotFound)?;
         let number = pr.as_ref().and_then(TaskPr::github).map(|p| p.number);
         let landing = number
-            .map(|number| super::pr_landings::task_landing_in(&conn, task_id, number))
+            .map(|number| super::pr_landings::workspace_landing_in(&conn, &workspace.id, number))
             .transpose()?
             .flatten();
         let incident = if let Some(landing) = &landing {

@@ -596,7 +596,19 @@ pub fn register_task_with_pr(
     branch: &str,
     base_commit: &str,
 ) -> RegisteredTask {
-    let registered = register_task_fixture(home, worktree, branch, base_commit);
+    register_task_with_pr_in_repo(home, worktree, worktree, branch, base_commit)
+}
+
+/// Register a linked Workspace under its main repository rather than naming
+/// the fixture repository after the checkout.
+pub fn register_task_with_pr_in_repo(
+    home: &Path,
+    repo: &Path,
+    worktree: &Path,
+    branch: &str,
+    base_commit: &str,
+) -> RegisteredTask {
+    let registered = register_task_fixture(home, repo, worktree, branch, base_commit);
     tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(registered.store.insert_task_pr(&registered.pr))
@@ -620,11 +632,12 @@ pub fn register_task_without_pr(
     branch: &str,
     base_commit: &str,
 ) -> RegisteredTask {
-    register_task_fixture(home, worktree, branch, base_commit)
+    register_task_fixture(home, worktree, worktree, branch, base_commit)
 }
 
 fn register_task_fixture(
     home: &Path,
+    repo: &Path,
     worktree: &Path,
     branch: &str,
     base_commit: &str,
@@ -643,7 +656,7 @@ fn register_task_fixture(
     let wave = Wave::new(
         WaveId::new(),
         "task-pr-tests".to_string(),
-        worktree.display().to_string(),
+        recorded_checkout(repo).display().to_string(),
     );
     // The Wave's own Project, which creating the Wave makes.
     let project = Project {

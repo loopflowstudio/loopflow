@@ -22,8 +22,7 @@ struct ChatFindBar: View {
             }
             .onSubmit { model.stepFind(1) }
             .onKeyPress(.escape) {
-                model.closeFind()
-                return .handled
+                model.dismissReadingLayer() ? .handled : .ignored
             }
             Text(verbatim: label)
                 .font(Typography.meta)

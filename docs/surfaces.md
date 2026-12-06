@@ -258,8 +258,9 @@ its `@`, `#`, and `$` tokens in order.
   checkout (local or remote, using the same ranking as **⌘P**; repo and Wave
   Sessions without a Task checkout note that file completion needs a Task
   checkout, and hand-typed `@path` text still sends). Typing `#` completes
-  repository Work and PRs from the loaded roadmap, and `$` completes Skills for
-  the checkout. Move with `↑`/`↓`, accept with `Tab` or `Enter`, and dismiss
+  repository Work and PRs from the loaded roadmap, and `$` completes Skills in
+  a local checkout. On another Machine, type the skill name by hand. Move with
+  `↑`/`↓`, accept with `Tab` or `Enter`, and dismiss
   with `Esc`. Accepted references insert plain text at the caret—delete the text
   to remove them. Skill mentions are sent as typed.
 - **Local `!cmd` shell attachment.** Runs in the Session's local checkout with

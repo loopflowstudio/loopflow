@@ -1,7 +1,9 @@
 #if os(macOS)
 import AppKit
+import Darwin
 import Foundation
 import SwiftUI
+import Synchronization
 import Testing
 import ViewInspector
 #if canImport(GhosttyKit)
@@ -152,7 +154,201 @@ struct SessionPaneChatTests {
         return try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
     }
 
+    private func chatFixture(at checkout: WorkspaceIdentity? = nil, query: RegistryQuery, workItems: [RoadmapTask] = []) throws
+        -> (SessionPaneView, SessionChatModel, SessionsWorkspace, SessionsWorkspaceRegistry, WorkModel) {
+        let checkout = checkout ?? location
+        let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
+        let key = WorkWorkspaceKey(repository: "repo", kind: .task, id: "task")
+        let workspace = workspaces.workspace(for: key, title: "Task", location: checkout)
+        let model = WorkModel(query: query)
+        model.bindWorkspaces(workspaces, repository: key.repository)
+        let sessions = workspace.sessionStore(repoPath: checkout.worktree, query: query)
+        let record = try session("chat-\(UUID())", at: checkout)
+        sessions.reconcile([record])
+        workspace.multiplexer.load(sessionId: record.id, location: checkout)
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let transcriptKey = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let transcripts = SessionTranscriptRegistry.shared
+        transcripts.setMode(.chat, for: transcriptKey)
+        let transcript = transcripts.open(transcriptKey, in: sessions)
+        var context = model.paneContext(in: workspace, sessions: sessions)
+        if !workItems.isEmpty { context.chatWorkItems = { workItems } }
+        let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
+                                   context: context, onFocus: { _, _ in })
+        return (view, transcript.model, workspace, workspaces, model)
+    }
+
+    @Test func shellUsesTheSessionCheckoutAndRefusesTheSamePathOnAnotherMachine() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("chat-shell-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let query = RegistryQuery { _, _ in throw RegistryQueryError("Shell doesn't steer") }
+        let local = WorkspaceIdentity(machineId: location.machineId, worktree: root.path)
+        let (view, chat, workspace, _, _) = try chatFixture(at: local, query: query)
+        let command = #"pwd -P"#
+        chat.draft = "!" + command
+        let sharedView = try view.inspect().find(SessionChatView.self).actualView()
+        let previousRun = try #require(sharedView.actions.runShell)
+        #expect(try !view.inspect().find(button: "Run").isDisabled())
+        let output = try await previousRun(command)
+        let physicalPath = try #require(realpath(root.path, nil))
+        defer { free(physicalPath) }
+        #expect(output == .shell(command: command, output: String(cString: physicalPath) + "\n",
+                                 exitCode: 0, truncated: false))
+        #expect(chat.submissions.isEmpty)
+
+        _ = workspace.follow(owner: "mini")
+        chat.draft = "!" + command
+        _ = try view.inspect().find(text: "Checkout is on mini. Use the Shell tab (⌃`).")
+        #expect(try view.inspect().find(button: "Run").isDisabled())
+        await #expect(throws: RegistryQueryError.self) { try await previousRun(command) }
+        #expect(chat.draft == "!" + command)
+
+        let remote = WorkspaceIdentity(machineId: "studio", worktree: root.path)
+        let (remoteView, remoteChat, _, _, _) = try chatFixture(at: remote, query: query)
+        remoteChat.draft = "!"
+        _ = try remoteView.inspect().find(text: "Checkout is on studio. Use the Shell tab (⌃`).")
+        #expect(try remoteView.inspect().find(button: "Run").isDisabled())
+    }
+
     #if canImport(GhosttyKit)
+    @Test func hostedChatKeysShareTheRegistryAndLeaveTextAndOtherPanesAlone() async throws {
+        _ = NSApplication.shared
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let fixture = try chatFixture(query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
+        let (view, chat, workspace, workspaces, model) = fixture
+        let reply = ChatItem(key: .init(sourceGen: "keys", recordLocator: "1", partOrdinal: 0),
+                             content: .message(body: ChatText("Read the keyboard fixture")))
+        let turn = ChatTurn(key: reply.key, conversation: .init(harness: "codex", agentSessionID: "keys"),
+                            state: .ended, items: [reply])
+        chat.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+        let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
+                               styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view)
+        defer { window.contentView = nil }
+        func context() -> DesktopActionContext {
+            DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace, pane: workspace.multiplexer.focusedPane)
+        }
+        let monitor = DesktopActionMonitor(context: context, failed: { Issue.record($0) }).makeCoordinator()
+        func press(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> Bool {
+            let event = try terminalKeyEvent(text, code, flags, windowNumber: window.windowNumber)
+            if monitor.handle(event, firstResponder: window.firstResponder) { return true }
+            if let editor = window.firstResponder as? ChatComposerInputMac.Editor { editor.keyDown(with: event) }
+            return false
+        }
+        func editor() -> ChatComposerInputMac.Editor? { window.descendants(ChatComposerInputMac.Editor.self).first }
+        try await window.settle { editor() != nil }
+        let composer = try #require(editor())
+        #expect(try press("?", 44, .shift))
+        #expect(chat.commandListOpen)
+        let available = DesktopAction.all.filter { $0.name.hasPrefix("chat-") && $0.available(context()) }
+        #expect(available.count == 11)
+        let commands = try view.inspect().find(SessionChatView.self).actualView().actions.commands()
+        #expect(commands.map(\.id) == available.map(\.name))
+        #expect(commands.map(\.keys) == available.map { $0.keys.map(\.display).joined(separator: " / ") })
+        #expect(try !press("k", 40, .command))  // Navigate keeps ⌘K.
+        _ = window.makeFirstResponder(nil)
+        #expect(try press("\u{1B}", 53))
+        #expect(!chat.commandListOpen)
+        #expect(try press("k", 40))
+        #expect(chat.focusedTurn == reply.key)
+        #expect(try press("c", 8))
+        #expect(chat.composerDraft.attachments == [.quote(text: "Read the keyboard fixture", source: reply.key)])
+        #expect(try press("/", 44))
+        try await window.settle { window.firstResponder === composer }
+        #expect(try !press("v", 9))
+        #expect(chat.draft == "v" && chat.density == .compact)
+        #expect(try !press("?", 44, .shift))
+        #expect(chat.draft == "v?" && !chat.commandListOpen)
+        #expect(try press("D", 2, [.command, .shift]))
+        #expect(chat.density == .zen)
+        #expect(try press("s", 1, .command))
+        #expect(chat.draft.isEmpty && chat.stash?.attachments.count == 1)
+        #expect(try press("s", 1, .command))
+        #expect(chat.draft == "v?" && chat.composerDraft.attachments.count == 1)
+        #expect(try press("f", 3, .command))
+        #expect(chat.find != nil)
+        try #require(window.makeFirstResponder(composer))
+        chat.citation = ChatCitationSelection(source: reply.key, text: "keyboard")
+        _ = try press("\u{1B}", 53)
+        #expect(chat.find == nil && chat.citation != nil && window.firstResponder === composer)
+        _ = try press("\u{1B}", 53)
+        #expect(chat.citation == nil && window.firstResponder === composer)
+        _ = try press("\u{1B}", 53)
+        #expect(window.firstResponder !== composer && chat.focusedTurn == reply.key)
+        #expect(try press("\u{1B}", 53))
+        #expect(chat.focusedTurn == nil)
+
+        func replyField() -> NSTextField? {
+            window.descendants(NSTextField.self).first { $0.stringValue == "Read the keyboard fixture" }
+        }
+        try await window.settle {
+            window.renderForAccessibility()
+            return replyField() != nil
+        }
+        let replyText = try #require(replyField())
+        replyText.selectText(nil)
+        let selection = try #require(replyText.currentEditor() as? NSTextView)
+        selection.setSelectedRange(NSRange(location: 9, length: 8))
+        try await window.settle { chat.citation?.text == "keyboard" }
+        #expect(try press("\u{1B}", 53))
+        #expect(chat.citation == nil)
+
+        let terminal = GhosttyMetalView(terminal: .session("other", machineId: location.machineId))
+        #expect(try !monitor.handle(terminalKeyEvent("v", 9), firstResponder: terminal))
+        #expect(chat.density == .zen)
+        try workspace.toggleShell()
+        #expect(workspace.multiplexer.focusedPane.content.kind == .shell)
+        #expect(DesktopAction.chatCommands(in: context()).isEmpty)
+        #expect(try !press("v", 9))
+        #expect(try !press("f", 3, .command))
+        #expect(try !press("s", 1, .command))
+        let filesPane = try #require(workspace.multiplexer.showBrowser(.files, location: location))
+        let files = try workspace.files(for: filesPane.content, task: nil, query: RegistryQuery { _, _ in
+            throw RegistryQueryError("Fixture only")
+        })
+        files.selectFile("Read.swift")
+        workspace.multiplexer.setFocusedPane(filesPane.id)
+        #expect(try press("f", 3, .command))
+        #expect(files.find != nil && chat.find == nil)
+        #expect(try !press("s", 1, .command)) // Leave the file's local save shortcut alone.
+    }
+
+    @Test func paneCompletesRemoteTaskFilesAndRoadmapReferencesAtTheCaret() async throws {
+        let needles = Mutex<[String?]>([])
+        let query = RegistryQuery(serve: { read in
+            guard case .taskFilesFind("task", let needle, nil) = read else { throw RegistryQueryError("Fixture only") }
+            needles.withLock { $0.append(needle) }
+            if needle == nil {
+                return ReadOutput(#"{"paths":["Other.swift"],"scratch":[],"latest_scratch_page":null,"truncated":true}"#)
+            }
+            return ReadOutput(#"{"paths":["Sources/Chat.swift","Sources/ComposerChat.swift"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#)
+        }) { _, _ in throw RegistryQueryError("Fixture only") }
+        let roadmap = try JSONDecoder().decode(RoadmapSnapshot.self, from: loadFixtureData("roadmap_snapshot.json"))
+        let remote = WorkspaceIdentity(machineId: "mini", worktree: location.worktree)
+        let (view, chat, _, _, _) = try chatFixture(at: remote, query: query, workItems: roadmap.tasks.items)
+        let sharedView = try view.inspect().find(SessionChatView.self).actualView()
+        let complete = try #require(sharedView.actions.completions)
+        func choose(_ token: String, in text: String, after typed: String) async throws {
+            chat.draft = text
+            let trigger = try #require(ChatCompletionTrigger(in: text, caret: typed.utf16.count))
+            let result = await complete(trigger)
+            let first = try #require(result.candidates.first)
+            #expect(first.token == token)
+            #expect(chat.composerDraft.accept(first, for: trigger) != nil)
+        }
+        try await choose("@Sources/Chat.swift", in: "compare @Chat with @Draft.swift", after: "compare @Ch")
+        #expect(chat.draft == "compare @Sources/Chat.swift with @Draft.swift")
+        #expect(needles.withLock { $0 } == [nil, "Ch"])
+        try await choose("#899", in: "#89", after: "#89")
+        #expect(chat.draft == "#899 ")
+        try await choose("#W2-131", in: "#W2-13", after: "#W2-13")
+        #expect(chat.draft == "#W2-131 ")
+        let skill = try #require(ChatCompletionTrigger(in: "$debug", caret: 6))
+        #expect(await complete(skill) == ChatCompletions([], note: "Skill completion needs a local checkout."))
+        #expect(needles.withLock { $0 } == [nil, "Ch"])
+    }
+
     @Test(.requiresDisplay)
     func hostedChatKeepsScrollAndThePooledTerminalWithoutTakingShellFocus() async throws {
         _ = NSApplication.shared
@@ -349,6 +545,12 @@ struct SessionPaneChatTests {
                 contentView?.layoutSubtreeIfNeeded()
                 layoutIfNeeded()
                 return ready()
+            }
+        }
+
+        func renderForAccessibility() {
+            if let contentView, let bitmap = contentView.bitmapImageRepForCachingDisplay(in: contentView.bounds) {
+                contentView.cacheDisplay(in: contentView.bounds, to: bitmap)
             }
         }
 

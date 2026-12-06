@@ -23,7 +23,10 @@ struct DesktopKeyBinding: Equatable {
         let symbols: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
         let prefix = symbols.filter { modifiers.contains($0.0) }.map(\.1).joined()
         return switch key {
-        case .character(let character): prefix + String(character).uppercased()
+        case .character(let character):
+            if modifiers.isEmpty { String(character) }
+            else if modifiers == .shift { String(character).uppercased() }
+            else { prefix + String(character).uppercased() }
         case .return: prefix + "↩"
         case .tab: prefix + "⇥"
         case .left: prefix + "←"
@@ -124,6 +127,12 @@ struct DesktopActionContext {
             if let key = SessionTranscriptKey(pane: target, workspace: workspace) { return (target, key) }
         }
         return nil
+    }
+
+    fileprivate var chatModel: SessionChatModel? {
+        guard let workspace, let pane, let key = SessionTranscriptKey(pane: pane, workspace: workspace),
+              SessionTranscriptRegistry.shared.mode(for: key) == .chat else { return nil }
+        return SessionTranscriptRegistry.shared.store(for: key)?.model
     }
 
     fileprivate var task: SessionsWorkspace {
@@ -283,7 +292,46 @@ struct DesktopAction {
 
     private static let taskTool: (DesktopActionContext) -> Bool = { $0.pane != nil && $0.workspace?.key.taskId != nil }
 
-    static let all: [DesktopAction] = navigation + panes + tools
+    static let all: [DesktopAction] = navigation + panes + tools + chat
+
+    static func chatCommands(in context: DesktopActionContext) -> [SessionChatCommand] {
+        chat.filter { $0.available(context) }.map { action in
+            SessionChatCommand(id: action.name, title: action.title, keys: action.keys.map(\.display).joined(separator: " / ")) {
+                do { try action.perform(context) }
+                catch { context.model.navigation.notices.post(Notice(error.localizedDescription)) }
+            }
+        }
+    }
+
+    private static func chatAction(
+        _ name: String, _ title: String, keys: [DesktopKeyBinding], run: @escaping (SessionChatModel) -> Void
+    ) -> DesktopAction {
+        DesktopAction("chat-" + name, title, scope: .pane, keys: keys, available: { $0.chatModel != nil }) { context in
+            guard let chat = context.chatModel else {
+                throw DesktopTargetError("Open Chat in the addressed Session pane first.")
+            }
+            run(chat)
+            return nil
+        }
+    }
+
+    private static let chat: [DesktopAction] = [
+        chatAction("find", "Find in transcript", keys: [.init(.character("f"), .command)]) { $0.openFind() },
+        chatAction("stash", "Stash or restore draft", keys: [.init(.character("s"), .command)]) { $0.toggleStash() },
+        chatAction("density", "Cycle transcript detail", keys: [.init(.character("d"), [.command, .shift]), .init(.character("v"), [])]) { $0.cycleDensity() },
+        chatAction("commands", "Show Chat commands", keys: [.init(.character("?"), .shift)]) { $0.openCommandList() },
+        chatAction("next-turn", "Focus next turn", keys: [.init(.character("j"), [])]) { $0.focusTurn(1) },
+        chatAction("previous-turn", "Focus previous turn", keys: [.init(.character("k"), [])]) { $0.focusTurn(-1) },
+        chatAction("toggle-turn", "Toggle turn disclosures", keys: [.init(.character("o"), [])]) { $0.toggleFocusedTurnDisclosures() },
+        chatAction("cite", "Cite agent reply", keys: [.init(.character("c"), [])]) { $0.citeFocusedTurn() },
+        chatAction("copy-turn", "Copy turn as Markdown", keys: [.init(.character("y"), [])]) {
+            guard let markdown = $0.focusedTurnMarkdown else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(markdown, forType: .string)
+        },
+        chatAction("latest", "Jump to latest", keys: [.init(.character("g"), .shift)]) { $0.jumpToLatest() },
+        chatAction("compose", "Focus composer", keys: [.init(.character("/"), [])]) { $0.focusComposer() },
+    ]
 
     private static let navigation: [DesktopAction] = [
         DesktopAction("back", "Back", keys: [.init(.character("["), .command)]) { context in
@@ -786,14 +834,37 @@ struct DesktopActionMonitor: NSViewRepresentable {
                     self?.chordTarget = nil
                     return event
                 }
-                if self.handleReadKey(event.charactersIgnoringModifiers, modifiers: event.modifierFlags,
-                                      firstResponder: window.firstResponder) { return nil }
-                guard let (action, args) = DesktopAction.binding(characters: event.charactersIgnoringModifiers,
-                          keyCode: event.keyCode, specialKey: event.specialKey, modifiers: event.modifierFlags, context: self.context())
-                else { return event }
-                do { try action.perform(self.context().with(args: args)) } catch { self.failed(error) }
-                return nil
+                return self.handle(event, firstResponder: window.firstResponder) ? nil : event
             }
+        }
+
+        func handle(_ event: NSEvent, firstResponder: NSResponder?) -> Bool {
+            let modifiers = event.modifierFlags
+            let key = event.charactersIgnoringModifiers
+            if handleReadKey(key, modifiers: modifiers, firstResponder: firstResponder) { return true }
+
+            let flags = modifiers.intersection([.command, .shift, .option, .control])
+            if flags.subtracting(.shift).isEmpty {
+                guard Self.isReading(firstResponder) else { return false }
+                if flags.isEmpty, event.keyCode == 53, context().chatModel?.dismissReadingLayer() == true {
+                    return true
+                }
+            }
+
+            // Resolve the context only for keys that have a registry entry.
+            lazy var current = context()
+            guard let (action, args) = DesktopAction.binding(characters: key, keyCode: event.keyCode,
+                      specialKey: event.specialKey, modifiers: modifiers, context: current) else { return false }
+            do { try action.perform(current.with(args: args)) } catch { failed(error) }
+            return true
+        }
+
+        private static func isReading(_ responder: NSResponder?) -> Bool {
+            if let editor = responder as? NSTextView {
+                let field = editor.isFieldEditor ? editor.delegate as? NSTextField : nil
+                return !(field?.isEditable ?? editor.isEditable)
+            }
+            return !(responder is GhosttyMetalView) && (responder as? NSTextField)?.isEditable != true
         }
 
         func handleReadKey(_ key: String?, modifiers: NSEvent.ModifierFlags, firstResponder: NSResponder?) -> Bool {
@@ -801,7 +872,7 @@ struct DesktopActionMonitor: NSViewRepresentable {
             chordTarget = nil
             guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
                   key == "g" || (pending != nil && (key == "d" || key == "r")),
-                  (firstResponder as? NSTextView)?.isEditable != true,
+                  Self.isReading(firstResponder),
                   let files = context().readingFiles, files.mode == .read, files.find == nil, files.filePicker == nil,
                   let target = files.jumps.target, target.path == files.selection else { return false }
             if key == "g" {

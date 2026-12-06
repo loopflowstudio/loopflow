@@ -86,6 +86,8 @@ public final class SessionChatModel {
     private(set) var commandListOpen = false
     private(set) var focusedTurn: ChatItemKey?
     private(set) var flashedQuote: ChatItemKey?
+    var citation: ChatCitationSelection?
+    public var hasReadingOverlay: Bool { commandListOpen || find != nil }
     public private(set) var isFollowingLatest = true
     private(set) var lastSeenKey: ChatItemKey?
 
@@ -113,6 +115,7 @@ public final class SessionChatModel {
             expandedKeys.formIntersection(presentKeys)
             expandedReadKeys.formIntersection(presentKeys)
             if let flashedQuote, !presentKeys.contains(flashedQuote) { self.flashedQuote = nil }
+            if let citation, !presentKeys.contains(citation.source) { self.citation = nil }
             if isFollowingLatest { lastSeenKey = latestKey }
         }
     }
@@ -309,16 +312,19 @@ public final class SessionChatModel {
     @discardableResult
     func handleEscape(
         dismissCompletion: () -> Bool = { false },
-        dismissCitation: () -> Bool = { false },
         leaveComposer: () -> Bool = { false }
     ) -> Bool {
         if commandListOpen { closeCommandList(); return true }
         if dismissCompletion() { return true }
         if find != nil { closeFind(); return true }
-        if dismissCitation() || leaveComposer() { return true }
+        if citation != nil { citation = nil; return true }
+        if leaveComposer() { return true }
         if focusedTurn != nil { focusedTurn = nil; return true }
         return false
     }
+
+    /// In AppKit, the reading responder can be a native selection field editor.
+    public func dismissReadingLayer() -> Bool { handleEscape() }
 
     public func setFollowingLatest(_ following: Bool) {
         isFollowingLatest = following

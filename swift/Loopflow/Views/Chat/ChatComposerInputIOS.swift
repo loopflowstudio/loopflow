@@ -4,7 +4,6 @@ import SwiftUI
 struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
-    let dismissCitation: () -> Bool
     @Environment(\.palette) private var palette
     @FocusState private var focused: Bool
 
@@ -17,7 +16,7 @@ struct ChatComposerControls: View {
                 .focused($focused)
                 .onKeyPress(.upArrow) { model.recallLastPrompt() ? .handled : .ignored }
                 .onKeyPress(.escape) {
-                    model.handleEscape(dismissCitation: dismissCitation, leaveComposer: {
+                    model.handleEscape(leaveComposer: {
                         guard focused else { return false }
                         focused = false
                         return true

@@ -518,12 +518,11 @@ struct SessionChatModelTests {
         model.openFind()
         model.openCommandList()
         var completion = true
-        var citation = true
+        model.citation = ChatCitationSelection(source: item(1, .message(body: ChatText("Reply"))).key, text: "Reply")
         var composer = true
         func escape() -> Bool {
             model.handleEscape(
                 dismissCompletion: { defer { completion = false }; return completion },
-                dismissCitation: { defer { citation = false }; return citation },
                 leaveComposer: { defer { composer = false }; return composer }
             )
         }
@@ -532,9 +531,9 @@ struct SessionChatModelTests {
         #expect(escape())
         #expect(!completion && model.find != nil)
         #expect(escape())
-        #expect(model.find == nil && citation)
+        #expect(model.find == nil && model.citation != nil)
         #expect(escape())
-        #expect(!citation && composer)
+        #expect(model.citation == nil && composer)
         #expect(escape())
         #expect(!composer && model.focusedTurn != nil)
         #expect(escape())

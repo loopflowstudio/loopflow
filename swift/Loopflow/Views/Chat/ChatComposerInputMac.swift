@@ -5,12 +5,11 @@ import SwiftUI
 struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
-    let dismissCitation: () -> Bool
     @Environment(\.palette) private var palette
     @State private var inputFocused = false
     @State private var caret: Int?
     @State private var dismissedTrigger: ChatCompletionTrigger?
-    @State private var completion: (ChatCompletionTrigger, ChatCompletions)?
+    @State private var completion: (CompletionRequest, ChatCompletions)?
     @State private var selectedCandidate = 0
     @State private var completionEdit: ChatComposerInputMac.CompletionEdit?
 
@@ -45,12 +44,12 @@ struct ChatComposerControls: View {
                         .accessibilityHidden(true)
                 }
             }
-            .task(id: trigger) {
-                guard let trigger, let complete = actions.completions else { return }
-                let result = await complete(trigger)
-                guard !Task.isCancelled, self.trigger == trigger else { return }
+            .task(id: request) {
+                guard let request, let complete = actions.completions else { return }
+                let result = await complete(request.trigger)
+                guard !Task.isCancelled, self.request == request else { return }
                 selectedCandidate = 0
-                completion = (trigger, result)
+                completion = (request, result)
             }
     }
 
@@ -86,6 +85,15 @@ struct ChatComposerControls: View {
         return trigger
     }
 
+    private struct CompletionRequest: Equatable {
+        let trigger: ChatCompletionTrigger
+        let checkout: WorkspaceIdentity?
+    }
+
+    private var request: CompletionRequest? {
+        trigger.map { CompletionRequest(trigger: $0, checkout: actions.completionCheckout) }
+    }
+
     private func updateCaret(_ next: Int?) {
         caret = next
         if let dismissedTrigger, let next,
@@ -94,14 +102,14 @@ struct ChatComposerControls: View {
         }
     }
 
-    private func candidates(for trigger: ChatCompletionTrigger) -> ArraySlice<ChatCompletionCandidate> {
-        guard let completion, completion.0 == trigger else { return [] }
+    private var candidates: ArraySlice<ChatCompletionCandidate> {
+        guard let completion, completion.0 == request else { return [] }
         return completion.1.candidates.prefix(8)
     }
 
     private func completionList(for trigger: ChatCompletionTrigger) -> some View {
-        let choices = candidates(for: trigger)
-        let loaded = completion?.0 == trigger
+        let choices = candidates
+        let loaded = completion != nil && completion?.0 == request
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
                 Button { accept(choice, for: trigger) } label: {
@@ -149,12 +157,12 @@ struct ChatComposerControls: View {
                 guard let trigger else { return false }
                 dismissedTrigger = trigger
                 return true
-            }, dismissCitation: dismissCitation, leaveComposer: {
+            }, leaveComposer: {
                 editor.window?.makeFirstResponder(nil) ?? false
             })
         }
         if let trigger {
-            let choices = candidates(for: trigger)
+            let choices = candidates
             if !choices.isEmpty {
                 switch key {
                 case .up: selectedCandidate = (selectedCandidate + choices.count - 1) % choices.count

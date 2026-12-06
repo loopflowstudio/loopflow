@@ -28,6 +28,7 @@ public struct SessionChatActions {
     let openReference: (MarkdownReference) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
+    let completionCheckout: WorkspaceIdentity?
     let runShell: RunShell?
     let shellUnavailable: String
 
@@ -40,6 +41,7 @@ public struct SessionChatActions {
         openReference: @escaping (MarkdownReference) -> Void,
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
+        completionCheckout: WorkspaceIdentity? = nil,
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`)."
     ) {
@@ -51,6 +53,7 @@ public struct SessionChatActions {
         self.openReference = openReference
         self.commands = commands
         self.completions = completions
+        self.completionCheckout = completionCheckout
         self.runShell = runShell
         self.shellUnavailable = shellUnavailable
     }
@@ -72,7 +75,6 @@ public struct SessionChatView: View {
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var userScrolling = false
-    @State private var citation: ChatCitationSelection?
 
     public init(
         model: SessionChatModel,
@@ -106,7 +108,7 @@ public struct SessionChatView: View {
             transcript
             Divider()
             ChatComposerView(model: model, actions: actions,
-                             jumpToQuote: jumpToQuote, dismissCitation: dismissCitation)
+                             jumpToQuote: jumpToQuote)
         }
         .overlay(alignment: .top) {
             if model.commandListOpen {
@@ -130,7 +132,7 @@ public struct SessionChatView: View {
             if following { position.scrollTo(edge: .bottom) }
         }
         .onKeyPress(.escape) {
-            model.handleEscape(dismissCitation: dismissCitation) ? .handled : .ignored
+            model.dismissReadingLayer() ? .handled : .ignored
         }
         .task(id: model.flashedQuote) {
             guard model.flashedQuote != nil else { return }
@@ -210,13 +212,14 @@ public struct SessionChatView: View {
     }
 
     private func timeline(hasOlder: Bool) -> some View {
-        ScrollView {
+        @Bindable var model = model
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
                                         referencePrefixes: referencePrefixes, loadMore: actions.loadMore,
-                                        model: model, citation: $citation)
+                                        model: model, citation: $model.citation)
                 }
             }
             .scrollTargetLayout()
@@ -267,12 +270,6 @@ public struct SessionChatView: View {
                 .padding(Spacing.sm)
             }
         }
-    }
-
-    private func dismissCitation() -> Bool {
-        guard citation != nil else { return false }
-        citation = nil
-        return true
     }
 
     private func jumpToQuote(_ key: ChatItemKey) {

@@ -47,8 +47,11 @@ struct ChatShellRunnerTests {
                 try await ChatShellRunner.run("trap '' TERM; sleep 30 & echo $! > child; wait", directory: directory.path)
             }
             defer { task.cancel() }
-            try await eventually("shell published its child PID", timeout: .seconds(3)) {
-                childPID(in: directory) != nil
+            // A busy AppKit test must not delay issuing cancellation until the runner times out.
+            let deadline = ContinuousClock.now + .seconds(3)
+            while childPID(in: directory) == nil {
+                try #require(ContinuousClock.now < deadline, "The shell did not publish its child PID")
+                try await Task.sleep(for: .milliseconds(20))
             }
             task.cancel()
             await #expect(throws: CancellationError.self) { try await task.value }

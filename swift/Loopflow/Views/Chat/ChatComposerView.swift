@@ -4,7 +4,6 @@ struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
-    let dismissCitation: () -> Bool
 
     @Environment(\.palette) private var palette
     var body: some View {
@@ -24,7 +23,7 @@ struct ChatComposerView: View {
             if model.stash != nil || !model.composerDraft.attachments.isEmpty {
                 attachments
             }
-            ChatComposerControls(model: model, actions: actions, dismissCitation: dismissCitation)
+            ChatComposerControls(model: model, actions: actions)
         }
         .padding(Spacing.md)
         .background(palette.surfaceMuted)

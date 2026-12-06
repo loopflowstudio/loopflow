@@ -55,8 +55,9 @@ repository ID resets that path's hub carrier cursor.
 whose ID or fields do not match its kind (or with empty or repeated fields)
 refuses the entire page naming kind and ID, while stateful conflicts (unknown
 parent, cycle, name collision, another repository's Work) remain per-record
-`not_taken` skips. Parent and memory owner fields carry Work IDs, including the root ID
-for repository memory. WorkLink carries the external binding. Moving a link
+`not_taken` skips. Comment IDs retain both UUIDs and numeric Asana story IDs.
+Parent and memory owner fields carry Work IDs, including the root ID for
+repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new
 one. Work carries the planned branch and last published pull request. Checkout
 paths, checked-out branches, pins, and pending completion requests stay on the

@@ -4,7 +4,9 @@
 use serde_json::{json, Map, Value};
 
 use super::live::{TurnState, TurnUsage};
-use super::{text_of, RequestSource, Row, Turns};
+use loopflow_model::contract::TranscriptToolEffect;
+
+use super::{text_of, tool_effect, RequestSource, Row, ToolTiming, Turns};
 
 /// Turns are marked by `task_started`, `task_complete` and `turn_aborted`
 /// events and named by their `turn_id`. `token_count` reports the
@@ -188,17 +190,30 @@ fn item(turns: &mut Turns, row: &Value) {
             item["name"].as_str(),
             Value::String(item["arguments"].as_str().unwrap_or_default().to_owned()),
         ),
-        Some("custom_tool_call") => turns.tool(
-            item["call_id"].as_str(),
-            item["name"].as_str(),
-            Value::String(item["input"].as_str().unwrap_or_default().to_owned()),
-        ),
+        Some("custom_tool_call") => {
+            let input = item["input"].as_str().unwrap_or_default();
+            let name = item["name"].as_str();
+            // Code mode routes every call through `exec`; a script that applies a
+            // patch changes files, so Zen must not hide it.
+            let effect = if name == Some("exec") && input.contains("tools.apply_patch") {
+                TranscriptToolEffect::Edits
+            } else {
+                tool_effect(name.unwrap_or("unknown"))
+            };
+            turns.tool_as(
+                item["call_id"].as_str(),
+                name,
+                Value::String(input.to_owned()),
+                effect,
+            );
+        }
         Some("function_call_output" | "custom_tool_call_output") => {
             let output = text_of(&item["output"]);
             turns.resolve(
                 Some(item["call_id"].as_str().unwrap_or_default()),
                 exited_nonzero(&output),
                 output,
+                ToolTiming::Rows,
             );
         }
         _ => {}

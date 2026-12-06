@@ -168,6 +168,7 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>
                     status,
                     input,
                     output,
+                    ..
                 } => {
                     writeln!(out, "Tool {name} · {}", status.name())?;
                     if let Some(input) = input {

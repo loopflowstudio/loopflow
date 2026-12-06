@@ -3651,7 +3651,7 @@ read -r answer < /dev/tty
     );
     let mut launch = fixture.command(&["-a", "claude", "resume"]);
     launch.env("PATH", &path).env("LF_RELAY_FOCUSED", "0");
-    let first = Terminal::spawn_with_placement(launch, Some(true));
+    let mut first = Terminal::spawn_with_placement(launch, Some(true));
     let launched = fixture.launches(1).pop().unwrap();
     let provider: libc::pid_t = launched.split(':').next().unwrap().parse().unwrap();
     let provider_guard = KillOnDrop(provider);
@@ -3661,6 +3661,9 @@ read -r answer < /dev/tty
         std::fs::read(fixture.home.path().join("provider-focus")).unwrap(),
         b""
     );
+    // Wait until the launching relay has attached so the server has finished
+    // hosting the held terminal before `wide_view` connects to `held.sock`.
+    first.wait_text("\x1b[?1004h");
     first.stop();
 
     let wide_view = || fixture.held_attach(&held, json!({"kind":"attach","cols":120,"rows":40}));

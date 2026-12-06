@@ -8,7 +8,10 @@ use loopflow_execution::installation::{
     ActivationTargets, ArtifactIdentity, ArtifactSet, InstallSelection, InstallSource,
     InstallationState, RecoveryOwner, SwitchPhase,
 };
-use loopflow_execution::machine::{client, socket_path_at};
+use loopflow_execution::machine::{
+    client, socket_path_at,
+    wire::{MIN_REVISION, REVISION},
+};
 use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Stdio};
@@ -41,14 +44,16 @@ def peer(conn):
         for line in stream:
             message = json.loads(line)
             kind = message['type']
-            build = dict(instance='fixture', executable_sha256=sha, revision=__REVISION__, min_revision=__MIN_REVISION__)
+            build = dict(instance='fixture', executable_sha256=sha,
+                         revision=__REVISION__, min_revision=__MIN_REVISION__)
             if kind == 'status':
                 reply(type='status', clients=[], **build)
                 return
             if kind == 'hello':
-                reply(type='welcome', client_id='fixture', server_revision=__REVISION__, build='fixture',
-                      machine=None, limits=dict(max_message=65536, max_connections=8,
-                                                max_open=8, max_retained_bytes=65536), **build)
+                reply(type='welcome', client_id='fixture', server_revision=__REVISION__,
+                      build='fixture', machine=None,
+                      limits=dict(max_message=65536, max_connections=8,
+                                  max_open=8, max_retained_bytes=65536), **build)
                 continue
 
             operation = message['operation']['kind']
@@ -152,16 +157,13 @@ impl Rehearsal {
         )
         .unwrap();
         let socket = socket_path_at(&path).unwrap();
-        let server = SERVER
-            .replace(
-                "__REVISION__",
-                &loopflow_execution::machine::wire::REVISION.to_string(),
-            )
-            .replace(
-                "__MIN_REVISION__",
-                &loopflow_execution::machine::wire::MIN_REVISION.to_string(),
-            );
-        fs::write(path.join("server"), server).unwrap();
+        fs::write(
+            path.join("server"),
+            SERVER
+                .replace("__REVISION__", &REVISION.to_string())
+                .replace("__MIN_REVISION__", &MIN_REVISION.to_string()),
+        )
+        .unwrap();
         fs::write(path.join("socket"), socket.as_os_str().as_encoded_bytes()).unwrap();
         Self {
             home,

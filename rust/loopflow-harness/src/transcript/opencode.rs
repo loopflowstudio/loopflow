@@ -12,7 +12,7 @@ use serde_json::Value;
 use loopflow_model::chat::types::ConversationItem;
 
 use super::live::TurnState;
-use super::{text_of, Calls, Launch, RequestSource, Row, Turns};
+use super::{text_of, Calls, Launch, RequestSource, Row, ToolTiming, Turns};
 
 /// The store in OpenCode's home.
 pub fn store(home: &Path) -> PathBuf {
@@ -213,6 +213,22 @@ pub(super) fn normalize_message(
     }
 }
 
+/// Milliseconds a tool ran: `part.time` (`ran`, else `created`, to `completed`),
+/// or the older `state.time` (`start` to `end`).
+fn tool_duration_ms(part: &Value) -> Option<u64> {
+    let time = &part["time"];
+    let span = |from: &Value, to: &Value| to.as_u64()?.checked_sub(from.as_u64()?);
+    let ran = if time["ran"].is_null() {
+        &time["created"]
+    } else {
+        &time["ran"]
+    };
+    span(ran, &time["completed"]).or_else(|| {
+        let legacy = &part["state"]["time"];
+        span(&legacy["start"], &legacy["end"])
+    })
+}
+
 fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Projection>) {
     let part_start = projection.map_or(0, |projection| projection.part_start);
     for (index, part) in content.as_array().into_iter().flatten().enumerate() {
@@ -247,14 +263,17 @@ fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Proje
                 let state = &part["state"];
                 let call = part["id"].as_str().unwrap_or_default();
                 turns.tool(Some(call), part["name"].as_str(), state["input"].clone());
+                let timing = ToolTiming::Measured(tool_duration_ms(part));
                 match state["status"].as_str() {
-                    Some("error") => turns.resolve(Some(call), true, text_of(&state["error"])),
+                    Some("error") => {
+                        turns.resolve(Some(call), true, text_of(&state["error"]), timing)
+                    }
                     Some("completed") => {
                         let output = match state["output"].as_str() {
                             Some(output) => output.to_owned(),
                             None => text_of(&state["content"]),
                         };
-                        turns.resolve(Some(call), false, output);
+                        turns.resolve(Some(call), false, output, timing);
                     }
                     _ => {}
                 }

@@ -161,7 +161,9 @@
                   "text": "résumé",
                   "total_bytes": 20028,
                   "more": "v1:chunk"
-                }
+                },
+                "effect": "runs",
+                "duration_ms": 420
               }
             }
           ]

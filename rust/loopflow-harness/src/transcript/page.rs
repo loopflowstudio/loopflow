@@ -329,6 +329,8 @@ fn render_item(
                     .as_ref()
                     .zip(item.output)
                     .map(|(value, at)| text(value, at, Field::Output)),
+                effect: item.effect,
+                duration_ms: item.duration_ms,
             },
         ),
         None => (

@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use loopflow_model::chat::types::Lifecycle;
+use loopflow_model::contract::TranscriptToolEffect;
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
@@ -209,13 +210,13 @@ fn a_long_turn_pages_by_actual_encoded_bytes_without_skipping_items() {
         harness,
         &source,
         &PageRequest {
-            bytes: 1_200,
+            bytes: 1_300,
             ..PageRequest::default()
         },
     )
     .unwrap();
     assert_eq!(items(&tail).count(), 1);
-    assert!(serde_json::to_vec(&tail).unwrap().len() <= 1_200);
+    assert!(serde_json::to_vec(&tail).unwrap().len() <= 1_300);
 }
 
 #[test]
@@ -679,4 +680,155 @@ fn opencode_seeks_to_older_rows_beyond_the_tail_scan() {
         );
     }
     panic!("the oldest row was never reached");
+}
+
+fn tool_facts(
+    harness: HarnessKind,
+    rows: impl IntoIterator<Item = Value>,
+) -> (TranscriptToolEffect, Option<u64>) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("transcript.jsonl");
+    append(&path, rows);
+    let page = page(harness, &Source::File(path), 10, None);
+    let tool = items(&page)
+        .find_map(|item| match &item.content {
+            TranscriptItemContent::Tool {
+                effect,
+                duration_ms,
+                ..
+            } => Some((*effect, *duration_ms)),
+            _ => None,
+        })
+        .expect("a tool item");
+    tool
+}
+
+#[test]
+fn every_harness_emits_the_tool_effect_and_measured_duration() {
+    use TranscriptToolEffect::*;
+    let claude = |name: &str, result: Option<&str>| {
+        let mut rows = vec![
+            json!({"type":"user","userType":"external","uuid":"u","timestamp":"2026-12-06T10:00:00.000Z","message":{"content":"go"}}),
+            json!({"type":"assistant","uuid":"a","timestamp":"2026-12-06T10:00:01.000Z","message":{"content":[{"type":"tool_use","id":"c","name":name,"input":{}}]}}),
+        ];
+        if let Some(at) = result {
+            rows.push(json!({"type":"user","uuid":"r","timestamp":at,"message":{"content":[{"type":"tool_result","tool_use_id":"c","content":"ok"}]}}));
+        }
+        tool_facts(HarnessKind::Claude, rows)
+    };
+    assert_eq!(
+        claude("Read", Some("2026-12-06T10:00:01.420Z")),
+        (Reads, Some(420))
+    );
+    assert_eq!(
+        claude("Bash", Some("2026-12-06T10:00:01.000Z")),
+        (Runs, Some(0))
+    );
+    assert_eq!(claude("Edit", None), (Edits, None));
+    assert_eq!(
+        claude("mcp__x__read", Some("2026-12-06T10:00:02.000Z")),
+        (Other, Some(1000))
+    );
+    // A result stamped before its call is clock skew, not zero.
+    assert_eq!(
+        claude("Grep", Some("2026-12-06T10:00:00.500Z")),
+        (Reads, None)
+    );
+
+    let codex = |name: &str, kind: &str, input: &str| {
+        tool_facts(
+            HarnessKind::Codex,
+            [
+                json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}),
+                json!({"type":"response_item","payload":{"type":"message","role":"user","content":"go"}}),
+                json!({"timestamp":"2026-12-06T10:00:00.000Z","type":"response_item","payload":{"type":kind,"call_id":"c","name":name,"input":input,"arguments":input}}),
+                json!({"timestamp":"2026-12-06T10:00:05.181Z","type":"response_item","payload":{"type":format!("{kind}_output"),"call_id":"c","output":"ok"}}),
+            ],
+        )
+    };
+    let patch = "const r = await tools.apply_patch(p);";
+    let both = "await tools.exec_command(c); await tools.apply_patch(p);";
+    assert_eq!(
+        codex("exec", "custom_tool_call", patch),
+        (Edits, Some(5181))
+    );
+    assert_eq!(codex("exec", "custom_tool_call", both).0, Edits);
+    assert_eq!(
+        codex("exec", "custom_tool_call", "await tools.exec_command(c);").0,
+        Runs
+    );
+    assert_eq!(codex("shell", "function_call", "{}").0, Runs);
+
+    // Antigravity stamps inference start and records no per-tool duration.
+    let agy = tool_facts(
+        HarnessKind::Antigravity,
+        [
+            json!({"type":"USER_INPUT","step_index":1,"content":"go","created_at":"2026-12-06T10:00:00Z"}),
+            json!({"type":"PLANNER_RESPONSE","step_index":2,"created_at":"2026-12-06T10:00:00Z","tool_calls":[{"name":"view_file","args":{}}]}),
+            json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"x","created_at":"2026-12-06T10:00:06Z"}),
+        ],
+    );
+    assert_eq!(agy, (Reads, None));
+
+    let pi = |result: Value| {
+        tool_facts(
+            HarnessKind::Pi,
+            [
+                entry("u", None, json!({"role":"user","content":"go"})),
+                json!({"type":"message","id":"a","parentId":"u","timestamp":"2026-12-06T10:00:00.000Z","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"c","name":"edit","arguments":{}}]}}),
+                json!({"type":"message","id":"r","parentId":"a","timestamp":"2026-12-06T10:00:03.000Z","message":result}),
+            ],
+        )
+    };
+    let tool_result = json!({"role":"toolResult","toolCallId":"c","content":"ok"});
+    assert_eq!(pi(tool_result.clone()), (Edits, Some(3000)));
+    let mut measured = tool_result;
+    measured["durationMs"] = json!(7);
+    assert_eq!(pi(measured), (Edits, Some(7)));
+}
+
+#[test]
+fn opencode_durations_come_from_part_time_even_when_the_row_is_sliced() {
+    let dir = tempdir().unwrap();
+    let store = dir.path().join("opencode.db");
+    let db = opencode_store(&store);
+    let source = Source::OpenCode {
+        store,
+        id: "session".into(),
+    };
+    opencode_message(&db, 0, "user", json!({"text":"go","time":{"created":1000}}));
+    let tool = |name: &str, id: &str, time: Value, state_time: Value, padding: usize| {
+        json!({"type":"tool","id":id,"name":name,"time":time,
+               "state":{"status":"completed","input":"x".repeat(padding),"output":"ok","time":state_time}})
+    };
+    let content = |padding| {
+        json!({"time":{"created":1000},"finish":"stop","content":[
+            tool("read", "a", json!({"created":10_000,"ran":10_100,"completed":10_420}), json!({}), padding),
+            tool("grep", "b", json!({}), json!({"start":5,"end":50}), padding),
+            tool("bash", "c", json!({"created":9,"completed":3}), json!({}), padding),
+        ]})
+    };
+    for (seq, padding) in [(1, 0), (2, 600 * 1024)] {
+        opencode_message(&db, seq, "assistant", content(padding));
+        let page = page(HarnessKind::OpenCode, &source, 3 * seq as usize, None);
+        let all: Vec<_> = items(&page)
+            .filter_map(|item| match &item.content {
+                TranscriptItemContent::Tool {
+                    effect,
+                    duration_ms,
+                    ..
+                } => Some((*effect, *duration_ms)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            all[all.len() - 3..],
+            [
+                (TranscriptToolEffect::Reads, Some(320)),
+                (TranscriptToolEffect::Reads, Some(45)),
+                (TranscriptToolEffect::Runs, None),
+            ],
+            "{padding} bytes of padding"
+        );
+    }
 }

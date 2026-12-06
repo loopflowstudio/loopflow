@@ -7483,6 +7483,8 @@
                   {
                     "at": null,
                     "content": {
+                      "duration_ms": 420,
+                      "effect": "runs",
                       "input": null,
                       "kind": "tool",
                       "name": "shell",
@@ -18461,6 +18463,18 @@
         {
           "additionalProperties": false,
           "properties": {
+            "duration_ms": {
+              "description": "Null while the tool runs or when the harness recorded no usable timing.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "effect": {
+              "$ref": "#/$defs/TranscriptToolEffect"
+            },
             "input": {
               "anyOf": [
                 {
@@ -18497,7 +18511,9 @@
             "name",
             "status",
             "input",
-            "output"
+            "output",
+            "effect",
+            "duration_ms"
           ],
           "type": "object"
         },
@@ -18727,6 +18743,16 @@
         "more"
       ],
       "type": "object"
+    },
+    "TranscriptToolEffect": {
+      "description": "What a tool did to the world, decided once by the Machine so every client\nfolds and filters tools the same way.",
+      "enum": [
+        "reads",
+        "runs",
+        "edits",
+        "other"
+      ],
+      "type": "string"
     },
     "TranscriptTurn": {
       "additionalProperties": false,

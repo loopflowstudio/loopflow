@@ -256,6 +256,7 @@ fn summary_fixture() -> crate::session::SessionSummary {
             id: "graph".into(),
             name: "retained".into(),
             state: crate::session::GraphProcessSummaryState::Current,
+            continued_by: None,
             task_id: Some(task.clone()),
             wave_id: Some(wave.clone()),
             updated_at: 1,
@@ -1109,21 +1110,21 @@ fn human_sessions_open_through_the_public_session_command() {
 fn membership_wire_ids_are_derived_from_their_captures() {
     use crate::graph::compiled::CompiledGraph;
     use crate::graph::{ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill};
-    fn skill(name: &str, human: bool) -> ConcreteStep {
+    fn skill(name: &str) -> ConcreteStep {
         ConcreteStep::Skill(ConcreteSkill {
             skill: Skill::named(name),
-            interactive: human,
+            interactive: false,
             interactive_name: None,
             id: None,
             returns: None,
             sources: Vec::new(),
         })
     }
-    let opening = || vec![skill("kickoff", false), skill("review-design", true)];
+    let opening = || vec![skill("kickoff"), skill("review-design")];
     let mut past = opening();
-    past.push(skill("implement", false));
+    past.push(skill("implement"));
     let mut current = past.clone();
-    current.push(skill("compress", false));
+    current.push(skill("compress"));
     current.push(ConcreteStep::Xor(ConcreteXor {
         router: Skill::named("route"),
         sources: Vec::new(),
@@ -1132,7 +1133,7 @@ fn membership_wire_ids_are_derived_from_their_captures() {
                 "fix".into(),
                 ConcretePath {
                     description: "Repair".into(),
-                    steps: vec![skill("patch", false), skill("implement", false)],
+                    steps: vec![skill("patch"), skill("implement")],
                 },
             ),
             (
@@ -1145,9 +1146,9 @@ fn membership_wire_ids_are_derived_from_their_captures() {
         ]),
     }));
     current.extend([
-        skill("loop-or-next", false),
-        skill("review-and-publish", false),
-        skill("demo", true),
+        skill("loop-or-next"),
+        skill("review-and-publish"),
+        skill("demo"),
     ]);
     let expected = std::collections::BTreeMap::from([
         (

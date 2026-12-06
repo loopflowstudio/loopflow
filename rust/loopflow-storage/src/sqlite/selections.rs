@@ -101,6 +101,7 @@ fn work_in(
                 task.section(),
                 task.owned || published.contains(&task.id),
                 auto.get(&task.id).copied(),
+                task.at_breakpoint,
                 activity,
             ),
             parent_wave: task.wave_id,
@@ -138,11 +139,13 @@ struct SelectionTask {
     lifecycle: TaskState,
     owned: bool,
     runs_elsewhere: bool,
+    at_breakpoint: bool,
+    held: bool,
 }
 
 impl SelectionTask {
     fn section(&self) -> TaskSection {
-        TaskSection::of(self.lifecycle, self.owned, self.runs_elsewhere)
+        TaskSection::of(self.lifecycle, self.owned, self.runs_elsewhere, self.held)
     }
 
     fn working(&self) -> bool {
@@ -158,7 +161,9 @@ fn ordered_tasks_in(
     include: impl Fn(&SelectionTask) -> bool,
 ) -> StoreResult<Vec<SelectionTask>> {
     let mut query = conn.prepare(&format!(
-        "SELECT t.id,t.planning_rank,{},t.planning_state,{}
+        "SELECT t.id,t.planning_rank,{},t.planning_state,{},
+                EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id=t.id AND tg.run_start IS NULL AND tg.breakpoint IS NOT NULL),
+                EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=t.id)
          FROM tasks t
          WHERE t.repository_id=?1 AND {TASK_VISIBLE}",
         *NEAREST_AREA,
@@ -177,6 +182,8 @@ fn ordered_tasks_in(
             lifecycle: runtime.lifecycle(row.get::<_, Option<String>>(3)?.as_deref()),
             owned: false,
             runs_elsewhere: false,
+            at_breakpoint: row.get(5)?,
+            held: row.get(6)?,
         });
     }
     let ids: Vec<_> = rows.iter().map(|row| row.id.clone()).collect();
@@ -287,6 +294,7 @@ pub fn task_selection_states(
     section: TaskSection,
     claimed_or_published: bool,
     auto: Option<AutoState>,
+    at_breakpoint: bool,
     activity: Option<&TaskActivity>,
 ) -> BTreeSet<SelectionState> {
     let mut states = activity.map_or_else(BTreeSet::new, |activity| activity.states.clone());
@@ -297,12 +305,14 @@ pub fn task_selection_states(
     if auto == Some(AutoState::On) && open {
         states.insert(SelectionState::Auto);
     }
+    if at_breakpoint && open && state == Some(TaskState::Active) {
+        states.insert(SelectionState::Breakpoint);
+    }
     states.extend(state.map(|state| match state {
         TaskState::Unstarted => SelectionState::Unstarted,
         TaskState::Idle => SelectionState::Idle,
         TaskState::Active => SelectionState::Active,
         TaskState::Moving => SelectionState::Moving,
-        TaskState::Paused => SelectionState::Paused,
         TaskState::Done | TaskState::Abandoned => SelectionState::Done,
     }));
     states.extend(match section {
@@ -554,16 +564,22 @@ fn fill_task_contents_in(
     for content in plans.iter_mut().flat_map(|plan| &mut plan.contents) {
         if content.identifier.is_some() {
             if content.states.contains(&SelectionState::Working) {
-                let (group, check_graph) = WorkingGroup::before_graph(
-                    content.states.contains(&SelectionState::Paused),
-                    content.states.contains(&SelectionState::Auto),
-                    content.states.iter().any(|state| {
-                        matches!(
-                            state,
-                            SelectionState::Idle | SelectionState::Active | SelectionState::Moving
-                        )
-                    }),
-                );
+                let (group, check_graph) = if content.states.contains(&SelectionState::Breakpoint) {
+                    (WorkingGroup::Active, false)
+                } else {
+                    WorkingGroup::before_graph(
+                        false,
+                        content.states.contains(&SelectionState::Auto),
+                        content.states.iter().any(|state| {
+                            matches!(
+                                state,
+                                SelectionState::Idle
+                                    | SelectionState::Active
+                                    | SelectionState::Moving
+                            )
+                        }),
+                    )
+                };
                 content.working_group = Some(group);
                 if check_graph {
                     inspect.insert(content.work.id.clone());
@@ -581,14 +597,15 @@ fn fill_task_contents_in(
     let mut query = conn.prepare_cached(
         "SELECT t.id,t.issue_title,s.id,c.worktree,(SELECT id FROM machines WHERE is_local=1),
                 g.step,g.run_start,a.state,
-                CASE WHEN g.run_start IS NOT NULL OR t.id IN (SELECT value FROM json_each(?2))
-                     THEN g.graph END
+                CASE WHEN g.run_start IS NOT NULL OR (h.task_id IS NULL AND t.id IN (SELECT value FROM json_each(?2)))
+                     THEN g.graph END, h.task_id IS NOT NULL
          FROM tasks t
          LEFT JOIN task_primary_sessions p ON p.task_id=t.id
          LEFT JOIN agent_sessions s ON s.id=p.session_id AND s.completed_at IS NULL
          LEFT JOIN task_checkouts c ON c.task_id=t.id
          LEFT JOIN task_graphs g ON g.task_id=t.id
          LEFT JOIN task_auto a ON a.task_id=t.id
+         LEFT JOIN task_pauses h ON h.task_id=t.id
          WHERE t.id IN (SELECT value FROM json_each(?1))",
     )?;
     let ids = super::children::ids_json(tasks.keys().map(String::as_str));
@@ -626,13 +643,14 @@ fn fill_task_contents_in(
             .map(AutoState::parse)
             .transpose()?;
         let graph = row.get::<_, Option<String>>(8)?;
+        let held: bool = row.get(9)?;
         let tile = match (graph.as_deref(), step_name.as_deref()) {
             (Some(graph), Some(step)) => graph_tile(GraphTileInput {
                 graph,
                 step,
                 cursor: cursor.as_deref(),
                 auto,
-                need_ship: inspect.contains(&id),
+                need_ship: !held && inspect.contains(&id),
             })?,
             _ => GraphTile {
                 running_step: None,
@@ -647,7 +665,9 @@ fn fill_task_contents_in(
         {
             content.title.clone_from(&title);
             content.graph_step.clone_from(&step);
-            if tile.ships && content.working_group == Some(WorkingGroup::Active) {
+            if held && content.working_group.is_some() {
+                content.working_group = Some(WorkingGroup::Active);
+            } else if tile.ships && content.working_group == Some(WorkingGroup::Active) {
                 content.working_group = Some(WorkingGroup::Shipping);
             }
             content.primary_session.clone_from(&primary);
@@ -1082,31 +1102,52 @@ mod tests {
 
     #[test]
     fn task_selection_states_show_only_observed_runtime_states() {
-        use SelectionState::{Auto, Open, Working};
+        use SelectionState::{Active, Auto, Breakpoint, Open, Working};
         for state in [TaskState::Unstarted, TaskState::Idle, TaskState::Active] {
             let states = task_selection_states(
                 state.observed_here(true),
                 TaskSection::Working,
                 true,
                 Some(AutoState::On),
+                true,
                 None,
             );
             assert_eq!(states, BTreeSet::from([Open, Working, Auto]));
         }
+        let parked = task_selection_states(
+            Some(TaskState::Active),
+            TaskSection::Working,
+            true,
+            None,
+            true,
+            None,
+        );
+        assert_eq!(parked, BTreeSet::from([Open, Working, Active, Breakpoint]));
+        let idle = task_selection_states(
+            Some(TaskState::Idle),
+            TaskSection::Working,
+            true,
+            None,
+            true,
+            None,
+        );
+        assert!(!idle.contains(&Breakpoint));
         for (state, expected) in [
             (TaskState::Moving, SelectionState::Moving),
             (TaskState::Done, SelectionState::Done),
             (TaskState::Abandoned, SelectionState::Done),
         ] {
-            let section = TaskSection::of(state, true, true);
+            let section = TaskSection::of(state, true, true, false);
             let states = task_selection_states(
                 state.observed_here(true),
                 section,
                 true,
                 Some(AutoState::On),
+                true,
                 None,
             );
             assert!(states.contains(&expected));
+            assert!(!states.contains(&Breakpoint));
         }
     }
 }

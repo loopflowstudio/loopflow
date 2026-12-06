@@ -195,6 +195,7 @@ fn a_graph_run_names_the_session_whose_agent_started_it_else_the_person() {
                 None,
                 Some(cwd),
                 None,
+                None,
             )
             .unwrap();
     }

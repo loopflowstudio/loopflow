@@ -19,7 +19,7 @@ struct WorkCLIFixture: Sendable {
         _ = try await run(["set", "--global", "default_agent", "claude"])
         let graphs = repo.appendingPathComponent(".lf/graphs")
         try FileManager.default.createDirectory(at: graphs, withIntermediateDirectories: true)
-        try Data("- cmd: graph show proof\n- interactive: {name: demo, id: review}\n".utf8)
+        try Data("- cmd: graph show proof\n- breakpoint: review\n".utf8)
             .write(to: graphs.appendingPathComponent("proof.yaml"))
         for args in [["init", "-b", "main"], ["config", "user.name", "Fixture Person"],
                      ["config", "user.email", "fixture@example.invalid"], ["add", "."], ["commit", "-m", "Fixture"]] {

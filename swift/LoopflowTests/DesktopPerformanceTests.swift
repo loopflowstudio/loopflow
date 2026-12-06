@@ -1129,7 +1129,7 @@ private final class PerformanceReader {
         guard let task = scope.task else { return }
         // Only the first Task has a Graph process.
         let graphs = task == "PERF-0" ? #"""
-            [{"id":"perf-graph-0","name":"benchflow","state":"completed","task_id":null,"wave_id":null,
+            [{"id":"perf-graph-0","name":"benchflow","state":"completed","continued_by":null,"task_id":null,"wave_id":null,
               "updated_at":1790270400,"repo":"/src/loopflow","ended_at":1790270460}]
             """# : "[]"
         var runs = "[]"

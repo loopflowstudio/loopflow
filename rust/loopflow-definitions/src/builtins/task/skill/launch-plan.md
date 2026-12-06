@@ -26,6 +26,6 @@ Continue the caller's mode. With no Task attached and nobody asking for managed 
   # copy design into the returned worktree's .lf/scratch/, then:
   lf work run <issue>
   ```
-  Don't overwrite newer work there or pipe the full design into `work create`. Use `lf work auto on` or `lf -b work run` only when shipping was asked for (they stand in at interactive steps and may merge).
+  Don't overwrite newer work there or pipe the full design into `work create`. Use `lf work auto on` or `lf -b work run` only when shipping was asked for (they take the proposed continuation at breakpoints and may merge).
 
 Report what stays here (with its design path), any Tasks launched (with what each launch printed), and what is deferred.

@@ -10,7 +10,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::graph::{flatten_resolved, resolve_graph, return_target, ResolvedGraphItem};
+use crate::graph::{
+    flatten_resolved, occurrences, resolve_graph, return_target, ResolvedGraphItem,
+};
 
 use std::path::Path;
 
@@ -19,8 +21,8 @@ use crate::graph::ConcreteStep;
 use crate::task_graph::WorkflowOutline;
 
 pub use loopflow_storage::graph::{
-    project_position, CompiledGraph, CompiledGraphPath, GraphNode, GraphNodeKind, GraphReturn,
-    PositionProjection,
+    project_position, CompiledGraph, CompiledGraphPath, GraphNode, GraphNodeKind, GraphPosition,
+    GraphReturn, PositionProjection,
 };
 
 /// Disclosure structure from the same resolution that supplies the execution graph.
@@ -171,7 +173,7 @@ fn load_catalog_entry(
                 revision: hex::encode(Sha256::digest(bytes)),
                 items: composition_items(&resolved, &mut 0, &mut 0),
             };
-            let steps = flatten_resolved(&resolved);
+            let steps = flatten_resolved(resolved);
             Ok((
                 crate::graph::compiled::compile(&graph.name, &steps),
                 composition,
@@ -229,48 +231,40 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
         *next = next
             .checked_add(1)
             .expect("captured Graph fits u32 node IDs");
-        let node = match step {
-            ConcreteStep::Skill(skill) => GraphNode {
-                returns_to: return_target(steps, index).map(|target| result[target].key),
-                key,
-                id: skill.id.clone(),
-                label: skill.skill.name.clone(),
-                kind: GraphNodeKind::Skill,
-                interactive: skill.interactive,
-                sources: skill.sources.clone(),
-                paths: Vec::new(),
-            },
-            ConcreteStep::Command(op) => GraphNode {
-                key,
-                id: None,
-                label: op.item.display_name(),
-                kind: GraphNodeKind::Op,
-                interactive: false,
-                returns_to: None,
-                sources: op.sources.clone(),
-                paths: Vec::new(),
-            },
-            ConcreteStep::Xor(branch) => {
-                let paths = branch
-                    .paths
-                    .iter()
-                    .map(|(name, path)| CompiledGraphPath {
-                        name: name.clone(),
-                        description: path.description.clone(),
-                        steps: nodes(&path.steps, next),
-                    })
-                    .collect();
-                GraphNode {
-                    key,
-                    id: None,
-                    label: branch.router.name.clone(),
-                    kind: GraphNodeKind::Xor,
-                    interactive: false,
-                    returns_to: None,
-                    sources: branch.sources.clone(),
-                    paths,
-                }
-            }
+        let (kind, id, label) = match step {
+            ConcreteStep::Skill(skill) => (
+                GraphNodeKind::Skill,
+                skill.id.clone(),
+                skill.skill.name.clone(),
+            ),
+            ConcreteStep::Breakpoint(stop) => (
+                GraphNodeKind::Breakpoint,
+                Some(stop.name.clone()),
+                stop.name.clone(),
+            ),
+            ConcreteStep::Command(op) => (GraphNodeKind::Op, None, op.item.display_name()),
+            ConcreteStep::Xor(branch) => (GraphNodeKind::Xor, None, branch.router.name.clone()),
+        };
+        let paths = match step {
+            ConcreteStep::Xor(branch) => branch
+                .paths
+                .iter()
+                .map(|(name, path)| CompiledGraphPath {
+                    name: name.clone(),
+                    description: path.description.clone(),
+                    steps: nodes(&path.steps, next),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let node = GraphNode {
+            key,
+            id,
+            label,
+            kind,
+            paths,
+            sources: step.sources().to_vec(),
+            returns_to: return_target(steps, index).map(|target| result[target].key),
         };
         result.push(node);
     }
@@ -279,87 +273,54 @@ fn nodes(steps: &[ConcreteStep], next: &mut u32) -> Vec<GraphNode> {
 
 /// Exact occurrence in this compiled graph: its preorder node key, counting
 /// every XOR alternative, and the returns taken at each nesting level.
-pub fn location(
-    steps: &[ConcreteStep],
-    cursor: &ExecutionCursor,
-) -> anyhow::Result<(u32, Vec<Vec<u32>>)> {
-    fn count(steps: &[ConcreteStep]) -> usize {
-        steps
-            .iter()
-            .map(|step| {
-                1 + match step {
-                    ConcreteStep::Xor(branch) => {
-                        branch.paths.values().map(|path| count(&path.steps)).sum()
-                    }
-                    _ => 0,
-                }
-            })
-            .sum()
-    }
-    fn locate(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> anyhow::Result<usize> {
+pub fn location(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> anyhow::Result<GraphPosition> {
+    fn locate(
+        steps: &[ConcreteStep],
+        cursor: &ExecutionCursor,
+        iterations: &mut Vec<Vec<u32>>,
+    ) -> anyhow::Result<usize> {
         let step = steps
             .get(cursor.index)
             .ok_or_else(|| anyhow::anyhow!("cursor has no captured node"))?;
-        let mut index = count(&steps[..cursor.index]);
-        if let Some(child) = cursor.child.as_deref() {
-            let (ConcreteStep::Xor(branch), NestedCursor::Xor { selected, cursor }) = (step, child)
-            else {
-                anyhow::bail!("cursor child does not belong to a captured XOR");
-            };
-            index += 1;
-            for (name, path) in &branch.paths {
-                if name == selected {
-                    return Ok(index + locate(&path.steps, cursor)?);
-                }
-                index += count(&path.steps);
+        let counts = (0..steps.len())
+            .filter(|index| return_target(steps, *index).is_some())
+            .map(|index| {
+                cursor
+                    .progress
+                    .repeats
+                    .get(&index.to_string())
+                    .copied()
+                    .unwrap_or(0)
+            })
+            .collect();
+        iterations.push(counts);
+        let mut key = occurrences(&steps[..cursor.index]).count();
+        let Some(NestedCursor::Xor { selected, cursor }) = cursor.child.as_deref() else {
+            return Ok(key);
+        };
+        let ConcreteStep::Xor(branch) = step else {
+            anyhow::bail!("cursor child does not belong to a captured XOR");
+        };
+        key += 1;
+        for (name, path) in &branch.paths {
+            if name == selected {
+                return Ok(key + locate(&path.steps, cursor, iterations)?);
             }
-            anyhow::bail!("cursor selects an uncaptured XOR alternative");
+            key += occurrences(&path.steps).count();
         }
-        Ok(index)
+        anyhow::bail!("cursor selects an uncaptured XOR alternative")
     }
-    Ok((
-        u32::try_from(locate(steps, cursor)?)?,
-        graph_iterations(steps, cursor),
-    ))
+    let mut iterations = Vec::new();
+    let key = u32::try_from(locate(steps, cursor, &mut iterations)?)?;
+    Ok(GraphPosition { key, iterations })
 }
-
-/// Ordered backward-edge traversal counts at each active nesting level, outermost
-/// first. Empty levels are retained so nested counts never masquerade as root
-/// counts. Visit tokens used for step identity are deliberately absent.
-pub fn graph_iterations(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> Vec<Vec<u32>> {
-    let counts = (0..steps.len())
-        .filter(|index| return_target(steps, *index).is_some())
-        .map(|index| {
-            let traversals = cursor.progress.repeats.get(&index.to_string());
-            traversals.copied().unwrap_or(0)
-        })
-        .collect();
-    let mut levels = vec![counts];
-    if let (
-        Some(ConcreteStep::Xor(branch)),
-        Some(NestedCursor::Xor {
-            selected,
-            cursor: child,
-        }),
-    ) = (steps.get(cursor.index), cursor.child.as_deref())
-    {
-        if let Some(path) = branch.paths.get(selected) {
-            levels.extend(graph_iterations(&path.steps, child));
-        }
-    }
-    levels
-}
-
-/// Recorded return counts (see `graph_iterations`) in words: the pass each
-/// returned loop is on, loops numbered in authored order. `None` on a first pass.
-pub use loopflow_storage::graph::loop_passes;
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn a_catalog_entry_outlines_the_workflow_a_task_would_show() {
         use super::graph_catalog;
-        use crate::task_graph::{CapturedGraph, TaskGraph};
+        use crate::task_graph::{CapturedGraph, TaskGraph, WorkflowStepKind};
         let repo = tempfile::tempdir().unwrap();
         let graphs = repo.path().join(".lf/graphs");
         std::fs::create_dir_all(&graphs).unwrap();
@@ -383,32 +344,39 @@ mod tests {
         let steps: Vec<_> = code
             .steps
             .iter()
-            .map(|step| (step.name.as_str(), step.interactive))
+            .map(|step| (step.name.as_str(), step.kind))
             .collect();
         assert_eq!(
             steps,
             [
-                ("plan", false),
-                ("build", false),
-                ("ship-review", true),
-                ("deliver", false),
+                ("plan", WorkflowStepKind::Stage),
+                ("build", WorkflowStepKind::Stage),
+                ("ship-review", WorkflowStepKind::Stage),
+                ("after-ship-review", WorkflowStepKind::Breakpoint),
+                ("deliver", WorkflowStepKind::Stage),
             ]
         );
-        assert_eq!(code.sentence, "You take part at ship-review.");
+        assert_eq!(code.breakpoints, ["after-ship-review"]);
+        assert_eq!(code.sentence, "You take part at after-ship-review.");
+        assert_eq!(
+            outline("feature").unwrap().breakpoints,
+            ["after-explore", "after-ship-review"]
+        );
         assert_eq!(
             outline("feature").unwrap().sentence,
-            "You take part at explore and ship-review."
+            "You take part at after-explore and after-ship-review."
         );
 
         let conditional = outline("conditional").unwrap();
-        let interactive: Vec<_> = conditional
+        let stops: Vec<_> = conditional
             .steps
             .iter()
-            .filter(|step| step.interactive)
+            .filter(|step| step.kind == WorkflowStepKind::StageWithBreakpoint)
             .map(|step| step.name.as_str())
             .collect();
-        assert_eq!(interactive, ["xor-route"]);
-        assert_eq!(conditional.sentence, "You take part at demo.");
+        assert_eq!(stops, ["xor-route"]);
+        assert_eq!(conditional.breakpoints, ["after-demo"]);
+        assert_eq!(conditional.sentence, "You take part at after-demo.");
 
         assert_eq!(outline("alone").unwrap().sentence, "Runs on its own.");
         assert_eq!(outline("broken"), None);
@@ -416,10 +384,11 @@ mod tests {
         // A Task that takes the Graph up reads the same steps and stops.
         for name in ["code", "conditional"] {
             let captured = CapturedGraph::load(name, repo.path()).unwrap().unwrap();
-            let task = TaskGraph::read(&captured, "start".into(), None, None, None, |_| false);
+            let task =
+                TaskGraph::read(&captured, "start".into(), None, None, None, None, |_| false);
             let outline = outline(name).unwrap();
             assert_eq!(task.steps, outline.steps, "{name}");
-            assert_eq!(task.interactive_steps, outline.interactive_steps, "{name}");
+            assert_eq!(task.breakpoints, outline.breakpoints, "{name}");
         }
     }
 
@@ -530,20 +499,17 @@ mod tests {
     use std::collections::BTreeMap;
 
     use crate::graph::compile_graph;
-    use crate::graph::compiled::{
-        graph_iterations, project_position, GraphNodeKind, PositionProjection,
-    };
+    use crate::graph::compiled::{location, project_position, GraphNodeKind, PositionProjection};
     use crate::graph::load_graph;
     use crate::graph::runner::{ExecutionCursor, NestedCursor};
     use crate::graph::{ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill};
 
     /// The projection of the step `cursor` selects, as its Graph process records it.
     fn project(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> PositionProjection {
-        let (key, iterations) = super::location(steps, cursor).unwrap();
+        let position = location(steps, cursor).unwrap();
         project_position(
             &crate::graph::compiled::compile("", steps),
-            key,
-            &iterations,
+            &position,
             false,
         )
     }
@@ -565,24 +531,35 @@ mod tests {
     }
 
     #[test]
-    fn retained_graph_nodes_preserve_review_stages_after_field_rename() {
-        let node: super::GraphNode = serde_json::from_str(
+    fn retained_graph_nodes_ignore_retired_per_skill_flags_and_project_breakpoints() {
+        for legacy in [
             r#"{"key":0,"id":"review","label":"demo","kind":"skill","human":true,
                 "returns_to":null,"sources":["code"],"paths":[]}"#,
-        )
-        .unwrap();
-        assert!(node.interactive);
-        let current = serde_json::to_value(&node).unwrap();
-        assert_eq!(current["interactive"], true);
-        assert!(current.get("human").is_none());
-        assert_eq!(
-            serde_json::from_value::<super::GraphNode>(current).unwrap(),
-            node
-        );
+            r#"{"key":0,"id":"review","label":"demo","kind":"skill","interactive":true,
+                "returns_to":null,"sources":["code"],"paths":[]}"#,
+        ] {
+            let node: super::GraphNode = serde_json::from_str(legacy).unwrap();
+            assert_eq!(node.kind, GraphNodeKind::Skill);
+            let current = serde_json::to_value(&node).unwrap();
+            assert!(current.get("interactive").is_none());
+            assert!(current.get("human").is_none());
+            assert_eq!(
+                serde_json::from_value::<super::GraphNode>(current).unwrap(),
+                node
+            );
+        }
 
-        let missing = r#"{"key":0,"id":null,"label":"demo","kind":"skill",
-            "returns_to":null,"sources":[],"paths":[]}"#;
-        assert!(serde_json::from_str::<super::GraphNode>(missing).is_err());
+        let repo = tempfile::tempdir().unwrap();
+        let graph = load_graph("research", repo.path()).unwrap();
+        let compiled = crate::graph::compiled::compile(
+            &graph.name,
+            &compile_graph(&graph, repo.path()).unwrap(),
+        );
+        assert_eq!(compiled.steps.len(), 2);
+        assert_eq!(compiled.steps[0].kind, GraphNodeKind::Skill);
+        assert_eq!(compiled.steps[1].kind, GraphNodeKind::Breakpoint);
+        assert_eq!(compiled.steps[1].label, "after-research");
+        assert_eq!(compiled.steps[1].returns_to, Some(compiled.steps[0].key));
     }
 
     fn compile_builtin(repo: &std::path::Path, name: &str) -> super::CompiledGraph {
@@ -591,9 +568,9 @@ mod tests {
     }
 
     #[test]
-    fn builtin_graphs_compile_expected_steps_and_loops_without_stops() {
-        type Case<'a> = (&'a str, &'a [&'a str], &'a [(usize, usize)]);
+    fn builtin_graphs_keep_their_delivery_boundaries_without_breakpoints() {
         let repo = tempfile::tempdir().unwrap();
+        type Case<'a> = (&'a str, &'a [&'a str], &'a [(usize, usize)]);
         let cases: &[Case<'_>] = &[
             ("refresh", &["sync", "realign"], &[]),
             ("task-design", &["kickoff"], &[]),
@@ -629,7 +606,10 @@ mod tests {
                 "{name}"
             );
             assert!(
-                compiled.steps.iter().all(|s| !s.interactive),
+                compiled
+                    .steps
+                    .iter()
+                    .all(|s| s.kind != GraphNodeKind::Breakpoint),
                 "{name} should have no interactive stops"
             );
             let actual_returns: Vec<_> = compiled
@@ -714,14 +694,14 @@ mod tests {
             .map(|edge| (edge.decider, edge.traversals))
             .collect();
         assert_eq!(counts, [(2, 2), (4, 1)]);
-        assert_eq!(graph_iterations(&steps, &cursor), [vec![2, 1]]);
+        assert_eq!(location(&steps, &cursor).unwrap().iterations, [vec![2, 1]]);
         // Moving beyond one span does not collapse its independent count.
         let later = ExecutionCursor {
             index: 3,
             iteration: 99,
             ..cursor
         };
-        assert_eq!(graph_iterations(&steps, &later), [vec![2, 1]]);
+        assert_eq!(location(&steps, &later).unwrap().iterations, [vec![2, 1]]);
     }
 
     #[test]
@@ -791,16 +771,10 @@ mod tests {
         assert_eq!(projection.completed, [0, 1, 2]);
         // The active child's own count wins over an older settled visit.
         assert_eq!(projection.returns[0].traversals, 2);
-        assert_eq!(graph_iterations(&steps, &cursor), [vec![], vec![2]]);
         assert_eq!(
-            super::loop_passes(&[vec![], vec![2]]).as_deref(),
-            Some("pass 3")
+            location(&steps, &cursor).unwrap().iterations,
+            [vec![], vec![2]]
         );
-        assert_eq!(
-            super::loop_passes(&[vec![2, 0], vec![1]]).as_deref(),
-            Some("loop 1 pass 3, loop 3 pass 2")
-        );
-        assert_eq!(super::loop_passes(&[vec![0, 0]]), None);
     }
 
     #[test]
@@ -880,7 +854,7 @@ mod tests {
         }
         let mut ids = Vec::new();
         for cursor in cursors(&steps) {
-            let id = super::location(&steps, &cursor).unwrap().0;
+            let id = location(&steps, &cursor).unwrap().key;
             ids.push(id);
             assert_eq!(project(&steps, &cursor).current, Some(id));
             assert_eq!(compiled.node_at(id).unwrap().key, id);
@@ -917,7 +891,10 @@ mod tests {
         assert_eq!(projection.current, pinned.current);
         assert_eq!(projection.completed, pinned.completed);
         assert_eq!(projection.returns, pinned.returns);
-        assert_eq!(graph_iterations(&steps, &cursor), pinned.iterations);
+        assert_eq!(
+            location(&steps, &cursor).unwrap().iterations,
+            pinned.iterations
+        );
         // A step outside the alternatives reports their deciders untraversed.
         let last = ExecutionCursor {
             index: 2,
@@ -934,7 +911,14 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(5, 0), (6, 0), (8, 0), (9, 0)]
         );
-        let finished = project_position(&compiled, 9, &[vec![0]], true);
+        let finished = project_position(
+            &compiled,
+            &super::GraphPosition {
+                key: 9,
+                iterations: vec![vec![0]],
+            },
+            true,
+        );
         assert_eq!(finished.current, None);
         assert_eq!(finished.completed, [0, 1, 9]);
     }

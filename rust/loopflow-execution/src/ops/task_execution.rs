@@ -6,7 +6,6 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::durable::TaskState;
 use crate::process::GraphHeld;
 use crate::session_record::activity::{self, Activity};
 use crate::store::{ProcessIdentityEvidence, StoreResult};
@@ -66,11 +65,11 @@ pub struct RunDied {
 pub fn task_execution(
     sqlite: &SqliteStore,
     task: &Task,
-    status: TaskState,
+    held: bool,
     graph: Option<&GraphExecution>,
 ) -> StoreResult<TaskExecutionSnapshot> {
     let facts = sqlite.graph_execution_facts(graph, &[&task.id])?;
-    execution_of_latest_graph(sqlite, task, status, graph, &facts)
+    execution_of_latest_graph(sqlite, task, held, graph, &facts)
 }
 
 /// Execution of a Task whose latest Graph is already
@@ -78,7 +77,7 @@ pub fn task_execution(
 pub fn execution_of_latest_graph(
     sqlite: &SqliteStore,
     task: &Task,
-    status: TaskState,
+    held: bool,
     graph: Option<&GraphExecution>,
     facts: &GraphExecutionFacts,
 ) -> StoreResult<TaskExecutionSnapshot> {
@@ -90,7 +89,7 @@ pub fn execution_of_latest_graph(
     let input = step.and_then(|step| facts.inputs.get(&step.id));
     let mut snapshot = project_execution(
         graph,
-        status,
+        held,
         crate::process::RecordedProcess::from(&graph.run).evidence(),
         step.map_or(ProcessIdentityEvidence::Dead, |step| {
             crate::process::os_process::step_evidence(step, &graph.run)
@@ -146,7 +145,7 @@ pub fn execution_of_latest_graph(
     if matches!(
         snapshot.state,
         TaskExecutionState::Idle | TaskExecutionState::Blocked
-    ) && status != TaskState::Paused
+    ) && !held
         && facts.tasks_with_carrier_records.contains(&task.id)
     {
         if let Some(died) = crate::ops::task::run_recovery::died_run(sqlite, &task.id)? {
@@ -310,7 +309,7 @@ fn apply_limit_recovery(
 /// the step or the Graph can say what ended the run.
 fn project_execution(
     graph: &GraphExecution,
-    status: TaskState,
+    held: bool,
     graph_process: ProcessIdentityEvidence,
     step: ProcessIdentityEvidence,
 ) -> TaskExecutionSnapshot {
@@ -326,7 +325,7 @@ fn project_execution(
     }
     // A Graph that has started no step is its only run so far.
     let (label, process) = match graph.latest() {
-        Some(latest) => (graph.label(latest), &latest.run),
+        Some(latest) => (latest.label(&graph.compiled), &latest.run),
         None => (graph.name.clone(), &graph.run),
     };
     let label = &label;
@@ -344,7 +343,7 @@ fn project_execution(
             format!("Graph run at {label} has unknown process identity; inspect its effects before launching further work"),
         ),
         (ProcessIdentityEvidence::Dead, ProcessIdentityEvidence::Dead) => {
-            stopped_execution(&graph.run, process, label, status)
+            stopped_execution(&graph.run, process, label, held)
         }
     };
     TaskExecutionSnapshot {
@@ -361,7 +360,7 @@ fn stopped_execution(
     graph: &Execution,
     latest: &Execution,
     label: &str,
-    status: TaskState,
+    held: bool,
 ) -> (TaskExecutionState, String) {
     let step = latest.result();
     let interrupted =
@@ -386,10 +385,7 @@ fn stopped_execution(
     }
     if interrupted {
         // A step that drained to exit 0 finished; the Graph stopped after it.
-        let reason = match (
-            step == ExecutionResult::Succeeded,
-            status == TaskState::Paused,
-        ) {
+        let reason = match (step == ExecutionResult::Succeeded, held) {
             (true, true) => format!("{label} finished; the Task is paused before its next step"),
             (true, false) => {
                 format!("{label} finished and the Graph stopped. `lf work run` continues from the next step.")
@@ -525,7 +521,6 @@ mod tests {
     use super::{
         apply_limit_recovery, project_execution, TaskExecutionSnapshot, TaskExecutionState,
     };
-    use crate::durable::TaskState;
     use crate::store::ProcessIdentityEvidence::{Dead, Live, Unknown};
     use loopflow_storage::sqlite::AgentLimitRecovery;
 
@@ -637,7 +632,7 @@ mod tests {
         let mut stopped = |exit, error: Option<&str>| {
             graph.run.exit_code = exit;
             graph.run.error = error.map(str::to_owned);
-            project_execution(&graph, TaskState::Idle, Dead, Dead)
+            project_execution(&graph, false, Dead, Dead)
         };
         let held = Some(super::GraphHeld::EXIT.into());
         let blocked = stopped(held, Some("Graph is blocked: dependency unavailable."));
@@ -683,24 +678,24 @@ mod tests {
         };
         let running = graph(None, None);
         assert_eq!(
-            project_execution(&running, TaskState::Idle, Live, Live).state,
+            project_execution(&running, false, Live, Live).state,
             TaskExecutionState::Running
         );
         assert_eq!(
-            project_execution(&running, TaskState::Idle, Live, Dead).state,
+            project_execution(&running, false, Live, Dead).state,
             TaskExecutionState::Starting
         );
         assert_eq!(
-            project_execution(&running, TaskState::Idle, Unknown, Dead).state,
+            project_execution(&running, false, Unknown, Dead).state,
             TaskExecutionState::Unknown
         );
         // A Graph process that died is history: nothing is running or resumable.
         let succeeded = graph(Some("succeeded"), None);
-        let stopped = project_execution(&succeeded, TaskState::Idle, Dead, Dead);
+        let stopped = project_execution(&succeeded, false, Dead, Dead);
         assert_eq!(stopped.state, TaskExecutionState::Idle);
         assert_eq!(stopped.step.as_deref(), Some("implement"));
         let failed = graph(Some("failed"), None);
-        let failed = project_execution(&failed, TaskState::Idle, Dead, Dead);
+        let failed = project_execution(&failed, false, Dead, Dead);
         assert_eq!(failed.state, TaskExecutionState::Blocked);
         assert!(
             failed.reason.contains("launch fresh work"),
@@ -708,12 +703,12 @@ mod tests {
             failed.reason
         );
         let graph_failure = graph(Some("interrupted"), Some("failed"));
-        let blocked = project_execution(&graph_failure, TaskState::Paused, Dead, Dead);
+        let blocked = project_execution(&graph_failure, true, Dead, Dead);
         assert_eq!(blocked.state, TaskExecutionState::Blocked);
         assert!(blocked.reason.contains("it failed"));
         let finished = project_execution(
             &graph(Some("succeeded"), Some("succeeded")),
-            TaskState::Idle,
+            false,
             Dead,
             Dead,
         );

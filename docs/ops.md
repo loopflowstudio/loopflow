@@ -36,8 +36,10 @@ The watcher checks GitHub every 15 seconds until the PR merges or closes.
 It launches `ci-fix` for a failed required check or a merge request GitHub
 evicted. A blocked repair leaves the watcher running. Press `Ctrl+C` to
 stop watching and keep the merge request. Run `lf land` again from the same
-checkout to resume. A new Workspace at the same path cannot repair the old
-Workspace's landing.
+checkout to resume. If you push a different head and run `lf land` again, the
+old watcher stops and the new attempt watches the same PR. An admitted
+`ci-fix` re-arms its existing attempt. A new Workspace at the same path cannot
+repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
 

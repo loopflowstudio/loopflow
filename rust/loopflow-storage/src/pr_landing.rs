@@ -51,6 +51,8 @@ pub struct PrLanding {
     pub blocked_reason: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+    /// The receipt lost its claim to a new landing. Its last GitHub state is unchanged.
+    pub superseded_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +85,7 @@ impl PrLanding {
             blocked_reason: None,
             created_at: now,
             updated_at: now,
+            superseded_at: None,
         };
         landing.validate()?;
         Ok(landing)

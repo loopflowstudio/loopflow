@@ -1689,7 +1689,10 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
         now,
     )
     .unwrap();
-    let landing = store.start_or_join_pr_landing(&landing).await.unwrap();
+    let landing = store
+        .start_or_join_pr_landing(&landing, None)
+        .await
+        .unwrap();
 
     let phase = Arc::new(AtomicUsize::new(0));
     let (observed, mut observations) = tokio::sync::mpsc::unbounded_channel();
@@ -1746,7 +1749,10 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
             store.sqlite.update_task_pr(&pr).unwrap();
             let mut requested = landing.clone();
             requested.requested_head_sha = "repaired".into();
-            store.sqlite.start_or_join_pr_landing(&requested).unwrap();
+            store
+                .sqlite
+                .start_or_join_pr_landing(&requested, Some(&landing.id))
+                .unwrap();
             phase.store(2, Ordering::SeqCst);
             Ok(())
         })

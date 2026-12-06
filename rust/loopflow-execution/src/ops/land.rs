@@ -27,14 +27,16 @@ pub struct LandOptions {
 /// Prepare one PR: commit, merge main when GitHub needs it, push, mark ready,
 /// and record the merge mode. `arm` requests auto-merge;
 /// `submit` leaves the PR for manual merge. Neither rotates the worktree.
+/// The guard keeps a second local arm out until the caller records its receipt.
 pub(super) fn prepare_pr(
     repo_root: &Path,
     options: &LandOptions,
     mode: PrMergeMode,
     integration: Integration,
     delivery: &Delivery,
+    repair_of: Option<&PrLandingId>,
     progress: &impl Progress,
-) -> OpsResult<PrInfo> {
+) -> OpsResult<(PrInfo, task_delivery::TaskPrMutationGuard)> {
     task_delivery::refresh_task_pr_for_publication_for(repo_root, &delivery.task)?;
     // Establish the Task's commit range before delivery availability checks.
     task_delivery::refresh_task_pr_base_for(repo_root, &delivery.task)?;
@@ -50,8 +52,9 @@ pub(super) fn prepare_pr(
     }
     let task_context = task_delivery::task_pr_context_for(&delivery.task)?;
     let resync = {
-        let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
+        let mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
         let current_pr = crate::ops::pr::current_pr(repo_root)?;
+        super::pr_landing::require_current_repair(repair_of, repo_root, current_pr.as_ref())?;
         if mode == PrMergeMode::Auto && matches!(integration, Integration::Required) {
             if let Some((number, head)) =
                 task_delivery::matching_task_pr_merge_request_for(repo_root, mode, &delivery.task)?
@@ -62,7 +65,7 @@ pub(super) fn prepare_pr(
                         && crate::ops::pr::observe_merge_request(repo_root, pr.number)?.is_some()
                     {
                         progress.status("Pull request is already armed for this exact head");
-                        return Ok(pr.clone());
+                        return Ok((pr.clone(), mutation));
                     }
                 }
             } else if task_context.is_none() && is_clean(repo_root)? {
@@ -85,7 +88,7 @@ pub(super) fn prepare_pr(
                         )?;
                         delivery.attach_pr(repo_root, Some(pr))?;
                         progress.status("Pull request is already armed for this exact head");
-                        return Ok(pr.clone());
+                        return Ok((pr.clone(), mutation));
                     }
                 }
             }
@@ -165,8 +168,9 @@ pub(super) fn prepare_pr(
     // Keep the publication read, exact-head request, remote finalization, and
     // any failure rollback atomic with respect to other Loopflow PR commands
     // and pushes in this worktree.
-    let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
+    let mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
     let existing = crate::ops::pr::current_pr(repo_root)?;
+    super::pr_landing::require_current_repair(repair_of, repo_root, existing.as_ref())?;
     if let Some(pr) = &existing {
         crate::ops::pr::retarget_pr(repo_root, pr.number, &main_branch)?;
     } else if was_open {
@@ -217,7 +221,7 @@ pub(super) fn prepare_pr(
         return Err(finalize_error);
     }
     progress.status(&format!("\n{}\n", pr.url));
-    Ok(pr)
+    Ok((pr, mutation))
 }
 
 /// The PR and the landing recorded for its exact head.

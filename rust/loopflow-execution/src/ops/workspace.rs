@@ -1047,17 +1047,24 @@ pub fn land(
     progress: &impl super::Progress,
 ) -> OpsResult<super::land::ArmedPr> {
     let delivery = Delivery::resolve(repo, true)?;
+    let repair_of = super::pr_landing::calling_repair()?;
     super::sync_execution::with_sync_retry(repo, "land", progress, |integration| {
-        let pr = super::land::prepare_pr(
+        let (pr, _mutation) = super::land::prepare_pr(
             repo,
             options,
             PrMergeMode::Auto,
             integration,
             &delivery,
+            repair_of.as_ref(),
             progress,
         )?;
         delivery.require_live()?;
-        let landing = super::pr_landing::record_armed_pr(repo, delivery.workspace(), &pr)?;
+        let landing = super::pr_landing::record_armed_pr(
+            repo,
+            delivery.workspace(),
+            &pr,
+            repair_of.as_ref(),
+        )?;
         Ok(super::land::ArmedPr {
             pr,
             landing_id: landing.id,
@@ -1078,8 +1085,10 @@ pub fn submit(
             PrMergeMode::User,
             integration,
             &delivery,
+            None,
             progress,
         )
+        .map(|(pr, _mutation)| pr)
     })
 }
 

@@ -203,6 +203,7 @@ END;
 -- The path and branch still serve receipts with no Workspace, including the
 -- primary checkout. Mark them leaving only once those reads are retired.
 ALTER TABLE pr_landings ADD COLUMN workspace_id TEXT REFERENCES workspaces(id);
+ALTER TABLE pr_landings ADD COLUMN superseded_at INTEGER;
 UPDATE pr_landings
 SET workspace_id=(
     SELECT w.id FROM workspaces w WHERE w.path=pr_landings.worktree
@@ -210,8 +211,19 @@ SET workspace_id=(
 )
 WHERE task_id IS NOT NULL;
 CREATE INDEX pr_landings_workspace_pr ON pr_landings(workspace_id,pr_number,updated_at DESC,id DESC)
-    WHERE workspace_id IS NOT NULL;
+    WHERE workspace_id IS NOT NULL AND superseded_at IS NULL;
 CREATE INDEX pr_landings_pr_head ON pr_landings(repo,pr_number,requested_head_sha,created_at DESC);
+CREATE INDEX pr_landings_pr_latest ON pr_landings(repo,pr_number,created_at)
+    WHERE superseded_at IS NULL;
+DROP INDEX idx_pr_landings_active;
+CREATE UNIQUE INDEX idx_pr_landings_active ON pr_landings(repo,pr_number)
+    WHERE state IN ('watching','repairing') AND superseded_at IS NULL;
+
+-- Retry identities follow the receipt, including when a new attempt returns
+-- to a head from an older landing. Retain all existing retry history.
+UPDATE ci_incidents
+SET identity='landing:' || landing_id || ':' || identity
+WHERE landing_id IS NOT NULL AND identity LIKE 'github:ci:%';
 
 CREATE TRIGGER canonical_pull_requests_insert BEFORE INSERT ON pull_requests
 BEGIN

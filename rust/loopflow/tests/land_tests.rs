@@ -127,15 +127,22 @@ fn gh_finite_land_script(log_path: &str, merge_race: bool) -> String {
     format!(
         r#"#!/bin/sh
 auto_state="{log_path}.auto"
+pr_state="{log_path}.pr"
 if [ "$1" = "--version" ]; then
   exit 0
 fi
 echo "$@" >> "{log_path}"
 if [ "$1 $2" = "pr list" ]; then
-  echo '[]'
+  if [ -f "$pr_state" ] && ! [ -f "$LF_TEST_REPAIR_PROOF" ]; then
+    head="$(git rev-parse '@{{upstream}}')"
+    echo "[{{\"url\":\"https://example.com/pr/1\",\"state\":\"OPEN\",\"isDraft\":false,\"number\":1,\"mergeCommit\":null,\"headRefOid\":\"$head\"}}]"
+  else
+    echo '[]'
+  fi
   exit 0
 fi
 if [ "$1 $2" = "pr create" ]; then
+  touch "$pr_state"
   echo 'https://example.com/pr/1'
   exit 0
 fi
@@ -171,6 +178,10 @@ if [ "$1 $2" = "pr view" ]; then
   exit 0
 fi
 if [ "$1 $2" = "pr merge" ]; then
+  if [ "$4" = "--disable-auto" ]; then
+    rm -f "$auto_state"
+    exit 0
+  fi
   touch "$auto_state"
   exit 0
 fi
@@ -1334,6 +1345,99 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
 }
 
 #[test]
+fn wt_land_after_force_push_keeps_one_pr_and_two_landing_receipts() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let script = gh_existing_pr_script(home.path().join("gh.log").to_str().unwrap());
+    let _env = EnvGuard::with_lf_home(&[("gh", &script)], home.path());
+    let worktree = repo.create_named_worktree("reland");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let land = || {
+        let output = run_lf_isolated(
+            &worktree,
+            home.path(),
+            &[
+                "wt",
+                "land",
+                "--no-wait",
+                "--strict",
+                "--title",
+                "reland",
+                "--body",
+                "Exact head",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("PR #912 armed for auto-merge"));
+    };
+    fs::write(worktree.join("feature.txt"), "first\n").unwrap();
+    git(&["add", "feature.txt"]);
+    git(&["commit", "-m", "first head"]);
+    git(&["push", "-u", "origin", "reland"]);
+    let first_head = git(&["rev-parse", "HEAD"]);
+    land();
+
+    fs::write(worktree.join("feature.txt"), "rewritten\n").unwrap();
+    git(&["commit", "-am", "rewritten head", "--amend"]);
+    git(&["push", "--force-with-lease"]);
+    let next_head = git(&["rev-parse", "HEAD"]);
+    assert_ne!(first_head, next_head);
+    land();
+    land(); // Same-head retry still joins the replacement.
+
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let rows = db
+        .prepare(
+            "SELECT pr_number, requested_head_sha, generation, superseded_at IS NOT NULL, state
+         FROM pr_landings ORDER BY rowid",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, u32>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, bool>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (912, first_head, 2, true, "watching".into()),
+            (912, next_head, 1, false, "watching".into()),
+        ]
+    );
+    let count: u32 = db
+        .query_row(
+            "SELECT count(*) FROM pull_requests WHERE github_number=912",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[test]
 fn wt_publish_reuses_workspace_pr_after_lost_create_reply_and_changed_head() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
@@ -1751,7 +1855,7 @@ echo repair >> "$LF_TEST_REPAIR_LAUNCHES"
 sleep 12
 printf 'repaired feature\n' > feature.txt
 git add feature.txt && git commit -m 'Repair CI failure' >/dev/null || exit 1
-"$LF_TEST_BIN" land --no-wait --strict --title waited-repair --body Repair-without-Desktop >/dev/null 2>&1 || exit 1
+"$LF_TEST_BIN" land --no-wait --strict --title waited-repair --body Repair-without-Desktop >"$LF_TEST_REPAIR_PROOF.log" 2>&1 || exit 1
 git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
 "#;
     let codex = codex_app_server_script(
@@ -1951,7 +2055,8 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         let (output, error) = read();
         assert!(
             Instant::now() < deadline,
-            "waited Task did not finish: {output}\n{error}"
+            "waited Task did not finish: {output}\n{error}\n{}",
+            fs::read_to_string(proof.with_extension("log")).unwrap_or_default()
         );
         std::thread::sleep(Duration::from_millis(25));
     };

@@ -5,7 +5,7 @@ use rusqlite::{params, types::Type, OptionalExtension};
 use time::OffsetDateTime;
 
 use crate::graph_process::{Execution, ExecutionStart};
-use crate::pr_landing::PrLandingId;
+use crate::pr_landing::{PrLanding, PrLandingId};
 use crate::records::CiIncidentReportRow;
 use crate::work::task::{CiIncident, TaskId, TaskPrId};
 use crate::{StoreError, StoreResult};
@@ -74,13 +74,14 @@ impl super::SqliteStore {
                 poll_observed_at, webhook_received_at, claimed_landing_generation,
                 responded_at, green_at, merged_at, blocked_at, blocked_reason,
                 created_at, updated_at, repaired_head_sha
-             ) VALUES (
-                ?1, ?2, ?3, COALESCE(?4, (SELECT p.id FROM pr_landings l
+             ) SELECT ?1, ?2, ?3, COALESCE(?4, (SELECT p.id FROM pr_landings l
                     JOIN pull_requests p ON p.workspace_id=l.workspace_id
                     WHERE l.id=?2 AND p.github_number=?6
                     ORDER BY p.historical, p.created_at DESC, p.id DESC LIMIT 1)),
                 ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20
+             WHERE ?2 IS NULL OR EXISTS(
+                 SELECT 1 FROM pr_landings WHERE id=?2 AND superseded_at IS NULL
              )
              ON CONFLICT(identity) DO UPDATE SET
                 landing_id=COALESCE(ci_incidents.landing_id, excluded.landing_id),
@@ -145,7 +146,7 @@ impl super::SqliteStore {
              WHERE identity=?1 AND landing_id=?2 AND responded_at IS NULL
                AND EXISTS (
                     SELECT 1 FROM pr_landings landing
-                    WHERE landing.id=?2 AND landing.generation=?3
+                    WHERE landing.id=?2 AND landing.generation=?3 AND landing.superseded_at IS NULL
                       AND landing.state IN ('watching', 'repairing', 'blocked')
                )",
             params![identity, landing_id.as_str(), generation as i64, at],
@@ -166,7 +167,7 @@ impl super::SqliteStore {
              WHERE landing_id=?1 AND green_at IS NULL
                AND EXISTS (
                     SELECT 1 FROM pr_landings landing
-                    WHERE landing.id=?1 AND landing.generation=?2
+                    WHERE landing.id=?1 AND landing.generation=?2 AND landing.superseded_at IS NULL
                       AND landing.state IN ('watching', 'repairing')
                )",
             params![landing_id.as_str(), generation as i64, at],
@@ -187,7 +188,7 @@ impl super::SqliteStore {
              WHERE landing_id=?1
                AND EXISTS (
                     SELECT 1 FROM pr_landings landing
-                    WHERE landing.id=?1 AND landing.generation=?2
+                    WHERE landing.id=?1 AND landing.generation=?2 AND landing.superseded_at IS NULL
                       AND landing.state IN ('watching', 'repairing')
                )",
             params![landing_id.as_str(), generation as i64, at],
@@ -210,7 +211,7 @@ impl super::SqliteStore {
              WHERE landing_id=?1 AND green_at IS NULL AND merged_at IS NULL
                AND EXISTS (
                     SELECT 1 FROM pr_landings landing
-                    WHERE landing.id=?1 AND landing.generation=?2
+                    WHERE landing.id=?1 AND landing.generation=?2 AND landing.superseded_at IS NULL
                       AND landing.state IN ('watching', 'repairing')
                )",
             params![landing_id.as_str(), generation as i64, at, reason],
@@ -408,15 +409,14 @@ impl super::SqliteStore {
     pub fn reserve_repair(
         &self,
         identity: &str,
-        generation: u64,
+        landing: &PrLanding,
         process: &LfProcessId,
         start: &ExecutionStart,
         retry: bool,
-        task: Option<&loopflow_model::durable::TaskId>,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if let Some(task) = task {
+        if let Some(task) = &landing.task_id {
             if !super::task_ownership::owned_in(&tx, task)? {
                 return Err(StoreError::InvalidAuthority(
                     "Task is unassigned; CI repair waits for `lf task claim`".into(),
@@ -428,11 +428,11 @@ impl super::SqliteStore {
             &format!("UPDATE ci_incidents SET repair_lf_process_id=?3,repair_session_id=NULL,
                  repair_retries=repair_retries+?4,repair_finished_at=NULL,repair_error=NULL,
                  claimed_landing_generation=?2,repair_started_at=?5,repair_pid=?6,repair_os_started_at=?7
-                 WHERE identity=?1 AND EXISTS (
-                     SELECT 1 FROM pr_landings WHERE id=ci_incidents.landing_id AND generation=?2
+                 WHERE identity=?1 AND landing_id=?8 AND EXISTS (
+                     SELECT 1 FROM pr_landings WHERE id=?8 AND generation=?2 AND superseded_at IS NULL
                      AND state IN ('watching','repairing','blocked') AND {live_workspace}
                  )"),
-            params![identity,generation as i64,process.as_str(),retry,start.started_at,start.pid,start.os_started_at],
+            params![identity,landing.generation as i64,process.as_str(),retry,start.started_at,start.pid,start.os_started_at,landing.id.as_str()],
         )? == 1;
         if changed {
             tx.commit()?;

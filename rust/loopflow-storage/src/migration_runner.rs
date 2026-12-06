@@ -1787,7 +1787,7 @@ mod tests {
                      'task_22222222222222222222222222222222','b','b','closed',1,1,1);
              INSERT INTO ci_incidents(identity,landing_id,task_id,pr_id,repo,pr_number,failed_head_sha,
                                      failure_set_json,poll_observed_at,claimed_landing_generation,created_at,updated_at)
-             VALUES ('ci-on-parent','landing_11111111111111111111111111111111',
+             VALUES ('github:ci:proof/repo:1:a:checks#2','landing_11111111111111111111111111111111',
                      'task_11111111111111111111111111111111','pr_11111111111111111111111111111111',
                      'proof/repo',1,'a','[]',1,1,1,1);",
         )
@@ -1810,21 +1810,25 @@ mod tests {
             )
             .unwrap();
         assert_eq!(preserved, 2);
-        let delivery: (String, String, String, i64) = conn
+        let delivery: (String, String, String, i64, String) = conn
             .query_row(
-                "SELECT p.id, c.pull_request_id, c.landing_id, c.claimed_landing_generation
+                "SELECT p.id, c.pull_request_id, c.landing_id, c.claimed_landing_generation, c.identity
              FROM workspaces child JOIN pull_requests p ON p.id=child.parent_pr_id
              JOIN workspaces parent ON parent.id=p.workspace_id
              JOIN ci_incidents c ON c.pull_request_id=p.id
              WHERE child.path='/repo.missing' AND parent.path='/repo.retired'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .unwrap();
         assert_eq!(delivery.0, "pr_11111111111111111111111111111111");
         assert_eq!(delivery.1, delivery.0);
         assert_eq!(delivery.2, "landing_11111111111111111111111111111111");
         assert_eq!(delivery.3, 1);
+        assert_eq!(
+            delivery.4,
+            format!("landing:{}:github:ci:proof/repo:1:a:checks#2", delivery.2)
+        );
         let unplaced: Option<String> = conn.query_row(
             "SELECT workspace_id FROM pull_requests WHERE id='pr_33333333333333333333333333333333'",
             [], |r| r.get(0),

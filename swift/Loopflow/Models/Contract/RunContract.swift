@@ -227,9 +227,10 @@ public struct Checkpoint: Codable, Equatable, Sendable {
     public let answeredAt: Int64?
     public let answeredValue: String?
     public let answeredFrom: String?
+    public let addressee: CheckpointAddressee
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case generation, question, options
+        case generation, question, options, addressee
         case stopId = "stop_id"
         case runStepId = "run_step_id"
         case pagePath = "page_path"
@@ -249,6 +250,7 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         answeredAt = try fields.decode(Int64?.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String?.self, forKey: .answeredValue)
         answeredFrom = try fields.decode(String?.self, forKey: .answeredFrom)
+        addressee = try fields.decode(CheckpointAddressee.self, forKey: .addressee)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -262,6 +264,46 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         try fields.encode(answeredAt, forKey: .answeredAt)
         try fields.encode(answeredValue, forKey: .answeredValue)
         try fields.encode(answeredFrom, forKey: .answeredFrom)
+        try fields.encode(addressee, forKey: .addressee)
+    }
+}
+
+/// Who a waiting checkpoint is for: the person, or the open parent's Session.
+public enum CheckpointAddressee: Codable, Equatable, Sendable {
+    case person
+    case session(sessionId: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case sessionId = "session_id"
+    }
+
+    private enum Kind: String, Codable {
+        case person
+        case session
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .person:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+            self = .person
+        case .session:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .sessionId])
+            self = .session(sessionId: try fields.decode(String.self, forKey: .sessionId))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .person:
+            try fields.encode(Kind.person, forKey: .kind)
+        case let .session(sessionId):
+            try fields.encode(Kind.session, forKey: .kind)
+            try fields.encode(sessionId, forKey: .sessionId)
+        }
     }
 }
 

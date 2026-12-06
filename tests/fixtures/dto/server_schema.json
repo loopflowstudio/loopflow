@@ -695,6 +695,107 @@
       ],
       "type": "object"
     },
+    "Checkpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "addressee": {
+          "$ref": "#/$defs/CheckpointAddressee"
+        },
+        "answered_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "answered_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/CheckpointOption"
+          },
+          "type": "array"
+        },
+        "page_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "run_step_id": {
+          "type": "string"
+        },
+        "stop_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stop_id",
+        "run_step_id",
+        "generation",
+        "question",
+        "options",
+        "page_path",
+        "answered_at",
+        "answered_value",
+        "answered_from",
+        "addressee"
+      ],
+      "type": "object"
+    },
+    "CheckpointAddressee": {
+      "description": "Who a waiting checkpoint is for, derived at read time from whether its\nWork is open and which open ancestor has a Session here; never stored.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "person",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "CheckpointAnswer": {
       "additionalProperties": false,
       "description": "The winning answer, also returned to a second device that lost the race.",
@@ -724,6 +825,22 @@
         "answered_at",
         "answered_value",
         "answered_from"
+      ],
+      "type": "object"
+    },
+    "CheckpointOption": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
       ],
       "type": "object"
     },
@@ -8346,6 +8463,64 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf machine ready --json`: what waits for the person on this Machine.",
+          "examples": [
+            {
+              "kind": "ready.list"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "ready.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/ReadyList"
+          },
+          "x-result-example": {
+            "items": [
+              {
+                "key": "checkpoint:stop_00000000000000000000000000000001:2",
+                "kind": {
+                  "checkpoint": {
+                    "addressee": {
+                      "kind": "person"
+                    },
+                    "answered_at": null,
+                    "answered_from": null,
+                    "answered_value": null,
+                    "generation": 2,
+                    "options": [
+                      {
+                        "label": "Continue",
+                        "value": "continue"
+                      }
+                    ],
+                    "page_path": null,
+                    "question": "review",
+                    "run_step_id": "step_00000000000000000000000000000001",
+                    "stop_id": "stop_00000000000000000000000000000001"
+                  },
+                  "kind": "checkpoint"
+                },
+                "sentence": "review is waiting for your answer.",
+                "work_id": "00000000-0000-4000-8000-000000000004"
+              }
+            ],
+            "machine": {
+              "id": "home_00000000000000000000000000000002",
+              "label": "Laptop"
+            },
+            "observed_at": 1796507000
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf machine id`: this Machine's identity.",
           "properties": {
             "kind": {
@@ -9394,6 +9569,134 @@
           "type": "object"
         }
       ]
+    },
+    "ReadyItem": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "Stable for the target's lifetime and generation. Quota keys are\naccount-scoped so readers can fold the same limit across Machines.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ReadyItemKind"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "work_id",
+        "kind",
+        "sentence"
+      ],
+      "type": "object"
+    },
+    "ReadyItemKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint": {
+              "$ref": "#/$defs/Checkpoint"
+            },
+            "kind": {
+              "const": "checkpoint",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "checkpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "landing_blocked",
+              "type": "string"
+            },
+            "landing": {
+              "$ref": "#/$defs/Landing"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "landing"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "quota_limit",
+              "type": "string"
+            },
+            "limit": {
+              "type": "string"
+            },
+            "resets_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "account_id",
+            "limit",
+            "resets_at"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReadyList": {
+      "additionalProperties": false,
+      "description": "Flow-driven readiness derived from this Machine's evidence, never a\nseparately stored queue. Driven by Run checkpoints, blocked landings, and\naccount quota limits — never Session turn completions (those stay on\n`SessionStatus`).",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ReadyItem"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "$ref": "#/$defs/MachineRef"
+        },
+        "observed_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "machine",
+        "observed_at",
+        "items"
+      ],
+      "type": "object"
     },
     "Receipt": {
       "properties": {

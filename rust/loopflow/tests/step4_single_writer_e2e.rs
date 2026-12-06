@@ -8,11 +8,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use isolated_lf::{isolated_read as read, Server};
+use loopflow::lf::commands::read::Read;
 use loopflow::lf::commands::write::Write;
 use loopflow::server::wire::Operation;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
-use loopflow_model::contract::{CheckpointReplyRequest, CheckpointReplyResult};
+use loopflow_model::contract::{
+    CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, ReadyItemKind, ReadyList,
+};
 use loopflow_model::id::{RunStepId, WorkId};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
@@ -94,6 +97,31 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     };
 
     let mut first = Connection::open().unwrap();
+    // The Work has no open parent, so its checkpoint waits for the person.
+    let ready = |connection: &mut Connection| -> Vec<(String, RunStepId, CheckpointAddressee)> {
+        let list: ReadyList = serde_json::from_value(
+            connection
+                .request(Operation::Read(Read::ReadyList))
+                .unwrap()
+                .result,
+        )
+        .unwrap();
+        list.items
+            .into_iter()
+            .filter_map(|item| match item.kind {
+                ReadyItemKind::Checkpoint { checkpoint } => Some((
+                    item.work_id?.as_str().to_owned(),
+                    checkpoint.run_step_id,
+                    checkpoint.addressee,
+                )),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        ready(&mut first),
+        [(work.clone(), stop.clone(), CheckpointAddressee::Person)]
+    );
     let refused = |value: &str, generation| {
         let error = Connection::open()
             .unwrap()
@@ -128,7 +156,12 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         results => panic!("exactly one reply must advance the Run: {results:?}"),
     };
     assert_eq!(winner, loser, "the loser reads the winning answer");
-    waiting("second");
+    let (next, _) = waiting("second");
+    assert_eq!(
+        ready(&mut first),
+        [(work.clone(), next, CheckpointAddressee::Person)],
+        "only the checkpoint the Run now waits at is ready"
+    );
     let late: CheckpointReplyResult =
         serde_json::from_value(first.request(reply(generation, "iterate")).unwrap().result)
             .unwrap();

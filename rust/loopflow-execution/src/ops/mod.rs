@@ -10,6 +10,7 @@ pub(crate) mod git_operation;
 pub mod graph_process;
 pub mod land;
 pub mod linear;
+pub mod machine_state;
 pub mod memory;
 pub mod plan_hub;
 pub mod planning_sync;

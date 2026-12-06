@@ -1,9 +1,12 @@
 //! The primary cursor and its stops. Attempt history does not decide whether
 //! a Run holds a Workspace or which checkpoint it can answer.
 
-use loopflow_model::contract::{CheckpointAnswer, CheckpointReplyRequest, CheckpointReplyResult};
+use loopflow_model::contract::{
+    Checkpoint, CheckpointAddressee, CheckpointAnswer, CheckpointOption, CheckpointReplyRequest,
+    CheckpointReplyResult,
+};
 use loopflow_model::durable::{MachineId, TaskId};
-use loopflow_model::id::LfProcessId;
+use loopflow_model::id::{LfProcessId, LfSessionId, RunStepId, StopId};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::run_admission::InitialRun;
@@ -83,6 +86,111 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         checkpoint_in(&conn, reply)
     }
+}
+
+/// A checkpoint waiting on this Machine and who it is for right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingCheckpoint {
+    pub work: TaskId,
+    pub checkpoint: Checkpoint,
+}
+
+impl SqliteStore {
+    /// Every unanswered checkpoint of a standing primary Run, oldest first,
+    /// each addressed inside this one reading.
+    pub fn waiting_checkpoints(&self) -> StoreResult<Vec<WaitingCheckpoint>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let waiting = tx
+            .prepare_cached(
+                "SELECT s.id,s.stop_generation,r.task_id,r.step
+                 FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
+                 WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
+                   AND r.is_primary=1 AND r.replaced_at IS NULL
+                 ORDER BY s.seq",
+            )?
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        waiting
+            .into_iter()
+            .map(|(step, generation, work, question)| {
+                let work = TaskId::from_raw(work);
+                let addressee = addressee_in(&tx, &work)?;
+                Ok(WaitingCheckpoint {
+                    checkpoint: Checkpoint {
+                        stop_id: stop_id(&step),
+                        run_step_id: RunStepId::from_raw(step),
+                        generation: generation as u64,
+                        question,
+                        options: vec![CheckpointOption {
+                            value: CONTINUE.into(),
+                            label: "Continue".into(),
+                        }],
+                        page_path: None,
+                        answered_at: None,
+                        answered_value: None,
+                        answered_from: None,
+                        addressee,
+                    },
+                    work,
+                })
+            })
+            .collect()
+    }
+
+    /// Who `work`'s checkpoint is for in this reading.
+    pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointAddressee> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        addressee_in(&conn, work)
+    }
+}
+
+/// The reply that accepts a step's own proposal at a checkpoint.
+pub const CONTINUE: &str = "continue";
+
+/// A step stops at most once per generation, so its stop shares its identity.
+fn stop_id(step: &str) -> StopId {
+    StopId::from_raw(format!(
+        "stop_{}",
+        step.strip_prefix("step_").unwrap_or(step)
+    ))
+}
+
+/// An open Work's checkpoint is the person's. A closed Work's goes to the
+/// nearest open ancestor's live Session on this Machine, or else the person:
+/// an ancestor Session elsewhere is not visible here, so it errs toward asking.
+fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointAddressee> {
+    let session: Option<Option<String>> = conn
+        .prepare_cached(
+            "WITH RECURSIVE up(id,depth) AS (
+                 SELECT parent_task_id,1 FROM tasks WHERE id=?1 AND parent_task_id IS NOT NULL
+                 UNION SELECT t.parent_task_id,up.depth+1 FROM up JOIN tasks t ON t.id=up.id
+                 WHERE t.parent_task_id IS NOT NULL AND up.depth<64
+             )
+             SELECT CASE WHEN EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND open_at IS NOT NULL)
+                 THEN NULL ELSE (
+                 SELECT s.id FROM up
+                 JOIN work_local l ON l.work_id=up.id AND l.open_at IS NOT NULL
+                 JOIN task_primary_sessions p ON p.task_id=up.id
+                 JOIN agent_sessions s ON s.id=p.session_id
+                 WHERE s.interactive=1 AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL
+                 ORDER BY up.depth LIMIT 1) END",
+        )?
+        .query_row(params![work.as_str()], |row| row.get(0))
+        .optional()?;
+    Ok(match session.flatten() {
+        Some(session_id) => CheckpointAddressee::Session {
+            session_id: LfSessionId::from(session_id),
+        },
+        None => CheckpointAddressee::Person,
+    })
 }
 
 #[derive(Debug)]
@@ -234,6 +342,92 @@ mod tests {
     use crate::migration_runner::{apply_before_migration, upgrade_from_migration};
     use crate::test_fixture;
 
+    /// Demo step 2's routing: a closed child's checkpoint is the open parent
+    /// Session's until the person opens the child.
+    #[test]
+    fn a_closed_works_checkpoint_goes_to_its_open_parents_session() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("store.db")).unwrap();
+        store.test_session("parent-session", &crate::session_record::new_artifact_key());
+        let [parent, child] = [TaskId::new(), TaskId::new()];
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+                 VALUES('{parent}','repo_00000000000040008000000000000001','P-1',1);
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at,parent_task_id)
+                 VALUES('{child}','repo_00000000000040008000000000000001','P-2',1,'{parent}');
+                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent-session');
+                 UPDATE agent_sessions SET task_id='{parent}',interactive=1 WHERE id='parent-session';
+                 INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES('run_1','{child}','{{}}','review',2);
+                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}');"
+            ))
+            .unwrap();
+        let set_open = |work: &TaskId, open: bool| {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
+                 ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at",
+                    params![work.as_str(), open.then_some(5)],
+                )
+                .unwrap();
+        };
+        let addressee = || {
+            let waiting = store.waiting_checkpoints().unwrap();
+            assert_eq!(waiting.len(), 1);
+            assert_eq!(waiting[0].work, child);
+            assert_eq!(waiting[0].checkpoint.question, "review");
+            waiting[0].checkpoint.addressee.clone()
+        };
+        assert_eq!(
+            addressee(),
+            CheckpointAddressee::Person,
+            "no open ancestor asks the person"
+        );
+        set_open(&parent, true);
+        let parent_session = CheckpointAddressee::Session {
+            session_id: LfSessionId::from("parent-session".to_owned()),
+        };
+        assert_eq!(addressee(), parent_session);
+        set_open(&child, true);
+        assert_eq!(
+            addressee(),
+            CheckpointAddressee::Person,
+            "the person opened the child"
+        );
+        set_open(&child, false);
+        assert_eq!(addressee(), parent_session);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET completed_at=9 WHERE id='parent-session'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            addressee(),
+            CheckpointAddressee::Person,
+            "an ended Session answers nothing"
+        );
+        let mut statements = Vec::new();
+        crate::query_plans::assert_no_empty_writes(&store, || {
+            statements = crate::query_plans::statements(&store, || {
+                store.waiting_checkpoints().unwrap();
+            });
+        });
+        let scans = crate::query_plans::growing_scans(&store, &statements);
+        assert!(scans.is_empty(), "{scans:#?}");
+    }
+
     #[test]
     fn migrated_checkpoint_replies_advance_once_and_keep_quota_recovery() {
         let home = tempfile::tempdir().unwrap();
@@ -307,6 +501,15 @@ mod tests {
         assert!(
             !store.has_unfinished_execution().unwrap(),
             "a checkpoint is not a live process"
+        );
+        let waiting = store.waiting_checkpoints().unwrap();
+        assert_eq!(
+            waiting
+                .iter()
+                .map(|w| (&w.work, &w.checkpoint.run_step_id, &w.checkpoint.addressee))
+                .collect::<Vec<_>>(),
+            [(&task, &stop, &CheckpointAddressee::Person)],
+            "the migrated parked Task waits for the person"
         );
         assert!(
             matches!(store.require_new_run(&task), Err(StoreError::Stale(message)) if message.contains(run.as_str()))

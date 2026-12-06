@@ -116,6 +116,17 @@ pub struct Checkpoint {
     pub answered_value: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub answered_from: Option<MachineId>,
+    pub addressee: CheckpointAddressee,
+}
+
+/// Who a waiting checkpoint is for, derived at read time from whether its
+/// Work is open and which open ancestor has a Session here; never stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum CheckpointAddressee {
+    Person,
+    Session { session_id: LfSessionId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

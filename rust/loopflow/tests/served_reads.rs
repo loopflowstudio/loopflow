@@ -1674,6 +1674,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskFiles { .. }
         | Read::TaskFilesWatch { .. }
         | Read::MachineSelf
+        | Read::ReadyList
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }
@@ -1769,6 +1770,7 @@ fn server_operations_match_their_lf_commands() {
                     show_ignored: false,
                 },
                 Read::MachineSelf,
+                Read::ReadyList,
                 Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),
@@ -2763,10 +2765,8 @@ fn first_frame(repo: &Path, home: &Path, args: &[String]) -> Value {
 fn without_clock(mut value: Value) -> Value {
     match &mut value {
         Value::Object(fields) => {
-            fields.retain(|key, field| {
-                !(key == "evidence_age_secs"
-                    || key == "generated_at"
-                    || (key == "observed_at" && field.is_string()))
+            fields.retain(|key, _| {
+                !(key == "evidence_age_secs" || key == "generated_at" || key == "observed_at")
             });
             for field in fields.values_mut() {
                 *field = without_clock(field.take());

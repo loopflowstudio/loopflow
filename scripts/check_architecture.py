@@ -150,13 +150,8 @@ LEAVING_REFERENCES = {
 }
 # Delete entries when producers import these DTOs.
 UNPRODUCED_CONTRACTS = {
-    "Checkpoint",
-    "CheckpointOption",
     "FlowSource",
     "MachineState",
-    "ReadyItem",
-    "ReadyItemKind",
-    "ReadyList",
     "Run",
     "RunStatus",
     "RunStep",

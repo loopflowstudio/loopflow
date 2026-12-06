@@ -7,6 +7,7 @@
   "works": [
     {
       "work_id": "00000000-0000-4000-8000-000000000004",
+      "open": false,
       "primary_run": {
         "id": "run_00000000000000000000000000000001",
         "state": "waiting",
@@ -31,7 +32,11 @@
           "page_path": ".lf/scratch/review.html",
           "answered_at": null,
           "answered_value": null,
-          "answered_from": null
+          "answered_from": null,
+          "addressee": {
+            "kind": "session",
+            "session_id": "session_00000000000000000000000000000001"
+          }
         }
       ],
       "workspaces": [

@@ -212,6 +212,17 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         MachineCommand::Credentials { cmd } => {
             return super::machine_credentials::receive(cmd).await
         }
+        MachineCommand::Ready { json } => {
+            let ready = loopflow_execution::ops::machine_state::ready()?;
+            if *json {
+                println!("{}", serde_json::to_string(&ready)?);
+            } else {
+                for item in &ready.items {
+                    println!("{}", item.sentence);
+                }
+            }
+            return Ok(());
+        }
         MachineCommand::Self_ { json } => {
             let machine = local_machine().await?;
             if *json {
@@ -440,6 +451,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         | MachineCommand::Logins { .. }
         | MachineCommand::Credentials { .. }
         | MachineCommand::Self_ { .. }
+        | MachineCommand::Ready { .. }
         | MachineCommand::Doctor { .. } => {
             unreachable!(
                 "credential, identity and doctor commands dispatch before opening the store"

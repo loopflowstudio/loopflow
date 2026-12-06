@@ -12,8 +12,7 @@ use crate::graph::transitions::GraphDecision;
 use crate::ops::task::{self, TaskProcessOptions};
 use crate::store::SharedStore;
 
-/// The value that accepts the step's own proposal at the checkpoint.
-pub const CONTINUE: &str = "continue";
+pub use loopflow_storage::sqlite::runs::CONTINUE;
 
 /// What a reply did, and the run this process carries when it advanced one.
 #[derive(Debug)]

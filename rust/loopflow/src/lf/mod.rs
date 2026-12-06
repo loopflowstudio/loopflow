@@ -1562,6 +1562,7 @@ impl MachineCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Self_ { .. }
+            | Self::Ready { .. }
             | Self::Doctor { .. }
             | Self::List { .. }
             | Self::Status { .. }
@@ -3218,6 +3219,11 @@ pub enum MachineCommand {
     /// Print this machine's stable local Machine identity.
     #[command(name = "self")]
     Self_ {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List what waits for you on this Machine: checkpoints addressed to you
+    Ready {
         #[arg(long)]
         json: bool,
     },

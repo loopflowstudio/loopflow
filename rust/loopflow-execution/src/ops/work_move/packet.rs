@@ -157,6 +157,8 @@ pub struct MovedCheckout {
 
 /// The provider's own transcript, file by file. Claude's paths are relative to
 /// its project directory, which is named for the checkout; Codex's to its home.
+/// Empty for a harness whose transcript does not move (Antigravity, OpenCode,
+/// Pi): the receiver seeds a fresh conversation from `log`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedHistory {
     pub agent_session_id: AgentSessionId,
@@ -619,13 +621,22 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
         return Ok(None);
     };
     let named = session.provider.as_deref().unwrap_or_default();
-    let (Ok(provider), Some(harness)) = (named.parse::<Provider>(), HarnessKind::parse(named))
-    else {
+    let Some(harness) = HarnessKind::parse(named) else {
         bail!(
             "Session {} runs on {}, whose conversations do not move between Machines",
             session.id,
             session.provider.as_deref().unwrap_or("an unknown provider")
         );
+    };
+    let log = || crate::ops::session::conversation_log::read(store, session);
+    let Ok(provider) = named.parse::<Provider>() else {
+        // No provider here can take this harness's transcript files: the
+        // receiver starts a fresh conversation from the log.
+        return Ok(Some(MovedHistory {
+            agent_session_id: reference.agent_session,
+            files: Vec::new(),
+            log: log()?,
+        }));
     };
     let thread = reference.agent_session;
     let located = crate::transcript::locate(store, harness, &thread, &session.cwd)?;
@@ -655,7 +666,7 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
     Ok(Some(MovedHistory {
         agent_session_id: thread,
         files,
-        log: crate::ops::session::conversation_log::read(store, session)?,
+        log: log()?,
     }))
 }
 
@@ -775,40 +786,44 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
     else {
         return Ok(Some(session));
     };
-    let (Ok(provider), Some(harness)) =
-        (provider.parse::<Provider>(), HarnessKind::parse(provider))
-    else {
+    let Some(harness) = HarnessKind::parse(provider) else {
         bail!("unknown provider {provider}");
     };
-    let home =
-        crate::transcript::conversation_home(&store.sqlite, provider, &history.agent_session_id)?
-            .unwrap_or_else(|| crate::transcript::native_home(provider));
-    let base = match provider {
-        Provider::Claude => loopflow_harness::transcript::live::claude_project(&home, &cwd),
-        _ => home,
+    let placed = match provider.parse::<Provider>() {
+        Ok(native) => {
+            let home = crate::transcript::conversation_home(
+                &store.sqlite,
+                native,
+                &history.agent_session_id,
+            )?
+            .unwrap_or_else(|| crate::transcript::native_home(native));
+            let base = match native {
+                Provider::Claude => loopflow_harness::transcript::live::claude_project(&home, &cwd),
+                _ => home,
+            };
+            for file in &history.files {
+                file.write(&base)?;
+            }
+            readable(harness, &base, &history.files).then_some(native)
+        }
+        Err(_) => None,
     };
-    for file in &history.files {
-        file.write(&base)?;
-    }
-    if !readable(harness, &base, &history.files) {
-        // This Machine's provider cannot read the transcript: a fresh
-        // conversation starts from its log instead.
-        let request = crate::ops::session::conversation_log::continue_from(
-            &session,
-            provider.as_str(),
-            &history.log,
-        )?;
+    let Some(native) = placed else {
+        // This Machine's provider cannot read the transcript, or the harness
+        // keeps none that moves: a fresh conversation starts from its log.
+        let request =
+            crate::ops::session::conversation_log::continue_from(&session, provider, &history.log)?;
         let mut next = session;
         next.skill = None;
         next.request = Some(request);
         return crate::ops::session::append_input(store, next)
             .await
             .map(Some);
-    }
+    };
     provider_conversation::select(
         store,
         &session,
-        provider,
+        native,
         history.agent_session_id.as_str(),
         None,
     )

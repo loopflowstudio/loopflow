@@ -4558,6 +4558,82 @@ fn a_retried_move_after_a_lost_arrival_answer_returns_the_first_receipt() {
     );
 }
 
+/// Antigravity keeps no transcript another Machine's `agy` can resume: its
+/// Task's conversation arrives as a fresh conversation seeded with its log.
+#[test]
+fn an_antigravity_tasks_conversation_arrives_seeded_from_its_log() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let (task, worktree) = placed_task(&plan, "agy-move");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a62";
+    let session = claude_conversation(&fixture, &worktree, thread);
+    // The same Session, on agy: its thread's transcript is Antigravity's own.
+    let local_db =
+        rusqlite::Connection::open(fixture.root.path().join("local/loopflow.db")).unwrap();
+    local_db
+        .execute(
+            "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+            [&session],
+        )
+        .unwrap();
+    local_db
+        .execute(
+            "UPDATE session_threads SET provider='agy' WHERE session_id=?1",
+            [&session],
+        )
+        .unwrap();
+    let transcript = loopflow_harness::transcript::antigravity::file(
+        &fixture.root.path().join("local/.gemini/antigravity-cli"),
+        thread,
+    );
+    fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    fs::write(
+        &transcript,
+        [
+            serde_json::json!({"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-12-06T08:41:18Z","source":"USER_EXPLICIT","content":"<USER_REQUEST>\nRotate the session keys.\n</USER_REQUEST>"}),
+            serde_json::json!({"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-06T08:41:22Z","source":"MODEL","model":"gemini-3.8-flash-high","content":"Keys rotate at the next login."}),
+        ]
+        .map(|row| row.to_string() + "\n")
+        .concat(),
+    )
+    .unwrap();
+
+    let output = fixture
+        .command(&["task", "move", task.as_str(), "--machine", "mini"])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&output);
+
+    let arrived = plan.remote.session(&session).unwrap().unwrap();
+    assert_eq!(arrived.provider.as_deref(), Some("agy"));
+    assert_eq!(arrived.task_id.as_ref(), Some(&task));
+    let seed = arrived.request.expect("the arrived Session's first turn");
+    assert!(
+        seed.contains("continues a conversation that began in agy"),
+        "{seed}"
+    );
+    assert!(seed.contains("Rotate the session keys."), "{seed}");
+    assert!(seed.contains("Keys rotate at the next login."), "{seed}");
+    // A fresh conversation: no provider thread carried over, no transcript written.
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    let thread_here: Option<String> = remote_db
+        .query_row(
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 ORDER BY seq DESC LIMIT 1",
+            [&session],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(thread_here, None);
+    assert!(!loopflow_harness::transcript::antigravity::file(
+        &fixture.root.path().join("remote/.gemini/antigravity-cli"),
+        thread,
+    )
+    .exists());
+}
+
 #[test]
 fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it() {
     let fixture = preview_machines();

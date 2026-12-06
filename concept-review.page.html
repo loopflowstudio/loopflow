@@ -1,0 +1,145 @@
+<h1>Concept review: live Codex movement on <code>session.transcript</code></h1>
+
+<p>Area: everything between a running interactive Codex conversation and a transcript reader, for one Mac holding a Codex TUI while Desktop, a phone, or <code>lf session transcript --follow</code> reads beside it. This is a plan review: the branch has no code yet (<code>HEAD</code> is the base commit), so every fix below went into <code>.lf/scratch/plan.md</code>.</p>
+
+<p>The plan's transport and safety work is sound and I left it alone. Three of its concepts duplicate ones the repo already has, one outcome claim cannot be met inside the Task's own fence, and one constraint from the design was quietly redefined. Probe results in the plan (approval broadcast, kill-tap, ID alignment) come from kickoff; I did not rerun them. I did regenerate the 0.174.0 schema and confirm the rejoin wording.</p>
+
+<h2>Domain concepts against the planned code</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Already in the repo</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>A transcript item not yet written to the rollout</td><td><code>TranscriptItem</code> + <code>TranscriptItemContent</code>, with <code>native_id</code> and <code>TranscriptText.total_bytes</code></td><td>Three new wire types: <code>TranscriptInFlight</code>, <code>TranscriptInFlightItem</code>, <code>TranscriptInFlightContent</code> with their own <code>truncated</code> flag</td><td><strong>Split concept.</strong> Fixed in plan: one item type, held in a separate field.</td></tr>
+<tr><td>Reading Codex app-server item notifications</td><td><code>loopflow-harness/src/codex_decode.rs</code> already maps every delta method</td><td>A second reducer inside <code>execution/harness/codex_live_tap.rs</code></td><td><strong>Second parser.</strong> Fixed in plan: the mapping lives beside the first.</td></tr>
+<tr><td>"This Session's app-server is alive"</td><td><code>process::attachment::session_connection</code> (Live / Dead / Unknown evidence)</td><td><code>saved.completed_at.is_none()</code></td><td><strong>Weaker duplicate.</strong> An unterminated row is not a live process. Fixed in plan.</td></tr>
+<tr><td>An external fact that changes between polls</td><td>Fact observes on demand; a watcher hints the slot; <code>Hold</code> carries the watch guard</td><td>"Push-driven <code>FactSlot</code> updates"</td><td><strong>New path where one exists.</strong> Fixed in plan: observe reads a snapshot, the tap hints.</td></tr>
+<tr><td>Which app-server run a delta came from</td><td>Item keys are opaque and already change with <code>source_gen</code></td><td><code>endpoint_incarnation</code> carried on every delta</td><td>Stays in memory. On the wire it folds into the live item's key. Fixed in plan.</td></tr>
+<tr><td>Read-only observation</td><td>Design: "subscribe only if the installed protocol supports a read-only observer"</td><td>No such RPC exists; the tap is a full subscriber that stays silent</td><td><strong>Challenged constraint.</strong> Question 1.</td></tr>
+<tr><td>Chat shows live movement</td><td>Task brief names Desktop and iPhone Chat</td><td>Zero edits to <code>swift/Loopflow/Views/Chat/</code></td><td><strong>Outcome outruns the fence.</strong> Question 2.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: a parallel item family for the same item</h2>
+
+<p>An in-flight item and the canonical item that replaces it are the same thing at two moments. The contract already says everything the preview needs. <code>native_id</code> is the join the plan uses for replacement, and a <code>TranscriptText</code> whose <code>total_bytes</code> exceeds its text with <code>more: null</code> already means "truncated, nothing further to fetch":</p>
+
+<lf-file path="rust/loopflow-model/src/contract/session_transcript.rs" lines="132-141"></lf-file>
+<lf-file path="rust/loopflow-model/src/contract/session_transcript.rs" lines="197-205"></lf-file>
+
+<p>Swift already renders that state, so the plan's <code>truncated</code> flag would be a second spelling of it:</p>
+
+<lf-file path="swift/Loopflow/Views/Chat/ChatTranscript.swift" lines="87-96"></lf-file>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written</strong> (proposed, not built)</p>
+<pre><code>in_flight: Option&lt;TranscriptInFlight&gt;
+
+TranscriptInFlight {
+  endpoint_incarnation, thread_id, turn_id,
+  items: Vec&lt;TranscriptInFlightItem&gt;,
+}
+TranscriptInFlightItem {
+  item_id,
+  content: TranscriptInFlightContent,   // prose | thought | tool…
+}
+// each body: { text, total_bytes, truncated }</code></pre>
+<p>Rust and Swift each gain three types, three fixtures, and a second row renderer. When the rollout flushes, the client swaps one type for another.</p>
+</div>
+<div slot="after">
+<p><strong>Plan now</strong> (proposed, not built)</p>
+<pre><code>in_flight: Option&lt;TranscriptInFlight&gt;
+
+TranscriptInFlight {
+  turn_id: String,
+  items: Vec&lt;TranscriptItem&gt;,          // the existing type
+}
+// item.native_id = app-server item id
+// item.key       = { source_gen: "live_&lt;incarnation&gt;",
+//                    record_locator: "&lt;turn_id&gt;/&lt;item_id&gt;",
+//                    part_ordinal: 0 }
+// bodies: TranscriptText { text, total_bytes, more: null }</code></pre>
+<p>One new wire type. The existing row views can draw an in-flight item unchanged. A new app-server run changes every live key, which is the "discard on mismatch" rule without a new wire identity.</p>
+</div>
+</lf-component>
+
+<p>The field stays separate from <code>turns</code> on purpose. Streamed prose is weaker evidence than a rollout record, and a reader of <code>turns</code> should never have to wonder which it holds. Folding live items straight into the running turn would light up Desktop and iPhone with no Swift change at all, and I still recommend against it for that reason.</p>
+
+<p>One meaning shifts and the plan now says so: live tool output keeps its <em>tail</em> inside <code>text</code>, where canonical text keeps its head. That is what keeps output moving. It is safe only because <code>more</code> is always null on a live item, so no chunk offset is ever computed from it.</p>
+
+<h2>The second parser</h2>
+
+<p>The methods the tap must read are already decoded here, with the helpers for item id, delta text and item shape:</p>
+
+<lf-file path="rust/loopflow-harness/src/codex_decode.rs" lines="870-898"></lf-file>
+
+<p>The tap cannot simply consume <code>ConversationEvent</code>: <code>TextDelta</code> and <code>ReasoningDelta</code> drop the item id, and the binding to <code>(turn_id, item_id)</code> is the whole replacement rule. So the plan now puts one pure function in <code>codex_decode.rs</code> that maps a notification to a live item update, reusing <code>map_item_id</code>, <code>delta_content</code> and <code>build_item</code>. The module in <code>execution/harness/</code> owns only the socket, bounds and lifetime. Tool rows take their <code>effect</code> from <code>transcript::tool_effect</code>, the function the rollout reader uses, so a row does not jump between the Reads/Runs/Edits folds when its canonical twin arrives.</p>
+
+<h2>Liveness and the observation cache</h2>
+
+<p>The gate the plan needs exists, with process identity evidence the plan's check lacks:</p>
+
+<lf-file path="rust/loopflow-execution/src/process/attachment.rs" lines="11-31"></lf-file>
+
+<p>The cache already has the pattern for facts that move between polls. A watcher marks held slots due and the refresh loop observes again:</p>
+
+<lf-file path="rust/loopflow-execution/src/observe.rs" lines="874-896"></lf-file>
+
+<p>The plan now reads: <code>Fact::CodexLive(target)</code> observes by reading the tap's current snapshot; the tap hints its slot when the snapshot changes; the tap's guard sits in <code>Hold</code> beside <code>_checkouts</code>. A one-shot read finds no tap and answers <code>None</code> with no special case.</p>
+
+<h2>A gap in the replacement rule</h2>
+
+<p>The plan cleared <code>in_flight</code> on <code>turn/completed</code> and also suppressed it once the canonical turn reads Ended. Both fire in exactly the window the repo already has a regression test for: the turn-end notice arriving before its rollout row. The final message would vanish and reappear at the end of every turn. The plan now says live items leave when their <code>native_id</code> is canonical; <code>turn/completed</code> stops new deltas, and leftovers clear at the next turn, on disconnect, or after 2 seconds. It is a review target with a test.</p>
+
+<h2>Review targets</h2>
+<p>None existed. The plan now carries five, listed under <code>## Review targets</code> in <code>.lf/scratch/plan.md</code>, one per fix above.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="One item type for in-flight and canonical items" recommendation="Fix here">
+This work. Applied to the plan. Removes two Rust types, two Swift types and their fixtures before they are written. Wire shape is new in this Task, so nothing migrates.
+</lf-component>
+
+<lf-component name="decision" id="f2" title="Codex notification mapping lives in codex_decode.rs" recommendation="Fix here">
+This work. Applied to the plan. Touches <code>loopflow-harness</code>, which the collision fence does not list.
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Gate on session_connection, not completed_at" recommendation="Fix here">
+This work. Applied to the plan. Unknown process identity yields <code>in_flight: null</code>, never an error on the canonical read.
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Observe-and-hint instead of a push path in FactSlot" recommendation="Fix here">
+This work. Applied to the plan. Cost: preview latency is the hint delay (100 ms asked for) rather than immediate.
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Final message blinks between turn/completed and rollout flush" recommendation="Fix here">
+This work. Applied to the plan as a review target.
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Desktop and iPhone Chat draw in_flight" recommendation="File Task">
+Separate outcome, small once f1 holds: append <code>in_flight.items</code> to the running turn in <code>ChatTimelineProjection</code>. Stacks after c6ce1b, which is editing that file now.
+<p><button data-lf='{"kind":"task.create","title":"Desktop and iPhone Chat draw session.transcript in_flight items on the running turn"}'>File this Task</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="Headless Codex steps get the same preview from Driver's own stream" recommendation="File Task">
+Note, not a fix. lf already reads every delta of a headless step in-process. With the mapping in <code>codex_decode.rs</code>, the same live turn could be fed without a socket. Design lists headless viewing in Slice 2 separately.
+</lf-component>
+
+<lf-component name="decision" id="f8" title="Thread unloads between loaded/list and resume" recommendation="Drop">
+Note. In that window <code>thread/resume</code> by id would load the thread from disk with default settings. The gate requires a live AgentProcess, so the window needs the TUI to drop its thread in the same few milliseconds. No real case found.
+</lf-component>
+
+<h2>Questions for a person</h2>
+
+<div data-choice="q1" data-label="1. Silent subscriber in place of a read-only observer">
+<p><strong>1. The design said to subscribe only if Codex offers a read-only observer. It does not.</strong> Codex 0.174.0 streams item deltas only to clients that call <code>thread/resume</code>, and those clients also receive approval requests. The plan joins that way and never answers. Kickoff saw the TUI finish undisturbed when the tap was killed mid-approval. The schema documents the rejoin ("if thread_id identifies a running thread, app-server rejoins that thread"); it says nothing about what an unanswered request means. The proof runs only when <code>LF_REQUIRE_REAL_CODEX=1</code>, so a Codex upgrade that changed approval routing would reach your TUI before any test noticed.</p>
+<button data-value="a">1a. Ship as planned. Live preview works on every Codex version; a routing change is found by whoever hits it.</button>
+<button data-value="b">1b. Attach only up to the Codex version the kill-tap proof last ran against. Preview goes quiet after each Codex upgrade until someone reruns the proof and bumps one constant. (Recommended: the failure it prevents is lf breaking an approval in your terminal.)</button>
+<button data-value="c">1c. Hold the tap until Codex ships a real observer. This Task delivers nothing visible.</button>
+</div>
+
+<div data-choice="q2" data-label="2. What this Task claims to deliver">
+<p><strong>2. The brief wants Chat on Desktop and iPhone to show live movement and also forbids touching the Chat views.</strong> With the fence, the wire carries the preview and only <code>lf session transcript --follow</code> shows it.</p>
+<button data-value="a">2a. This Task ends at the wire and the CLI; the demo is <code>--follow</code> beside a live Codex TUI. Chat follows in f6. (Recommended; the plan now says this.)</button>
+<button data-value="b">2b. Lift the fence once c6ce1b merges and draw it in Chat inside this Task.</button>
+</div>

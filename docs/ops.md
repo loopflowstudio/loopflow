@@ -277,20 +277,25 @@ automatically prepares checkouts for repositories with an origin. See
 [Share the plan](work.md#share-the-plan-with-your-team).
 
 Group owned machines into a pool and fall back to on-demand rentals when none
-are free:
+have a free slot:
 
 ```bash
-lf pool add lab && lf machine add jack@mini --pool lab
+lf pool add lab && lf machine add jack@mini --pool lab --slots 2
+lf pool slots mini 3                                  # resize capacity without an SSH probe
 lf ondemand add code --provider daytona --vcpus 4 --memory-gb 8 --max 2 --max-usd-per-hour 0.40
 lf ondemand add modal --provider modal --vcpus 8 --memory-gb 16 --max 2 --max-usd-per-hour 1
 lf ondemand add gpu --provider runpod --vcpus 8 --memory-gb 32 --gpu A40 --max 1 --max-usd-per-hour 1
 lf work run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
-lf work run LOO-570 --pool lab --rent modal           # use a free lab machine, else rent one
+lf work run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
 lf --work infrastructure config set machine.capacity modal   # Wave Tasks rent from `modal`
 lf machine end modal-1                                # copy records home and return early
 ```
 
 ```text
+$ lf pool list
+lab
+  mini · $0.00 · never expires · 1/3 slots · holds task_a1b2c3
+
 $ lf work run LOO-570 --rent modal --quote
 would rent 8 vCPU 16 GB burst on modal at $0.95184/h ceiling, ≤ $3.80736 until 18:40; runs nothing
 
@@ -298,6 +303,19 @@ $ lf machine end modal-1
 Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 ```
 
+- Each pool machine has one slot by default. A Task holds its slot while paused
+  or waiting for review and frees it on completion, abandonment, or unassignment.
+  The placing Machine selects the least-loaded unexpired member with a free slot.
+  If none has room, it uses `--rent` when supplied. Each placer enforces capacity
+  in its own store.
+- Re-running `lf machine add` updates only the ownership flags you pass.
+  `lf pool slots <machine> <N>` accepts any positive capacity and preserves
+  held Tasks. For multi-slot machines, `lf pool list` shows used and total
+  slots. Its JSON includes `ownership.slots` for every member.
+- When `lf work run` or `lf work admit` takes up a Graph, an existing checkout
+  supplies its Graph, Skills, and config, including `auto: on`. Before the
+  checkout exists, the same definitions come from the commit it will hold
+  (the existing Task branch, the stack parent's branch, or the base revision).
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
@@ -329,9 +347,12 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
 - A rental receives the repository plan before it runs the Task. It can file
-  follow-ups in other Waves and Tasks with no Wave. If the launch connection
-  drops, repeat the placement command. It checks the recorded Machine and reports
-  a Graph that already started. Plain `lf work run` advances that Graph.
+  follow-ups in other Waves and Tasks with no Wave.
+- If a remote launch fails, Loopflow asks the destination whether a Graph
+  started. When it confirms nothing started, Loopflow frees the slot and
+  restores the previous ownership. A started Graph or an unreachable
+  destination keeps the claim. Repeat the placement command to check the
+  recorded Machine, or use `lf work run` to advance its Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
   release or dev package before signing in. For a local build or an
   expired CI artifact, set `LF_RENT_LINUX_BIN` to the Linux executable.

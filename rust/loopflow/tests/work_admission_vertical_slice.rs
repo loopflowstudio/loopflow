@@ -399,3 +399,92 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     assert_eq!(settled.run_id, served.run_id);
     assert_eq!(settled.state, RunState::Waiting);
 }
+
+#[test]
+fn unplaced_task_runs_use_the_fetched_revision_without_updating_the_default_checkout() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let graph = ".lf/graphs/coverage.yaml";
+    repo.create_file(graph, "- loop: plan\n");
+    repo.create_file(".lf/config.yaml", "graph: stale\nauto: on\n");
+    repo.stage_all();
+    repo.commit("Old Machine checkout");
+    let stale = repo.head_sha();
+    repo.create_file(graph, "- cmd: graph show coverage\n- breakpoint: review\n");
+    repo.create_file(".lf/config.yaml", "graph: coverage\n");
+    repo.stage_all();
+    repo.commit("Current Task definitions");
+    let current = repo.head_sha();
+    repo.push();
+    loopflow_execution::git::git_stdout(path, &["reset", "--hard", &stale]).unwrap();
+
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    for legacy in [true, false] {
+        let title = if legacy {
+            "Explicit coverage"
+        } else {
+            "Default coverage"
+        };
+        let created = json_cli(path, &home, &["work", "create", title, "--json"]);
+        let work = created["task"]["id"].as_str().unwrap();
+        // A new run fetches even when the Machine has not seen the new base.
+        loopflow_execution::git::git_stdout(
+            path,
+            &["update-ref", "refs/remotes/origin/main", &stale],
+        )
+        .unwrap();
+
+        if legacy {
+            let invalid =
+                isolated_lf::isolated_lf(path, &home, &["work", "run", work, "not-defined"])
+                    .wait_with_output()
+                    .unwrap();
+            assert!(!invalid.status.success());
+            assert!(String::from_utf8_lossy(&invalid.stderr).contains("not-defined"));
+            let reserved: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)",
+                    [work],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(!reserved, "an invalid Graph does not reserve a checkout");
+            json_cli(path, &home, &["work", "run", work, "coverage", "--json"]);
+        } else {
+            json_cli(
+                path,
+                &home,
+                &[
+                    "work",
+                    "admit",
+                    work,
+                    "--request-id",
+                    "coverage-default",
+                    "--json",
+                ],
+            );
+        }
+        let checkout = wait_for(|| {
+            db.query_row(
+                "SELECT w.path FROM workspaces w JOIN task_graphs g ON w.work_id=g.task_id
+                 WHERE w.work_id=?1 AND g.step='review' AND g.breakpoint IS NOT NULL",
+                [work],
+                |row| row.get::<_, String>(0),
+            )
+            .ok()
+        });
+        assert_eq!(
+            loopflow_execution::git::rev_parse(Path::new(&checkout), "HEAD").unwrap(),
+            current
+        );
+    }
+    assert_eq!(repo.head_sha(), stale);
+    assert_eq!(
+        fs::read_to_string(path.join(graph)).unwrap(),
+        "- loop: plan\n"
+    );
+}

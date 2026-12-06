@@ -1,6 +1,8 @@
 use super::SqliteStore;
-use crate::rental::{Hardware, ModalSizing, OnDemand, Ownership, Provider, Usd};
-use loopflow_model::durable::{MachineId, TaskId};
+use crate::rental::{
+    Hardware, ModalSizing, OnDemand, OwnershipUpdate, Pool, PoolRefusal, Provider, Usd,
+};
+use loopflow_model::durable::{Machine, MachineId, TaskId};
 
 fn store() -> (tempfile::TempDir, SqliteStore) {
     let dir = tempfile::tempdir().unwrap();
@@ -269,24 +271,175 @@ fn an_owned_machines_pool_cost_and_expiry_move_to_pool_machines() {
 }
 
 #[test]
-fn removing_a_pool_keeps_the_machines_cost_and_expiry() {
-    let (_dir, store) = store();
+fn existing_pool_members_get_one_slot_without_changing_their_commitments() {
+    use crate::migration_runner::{apply_before_migration, migration_section_sql};
+
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    apply_before_migration(
+        &crate::test_fixture::observers(),
+        &crate::test_fixture::build(),
+        &conn,
+        "pool_machine_slots",
+    );
+    conn.execute_batch(
+        "INSERT INTO machines(id,is_local,created_at,observed_at) VALUES('mch_owned',0,1,1);
+         INSERT INTO pool_machines(machine_id,pool,cost_usd,expires_at)
+         VALUES('mch_owned','lab','12.50',99);",
+    )
+    .unwrap();
+    conn.execute_batch(&migration_section_sql("pool_machine_slots"))
+        .unwrap();
+    let row: (String, String, i64, u32) = conn
+        .query_row(
+            "SELECT pool,cost_usd,expires_at,slots FROM pool_machines WHERE machine_id='mch_owned'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(row, ("lab".into(), "12.50".into(), 99, 1));
+    assert!(conn
+        .execute("UPDATE pool_machines SET slots=0", [])
+        .is_err());
+
+    let plan: String = conn.query_row(
+        "EXPLAIN QUERY PLAN SELECT DISTINCT o.task_id FROM task_ownership o JOIN tasks t ON t.id=o.task_id
+         WHERE o.machine_id=?1 AND t.planning_state IS NOT 'completed' AND t.abandoned_at IS NULL
+         ORDER BY o.task_id", ["mch_owned"], |row| row.get(3),
+    ).unwrap();
+    assert!(
+        plan.contains("USING COVERING INDEX task_ownership_machine_task (machine_id=?)"),
+        "{plan}"
+    );
+}
+
+#[test]
+fn resizing_or_removing_a_pool_preserves_other_machine_commitments() {
+    let (dir, store) = store();
     let machine = MachineId::new();
     store.register_machine(&machine).unwrap();
-    let ownership = Ownership {
+    let ownership = OwnershipUpdate {
         pool: Some("lab".into()),
-        cost_usd: usd("599"),
+        cost_usd: Some(usd("599")),
         expires_at: Some(time::OffsetDateTime::from_unix_timestamp(1_900_000_000).unwrap()),
+        slots: Some(2),
     };
     store
         .set_machine_ownership_prepared(&machine, &ownership)
         .unwrap();
+    for (id, slots) in [(&MachineId::new(), 4), (&machine, 0)] {
+        let resize = OwnershipUpdate {
+            slots: Some(slots),
+            ..Default::default()
+        };
+        assert!(store.set_machine_ownership_prepared(id, &resize).is_err());
+    }
+    let resize = OwnershipUpdate {
+        slots: Some(3),
+        ..Default::default()
+    };
+    store
+        .set_machine_ownership_prepared(&machine, &resize)
+        .unwrap();
+    drop(store);
+    let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
     store.clear_pool_machines("lab").unwrap();
-    assert_eq!(
-        super::ownership_in(&store.conn.lock().unwrap(), &machine).unwrap(),
-        Ownership {
-            pool: None,
-            ..ownership
+    let conn = store.conn.lock().unwrap();
+    let row: (Option<String>, String, i64, u32) = conn
+        .query_row(
+            "SELECT pool,cost_usd,expires_at,slots FROM pool_machines WHERE machine_id=?1",
+            [machine.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (None, "599.00".into(), 1_900_000_000, 3));
+}
+
+#[test]
+fn simultaneous_pool_placements_claim_each_slot_only_once() {
+    let (dir, store) = store();
+    let machine = MachineId::new();
+    store.register_machine(&machine).unwrap();
+    store
+        .set_machine_ownership_prepared(
+            &machine,
+            &OwnershipUpdate {
+                pool: Some("lab".into()),
+                slots: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let repository_id = crate::test_fixture::repository(&store, "/repo");
+    let pool = Pool {
+        name: "lab".into(),
+        off: false,
+    };
+    let barrier = std::sync::Barrier::new(3);
+    let present = |saved: super::SavedMachine| {
+        Ok(Machine {
+            id: saved.id,
+            label: Some("mini".into()),
+            route: "jack@mini".into(),
+            created_at: super::at(saved.created_at)?,
+            observed_at: super::at(saved.observed_at)?,
+        })
+    };
+    let contenders: Vec<_> = (0..3)
+        .map(|_| {
+            let task = store
+                .create_task(&crate::work::task::NewTask {
+                    parent_task_id: None,
+                    repository_id: repository_id.clone(),
+                    id: TaskId::new(),
+                    project_id: None,
+                    title: "Use a pool slot".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap()
+                .id;
+            let peer = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+            let facts = crate::test_fixture::ownership(&peer, peer.task_scope(&task).unwrap());
+            (peer, task, facts)
+        })
+        .collect();
+    let admissions = std::thread::scope(|scope| {
+        let runs: Vec<_> = contenders
+            .into_iter()
+            .map(|(peer, task, facts)| {
+                let (pool, barrier) = (&pool, &barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    (
+                        task.clone(),
+                        peer.place_in_pool_prepared(&task, pool, &facts, present),
+                    )
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .map(|run| run.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    let mut claimed = Vec::new();
+    let mut refused = Vec::new();
+    for (task, result) in admissions {
+        match result {
+            Ok(Some((selected, sent))) => {
+                assert_eq!(selected.id, machine);
+                assert_eq!(sent.machine_id.as_ref(), Some(&machine));
+                assert_eq!(sent.task_id, task);
+                claimed.push(task);
+            }
+            Err(crate::StoreError::Pool(PoolRefusal::Busy { .. })) => refused.push(task),
+            other => panic!("unexpected placement: {other:?}"),
         }
+    }
+    assert_eq!(refused.len(), 1);
+    claimed.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    assert_eq!(
+        store.pool_machines_prepared("lab", present).unwrap()[0].tasks,
+        claimed
     );
+    assert_eq!(claimed.len(), 2);
 }

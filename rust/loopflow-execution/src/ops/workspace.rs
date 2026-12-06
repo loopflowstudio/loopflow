@@ -108,10 +108,88 @@ pub(super) async fn prepare_new_checkout(
 
 const CHECKOUT_LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+pub(super) enum CheckoutSource<'a> {
+    Recorded,
+    Prepared(&'a str),
+    Recovery(&'a str),
+}
+
+impl<'a> CheckoutSource<'a> {
+    pub(super) fn prepared(commit: Option<&'a str>) -> Self {
+        commit.map_or(Self::Recorded, Self::Prepared)
+    }
+}
+
+fn branch_tip(repo: &Path, branch: &str) -> OpsResult<Option<String>> {
+    let local = crate::git::ref_tip(repo, &format!("refs/heads/{branch}"))?;
+    match local {
+        Some(_) => Ok(local),
+        None => Ok(crate::git::ref_tip(
+            repo,
+            &format!("refs/remotes/origin/{branch}"),
+        )?),
+    }
+}
+
+async fn recorded_checkout_commit(
+    store: &SharedStore,
+    repo: &Path,
+    task: &Task,
+    fetch_from_origin: bool,
+) -> OpsResult<String> {
+    if let Some(commit) = branch_tip(repo, &task.branch)? {
+        return Ok(commit);
+    }
+    if fetch_from_origin
+        && store
+            .active_task_pr(&task.id)
+            .await
+            .map_err(task_error)?
+            .is_some_and(|pr| pr.github().is_some())
+    {
+        fetch(repo, "origin", &task.branch)?;
+        if let Some(commit) = branch_tip(repo, &task.branch)? {
+            return Ok(commit);
+        }
+    }
+    if store
+        .sqlite
+        .task_checkout_ready(&task.id)
+        .map_err(task_error)?
+    {
+        return Err(task_error(format!(
+            "Task branch {} is missing locally and remotely; its committed work cannot be recovered from the base alone; use --recover-from COMMIT only after locating its retained history",
+            task.branch
+        )));
+    }
+    Ok(task.base_commit.clone())
+}
+
+/// A missing checkout takes up definitions from the commit restoration will use.
+pub(super) async fn checkout_commit(
+    store: &SharedStore,
+    repo: &Path,
+    task: &Task,
+    placement: Option<&TaskPlacement>,
+    fetch_from_origin: bool,
+) -> OpsResult<Option<String>> {
+    if let Some(placement) = placement {
+        return Ok((!placement.plan.worktree_path.join(".git").try_exists()?)
+            .then(|| placement.checkout_rev.clone()));
+    }
+    if task.worktree()?.join(".git").try_exists()? {
+        return Ok(None);
+    }
+    validate_checkout_restoration(task, repo)?;
+    Ok(Some(
+        recorded_checkout_commit(store, repo, task, fetch_from_origin).await?,
+    ))
+}
+
 pub(super) async fn restore_task_checkout(
     store: &SharedStore,
     task: &Task,
-    recover_from: Option<&str>,
+    source: CheckoutSource<'_>,
     fetch_from_origin: bool,
 ) -> OpsResult<()> {
     let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
@@ -125,8 +203,8 @@ pub(super) async fn restore_task_checkout(
         "Task checkout",
         CHECKOUT_LEASE_WAIT,
     )?;
-    let recovered = recover_from
-        .map(|commit| {
+    let recovered = match source {
+        CheckoutSource::Recovery(commit) => {
             let output = git_output_bytes(
                 &repo,
                 &[
@@ -149,9 +227,10 @@ pub(super) async fn restore_task_checkout(
                     "Recovery never replaces an existing Task checkout",
                 ));
             }
-            Ok(commit)
-        })
-        .transpose()?;
+            Some(commit)
+        }
+        _ => None,
+    };
     if worktree.join(".git").try_exists()? {
         if crate::git::current_branch(worktree)?.as_deref() != Some(&task.branch)
             || crate::git::worktrees::main_repo_root(worktree)? != repo
@@ -165,39 +244,26 @@ pub(super) async fn restore_task_checkout(
         return finish_task_checkout(store, task).await;
     }
     validate_checkout_restoration(task, &repo)?;
+    let local = crate::git::ref_tip(&repo, &format!("refs/heads/{}", task.branch))?;
+    let base = match (source, recovered, local.as_deref()) {
+        (CheckoutSource::Prepared(expected), _, Some(actual)) if expected != actual => {
+            return Err(task_error(format!(
+                "Task branch {} changed before checkout; retry without resetting the branch",
+                task.branch
+            )));
+        }
+        (CheckoutSource::Prepared(commit), _, _) => commit.to_owned(),
+        (_, Some(commit), _) => commit,
+        (_, _, Some(commit)) => commit.to_owned(),
+        _ => recorded_checkout_commit(store, &repo, task, fetch_from_origin).await?,
+    };
     if let Some(parent) = worktree.parent() {
         std::fs::create_dir_all(parent)?;
     }
     let path = worktree.to_string_lossy();
     // --force replaces only the stale registration at this absent exact path.
     // A different registered path was rejected above; no branch is reset.
-    if !crate::git::worktrees::branch_exists(&repo, &task.branch)? {
-        let remote = format!("refs/remotes/origin/{}", task.branch);
-        if fetch_from_origin
-            && recovered.is_none()
-            && !ref_exists(&repo, &remote)?
-            && store
-                .active_task_pr(&task.id)
-                .await
-                .map_err(task_error)?
-                .is_some_and(|pr| pr.github().is_some())
-        {
-            fetch(&repo, "origin", &task.branch)?;
-        }
-        let base = if let Some(commit) = recovered {
-            commit
-        } else if ref_exists(&repo, &remote)? {
-            remote
-        } else {
-            if store
-                .sqlite
-                .task_checkout_ready(&task.id)
-                .map_err(task_error)?
-            {
-                return Err(task_error(format!("Task branch {} is missing locally and remotely; its committed work cannot be recovered from the base alone; use --recover-from COMMIT only after locating its retained history", task.branch)));
-            }
-            task.base_commit.clone()
-        };
+    if local.is_none() {
         let take_ready = ready_path(&store.sqlite, &repo, &task.repository_id).is_ok_and(|ready| {
             worktree.parent() == ready.parent()
                 && crate::git::worktrees::take_ready_checkout(
@@ -289,6 +355,7 @@ async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()>
 #[derive(Debug)]
 pub(super) struct TaskPlacement {
     pub(super) plan: PlacementPlan,
+    pub(super) checkout_rev: String,
     pub(super) workspace_slug: String,
     pub(super) stack_parent: Option<TaskPr>,
     pub(super) github: Option<GithubPr>,
@@ -467,19 +534,20 @@ pub(super) fn prepare_placement(
             })
         })
         .transpose()?;
-    if plan.strategy != PlacementStrategy::Create {
-        let branch_ref = if ref_exists(main_repo, &format!("refs/heads/{}", plan.branch))? {
-            format!("refs/heads/{}", plan.branch)
-        } else {
-            format!("refs/remotes/origin/{}", plan.branch)
-        };
-        base_commit = merge_base(main_repo, &base_commit, &branch_ref).map_err(task_error)?;
-    }
+    let checkout_rev = if plan.strategy == PlacementStrategy::Create {
+        base_commit.clone()
+    } else {
+        let commit = branch_tip(main_repo, &plan.branch)?
+            .ok_or_else(|| task_error(format!("Task branch {} is missing", plan.branch)))?;
+        base_commit = merge_base(main_repo, &base_commit, &commit).map_err(task_error)?;
+        commit
+    };
     // Provider creation can yield while another fetch advances the branch.
-    // Place the checkout on the same commit recorded by its placement.
+    // Keep the integration base distinct from the commit the checkout will hold.
     plan.base_ref = base_commit;
     Ok(TaskPlacement {
         plan,
+        checkout_rev,
         workspace_slug,
         stack_parent,
         github,

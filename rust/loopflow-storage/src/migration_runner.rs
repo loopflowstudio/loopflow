@@ -1724,6 +1724,80 @@ mod tests {
     }
 
     #[test]
+    fn workspace_delivery_backfill_keeps_identity_and_only_releases_retired_paths() {
+        let conn = open();
+        let slug = "workspace_delivery";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES
+                ('repo_11111111111111111111111111111111','/repo',1),
+                ('repo_22222222222222222222222222222222','/repo',0);
+             INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_22222222222222222222222222222222','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',2);
+             INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES
+                ('task_11111111111111111111111111111111','/repo.retired','parent','base-1','retired'),
+                ('task_22222222222222222222222222222222','/repo.missing','child','base-2','missing');
+             INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at) VALUES
+                ('pr_11111111111111111111111111111111','task_11111111111111111111111111111111',1,'retired','parent','base-1',1,1);
+             UPDATE task_checkouts SET parent_pr_id='pr_11111111111111111111111111111111'
+                WHERE branch='child';
+             INSERT INTO task_retirements(task_id,completion,checkout,branch,phase) VALUES
+                ('task_11111111111111111111111111111111','closed','/repo.retired','parent','retired'),
+                ('task_22222222222222222222222222222222','closed','/repo.previous','previous','retired');",
+        )
+        .unwrap();
+
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let selected = crate::sqlite::repositories::repository_id_in(&conn, "/repo")
+            .unwrap()
+            .unwrap();
+        assert_eq!(selected.as_str(), "repo_11111111111111111111111111111111");
+        let preserved: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM workspaces w JOIN task_checkouts c ON w.id=c.workspace_id
+                 JOIN tasks t ON t.id=c.task_id WHERE w.work_id=t.id AND w.repo_id=t.repository_id
+                 AND w.path=c.worktree AND w.branch=c.branch AND w.base_commit=c.base_commit
+                 AND w.slug=c.workspace_slug",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(preserved, 2);
+        let stack: (String, String) = conn
+            .query_row(
+                "SELECT stack_parent_work_id, stack_parent_branch FROM workspaces
+                 WHERE path='/repo.missing' AND ended_at IS NULL",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(stack.0, "task_11111111111111111111111111111111");
+        assert_eq!(stack.1, "parent");
+        let claim = |path| {
+            conn.execute(
+                "INSERT INTO workspaces(id,repo_id,path,branch,base_commit,slug,created_at)
+                 VALUES (?1,?2,?3,'new','base-3','new',unixepoch())",
+                rusqlite::params![
+                    loopflow_model::id::WorkspaceId::new().as_str(),
+                    selected.as_str(),
+                    path
+                ],
+            )
+        };
+        assert!(
+            claim("/repo.missing").is_err(),
+            "an unretired Task retains its path"
+        );
+        assert_eq!(claim("/repo.retired").unwrap(), 1);
+        assert!(
+            claim("/repo.retired").is_err(),
+            "only one live checkout per path"
+        );
+    }
+
+    #[test]
     fn unify_work_tree_keeps_pending_completion_without_a_checkout() {
         use crate::sqlite::SqliteStore;
         use loopflow_model::durable::TaskId;

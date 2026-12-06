@@ -824,6 +824,67 @@ mod tests {
     }
 
     #[test]
+    fn workspace_delivery_uses_partial_indexes_with_a_large_ended_history() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/repo");
+        let work = loopflow_model::durable::TaskId::new();
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES (?1,?2,'PROOF-1',1)",
+            rusqlite::params![work.as_str(), repo.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM history WHERE n<2000)
+             INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at,ended_at)
+             SELECT 'ws_'||printf('%032x',n),?1,?2,'/repo/slot','branch','commit','slot',n,n
+             FROM history",
+            rusqlite::params![work.as_str(), repo.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at)
+             VALUES ('ws_00000000000000000000000000000000',?1,?2,'/repo/slot','branch','commit','slot',2001)",
+            rusqlite::params![work.as_str(), repo.as_str()],
+        )
+        .unwrap();
+        for analyze in [false, true] {
+            if analyze {
+                conn.execute_batch("ANALYZE workspaces").unwrap();
+            }
+            for (sql, args, index) in [
+                (
+                    "SELECT id FROM workspaces WHERE path=?1 AND ended_at IS NULL",
+                    vec!["/repo/slot"],
+                    "workspaces_live_path",
+                ),
+                (
+                    "SELECT id FROM workspaces WHERE work_id=?1 AND repo_id=?2 AND ended_at IS NULL",
+                    vec![work.as_str(), repo.as_str()],
+                    "workspaces_live_work_repo",
+                ),
+            ] {
+                let plan: String = conn
+                    .query_row(&format!("EXPLAIN QUERY PLAN {sql}"), rusqlite::params_from_iter(&args), |r| r.get(3))
+                    .unwrap();
+                assert!(plan.starts_with("SEARCH") && plan.contains(index), "{plan}");
+                let id: String = conn
+                    .query_row(sql, rusqlite::params_from_iter(&args), |r| r.get(0))
+                    .unwrap();
+                assert_eq!(id, "ws_00000000000000000000000000000000");
+            }
+        }
+        assert!(conn
+            .execute(
+                "INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at)
+                 VALUES ('ws_ffffffffffffffffffffffffffffffff',?1,?2,'/repo/another','branch','commit','another',2002)",
+                rusqlite::params![work.as_str(), repo.as_str()],
+            )
+            .is_err());
+    }
+
+    #[test]
     fn every_partial_index_on_a_growing_table_is_measured() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();

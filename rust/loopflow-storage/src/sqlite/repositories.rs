@@ -97,7 +97,7 @@ pub(super) fn register_in(
 pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
     let id: Option<String> = conn
         .query_row(
-            "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",
+            "SELECT repo_id FROM repo_paths WHERE path=?1",
             [repo],
             |row| row.get(0),
         )
@@ -336,8 +336,7 @@ impl SqliteStore {
 
     pub fn repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query =
-            conn.prepare_cached("SELECT DISTINCT repo FROM repository_plans WHERE selected=1")?;
+        let mut query = conn.prepare_cached("SELECT path FROM repo_paths")?;
         let paths = query
             .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
             .collect::<Result<Vec<_>, _>>()?;

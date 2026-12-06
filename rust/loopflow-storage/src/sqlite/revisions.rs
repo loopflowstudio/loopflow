@@ -596,6 +596,7 @@ mod tests {
             "projects",
             "tasks",
             "task_completion_requests",
+            "workspaces",
             "task_changes",
             "task_state_deliveries",
             "tracker_actions",

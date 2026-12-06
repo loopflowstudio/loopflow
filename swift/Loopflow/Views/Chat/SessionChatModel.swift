@@ -41,6 +41,11 @@ public final class SessionChatModel {
         public let id: String
         public let body: String
         public fileprivate(set) var state: State
+
+        fileprivate var savedSteerID: String? {
+            guard case .saved(let receipt) = state else { return nil }
+            return receipt.steerID
+        }
     }
 
     /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
@@ -205,12 +210,13 @@ public final class SessionChatModel {
         submissions[index].state = .saved(receipt)
     }
 
+    public var savedSteerIDs: [String] {
+        submissions.compactMap(\.savedSteerID)
+    }
+
     /// Replace a saved steer’s delivery sentence with a newer one from the Machine.
     public func apply(_ sentence: String, forSteer steerID: String) {
-        guard let index = submissions.firstIndex(where: {
-            if case .saved(let receipt) = $0.state { return receipt.steerID == steerID }
-            return false
-        }) else { return }
+        guard let index = submissions.firstIndex(where: { $0.savedSteerID == steerID }) else { return }
         submissions[index].state = .saved(ChatSteerReceipt(steerID: steerID, sentence: sentence))
     }
 

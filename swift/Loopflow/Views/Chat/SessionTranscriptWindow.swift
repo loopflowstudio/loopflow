@@ -87,7 +87,7 @@ public struct SessionTranscriptWindow: Sendable {
 
     public func nextChunk(for key: ChatItemKey) -> ChunkRequest? {
         let items = pages.reversed().lazy.flatMap(\.turns).flatMap(\.items)
-        guard let item = items.first(where: { $0.key.chatKey == key }) else { return nil }
+        guard let item = items.first(where: { $0.key == key }) else { return nil }
         // The tool row has one Load more button for both payloads.
         for field in ChunkSlot.Field.allCases {
             let slot = ChunkSlot(item: key, field: field)
@@ -136,8 +136,7 @@ public struct SessionTranscriptWindow: Sendable {
         let keys = Set(chunks.keys.map(\.item))
         var newest: [ChatItemKey: TranscriptItemContent] = [:]
         for item in pages.lazy.flatMap(\.turns).flatMap(\.items) {
-            let key = item.key.chatKey
-            if keys.contains(key) { newest[key] = item.content }
+            if keys.contains(item.key) { newest[item.key] = item.content }
         }
         chunks = chunks.filter { slot, loaded in
             newest[slot.item]?.text(slot.field)?.matchesPreview(loaded.preview) == true
@@ -171,11 +170,11 @@ public struct SessionTranscriptWindow: Sendable {
         for page in pages {
             let conversation = ChatConversation(harness: page.harness ?? "", agentSessionID: page.agentSessionId?.rawValue ?? "")
             for (index, fragment) in page.turns.enumerated() {
-                let key = fragment.key?.chatKey
+                let key = fragment.key
                 let turnIndex: Int
                 if let key, let existing = turnIndices[key] {
                     turnIndex = existing
-                } else if let overlap = fragment.items.lazy.compactMap({ itemIndices[$0.key.chatKey] }).first {
+                } else if let overlap = fragment.items.lazy.compactMap({ itemIndices[$0.key] }).first {
                     turnIndex = overlap.turn
                 } else if index == 0, (fragment.continuation || key == nil), let last = turns.last,
                           last.conversation == conversation, last.sourceGen == page.window.sourceGen,
@@ -185,10 +184,10 @@ public struct SessionTranscriptWindow: Sendable {
                     guard !fragment.items.isEmpty else { continue }
                     turnIndex = turns.count
                     turns.append(Turn(key: key, id: fragment.id, conversation: conversation,
-                                      sourceGen: page.window.sourceGen, state: fragment.state.chatState))
+                                      sourceGen: page.window.sourceGen, state: fragment.state))
                 }
                 if let key { turnIndices[key] = turnIndex }
-                turns[turnIndex].state = fragment.state.chatState
+                turns[turnIndex].state = fragment.state
                 for item in fragment.items {
                     let row = chatItem(item)
                     if let existing = itemIndices[row.key] {
@@ -206,7 +205,7 @@ public struct SessionTranscriptWindow: Sendable {
     }
 
     private func chatItem(_ item: TranscriptItem) -> ChatItem {
-        let key = item.key.chatKey
+        let key = item.key
         func text(_ wire: TranscriptText, _ field: ChunkSlot.Field) -> ChatText {
             if let loaded = chunks[ChunkSlot(item: key, field: field)], loaded.preview.matchesPreview(wire) {
                 return ChatText(loaded.text, totalBytes: wire.totalBytes, hasMore: loaded.more != nil)
@@ -214,11 +213,11 @@ public struct SessionTranscriptWindow: Sendable {
             return ChatText(wire.text, totalBytes: wire.totalBytes, hasMore: wire.more != nil)
         }
         let content: ChatItem.Content = switch item.content {
-        case .request(let from, let body): .request(from: from == .person ? .person : .injected, body: text(body, .body))
+        case .request(let from, let body): .request(from: from, body: text(body, .body))
         case .message(_, let body): .message(body: text(body, .body))
         case .thought(let body): .thought(body: text(body, .body))
         case .tool(let name, let status, let input, let output):
-            .tool(name: name, effect: Self.toolEffect(name), status: status.chatStatus,
+            .tool(name: name, effect: Self.toolEffect(name), status: status,
                   input: input.map { text($0, .input) }, output: output.map { text($0, .output) }, duration: nil)
         case .omittedRecord(let reason, let bytes): .omittedRecord(reason: reason, sourceBytes: bytes)
         }
@@ -267,34 +266,6 @@ private extension TranscriptSourceState {
         case .read: .read
         case .factsOnly(let reason, let facts): .factsOnly(reason: reason, turnCount: facts.count)
         case .unreadable(let reason, _): .unreadable(reason: reason)
-        }
-    }
-}
-
-private extension TranscriptItemKey {
-    var chatKey: ChatItemKey {
-        ChatItemKey(sourceGen: sourceGen, recordLocator: recordLocator, partOrdinal: partOrdinal)
-    }
-}
-
-private extension TranscriptTurnState {
-    var chatState: ChatTurn.State {
-        switch self {
-        case .running: .running
-        case .ended: .ended
-        case .interrupted: .interrupted
-        }
-    }
-}
-
-private extension TranscriptToolStatus {
-    var chatStatus: ChatItem.ToolStatus {
-        switch self {
-        case .pending: .pending
-        case .running: .running
-        case .completed: .completed
-        case .failed: .failed
-        case .interrupted: .interrupted
         }
     }
 }

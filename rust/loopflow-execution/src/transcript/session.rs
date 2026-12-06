@@ -165,7 +165,7 @@ fn conversation(Thread { facts, located }: Thread, now: i64) -> Conversation {
 }
 
 /// Why a transcript is gone, claiming expiry only when the policy explains it.
-fn gone(harness: HarnessKind, gap: &Gap, after: Option<i64>, now: i64) -> String {
+pub(super) fn gone(harness: HarnessKind, gap: &Gap, after: Option<i64>, now: i64) -> String {
     match gap {
         Gap::AccountHomeRemoved => "account home removed".into(),
         Gap::FileMissing { .. } => match after {

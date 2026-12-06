@@ -609,6 +609,7 @@ fn opencode_reports_a_locked_or_incompatible_store_instead_of_an_empty_page() {
     db.execute_batch(
         "CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT,
              seq INTEGER, time_updated INTEGER, data TEXT);
+         CREATE TABLE session_v2(id TEXT PRIMARY KEY);
          BEGIN EXCLUSIVE;",
     )
     .unwrap();
@@ -617,6 +618,9 @@ fn opencode_reports_a_locked_or_incompatible_store_instead_of_an_empty_page() {
         .chain()
         .any(|cause| cause.to_string().contains("database is locked")));
     db.execute_batch("ROLLBACK").unwrap();
+    assert!(read().unwrap_err().is::<SourceMissing>());
+    db.execute("INSERT INTO session_v2 VALUES('session')", [])
+        .unwrap();
     assert!(read().unwrap().turns.is_empty());
     db.execute(
         "INSERT INTO session_message VALUES('bad','session','assistant',0,0,'not JSON')",

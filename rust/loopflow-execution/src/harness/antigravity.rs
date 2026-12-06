@@ -472,7 +472,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
     ) -> Result<crate::transcript::Located> {
         let home = self.transcript_home();
         let path = loopflow_harness::transcript::antigravity::file(&home, id.as_str());
-        Ok(if path.is_file() {
+        Ok(if path.is_file() || crate::observe::try_is_file(&path)? {
             crate::transcript::Located::Found {
                 source: loopflow_harness::transcript::Source::File(path),
                 home: None,

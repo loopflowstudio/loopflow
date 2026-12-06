@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 use super::{
     assemble, digest, normalized_text, slice, Cursor, CursorExpired, CursorKind, Field,
-    PageRequest, RawTranscriptPage, Seal, SourceStamp, TextLengths, CHUNK_BYTES, PREVIEW_BYTES,
+    PageRequest, RawTranscriptPage, Seal, SourceMissing, SourceStamp, TextLengths, CHUNK_BYTES,
+    PREVIEW_BYTES,
 };
 use crate::transcript::{opencode, Calls, Position, Record, Row, Turns};
 use crate::HarnessKind;
@@ -83,6 +84,15 @@ impl<'a> Store<'a> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
+        if first.is_none()
+            && !db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM session_v2 WHERE id=?1)",
+                [id],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Err(SourceMissing.into());
+        }
         let last: Option<(i64, String, i64)> = db
             .query_row(
                 "SELECT seq, id, time_updated FROM session_message

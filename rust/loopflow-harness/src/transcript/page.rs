@@ -58,6 +58,10 @@ pub struct RawTranscriptPage {
 #[error("cursor_expired")]
 pub struct CursorExpired;
 
+#[derive(Debug, thiserror::Error)]
+#[error("provider conversation is missing")]
+pub struct SourceMissing;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 struct Cursor {
     source: SourceStamp,

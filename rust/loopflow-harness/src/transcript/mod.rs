@@ -202,6 +202,21 @@ fn is_root_watched(root: &Path) -> bool {
 /// Conversation `id`'s transcript in `home`, which ran in `cwd`. Claude's is
 /// tried where its directory puts it before the home is walked.
 pub fn find(harness: HarnessKind, home: &Path, id: &str, cwd: &Path) -> Option<PathBuf> {
+    find_path(harness, home, id, cwd, true)
+}
+
+/// Reconcile a watched miss even if no file creation event arrived.
+pub fn reconcile_path(harness: HarnessKind, home: &Path, id: &str, cwd: &Path) -> Option<PathBuf> {
+    find_path(harness, home, id, cwd, false)
+}
+
+fn find_path(
+    harness: HarnessKind,
+    home: &Path,
+    id: &str,
+    cwd: &Path,
+    trust_miss: bool,
+) -> Option<PathBuf> {
     let key = (id.to_owned(), home.to_path_buf());
     let known = FOUND
         .lock()
@@ -210,7 +225,7 @@ pub fn find(harness: HarnessKind, home: &Path, id: &str, cwd: &Path) -> Option<P
         .cloned();
     match known {
         Some(Some(path)) if path.is_file() => return Some(path),
-        Some(None) => return None,
+        Some(None) if trust_miss => return None,
         _ => {}
     }
     let direct = harness

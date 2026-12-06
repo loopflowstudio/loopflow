@@ -67,6 +67,20 @@ turn reported it, and `completeness: "partial"` when only some did.
   Run admitted by an earlier receipt was later replaced, recovery reports
   `outcome_unknown` instead of replaying stale state.
 
+## Steer delivery read
+
+`steer.delivery` accepts one-shot reads and subscriptions. Its `SteerDelivery`
+answer uses the same finished sentence as the original `session.steer` receipt.
+A database commit that changes delivery sends an updated reading.
+
+```json
+{"type":"subscribe","id":"sd-1","operation":{"kind":"steer.delivery","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+```
+
+Send the original write’s `task` with the steer ID. A null Task reads locally.
+A Task ID follows the Task to its Machine. If that Machine goes offline, the
+subscription names it in an `unavailable` frame.
+
 ## Client contract invariants
 
 - `session.open` sends startup updates as `progress` frames with the

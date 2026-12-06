@@ -13,7 +13,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use loopflow_execution::engine::launch;
 use loopflow_execution::engine::steer::{
-    SteerDeliveryContext, SteerReached, SteerReaders, SteerReceipt,
+    SteerDelivery, SteerDeliveryContext, SteerReached, SteerReceipt,
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
@@ -1419,9 +1419,8 @@ impl Remote {
 pub(super) fn steer_delivery(
     store: &loopflow_storage::sqlite::SqliteStore,
     steer: &loopflow_model::id::SteerId,
-) -> anyhow::Result<SteerReaders> {
-    use loopflow_execution::machine::wire::ServerOperation;
-    match steer_read(ServerOperation::SteerDelivery {
+) -> anyhow::Result<SteerDelivery> {
+    match steer_read(super::read::Read::SteerDelivery {
         steer: steer.clone(),
         task: None,
     })? {
@@ -1431,7 +1430,7 @@ pub(super) fn steer_delivery(
 }
 
 pub(super) fn steer_read<T: DeserializeOwned>(
-    operation: loopflow_execution::machine::wire::ServerOperation,
+    operation: impl Serialize,
 ) -> anyhow::Result<Option<T>> {
     use loopflow_execution::machine::client::{service_is_stopped, Connection};
 

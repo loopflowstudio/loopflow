@@ -132,10 +132,10 @@ mod tests {
         // Only the hub's rental exchange reads this repository list.
         "rental_repositories",
         "schema_migrations",
-        // Delivery diagnostics are explicit CLI reads, not workspace projections.
         // A busy Session's pending move; its Stop hook reads it, no view does.
         "session_moves",
         "steer_adapters",
+        // Chat delivery watches commits via read_stream::Watch::Database.
         "steer_delivered",
         // Only the Machine server reads this cursor to find Sessions to wake.
         "steer_wake_reading",

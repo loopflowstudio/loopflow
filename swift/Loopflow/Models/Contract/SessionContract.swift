@@ -284,23 +284,3 @@ public struct SteerReceipt: Codable, Equatable, Sendable {
         try fields.encode(delivery, forKey: .delivery)
     }
 }
-
-/// What the Machine answering the steer can see about its readers.
-public struct SteerReaders: Codable, Equatable, Sendable {
-    public let sessions: [SessionDelivery]
-    public let summary: String?
-
-    private enum CodingKeys: String, CodingKey, CaseIterable { case sessions, summary }
-
-    public init(from decoder: Decoder) throws {
-        let fields = try decoder.contractFields(CodingKeys.self)
-        sessions = try fields.decode([SessionDelivery].self, forKey: .sessions)
-        summary = try fields.decode(String?.self, forKey: .summary)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encode(sessions, forKey: .sessions)
-        try fields.encode(summary, forKey: .summary)
-    }
-}

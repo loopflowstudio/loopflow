@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// How one connection's messages travel: a Unix socket on the Machine, a
 /// WebSocket over Tailscale. A carrier moves whole messages and knows nothing
@@ -336,6 +337,24 @@ public actor ServerLink {
         return ServerWatch(updates: updates, checkpoint: subscription.checkpoint, cancel: subscription.cancel)
     }
 
+    public nonisolated static func lines(_ query: ServedRead,
+                                         connect: @escaping @Sendable () async throws -> ServerLink) -> LineSubscription {
+        // The newest link's sentence for a reading this build can't decode; nil before one connects.
+        let unreadable = Mutex<String?>(nil)
+        let watch = ServerLink.subscribe(query, connect: {
+            let link = try await connect()
+            unreadable.withLock { $0 = link.unreadable }
+            return link
+        }) { update -> Data? in
+            guard case .reading(let frame) = update else { return nil }
+            return Data(frame.bytes)
+        }
+        return LineSubscription(lines: watch.updates, checkpoint: { id in
+            guard let number = UInt64(exactly: id) else { watch.cancel(); return }
+            watch.checkpoint(number)
+        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } })
+    }
+
     fileprivate func register(_ subscription: ServerSubscription, query: ServedRead, resume: String?) async throws {
         if let failure { throw failure }
         subscriptions[subscription.id] = subscription
@@ -520,8 +539,8 @@ extension RegistryQuery {
             String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID)
-        }, operate: { operation in
-            try await link().request(operation, deadline: readDeadline)
+        }, subscribeRead: { read in
+            ServerLink.lines(read, connect: link)
         }) { args, _ in
             throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
         }
@@ -604,9 +623,15 @@ final class ServerSubscription: @unchecked Sendable {
         }
         guard !stopped else { return }
         try await link.register(self, query: query, resume: resume)
-        let checkpoint: UInt64? = lock.withLock {
+        let (registered, checkpoint): (Bool, UInt64?) = lock.withLock {
+            guard !self.stopped else { return (false, nil) }
             self.link = link
-            return pending
+            return (true, pending)
+        }
+        if !registered {
+            // Stop could not cancel on the wire while registration was in flight.
+            Task { [id] in await link.unsubscribe(id) }
+            return
         }
         // A failed send ends the link; its failure resumes this watch.
         if let checkpoint { try? await link.checkpoint(id, checkpoint) }

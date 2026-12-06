@@ -80,11 +80,15 @@ pub(super) fn register_in(
                 bound.expect("conflicting path is present")
             )));
     }
-    if bind {
-        conn.execute(
+    if bind
+        && conn.execute(
             "UPDATE repository_plans SET selected=0 WHERE repo=?1 AND selected=1 AND id!=?2",
             params![repo, id.as_str()],
-        )?;
+        )? != 0
+        && super::plan_carriers::has_carrier(conn, repo)?
+    {
+        super::plan_carriers::require_plan_epoch(conn)?;
+        super::plan_carriers::reset_carrier_in(conn, repo, None)?;
     }
     conn.execute(
         "INSERT INTO repository_plans(repo,id,selected) VALUES(?1,?2,1)
@@ -347,8 +351,10 @@ impl SqliteStore {
     /// Bound repositories and whether they have any unsent fields. A bound
     /// checkout also polls while empty so it can receive its first Work.
     pub fn plan_sync_repositories(&self) -> StoreResult<BTreeMap<String, bool>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        super::plan_carriers::require_plan_epoch(&snapshot)?;
+        let mut query = snapshot.prepare_cached(
             "SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
              FROM repository_plans r WHERE r.selected=1",
         )?;

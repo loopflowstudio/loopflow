@@ -19,6 +19,10 @@ pub enum StoreError {
     Stale(String),
     #[error("invalid data: {0}")]
     InvalidData(String),
+    #[error("this store's plan is at protocol v{store}; this lf speaks v{build}; {}",
+        if store > build { "upgrade this Machine" } else { "migrate this store" }
+    )]
+    PlanEpochMismatch { store: u32, build: u32 },
     #[error("competing planning {effect} receipts")]
     PlanningReceiptConflict { effect: &'static str },
     #[error("invalid control authority: {0}")]

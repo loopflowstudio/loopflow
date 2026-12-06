@@ -8,9 +8,12 @@ use crate::id::WaveId;
 use crate::id::prefixed_uuid_id;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum DurableDataError {
     #[error("invalid durable id: {0}")]
     InvalidId(String),
+    #[error("{0}")]
+    InvalidPlanRecord(String),
 }
 
 // Identity of one selected repository plan, never derived from a code remote.

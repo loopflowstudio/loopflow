@@ -439,25 +439,6 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
     }
 }
 
-pub(super) fn table(field: &PlanField) -> &'static str {
-    use PlanField::*;
-    match field {
-        Parent(_) | ShortName(_) | Title(_) | Description(_) | Rank(_) | Assignee(_)
-        | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
-        | SupersededBy(_) | PullRequest(_) | Settings(_) => "tasks",
-        LinkOwner(_)
-        | Binding(_)
-        | ExternalIdentifier(_)
-        | ExternalUrl(_)
-        | ExternalScope(_)
-        | LinkConfig(_)
-        | UnlinkedAt(_) => "work_links",
-        MemoryOwner(_) | MemoryText(_) | MemoryRetiredAt(_) | MemorySource(_)
-        | MemoryCreatedAt(_) => "work_memories",
-        CommentTask(_) | CommentContent(_) => "task_comments",
-    }
-}
-
 pub(super) fn reference(field: &PlanField) -> Option<&WorkId> {
     match field {
         PlanField::Parent(id) | PlanField::SupersededBy(id) => id.as_ref(),
@@ -465,23 +446,6 @@ pub(super) fn reference(field: &PlanField) -> Option<&WorkId> {
             Some(id)
         }
         _ => None,
-    }
-}
-
-pub(super) fn target(table: &str, id: &str) -> StoreResult<String> {
-    match table {
-        "tasks" => WorkId::parse(id).map(|id| id.to_string()).map_err(invalid),
-        "work_links"
-            if id.starts_with("link_")
-                && !id[5..].is_empty()
-                && !id
-                    .chars()
-                    .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\')) =>
-        {
-            Ok(id.into())
-        }
-        "work_links" => Err(invalid("invalid Work link ID")),
-        _ => crate::work::edit::canonical_target(table, id),
     }
 }
 
@@ -1265,7 +1229,7 @@ pub(super) fn apply_comment(
             },
         })
         .collect::<Vec<_>>();
-    planning_write::create(conn, repo, &edits, origin)?;
+    planning_write::create_records(conn, repo, &planning_write::grouped(&edits), origin)?;
     Ok(edits)
 }
 

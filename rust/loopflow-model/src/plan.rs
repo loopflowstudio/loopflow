@@ -4,7 +4,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::durable::{DurableDataError, MachineId, RepositoryId};
+use crate::durable::{DurableDataError, MachineId, MemoryId, RepositoryId};
+use crate::id::WorkId;
 
 pub const PLAN_PROTOCOL_VERSION: u32 = 2;
 
@@ -61,6 +62,129 @@ pub enum PlanRecordKind {
     WorkLink,
     WorkMemory,
     Comment,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkLinkId(String);
+
+impl WorkLinkId {
+    pub fn parse(value: &str) -> Result<Self, DurableDataError> {
+        let invalid = || DurableDataError::InvalidId("expected a Work link ID".into());
+        let suffix = value.strip_prefix("link_").ok_or_else(invalid)?;
+        WorkId::parse(suffix.strip_suffix("_initiative").unwrap_or(suffix))
+            .map_err(|_| invalid())?;
+        Ok(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentId(String);
+
+impl CommentId {
+    pub fn parse(value: &str) -> Result<Self, DurableDataError> {
+        // Asana's tracker adapter saves the story GID directly.
+        if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Ok(Self(value.to_owned()));
+        }
+        let canonical = value.to_ascii_lowercase();
+        uuid::Uuid::parse_str(&canonical).map_err(|_| {
+            DurableDataError::InvalidId("expected a UUID or Asana story GID".into())
+        })?;
+        Ok(Self(canonical))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PlanRecordId {
+    Work(WorkId),
+    WorkLink(WorkLinkId),
+    WorkMemory(MemoryId),
+    Comment(CommentId),
+}
+
+impl PlanRecordId {
+    pub fn parse(kind: PlanRecordKind, value: &str) -> Result<Self, DurableDataError> {
+        match kind {
+            PlanRecordKind::Work => WorkId::parse(value)
+                .map(Self::Work)
+                .map_err(|error| DurableDataError::InvalidId(error.to_string())),
+            PlanRecordKind::WorkLink => WorkLinkId::parse(value).map(Self::WorkLink),
+            PlanRecordKind::WorkMemory => MemoryId::parse(value).map(Self::WorkMemory),
+            PlanRecordKind::Comment => CommentId::parse(value).map(Self::Comment),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Work(id) => id.as_str(),
+            Self::WorkLink(id) => id.as_str(),
+            Self::WorkMemory(id) => id.as_str(),
+            Self::Comment(id) => id.as_str(),
+        }
+    }
+
+    pub fn kind(&self) -> PlanRecordKind {
+        match self {
+            Self::Work(_) => PlanRecordKind::Work,
+            Self::WorkLink(_) => PlanRecordKind::WorkLink,
+            Self::WorkMemory(_) => PlanRecordKind::WorkMemory,
+            Self::Comment(_) => PlanRecordKind::Comment,
+        }
+    }
+}
+
+/// An incoming record whose ID and field keys have been checked against its kind.
+#[derive(Debug)]
+pub struct DecodedPlanRecord<'a> {
+    id: PlanRecordId,
+    wire: &'a PlanRecord,
+}
+
+impl DecodedPlanRecord<'_> {
+    pub fn id(&self) -> &PlanRecordId {
+        &self.id
+    }
+
+    /// Keep the sender's spelling in receipts so it can identify the refused record.
+    pub fn wire_id(&self) -> &str {
+        &self.wire.id
+    }
+
+    pub fn fields(&self) -> &[PlanField] {
+        &self.wire.fields
+    }
+}
+
+impl PlanRecord {
+    pub fn decode(&self) -> Result<DecodedPlanRecord<'_>, DurableDataError> {
+        let invalid = |reason: &str| {
+            DurableDataError::InvalidPlanRecord(format!("{:?} {} {reason}", self.kind, self.id))
+        };
+        let id = PlanRecordId::parse(self.kind, &self.id)
+            .map_err(|_| invalid("has an invalid ID for its kind"))?;
+        if self.fields.is_empty() {
+            return Err(invalid("has no fields"));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for field in &self.fields {
+            if field.kind() != self.kind {
+                return Err(invalid("carries a field of another kind"));
+            }
+            if !names.insert(field.field()) {
+                return Err(invalid("repeats a field"));
+            }
+        }
+        Ok(DecodedPlanRecord { id, wire: self })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -251,6 +375,27 @@ plan_fields! {
     (CommentContent, "comment_content", CommentContent),
 }
 
+impl PlanField {
+    pub fn kind(&self) -> PlanRecordKind {
+        use PlanField::*;
+        match self {
+            Parent(_) | ShortName(_) | Title(_) | Description(_) | Rank(_) | Assignee(_)
+            | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
+            | SupersededBy(_) | PullRequest(_) | Settings(_) => PlanRecordKind::Work,
+            LinkOwner(_)
+            | Binding(_)
+            | ExternalIdentifier(_)
+            | ExternalUrl(_)
+            | ExternalScope(_)
+            | LinkConfig(_)
+            | UnlinkedAt(_) => PlanRecordKind::WorkLink,
+            MemoryOwner(_) | MemoryText(_) | MemoryRetiredAt(_) | MemorySource(_)
+            | MemoryCreatedAt(_) => PlanRecordKind::WorkMemory,
+            CommentTask(_) | CommentContent(_) => PlanRecordKind::Comment,
+        }
+    }
+}
+
 impl WorkValue {
     pub fn canonicalize(&mut self) -> Result<(), DurableDataError> {
         use crate::id::{canonical_prefixed, canonical_task_identifier, canonical_uuid};
@@ -294,7 +439,10 @@ impl WorkValue {
 mod tests {
     use serde_json::json;
 
-    use super::{PlanChangesRequest, PlanField, PlanRecord, PLAN_PROTOCOL_VERSION};
+    use super::{
+        PlanChangesRequest, PlanField, PlanRecord, PlanRecordId, PlanRecordKind,
+        PLAN_PROTOCOL_VERSION,
+    };
 
     #[test]
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
@@ -316,5 +464,86 @@ mod tests {
         assert_eq!(clear.fields, [PlanField::Description(None)]);
         record["fields"][0]["field"] = json!("unknown_field");
         assert!(serde_json::from_value::<PlanRecord>(record).is_err());
+    }
+
+    #[test]
+    fn plan_ids_accept_existing_spellings_but_not_other_domains() {
+        use PlanRecordKind::*;
+        let uuid = "abcdef12-3456-4789-8123-456789abcdef";
+        for (kind, spelling) in [
+            (Work, uuid.to_owned()),
+            (Work, format!("task_{uuid}")),
+            (Work, format!("proj_{uuid}")),
+            (Work, format!("repo_{uuid}")),
+            (WorkLink, format!("link_{uuid}")),
+            (WorkLink, format!("link_task_{uuid}")),
+            (WorkLink, format!("link_proj_{uuid}")),
+            (WorkLink, format!("link_{uuid}_initiative")),
+            (WorkMemory, format!("mem_{uuid}")),
+            (Comment, uuid.to_owned()),
+            (Comment, "1204429107704617".into()),
+        ] {
+            let id = PlanRecordId::parse(kind, &spelling).unwrap();
+            assert_eq!(id.kind(), kind);
+            assert_eq!(id.as_str(), spelling);
+        }
+        for (kind, spelling) in [
+            (Work, format!("mem_{uuid}")),
+            (Work, format!("link_{uuid}")),
+            (Work, format!("home_{uuid}")),
+            (WorkLink, format!("link_home_{uuid}")),
+            (WorkLink, format!("link_mem_{uuid}")),
+            (WorkMemory, uuid.to_owned()),
+            (WorkMemory, format!("task_{uuid}")),
+            (Comment, format!("task_{uuid}")),
+            (Comment, "opaque".into()),
+            (Comment, String::new()),
+        ] {
+            assert!(
+                PlanRecordId::parse(kind, &spelling).is_err(),
+                "{kind:?} {spelling}"
+            );
+        }
+    }
+
+    #[test]
+    fn decoding_a_record_identifies_invalid_ids_empty_fields_wrong_kinds_and_repeats() {
+        let mut record = PlanRecord {
+            kind: PlanRecordKind::Work,
+            id: "TASK_ABCDEF12345647898123456789ABCDEF".into(),
+            fields: vec![PlanField::Description(None)],
+        };
+        let decoded = record.decode().unwrap();
+        assert_eq!(
+            decoded.id().as_str(),
+            "task_abcdef12345647898123456789abcdef"
+        );
+        assert_eq!(decoded.wire_id(), record.id);
+        for (fields, reason) in [
+            (vec![], "has no fields"),
+            (
+                vec![PlanField::MemoryText("memo".into())],
+                "carries a field of another kind",
+            ),
+            (
+                vec![
+                    PlanField::Description(None),
+                    PlanField::Description(Some("again".into())),
+                ],
+                "repeats a field",
+            ),
+        ] {
+            record.fields = fields;
+            assert_eq!(
+                record.decode().unwrap_err().to_string(),
+                format!("Work {} {reason}", record.id),
+            );
+        }
+        record.id = "mem_abcdef12345647898123456789abcdef".into();
+        record.fields = vec![PlanField::Title(None)];
+        assert_eq!(
+            record.decode().unwrap_err().to_string(),
+            format!("Work {} has an invalid ID for its kind", record.id),
+        );
     }
 }

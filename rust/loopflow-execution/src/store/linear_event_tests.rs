@@ -38,7 +38,7 @@ fn linear_edits_and_comments_stream_into_task_control_exactly_once() {
 
     let mut event = event;
     event.comments.push(TrackerComment {
-        id: "c-1".into(),
+        id: "00000000-0000-4000-8000-000000000001".into(),
         revision: Some("2026-07-15T01:00:00.000Z".into()),
         created_at: None,
         body: "please prioritize".into(),

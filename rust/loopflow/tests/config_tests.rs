@@ -351,21 +351,19 @@ fn work_step2_single_writer_acceptance() {
     .unwrap();
     let set =
         |store: &SqliteStore, channel: &str, id: &WorkId, key: &str, value: serde_json::Value| {
-            work::edit_settings_on(store, channel, id, None, |values| {
+            work::edit_settings(store, channel, id, None, |values| {
                 values.insert(key.into(), value);
                 Ok(())
             })
             .unwrap();
         };
     set(&store, personal, &org, "agent", "pi".into());
-    let memory = work::edit_memory(
+    let memory = work::add_memory(
         &store,
         personal,
-        work::MemoryEdit::Add {
-            owner: &org,
-            text: "Keep shared planning here.",
-            source: "fixture",
-        },
+        &org,
+        "Keep shared planning here.",
+        "fixture",
     )
     .unwrap();
     run(&["config", "set", "--global", "default_agent", "codex"]);

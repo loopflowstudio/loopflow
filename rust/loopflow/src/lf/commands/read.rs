@@ -1031,12 +1031,7 @@ impl Read {
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
             Self::ConfigGet { destination, key } => {
-                use loopflow_execution::engine::config::{destination_declaration, SettingEdit};
-                value(&destination_declaration(
-                    destination,
-                    key,
-                    SettingEdit::Get,
-                )?)
+                value(&loopflow_execution::engine::config::get(destination, key)?)
             }
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,

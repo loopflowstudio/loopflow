@@ -444,7 +444,7 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        set(&shared, key, "false").unwrap();
+        repo.create_file(".lf/config.yaml", "context: {diff: false}\n");
         let error = run(&mine, key, None, &Action::Resume).unwrap_err();
         assert_eq!(
             error.downcast_ref::<crate::engine::Error>().unwrap().code,
@@ -466,7 +466,7 @@ mod tests {
         assert_eq!(contents(), diverged);
         std::fs::write(&record, journal_bytes).unwrap();
         assert_eq!(get(&mine, key).unwrap().value, true);
-        set(&shared, key, "true").unwrap();
+        repo.create_file(".lf/config.yaml", "context: {diff: true}\n");
         set(&mine, "chrome", "false").unwrap();
         assert!(matches!(
             run(&mine, key, None, &Action::Resume).unwrap(),
@@ -503,7 +503,6 @@ mod tests {
             wave: "design".into(),
         };
         let private = super::broader(&wave).unwrap();
-        let shared = super::broader(&private).unwrap();
         let key = "context.docs";
         set(&wave, key, "[wave.md]").unwrap();
         let perform = |action| run(&wave, key, Some("design"), &action).unwrap();
@@ -511,7 +510,7 @@ mod tests {
             panic!("expected preview")
         };
         assert_eq!(review.changes.len(), 1);
-        set(&shared, key, "[repo.md]").unwrap();
+        repo.create_file(".lf/config.yaml", "context: {docs: [repo.md]}\n");
         let Outcome::Preview { review } = perform(Action::Confirm { review }) else {
             panic!("changed effective result needs review")
         };

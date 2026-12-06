@@ -109,6 +109,16 @@ pub struct ResolvedDestination {
 }
 
 impl ResolvedDestination {
+    pub(crate) fn read(&self) -> Result<Value> {
+        if self.source == super::ConfigSource::Repository {
+            let mut document = parse_document(&read_text(&self.path)?, &self.path)?;
+            super::keys::fold(&mut document);
+            Ok(document)
+        } else {
+            read(&self.path)
+        }
+    }
+
     /// A graph name must resolve in the checkout where this declaration will live.
     pub(crate) fn parse_value(&self, key: &str, text: &str) -> Result<Value> {
         let value = super::settings::parse_value(key, text)?;
@@ -1100,52 +1110,6 @@ mod tests {
     }
 
     #[test]
-    fn shared_edits_relocate_the_edited_group_to_its_canonical_key() {
-        let repo = tempfile::tempdir().unwrap();
-        let path = repo.path().join(".lf/config.yaml");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(
-            &path,
-            "# shared\nplanning:\n  provider: linear\nlinear:\n  team: released\nskills:\n  design:\n    agent: codex\n",
-        )
-        .unwrap();
-        let shared = super::Destination::SharedRepository {
-            repository: repo.path().to_owned(),
-        };
-        let declared = crate::engine::config::get(&shared, "linear.team").unwrap();
-        assert_eq!(declared.key, "repo.tracker.linear.team");
-        assert_eq!(declared.value, "released");
-        crate::engine::config::set(&shared, "planning", "{provider: linear, team: typed}").unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.starts_with("# shared\n"), "{text}");
-        // Released `lf` reads this layout and silently ignores `repo:`.
-        assert!(text.contains("planning:\n"), "{text}");
-        assert!(!text.contains("repo:"), "{text}");
-        assert!(!text.contains("linear:"), "{text}");
-        assert!(text.contains("skills:\n  design:\n"), "{text}");
-        assert_eq!(
-            crate::config::load_repo_config(repo.path())
-                .unwrap()
-                .unwrap()
-                .planning_transport(),
-            Some(crate::config::TrackerConfig::Linear {
-                team: Some("typed".into())
-            })
-        );
-        let saved = crate::engine::config::set(&shared, "skills.design.agent", "claude").unwrap();
-        assert_eq!(saved.key, "skill.design.agent");
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("skills:\n  design:\n    agent: claude\n"),
-            "{text}"
-        );
-        assert!(crate::engine::config::unset(&shared, "wave.graph")
-            .unwrap()
-            .value
-            .is_null());
-    }
-
-    #[test]
     fn recovery_import_keeps_order_and_requires_explicit_replacement() {
         let dir = tempfile::tempdir().unwrap();
         let recovery = dir.path().join("recovery.yaml");
@@ -1219,24 +1183,22 @@ mod tests {
         // Zero is rejected.
         assert!(set(repo.path(), None, true, false, "machine.jobs", Some("0")).is_err());
 
-        // Setting machine.jobs after machine: mini expands shorthand and keeps both.
-        let path = set(repo.path(), None, true, false, "machine", Some("mini")).unwrap();
-        set(repo.path(), None, true, false, "machine.jobs", Some("4")).unwrap();
-        let read = || {
-            serde_yaml_ng::from_value::<crate::config::placement::Placement>(
-                super::read(&path).unwrap()["machine"].clone(),
-            )
-            .unwrap()
-        };
-        assert_eq!(read().tasks.as_deref(), Some("mini"));
-        assert_eq!(read().session.as_deref(), Some("mini"));
-        assert_eq!(read().jobs, Some(4));
+        // Released files can have the shorthand before the first Work edit.
+        std::fs::write(home.path().join("config.yaml"), "machine: mini\n").unwrap();
+        let path = set(repo.path(), None, true, false, "machine.jobs", Some("4")).unwrap();
+        let placement = serde_yaml_ng::from_value::<crate::config::placement::Placement>(
+            super::read(&path).unwrap()["machine"].clone(),
+        )
+        .unwrap();
+        assert_eq!(placement.tasks.as_deref(), Some("mini"));
+        assert_eq!(placement.session.as_deref(), Some("mini"));
+        assert_eq!(placement.jobs, Some(4));
 
-        // Setting machine: studio shorthand preserves the existing host-local machine.jobs.
         set(repo.path(), None, true, false, "machine", Some("studio")).unwrap();
-        assert_eq!(read().tasks.as_deref(), Some("studio"));
-        assert_eq!(read().session.as_deref(), Some("studio"));
-        assert_eq!(read().jobs, Some(4));
+        let resolved = crate::config::load_global_config().unwrap().unwrap();
+        assert_eq!(resolved.machine.tasks.as_deref(), Some("studio"));
+        assert_eq!(resolved.machine.session.as_deref(), Some("studio"));
+        assert_eq!(resolved.machine.jobs, Some(4));
 
         // Repo-level machine: worker shorthand does not wipe out global machine.jobs.
         set(repo.path(), None, false, false, "machine", Some("worker")).unwrap();

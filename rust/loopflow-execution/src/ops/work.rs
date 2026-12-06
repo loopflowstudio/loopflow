@@ -1,5 +1,6 @@
 //! Work planning on the answering Machine, independent of Git and trackers.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use loopflow_model::comment::TaskComment;
@@ -116,64 +117,48 @@ pub(super) fn unlink_project(
     loopflow_storage::sqlite::linear_events::unlink_work_project(store, work, tracker)
 }
 
-#[derive(Debug)]
-pub enum MemoryEdit<'a> {
-    Add {
-        owner: &'a WorkId,
-        text: &'a str,
-        source: &'a str,
-    },
-    Edit {
-        id: &'a str,
-        text: &'a str,
-    },
-    Retire {
-        id: &'a str,
-    },
-    Promote {
-        id: &'a str,
-        destination: Option<&'a WorkId>,
-    },
+pub fn add_memory(
+    store: &SqliteStore,
+    channel: &str,
+    owner: &WorkId,
+    text: &str,
+    source: &str,
+) -> StoreResult<MemoryId> {
+    store.add_memory(channel, owner, text, source)
 }
 
 pub fn edit_memory(
     store: &SqliteStore,
     channel: &str,
-    edit: MemoryEdit<'_>,
+    id: &str,
+    text: &str,
 ) -> StoreResult<MemoryId> {
-    match edit {
-        MemoryEdit::Add {
-            owner,
-            text,
-            source,
-        } => store.add_memory(channel, owner, text, source),
-        MemoryEdit::Edit { id, text } => store.edit_memory(channel, id, text),
-        MemoryEdit::Retire { id } => store.retire_memory(channel, id),
-        MemoryEdit::Promote { id, destination } => store.promote_memory(channel, id, destination),
-    }
+    store.edit_memory(channel, id, text)
+}
+
+pub fn retire_memory(store: &SqliteStore, channel: &str, id: &str) -> StoreResult<MemoryId> {
+    store.retire_memory(channel, id)
+}
+
+pub fn promote_memory(
+    store: &SqliteStore,
+    channel: &str,
+    id: &str,
+    destination: Option<&WorkId>,
+) -> StoreResult<MemoryId> {
+    store.promote_memory(channel, id, destination)
 }
 
 pub fn refresh_local_usage_rollups(store: &SqliteStore) -> anyhow::Result<()> {
     Ok(store.refresh_local_usage_rollups()?)
 }
 
-pub(crate) fn edit_settings<T>(
-    clear: Option<&str>,
-    owner: impl FnOnce(&SqliteStore) -> anyhow::Result<(String, loopflow_model::id::WorkId)>,
-    edit: impl FnOnce(&mut std::collections::BTreeMap<String, serde_json::Value>) -> anyhow::Result<T>,
-) -> anyhow::Result<(loopflow_model::id::WorkId, T)> {
-    let store = crate::store::open_sqlite(&crate::store::lf_home_dir().join("loopflow.db"))?;
-    let (channel, id) = owner(&store)?;
-    let result = edit_settings_on(&store, &channel, &id, clear, edit)?;
-    Ok((id, result))
-}
-
-pub fn edit_settings_on<T>(
+pub fn edit_settings<T>(
     store: &SqliteStore,
     channel: &str,
     id: &WorkId,
     clear: Option<&str>,
-    edit: impl FnOnce(&mut std::collections::BTreeMap<String, serde_json::Value>) -> anyhow::Result<T>,
+    edit: impl FnOnce(&mut BTreeMap<String, serde_json::Value>) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
     Ok(store.edit_work_settings(channel, id, clear, |values| {
         edit(values).map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))

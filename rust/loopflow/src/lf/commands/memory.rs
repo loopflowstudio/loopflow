@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
-use loopflow_execution::ops::{memory, planning_sync};
+use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
@@ -229,11 +229,8 @@ async fn save(
     repo: &str,
     change: Change<'_>,
 ) -> Result<MemorySaved> {
-    use loopflow_execution::ops::work::{edit_memory, MemoryEdit};
     let sqlite = &store.sqlite;
-    let destination;
-    let owner;
-    let edit = match change {
+    let id = match change {
         Change::Add {
             target,
             text,
@@ -241,17 +238,13 @@ async fn save(
         } => {
             let repository =
                 loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
-            owner = target.resolve(store, directory, repo, repository).await?;
-            MemoryEdit::Add {
-                owner: &owner,
-                text,
-                source,
-            }
+            let owner = target.resolve(store, directory, repo, repository).await?;
+            work::add_memory(sqlite, repo, &owner, text, source)?
         }
-        Change::Edit { id, text } => MemoryEdit::Edit { id, text },
-        Change::Retire { id } => MemoryEdit::Retire { id },
+        Change::Edit { id, text } => work::edit_memory(sqlite, repo, id, text)?,
+        Change::Retire { id } => work::retire_memory(sqlite, repo, id)?,
         Change::Promote { id, target } => {
-            destination = match target {
+            let destination = match target {
                 Target::Ambient => None,
                 target => {
                     let repository = sqlite
@@ -260,15 +253,10 @@ async fn save(
                     Some(target.resolve(store, directory, repo, repository).await?)
                 }
             };
-            MemoryEdit::Promote {
-                id,
-                destination: destination.as_ref(),
-            }
+            work::promote_memory(sqlite, repo, id, destination.as_ref())?
         }
     };
-    Ok(MemorySaved {
-        id: edit_memory(sqlite, repo, edit)?,
-    })
+    Ok(MemorySaved { id })
 }
 
 pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {

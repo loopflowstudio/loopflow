@@ -1298,7 +1298,7 @@ mod tests {
             .status
             .success());
         std::fs::create_dir_all(checkout.join(".lf")).unwrap();
-        std::fs::write(checkout.join(".lf/config.yaml"), "agent: claude\n").unwrap();
+        std::fs::write(checkout.join(".lf/config.yaml"), "default_agent: claude\n").unwrap();
 
         let (sender, wakes) = mpsc::channel();
         let reads = Arc::new(AtomicUsize::new(0));
@@ -1343,12 +1343,8 @@ mod tests {
         };
         agent("claude");
 
-        crate::engine::config::set(
-            &crate::config::files::Destination::from_cli(&checkout, None, true, false).unwrap(),
-            "agent",
-            "codex",
-        )
-        .unwrap();
+        crate::config::files::atomic_write(&home.path().join("config.yaml"), "agent: codex\n")
+            .unwrap();
         agent("codex");
         crate::engine::config::set(
             &crate::config::files::Destination::from_cli(&checkout, None, false, false).unwrap(),

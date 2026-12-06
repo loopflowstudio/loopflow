@@ -1141,9 +1141,14 @@ pub(crate) fn resolve_with(
                     });
                 }
             }
-            super::normalize_preferences(&mut layer.value);
             let mut stored = global.value.clone();
-            super::normalize_preferences(&mut stored);
+            for document in [&mut layer.value, &mut stored] {
+                super::normalize_preferences(document);
+                if let Some(machine) = document.get_mut("machine") {
+                    super::placement::expand_shorthand(machine)
+                        .map_err(|error| invalid(error.to_string()))?;
+                }
+            }
             remove_imported(&mut layer.value, &stored);
         }
         if file_filtered {

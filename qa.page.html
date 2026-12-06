@@ -1,0 +1,73 @@
+<h1>Pooled Task launch QA</h1>
+<p>LOO-1292 · Passed over real SSH after one recovery-message fix.</p>
+<p>The branch debug CLI ran against two private Machine servers, a loopback OpenSSH daemon, and a shared bare Git origin. Mini's default clone kept the retired Graph syntax throughout. The runs used command-only Graphs and did not touch live Work or rent a Machine.</p>
+
+<h2>Fixed · the outage message sends SSH to the right address</h2>
+<p>When OpenSSH refused a connection, the run preserved mini's slot and owner as intended. The suggested SSH command used the display label <code>mini</code>, though the added address was an SSH URI with a non-default port. A registered non-rental owner now reports its saved address and the SSH error. Rental routes learned from a hub remain private. After restoring the listener, the same <code>lf task run … --pool minis</code> succeeded on the original owner without running <code>lf work sync</code> manually.</p>
+
+<details><summary>Before and after the fix, then the successful retry</summary><pre>Error: machine &quot;mini&quot;: unreachable: run `ssh -o ControlPath=none -- &#x27;mini&#x27;` to check the address, network and SSH service
+
+$ lf task run e12afc67-a65d-8930-978e-83726c667700 coverage --pool minis
+[exit 1]
+Owner: Pool QA on mini
+Error: machine &quot;ssh://jack@127.0.0.1:50313&quot;: unreachable: run `ssh -o ControlPath=none -- &#x27;ssh://jack@127.0.0.1:50313&#x27;` to check the address, network and SSH service; ssh: connect to host 127.0.0.1 port 50313: Connection refused
+
+$ lf task run e12afc67-a65d-8930-978e-83726c667700 coverage --pool minis
+[exit 0]
+e12afc · coverage from start running as Graph run 057d2382-dc1a-4c45-b471-3e6636855613
+  follow: lf task status e12afc
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-057d2382-dc1a-4c45-b471-3e6636855613.log
+e12afc67-a65d-8930-978e-83726c667700 on mini: unstarted</pre></details>
+
+<h2>Passed · the Task runs from the revision it checks out</h2>
+<p>An explicit Graph and the committed default both ran from <code>origin/main</code>. All three Task checkouts had exactly that commit, and mini's default checkout retained its old commit and its retired <code>loop: plan</code>. The Graphs reached a real review breakpoint without starting a provider.</p>
+
+<details><summary>Explicit Graph, committed default, and Git evidence</summary><pre>$ lf task run 7c61d127-0f5d-8c75-9f13-39926c667700 coverage --pool minis
+[exit 0]
+7c61d1 · coverage from start running as Graph run 35bc7b2e-23f1-4afa-9bf5-57960f5e261a
+  follow: lf task status 7c61d1
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-35bc7b2e-23f1-4afa-9bf5-57960f5e261a.log
+Owner: Pool QA on mini
+
+$ lf task run 874835b5-016b-89aa-b4e1-13a86c667700 --pool minis
+[exit 0]
+874835 · coverage from start running as Graph run 22f78e8d-46f7-4a1d-a2ab-b567fb72abe6
+  follow: lf task status 874835
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-22f78e8d-46f7-4a1d-a2ab-b567fb72abe6.log
+Owner: Pool QA on mini
+
+Verified 7c61d127-0f5d-8c75-9f13-39926c667700 waits at coverage review on origin/main at 5276131497
+Verified 874835b5-016b-89aa-b4e1-13a86c667700 waits at coverage review on origin/main at 5276131497
+Verified c9772028-f637-803c-b40d-a1796c667700 waits at coverage review on origin/main at 5276131497
+Mini default clone still at ca96715faf with retired graph</pre></details>
+
+<h2>Passed · release depends on what the owner knows</h2>
+<p>A missing Graph released the claim on both Machines and left no Task checkout. A previously local claim came back to the caller and mini saw the same owner. When a step failed after the Graph had started, the stopped Graph kept its claim until explicitly unassigned. Unreachable owners kept their claims too.</p>
+
+<details><summary>Missing Graph, restored claim, and failed step</summary><pre>7c61d127-0f5d-8c75-9f13-39926c667700 did not start on mini; now unowned
+mini · $5.00 · expires 2099-01-01 · 0/2 slots · free
+the run of fails from start failed 3 times with the same error; this Task run stops here: command exited with status 2
+187d71c5-82a2-80e5-ac1a-a1b36c667700 did not start on mini; ownership restored here</pre></details>
+
+<h2>Passed · capacity, contention, and upgrade</h2>
+<p>Mini refused work at <code>2/2</code>. Resizing to three while SSH was down admitted the third Task. Shrinking to two kept all three claims and refused new work at <code>3/2</code>. A Task resumed through review to completion, then its slot cleared. Two simultaneous runs for one remaining slot produced one launch and one refusal.</p>
+<p>An installed pre-change CLI created the original pool row in the disposable store. On upgrade it kept the pool and cost and gained <code>slots: 1</code>. A cost-only re-add preserved slots and expiration. The CLI rejected zero and an overflowing value, and quoting an empty pool did not claim the Task.</p>
+
+<details><summary>Capacity, concurrent runs, and input refusals</summary><pre>Error: pool overflow has no machines; `lf machine add &lt;dest&gt; --pool overflow` adds one
+Error: pool minis has no free machine: mini holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700 (2/2)
+error: invalid value &#x27;0&#x27; for &#x27;&lt;SLOTS&gt;&#x27;: 0 is not in 1..=4294967295
+error: invalid value &#x27;4294967296&#x27; for &#x27;&lt;SLOTS&gt;&#x27;: 4294967296 is not in 1..=4294967295
+mini holds up to 3 unfinished Tasks
+Error: pool minis has no free machine: mini holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700 (3/2)
+mini holds up to 3 unfinished Tasks
+$ lf task run db253b1e-a771-899a-82d9-69bb6c667700 coverage --pool minis [concurrent, exit 1]
+$ lf task run 04d9a9c8-c2c5-820e-aa6c-061e6c667700 coverage --pool minis [concurrent, exit 0]
+mini · $5.00 · expires 2099-01-01 · 4/4 slots · holds 04d9a9c8-c2c5-820e-aa6c-061e6c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700 e12afc67-a65d-8930-978e-83726c667700</pre></details>
+
+<details><summary>The same ownership row before upgrade, after upgrade, and after cost-only re-add</summary><pre>{&quot;pool&quot;: &quot;minis&quot;, &quot;cost_usd&quot;: &quot;2.00&quot;, &quot;expires_at&quot;: null}
+{&quot;pool&quot;: &quot;minis&quot;, &quot;cost_usd&quot;: &quot;2.00&quot;, &quot;expires_at&quot;: null, &quot;slots&quot;: 1}
+{&quot;pool&quot;: &quot;minis&quot;, &quot;cost_usd&quot;: &quot;5.00&quot;, &quot;expires_at&quot;: &quot;2099-01-01T00:00:00Z&quot;, &quot;slots&quot;: 2}</pre></details>
+
+<h2>Scope left outside this run</h2>
+<p>No blocker remained in the tested pooled flow. The physical mini, live cloud rental fallback, and provider sign-in were not exercised. The concurrency check was two launches from one placing Machine, the boundary of atomic SQLite admission. Pool JSON is CLI output, not a Desktop server response.</p>
+<p>The diagnostic correction is in <code>rust/loopflow-execution/src/machine/connection.rs</code>. The focused failed-launch regression pins the registered address. The reusable setup is in <code>.lf/qa/pooled-machines.md</code>. Both private servers and SSH were stopped and their disposable stores removed.</p>

@@ -1,0 +1,17 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/src/loopflow.b35a76-run-pooled-tasks/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/src/loopflow.b35a76-run-pooled-tasks/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/src/loopflow.b35a76-run-pooled-tasks/rust/loopflow-execution)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.67s
+     Running tests/integration.rs (target/debug/deps/integration-8060e4b590acfd41)
+
+running 2 tests
+test machine_commands::a_placed_task_releases_only_when_the_owner_confirms_nothing_started ... ok
+test machine_commands::a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 601 filtered out; finished in 12.47s
+

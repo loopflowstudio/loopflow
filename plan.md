@@ -94,3 +94,9 @@ Carried for `ship-review` (not review targets):
 - `docs/ops.md`
 - `docs/orchestration.md`
 - `docs/dev/reference.md`
+
+## QA
+
+Passed on the branch debug CLI with two private Machine servers over real OpenSSH. A pre-slots store migrated to one slot. Three Tasks paused on mini from the intended commit while its clone stayed stale. Pre-Graph failures restored ownership, started failures and outages retained it, and two concurrent launchers could not take the same last slot. The retry after SSH came back needed no manual sync.
+
+Fixed the outage hint to use the registered SSH destination for owned Machines rather than their display label. Rental routes remain private. The regression passed and the full live flow was re-walked. See `.lf/scratch/qa.html` and `.lf/qa/pooled-machines.md`. No live rental was purchased.

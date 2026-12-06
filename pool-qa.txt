@@ -1,0 +1,230 @@
+$ /Applications/Loopflow.app/Contents/MacOS/lf --version
+[exit 0]
+lf 0.16.1+e7966415a (build e7966415a on v0.16.1)
+$ /Applications/Loopflow.app/Contents/MacOS/lf machine self
+[exit 0]
+home_eeccf993bba0780a423b038a3dacce67
+$ /Applications/Loopflow.app/Contents/MacOS/lf pool add minis
+[exit 0]
+Added pool minis; `lf machine add <dest> --pool minis` adds a machine
+$ /Applications/Loopflow.app/Contents/MacOS/lf machine add ssh://jack@127.0.0.1:50313 --label mini --pool minis --cost-usd 2
+[exit 0]
+mini  ssh://jack@127.0.0.1:50313  home_810056a29ac897a3c3fa821a13730fbb
+lf versions differ: remote 0.16.1+87b690fd6.dirty, local 0.16.1+e7966415a. Update the remote with `ssh -- 'ssh://jack@127.0.0.1:50313' 'lf install'`
+$ /Applications/Loopflow.app/Contents/MacOS/lf pool list --json
+[exit 0]
+[{"name":"minis","off":false,"machines":[{"machine":{"label":"mini","id":"home_810056a29ac897a3c3fa821a13730fbb","route":"ssh://jack@127.0.0.1:50313","created_at":"2026-12-06T17:43:11Z","observed_at":"2026-12-06T17:43:11Z"},"ownership":{"pool":"minis","cost_usd":"2.00","expires_at":null},"tasks":[]}],"defaults":[]}]
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list --json
+[exit 0]
+[{"name":"minis","off":false,"machines":[{"machine":{"label":"mini","id":"home_810056a29ac897a3c3fa821a13730fbb","route":"ssh://jack@127.0.0.1:50313","created_at":"2026-12-06T17:43:11Z","observed_at":"2026-12-06T17:43:11Z"},"ownership":{"pool":"minis","cost_usd":"2.00","expires_at":null,"slots":1},"tasks":[]}],"defaults":[]}]
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool add overflow
+[exit 0]
+Added pool overflow; `lf machine add <dest> --pool overflow` adds a machine
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $2.00 · never expires · free
+overflow
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf --version
+[exit 0]
+lf 0.16.1+87b690fd6.dirty (dirty schema work 87b690fd6 on v0.16.1)
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf config repo
+[exit 0]
+repo_69b0675e06874e498c2bff81b5c24cd0
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf machine add ssh://jack@127.0.0.1:50313 --label mini --pool minis --slots 2 --expires-at 2099-01-01T00:00:00Z
+[exit 0]
+mini  ssh://jack@127.0.0.1:50313  home_810056a29ac897a3c3fa821a13730fbb
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf machine add ssh://jack@127.0.0.1:50313 --label mini --cost-usd 5
+[exit 0]
+mini  ssh://jack@127.0.0.1:50313  home_810056a29ac897a3c3fa821a13730fbb
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf machine hub mini
+[exit 0]
+Hub mini.
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf work sync
+[exit 0]
+nothing unsent
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list --json
+[exit 0]
+[{"name":"minis","off":false,"machines":[{"machine":{"label":"mini","id":"home_810056a29ac897a3c3fa821a13730fbb","route":"ssh://jack@127.0.0.1:50313","created_at":"2026-12-06T17:43:11Z","observed_at":"2026-12-06T17:43:13Z"},"ownership":{"pool":"minis","cost_usd":"5.00","expires_at":"2099-01-01T00:00:00Z","slots":2},"tasks":[]}],"defaults":[]},{"name":"overflow","off":false,"machines":[],"defaults":[]}]
+$ lf task create 'Retry after an invalid graph' --json → 7c61d127-0f5d-8c75-9f13-39926c667700
+$ lf task create 'Use the default graph from origin' --json → 874835b5-016b-89aa-b4e1-13a86c667700
+$ lf task create 'Run after increasing capacity' --json → c9772028-f637-803c-b40d-a1796c667700
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run 7c61d127-0f5d-8c75-9f13-39926c667700 coverage --pool overflow --quote
+[exit 1]
+Error: pool overflow has no machines; `lf machine add <dest> --pool overflow` adds one
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run 7c61d127-0f5d-8c75-9f13-39926c667700 nonexistent --pool minis
+[exit 1]
+Owner: Pool QA on mini
+Error: graph "nonexistent" is unavailable: add .lf/graphs/nonexistent.yaml (a teammate's graph arrives when its commit is merged or pulled). Available: build, code, coverage, deep-clean, deliver, fails, feature, incident, optimize, park, plan, pursue, quick, redesign, refresh, research, task-design, vsm-operate
+7c61d127-0f5d-8c75-9f13-39926c667700 did not start on mini; now unowned
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 0/2 slots · free
+overflow
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run 7c61d127-0f5d-8c75-9f13-39926c667700 coverage --pool minis
+[exit 0]
+7c61d1 · coverage from start running as Graph run 35bc7b2e-23f1-4afa-9bf5-57960f5e261a
+  follow: lf task status 7c61d1
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-35bc7b2e-23f1-4afa-9bf5-57960f5e261a.log
+Owner: Pool QA on mini
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 1/2 slots · holds 7c61d127-0f5d-8c75-9f13-39926c667700
+overflow
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run 874835b5-016b-89aa-b4e1-13a86c667700 --pool minis
+[exit 0]
+874835 · coverage from start running as Graph run 22f78e8d-46f7-4a1d-a2ab-b567fb72abe6
+  follow: lf task status 874835
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-22f78e8d-46f7-4a1d-a2ab-b567fb72abe6.log
+Owner: Pool QA on mini
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 2/2 slots · holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700
+overflow
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run c9772028-f637-803c-b40d-a1796c667700 coverage --pool minis
+[exit 1]
+Error: pool minis has no free machine: mini holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700 (2/2)
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool slots mini 0
+[exit 2]
+error: invalid value '0' for '<SLOTS>': 0 is not in 1..=4294967295
+
+For more information, try '--help'.
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool slots mini 4294967296
+[exit 2]
+error: invalid value '4294967296' for '<SLOTS>': 4294967296 is not in 1..=4294967295
+
+For more information, try '--help'.
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool slots mini 3
+[exit 0]
+mini holds up to 3 unfinished Tasks
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run c9772028-f637-803c-b40d-a1796c667700 coverage --pool minis
+[exit 0]
+c97720 · coverage from start running as Graph run 231a50d0-bc30-4c3a-8cc6-b58e4b18ae9a
+  follow: lf task status c97720
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-231a50d0-bc30-4c3a-8cc6-b58e4b18ae9a.log
+Owner: Pool QA on mini
+Verified 7c61d127-0f5d-8c75-9f13-39926c667700 waits at coverage review on origin/main at 5276131497
+Verified 874835b5-016b-89aa-b4e1-13a86c667700 waits at coverage review on origin/main at 5276131497
+Verified c9772028-f637-803c-b40d-a1796c667700 waits at coverage review on origin/main at 5276131497
+Mini default clone still at ca96715faf with retired graph
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 3/3 slots · holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700
+overflow
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool slots mini 2
+[exit 0]
+mini holds up to 2 unfinished Tasks
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 3/2 slots · holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700
+overflow
+$ lf task create 'Cannot enter after a capacity shrink' --json → 2725eb08-990e-8b42-8069-966e6c667700
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run 2725eb08-990e-8b42-8069-966e6c667700 coverage --pool minis
+[exit 1]
+Error: pool minis has no free machine: mini holds 7c61d127-0f5d-8c75-9f13-39926c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700 (3/2)
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf -b task run 7c61d127-0f5d-8c75-9f13-39926c667700
+[exit 0]
+cmd: graph show coverage
+breakpoint: review
+cmd: graph show coverage
+
+── graph coverage
+  cmd: graph show coverage
+  breakpoint: review
+  cmd: graph show coverage
+
+op: graph show coverage
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf work sync
+[exit 0]
+nothing unsent
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 2/2 slots · holds 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700
+overflow
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool slots mini 3
+[exit 0]
+mini holds up to 3 unfinished Tasks
+$ lf task create 'Keep the slot when a Graph step fails' --json → fa042589-a647-8f42-8511-7f8f6c667700
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf -b task run fa042589-a647-8f42-8511-7f8f6c667700 fails --pool minis
+[exit 1]
+Owner: Pool QA on mini
+
+── graph fails
+  cmd: graph show no-such-graph
+
+op: graph show no-such-graph
+error: graph not found: no-such-graph. For a skill, use `lf skill no-such-graph`
+Error: graph show no-such-graph process exited with exit status: 2
+The run of fails from start failed (attempt 1 of 3); starting it again at graph show no-such-graph.
+
+── graph fails
+  cmd: graph show no-such-graph
+
+op: graph show no-such-graph
+error: graph not found: no-such-graph. For a skill, use `lf skill no-such-graph`
+Error: graph show no-such-graph process exited with exit status: 2
+The run of fails from start failed (attempt 2 of 3); starting it again at graph show no-such-graph.
+
+── graph fails
+  cmd: graph show no-such-graph
+
+op: graph show no-such-graph
+error: graph not found: no-such-graph. For a skill, use `lf skill no-such-graph`
+Error: graph show no-such-graph process exited with exit status: 2
+the run of fails from start failed 3 times with the same error; this Task run stops here: command exited with status 2
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task unassign fa042589-a647-8f42-8511-7f8f6c667700
+[exit 0]
+Unowned
+  Dec 6 09:43  claim  Pool QA on Jacks-MacBook-Pro-2
+  Dec 6 09:43  unassign  Pool QA on Jacks-MacBook-Pro-2
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf work sync
+[exit 0]
+nothing unsent
+$ lf task create 'Restore a prior local claim' --json → 187d71c5-82a2-80e5-ac1a-a1b36c667700
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task claim 187d71c5-82a2-80e5-ac1a-a1b36c667700
+[exit 0]
+Owner: Pool QA on Jacks-MacBook-Pro-2
+  Dec 6 09:43  claim  Pool QA on Jacks-MacBook-Pro-2
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run 187d71c5-82a2-80e5-ac1a-a1b36c667700 nonexistent --pool minis
+[exit 1]
+Owner: Pool QA on mini
+Error: graph "nonexistent" is unavailable: add .lf/graphs/nonexistent.yaml (a teammate's graph arrives when its commit is merged or pulled). Available: build, code, coverage, deep-clean, deliver, fails, feature, incident, optimize, park, plan, pursue, quick, redesign, refresh, research, task-design, vsm-operate
+187d71c5-82a2-80e5-ac1a-a1b36c667700 did not start on mini; ownership restored here
+$ lf task create 'Retry a lost launch on the same owner' --json → e12afc67-a65d-8930-978e-83726c667700
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf work sync
+[exit 0]
+nothing unsent
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run e12afc67-a65d-8930-978e-83726c667700 coverage --pool minis
+[exit 1]
+Owner: Pool QA on mini
+Error: machine "ssh://jack@127.0.0.1:50313": unreachable: run `ssh -o ControlPath=none -- 'ssh://jack@127.0.0.1:50313'` to check the address, network and SSH service; ssh: connect to host 127.0.0.1 port 50313: Connection refused
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf task run e12afc67-a65d-8930-978e-83726c667700 coverage --pool minis
+[exit 0]
+e12afc · coverage from start running as Graph run 057d2382-dc1a-4c45-b471-3e6636855613
+  follow: lf task status e12afc
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-057d2382-dc1a-4c45-b471-3e6636855613.log
+e12afc67-a65d-8930-978e-83726c667700 on mini: unstarted
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool slots mini 4
+[exit 0]
+mini holds up to 4 unfinished Tasks
+$ lf task create 'Race for the last slot A' --json → db253b1e-a771-899a-82d9-69bb6c667700
+$ lf task create 'Race for the last slot B' --json → 04d9a9c8-c2c5-820e-aa6c-061e6c667700
+$ lf task run db253b1e-a771-899a-82d9-69bb6c667700 coverage --pool minis [concurrent, exit 1]
+Error: pool minis has no free machine: mini holds 04d9a9c8-c2c5-820e-aa6c-061e6c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700 e12afc67-a65d-8930-978e-83726c667700 (4/4)
+$ lf task run 04d9a9c8-c2c5-820e-aa6c-061e6c667700 coverage --pool minis [concurrent, exit 0]
+04d9a9 · coverage from start running as Graph run 76d0fdea-fdd2-4c4b-829f-efa57fb702c0
+  follow: lf task status 04d9a9
+  log:    /private/tmp/lf-pool-qa-5kkpi3br/mini/lf/logs/graph-76d0fdea-fdd2-4c4b-829f-efa57fb702c0.log
+Owner: Pool QA on mini
+$ /private/tmp/lf-pool-qa-5kkpi3br/bin/lf pool list
+[exit 0]
+minis
+  mini · $5.00 · expires 2099-01-01 · 4/4 slots · holds 04d9a9c8-c2c5-820e-aa6c-061e6c667700 874835b5-016b-89aa-b4e1-13a86c667700 c9772028-f637-803c-b40d-a1796c667700 e12afc67-a65d-8930-978e-83726c667700
+overflow
+Stopped QA services and 0 detached lf processes.

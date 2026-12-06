@@ -35,3 +35,5 @@
 10. **Hub exchange before pooled launch is best effort (built review):** Wait for one exchange when available. If it fails, the destination may still have enough of the plan to launch, so keep the saved claim and try SSH. Only destination evidence licenses taking it back.
 
 11. **Shared Git reads (compress):** Share the streaming `cat-file --batch` reader. Scratch restore keeps its file exclusions, and Task definition extraction keeps its symlink checks. Git archive would apply export attributes to definition contents.
+
+12. **QA uses real SSH between disposable Homes:** Use a loopback OpenSSH daemon and a private bare Git origin to reproduce the two-Machine workflow without touching the registered mini, live Tasks, or paid rental capacity. Use command-only Graphs so no provider login is needed.

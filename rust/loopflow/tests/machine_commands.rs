@@ -8564,10 +8564,14 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let task = plan.local_task();
     plan.exchange();
     assert_success(&fixture.run(&["pool", "add", "lab"]));
-    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let route = "ssh://worker@mini.example.invalid:2222";
+    assert_success(&fixture.run(&["machine", "add", route, "--label", "mini", "--pool", "lab"]));
     let ssh = fixture.root.path().join("bin/ssh");
     let working = fs::read_to_string(&ssh).unwrap();
-    executable(&ssh, "#!/bin/sh\nexit 88\n");
+    executable(
+        &ssh,
+        "#!/bin/sh\necho 'connect: Connection refused' >&2\nexit 255\n",
+    );
     let run = |placement: &[&str]| {
         let mut args = vec!["task", "run", task.as_str()];
         args.extend(placement);
@@ -8578,7 +8582,13 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
             .output()
             .unwrap()
     };
-    assert!(!run(&["--pool", "lab"]).status.success());
+    let failed = run(&["--pool", "lab"]);
+    assert!(!failed.status.success());
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains(&format!("ssh -o ControlPath=none -- '{route}'")),
+        "{stderr}"
+    );
     let owner = loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap();
     assert_eq!(owner.log.len(), 1);
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)

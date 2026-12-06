@@ -4320,6 +4320,34 @@ fn held_codex_keeps_its_app_server_across_server_restart() {
 }
 
 #[test]
+fn epoch_fence_retires_the_server_even_without_its_listener_path() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::installation::server::EpochFence;
+
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let mut client = service.connect();
+    client.request(Operation::Read(Read::MachineSelf)).unwrap();
+    std::fs::remove_file(fixture.endpoint("machine")).unwrap();
+    let mut fence = EpochFence::lock(fixture.home.path()).unwrap();
+    assert!(fence.was_running().unwrap());
+    fence.stop_server().unwrap();
+    assert!(service
+        .child
+        .as_mut()
+        .unwrap()
+        .try_wait()
+        .unwrap()
+        .is_some());
+    assert!(client.request(Operation::Read(Read::MachineSelf)).is_err());
+    assert!(!fixture.endpoint("machine").exists());
+    let competing = service.command(&["server", "run"]).output().unwrap();
+    assert!(!competing.status.success(), "{competing:?}");
+    assert!(String::from_utf8_lossy(&competing.stderr).contains("already running"));
+}
+
+#[test]
 fn held_session_survives_server_restart() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
@@ -4359,7 +4387,11 @@ exit 3
     // SAFETY: the fixture's own server process.
     unsafe { libc::kill(server.id() as libc::pid_t, libc::SIGTERM) };
     let mut server = server;
-    server.wait().unwrap();
+    assert!(
+        server.wait().unwrap().success(),
+        "SIGTERM must exit cleanly"
+    );
+    assert!(!fixture.endpoint("machine").exists());
     // Restore the incomplete claim a server killed during the handoff leaves.
     let identity = || {
         fixture
@@ -4462,6 +4494,126 @@ exit 3
     view.wait_text("claude exited with 3.");
     let screen = String::from_utf8_lossy(&view.screen.lock().unwrap()).into_owned();
     assert!(!screen.contains("is not running"), "{screen:?}");
+}
+
+#[test]
+fn sigterm_drains_plan_apply_without_accepting_another() {
+    use loopflow::server::wire::{
+        ClientIdentity, ClientMessage, Hello, Operation, MACHINE_CLIENT, REVISION,
+    };
+    use loopflow_model::durable::MachineId;
+    use loopflow_model::plan::{PlanApplyRequest, PLAN_PROTOCOL_VERSION};
+
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let socket = fixture.endpoint("machine");
+    let store = loopflow_execution::store::opening::open_ephemeral(
+        &fixture.home.path().join("loopflow.db"),
+    )
+    .unwrap();
+    let repository = loopflow_execution::repository::location::ensure_repository(
+        &store,
+        fixture.repo.path().to_str().unwrap(),
+    )
+    .unwrap();
+    let machine = MachineId::new();
+    let stream = UnixStream::connect(&socket).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(6)))
+        .unwrap();
+    let mut connection = BufReader::new(stream);
+    fn send(connection: &mut BufReader<UnixStream>, message: &ClientMessage) {
+        serde_json::to_writer(connection.get_mut(), message).unwrap();
+        connection.get_mut().write_all(b"\n").unwrap();
+    }
+    fn receive(connection: &mut BufReader<UnixStream>) -> Option<ServerMessage> {
+        let mut line = String::new();
+        match connection.read_line(&mut line) {
+            Ok(0) => None,
+            Ok(_) => Some(serde_json::from_str(&line).unwrap()),
+            // A later upload can still be queued when the server closes
+            // without reading it.
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => None,
+            Err(error) => panic!("read Machine answer: {error}"),
+        }
+    }
+    send(
+        &mut connection,
+        &ClientMessage::Hello(Hello {
+            revision: REVISION,
+            min_revision: REVISION,
+            client: ClientIdentity {
+                kind: MACHINE_CLIENT.into(),
+                name: "spoke".into(),
+                platform: "test".into(),
+                version: "fixture".into(),
+            },
+        }),
+    );
+    assert!(matches!(
+        receive(&mut connection),
+        Some(ServerMessage::Welcome(_))
+    ));
+    let upload = |seq| ClientMessage::Request {
+        id: format!("upload-{seq}"),
+        operation: Operation::Server(ServerOperation::PlanApply(PlanApplyRequest {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            repository: repository.clone(),
+            sender_machine: machine.clone(),
+            sender_seq: seq,
+            records: vec![],
+        })),
+        select: None,
+        sender: None,
+        request_id: None,
+    };
+    let sql = fixture.sql();
+    sql.execute_batch("BEGIN IMMEDIATE").unwrap();
+    send(&mut connection, &upload(1));
+    send(
+        &mut connection,
+        &ClientMessage::Checkpoint {
+            id: "after-upload".into(),
+            checkpoint: 1,
+        },
+    );
+    assert!(
+        matches!(receive(&mut connection),
+            Some(ServerMessage::Error { id: Some(id), .. }) if id == "after-upload"
+        ),
+        "the server must admit the first upload before SIGTERM"
+    );
+
+    let child = service.child.as_mut().unwrap();
+    // SAFETY: the fixture's own server process.
+    let signaled = unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    assert_eq!(signaled, 0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while socket.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "SIGTERM did not unlink the Machine socket"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(UnixStream::connect(&socket).is_err());
+    send(&mut connection, &upload(2));
+    sql.execute_batch("COMMIT").unwrap();
+    let answer = receive(&mut connection);
+    assert!(
+        matches!(&answer, Some(ServerMessage::Response { id, .. }) if id == "upload-1"),
+        "{answer:?}"
+    );
+    assert!(receive(&mut connection).is_none());
+    assert!(child.wait().unwrap().success());
+    let seq: i64 = sql
+        .query_row(
+            "SELECT seq FROM plan_received WHERE repository_id=?1 AND sender_machine=?2",
+            rusqlite::params![repository.as_str(), machine.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(seq, 1);
 }
 
 /// A view whose server turns out to be another build becomes the installed

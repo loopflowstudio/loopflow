@@ -369,7 +369,11 @@ pub fn directory(home: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn private_directory() -> Result<PathBuf> {
-    let dir = directory(&crate::store::lf_home_dir())?;
+    private_directory_at(&crate::store::lf_home_dir())
+}
+
+pub(crate) fn private_directory_at(home: &Path) -> Result<PathBuf> {
+    let dir = directory(home)?;
     match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {

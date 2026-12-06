@@ -378,6 +378,7 @@ fn switch(root: &Path, prior: &ActiveInstall, active: &ActiveInstall, gate: &Pat
         },
         app_was_running: false,
         disposable_store_owned: false,
+        server_fence: None,
     };
     installation::write_switch(root, &receipt).unwrap();
     installation::settle_switch(root, &receipt, active).unwrap();

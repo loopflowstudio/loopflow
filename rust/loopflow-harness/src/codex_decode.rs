@@ -13,6 +13,10 @@ use loopflow_model::chat::types::{
 };
 use loopflow_model::id::AgentSessionId;
 
+/// Codex stated a cause that does not route to another attempt. Its prose must
+/// not override that cause (e.g. a rejected request with an HTTP 401).
+pub const TYPED_ERROR: &str = "codex_typed_error";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ItemPhase {
     Started,
@@ -629,7 +633,10 @@ struct Notifications {
     /// Remember which item ids already arrived as deltas so completion is a
     /// recovery fallback, not a second copy of the prose.
     streamed_agent_messages: HashSet<String>,
-    reported_error: Option<String>,
+    /// The latest values from sparse account snapshots, primary then secondary.
+    used_percent: [Option<f64>; 2],
+    /// A typed error already shown, or an untyped one held for the turn outcome.
+    error_notification: Option<(Option<&'static str>, String)>,
     tag_parser: LfTagParser,
 }
 
@@ -738,7 +745,7 @@ fn process_notification(
         "turn/started" => {
             let tid =
                 turn_id_from_params.unwrap_or_else(|| format!("turn_{}", uuid::Uuid::new_v4()));
-            state.reported_error = None;
+            state.error_notification = None;
             state.current_turn = Some(tid.clone());
             out.push(Decoded::from(ConversationEvent::TurnStarted {
                 turn_id: tid,
@@ -758,17 +765,14 @@ fn process_notification(
                     final_receipt: true,
                 }));
             }
+            let notified = state.error_notification.take();
             if status == Lifecycle::Failed {
-                if let Some(message) = params
-                    .pointer("/turn/error/message")
-                    .and_then(Value::as_str)
-                    .filter(|message| state.reported_error.as_deref() != Some(*message))
-                {
-                    out.push(Decoded::from(ConversationEvent::Error {
-                        code: error_code(params.pointer("/turn/error")).into(),
-                        message: message.to_owned(),
-                        evidence: None,
-                    }));
+                if let Some((code, message)) = failed_turn_error(
+                    &params["turn"]["error"],
+                    notified.as_ref(),
+                    state.used_percent,
+                ) {
+                    out.push(error_event(code, message));
                 }
             }
             out.push(Decoded::from(ConversationEvent::TurnCompleted {
@@ -899,7 +903,7 @@ fn process_notification(
                 // open, and the scheduler wedges (verified cascade). Surface
                 // the error non-terminally instead — it still lands in the
                 // journal as a turn item.
-                tracing::warn!(message, "codex reported a retryable error; turn continues");
+                tracing::warn!(message = %crate::sanitize_error_message(&message), "codex reported a retryable error; turn continues");
                 let tid = state.resolve_turn_id(turn_id_from_params);
                 out.push(Decoded::from(ConversationEvent::ItemCompleted {
                     turn_id: tid,
@@ -909,17 +913,27 @@ fn process_notification(
                     },
                 }));
             } else {
-                state.reported_error = Some(message.clone());
-                out.push(Decoded::from(ConversationEvent::Error {
-                    code: error_code(params.get("error")).to_string(),
-                    message,
-                    evidence: None,
-                }));
+                let code = error_code(&params["error"]["codexErrorInfo"]);
+                if let Some(code) = code {
+                    out.push(error_event(code, message.clone()));
+                }
+                if code.is_some() || !matches!(state.error_notification, Some((Some(_), _))) {
+                    state.error_notification = Some((code, message));
+                }
+            }
+        }
+        "account/rateLimits/updated" => {
+            for (key, window) in ["primary", "secondary"]
+                .into_iter()
+                .zip(&mut state.used_percent)
+            {
+                if let Some(used) = params["rateLimits"][key]["usedPercent"].as_f64() {
+                    *window = Some(used);
+                }
             }
         }
         // Known 0.142.5 chatter with no conversation-level meaning.
         "thread/status/changed"
-        | "account/rateLimits/updated"
         | "account/updated"
         | "mcpServer/startupStatus/updated"
         | "remoteControl/status/changed" => {
@@ -961,19 +975,80 @@ fn retain_higher_context_pressure(latest: &mut TurnUsage, previous: &TurnUsage) 
     }
 }
 
-/// The event code for a terminal `TurnError`, from the cause Codex states in
-/// `codexErrorInfo`. `codex_error` when it states none or one not listed here.
-fn error_code(error: Option<&Value>) -> &'static str {
-    match error
-        .and_then(|error| error.get("codexErrorInfo"))
-        .and_then(Value::as_str)
-    {
-        Some("usageLimitExceeded") => "provider_rate_limited",
+fn error_event(code: &str, message: String) -> Decoded {
+    ConversationEvent::Error {
+        code: code.into(),
+        message,
+        evidence: None,
+    }
+    .into()
+}
+
+/// The completion can carry a more precise cause than the error notification.
+/// Only consult the account snapshot if there is no typed cause in either.
+fn failed_turn_error(
+    error: &Value,
+    notified: Option<&(Option<&'static str>, String)>,
+    used_percent: [Option<f64>; 2],
+) -> Option<(&'static str, String)> {
+    let code =
+        error_code(&error["codexErrorInfo"]).or_else(|| notified.and_then(|(code, _)| *code));
+    let message = error["message"]
+        .as_str()
+        .or_else(|| notified.map(|(_, message)| message.as_str()));
+    if let Some(code) = code {
+        let message = message.unwrap_or("codex error");
+        if notified.is_some_and(|(prior_code, prior)| *prior_code == Some(code) && prior == message)
+        {
+            return None;
+        }
+        return Some((code, message.to_owned()));
+    }
+    for (name, used) in ["primary", "secondary"].into_iter().zip(used_percent) {
+        if let Some(used) = used.filter(|used| *used >= 100.0) {
+            let message = message.unwrap_or("codex error");
+            return Some((
+                "provider_usage_limit",
+                format!("{message} (Codex reported {name} usage window at {used}%)"),
+            ));
+        }
+    }
+    message.map(|message| ("codex_error", message.to_owned()))
+}
+
+/// The cause Codex states in `TurnError.codexErrorInfo`, if it states one.
+fn error_code(info: &Value) -> Option<&'static str> {
+    let code = match info.as_str() {
+        Some(
+            "usageLimitExceeded"
+            | "apiKeySpendLimitExceeded"
+            | "projectSpendLimitExceeded"
+            | "organizationSpendLimitExceeded",
+        ) => "provider_usage_limit",
         Some("modelNotFound") => "provider_model_unavailable",
         Some("unauthorized") => "provider_credential_invalidated",
-        Some("serverOverloaded") => "provider_capacity",
-        _ => "codex_error",
-    }
+        Some("serverOverloaded" | "flexUnavailable" | "policyCapacityUnavailable") => {
+            "provider_capacity"
+        }
+        Some("rateLimitExceeded") => "provider_rate_limit",
+        Some("internalServerError") => "provider_unavailable",
+        Some("other") => return None,
+        _ if info.is_null() => return None,
+        _ => [
+            "httpConnectionFailed",
+            "responseStreamConnectionFailed",
+            "responseStreamDisconnected",
+            "responseTooManyFailedAttempts",
+        ]
+        .into_iter()
+        .find_map(|kind| info.get(kind).filter(|detail| detail.is_object()))
+        .filter(|detail| {
+            let status = &detail["httpStatusCode"];
+            status.is_null() || matches!(status.as_u64(), Some(408 | 429 | 500..=599))
+        })
+        .map_or(TYPED_ERROR, |_| "provider_transport"),
+    };
+    Some(code)
 }
 
 /// The display error for a JSON-RPC error response
@@ -1101,7 +1176,7 @@ mod tests {
     fn a_spent_usage_limit_is_typed_from_the_cause_codex_states() {
         assert_eq!(
             error_codes(&fact::trace("codex_usage_limit.jsonl")),
-            ["provider_rate_limited"]
+            ["provider_usage_limit"]
         );
         assert_eq!(
             error_codes(&fact::trace("codex_error.jsonl")),
@@ -1111,18 +1186,64 @@ mod tests {
 
     #[test]
     fn each_stated_cause_has_its_code_on_the_error_and_on_the_failed_turn() {
-        for (info, code) in [
-            (json!("usageLimitExceeded"), "provider_rate_limited"),
+        let strings = [
+            (json!("usageLimitExceeded"), "provider_usage_limit"),
+            (json!("apiKeySpendLimitExceeded"), "provider_usage_limit"),
+            (json!("projectSpendLimitExceeded"), "provider_usage_limit"),
+            (
+                json!("organizationSpendLimitExceeded"),
+                "provider_usage_limit",
+            ),
             (json!("modelNotFound"), "provider_model_unavailable"),
             (json!("unauthorized"), "provider_credential_invalidated"),
             (json!("serverOverloaded"), "provider_capacity"),
-            (json!("rateLimitExceeded"), "codex_error"),
-            (
-                json!({"responseStreamDisconnected": {"httpStatusCode": null}}),
-                "codex_error",
-            ),
-            (Value::Null, "codex_error"),
-        ] {
+            (json!("flexUnavailable"), "provider_capacity"),
+            (json!("policyCapacityUnavailable"), "provider_capacity"),
+            (json!("rateLimitExceeded"), "provider_rate_limit"),
+            (json!("internalServerError"), "provider_unavailable"),
+        ];
+        let others = [
+            "badRequest",
+            "contextWindowExceeded",
+            "sessionBudgetExceeded",
+            "cyberPolicy",
+            "bioPolicy",
+            "misalignmentPolicyViolation",
+            "tooManyDenials",
+            "threadRollbackFailed",
+            "sandboxError",
+            "inferenceHookDenied",
+        ]
+        .into_iter()
+        .map(|kind| (json!(kind), TYPED_ERROR));
+        let connections = [
+            "httpConnectionFailed",
+            "responseStreamConnectionFailed",
+            "responseStreamDisconnected",
+            "responseTooManyFailedAttempts",
+        ]
+        .into_iter()
+        .flat_map(|kind| {
+            [
+                (None, "provider_transport"),
+                (Some(408), "provider_transport"),
+                (Some(429), "provider_transport"),
+                (Some(503), "provider_transport"),
+                (Some(401), TYPED_ERROR),
+                (Some(403), TYPED_ERROR),
+                (Some(404), TYPED_ERROR),
+            ]
+            .map(|(status, code)| (json!({kind: {"httpStatusCode": status}}), code))
+        });
+        for (info, code) in strings
+            .into_iter()
+            .chain(others)
+            .chain(connections)
+            .chain([(
+                json!({"activeTurnNotSteerable": {"turnKind": "review"}}),
+                TYPED_ERROR,
+            )])
+        {
             let error = json!({"message": "refused", "codexErrorInfo": info});
             let notified = json!({"method": "error", "params": {
                 "threadId": "thread", "turnId": "turn", "error": error, "willRetry": false,
@@ -1134,6 +1255,70 @@ mod tests {
             assert_eq!(error_codes(&[notified]), [code], "{info}");
             assert_eq!(error_codes(&[completed]), [code], "{info}");
         }
+    }
+
+    #[test]
+    fn account_snapshots_only_classify_untyped_failed_turns() {
+        let mut decoder = CodexDecoder::default();
+        let error = json!({"message": "quota exceeded"});
+        let complete = |decoder: &mut CodexDecoder, status, error: &Value| {
+            display(
+                decoder,
+                "turn/completed",
+                json!({
+                    "turn": {"id": "turn", "status": status, "error": error},
+                }),
+            )
+        };
+        let snapshot = |decoder: &mut CodexDecoder, limits| {
+            assert!(display(
+                decoder,
+                "account/rateLimits/updated",
+                json!({"rateLimits": limits})
+            )
+            .is_empty());
+        };
+        snapshot(&mut decoder, json!({"secondary": {"usedPercent": 100.0}}));
+        snapshot(
+            &mut decoder,
+            json!({"primary": {"usedPercent": 2}, "secondary": null}),
+        );
+        assert!(matches!(
+            complete(&mut decoder, "completed", &Value::Null).as_slice(),
+            [ConversationEvent::TurnCompleted {
+                status: Lifecycle::Completed,
+                ..
+            },]
+        ));
+        for untyped in [
+            error.clone(),
+            json!({"message": "quota exceeded", "codexErrorInfo": null}),
+            json!({"message": "quota exceeded", "codexErrorInfo": "other"}),
+        ] {
+            assert!(
+                matches!(complete(&mut decoder, "failed", &untyped).as_slice(), [
+                ConversationEvent::Error { code, message, .. }, ConversationEvent::TurnCompleted { .. },
+            ] if code == "provider_usage_limit" && message == "quota exceeded (Codex reported secondary usage window at 100%)")
+            );
+        }
+        assert!(display(
+            &mut decoder,
+            "error",
+            json!({"turnId": "turn", "error": error, "willRetry": false})
+        )
+        .is_empty());
+        let typed = json!({"message": "quota exceeded", "codexErrorInfo": "rateLimitExceeded"});
+        assert!(
+            matches!(complete(&mut decoder, "failed", &typed).as_slice(), [
+            ConversationEvent::Error { code, message, .. }, ConversationEvent::TurnCompleted { .. },
+        ] if code == "provider_rate_limit" && message == "quota exceeded")
+        );
+        snapshot(&mut decoder, json!({"secondary": {"usedPercent": 2}}));
+        assert!(
+            matches!(complete(&mut decoder, "failed", &error).as_slice(), [
+            ConversationEvent::Error { code, message, .. }, ConversationEvent::TurnCompleted { .. },
+        ] if code == "codex_error" && message == "quota exceeded")
+        );
     }
 
     /// A retried error is no fact; the turn recovers and completes.

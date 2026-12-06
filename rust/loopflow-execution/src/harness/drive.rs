@@ -95,12 +95,11 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                     }
                 }
             }
-            while let Ok(event) = event_rx.try_recv() {
-                if let Some(runtime) = runtime {
-                    runtime.record_conversation(event.clone());
-                }
-                if let ConversationEvent::Error { code, message, .. } = event {
-                    report(&launch, &code, &message, &mut stderr, &mut failure);
+            // Keep the trailing events in history, but don't let an app-server
+            // closing after a completed turn change how that turn is retried.
+            if let Some(runtime) = runtime {
+                while let Ok(event) = event_rx.try_recv() {
+                    runtime.record_conversation(event);
                 }
             }
             if process.stream && !stdout.ends_with('\n') {

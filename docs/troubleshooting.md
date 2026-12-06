@@ -164,7 +164,12 @@ Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
 | `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
 | `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
 | `provider_transport:`, `codex_disconnected:` | Connection dropped, event stream closed, or startup/RPC timeout | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
-| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | For Codex, recognized disconnects (`stream disconnected`) retry as transport errors and other messages stop the step (never treated as a usage limit). OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
+| `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
+| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
+
+For Codex, only an explicit usage or spend error, or a failed turn with no
+typed cause and an observed usage window at 100%, counts as a usage refusal.
+A usage-window update on its own does not end a turn.
 
 ```bash
 lf set --global agents claude,codex

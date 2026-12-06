@@ -526,7 +526,10 @@ impl AgentFailure {
     /// that names no cause (`codex_error`); the provider's words decide then.
     pub(crate) fn from_code(code: &str) -> Option<Self> {
         match code {
-            "provider_rate_limited" => Some(Self::UsageLimit),
+            "provider_usage_limit" => Some(Self::UsageLimit),
+            "provider_rate_limit" => Some(Self::RateLimit),
+            "provider_unavailable" => Some(Self::Unavailable),
+            "provider_transport" => Some(Self::Transport),
             "provider_model_unavailable" => Some(Self::ModelUnavailable),
             "provider_credential_invalidated" => Some(Self::CredentialInvalidated),
             "provider_capacity" => Some(Self::Capacity),
@@ -911,15 +914,26 @@ fn _failure_reason(result: &AgentProcessResult, failure: AgentFailure) -> String
 /// spent quota or a model the provider does not serve. The decoder's code
 /// decides when it names a cause; otherwise the provider's words do.
 pub(crate) fn routing_failure(code: &str, message: &str) -> Option<AgentFailure> {
-    _failure(code, message, _routing_words)
+    _failure(code, message, |line| _routing_words(line, true))
 }
 
 /// [`routing_failure`], then the transient failures lf retries for a provider
 /// that does not retry them itself.
 pub(crate) fn provider_failure(code: &str, message: &str) -> Option<AgentFailure> {
     _failure(code, message, |line| {
-        _routing_words(line).or_else(|| classify_retryable_agent_failure(line))
+        _routing_words(line, true).or_else(|| classify_retryable_agent_failure(line))
     })
+}
+
+/// Codex's decoder is the only place that can say its usage limit was reached.
+pub(crate) fn codex_failure(code: &str, message: &str) -> Option<AgentFailure> {
+    match code {
+        "codex_disconnected" => Some(AgentFailure::Transport),
+        loopflow_harness::codex_decode::TYPED_ERROR => None,
+        _ => _failure(code, message, |line| {
+            _routing_words(line, false).or_else(|| classify_retryable_agent_failure(line))
+        }),
+    }
 }
 
 /// What `code` names, else the gravest failure any line of the message
@@ -938,10 +952,10 @@ fn _failure(
     })
 }
 
-fn _routing_words(line: &str) -> Option<AgentFailure> {
+fn _routing_words(line: &str, usage_limit: bool) -> Option<AgentFailure> {
     if credential_invalidated_failure(line).is_some() {
         Some(AgentFailure::CredentialInvalidated)
-    } else if subscription_limit_text(line).is_some() {
+    } else if usage_limit && subscription_limit_text(line).is_some() {
         Some(AgentFailure::UsageLimit)
     } else if _model_unavailable(line).is_some() {
         Some(AgentFailure::ModelUnavailable)
@@ -1013,6 +1027,7 @@ pub(crate) fn classify_retryable_agent_failure(text: &str) -> Option<AgentFailur
     } else if text.contains("connection reset")
         || text.contains("connection closed")
         || text.contains("connection refused")
+        || text.contains("stream disconnected")
         || text.contains("network error")
         || text.contains("request timed out")
         || text.contains("request timeout")
@@ -1452,10 +1467,12 @@ mod tests {
                 "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.",
             ),
         ] {
-            assert_eq!(
-                provider_failure(code, message),
-                Some(AgentFailure::ModelUnavailable)
-            );
+            let classified = if code == "codex_error" {
+                codex_failure(code, message)
+            } else {
+                provider_failure(code, message)
+            };
+            assert_eq!(classified, Some(AgentFailure::ModelUnavailable));
             assert!(subscription_limit_text(message).is_none());
         }
         for message in [
@@ -1474,19 +1491,19 @@ mod tests {
     #[test]
     fn a_code_that_names_the_cause_decides_and_the_gravest_line_decides_otherwise() {
         assert_eq!(
-            provider_failure("provider_rate_limited", "service unavailable"),
+            provider_failure("provider_usage_limit", "service unavailable"),
             Some(AgentFailure::UsageLimit)
         );
         assert_eq!(
             provider_failure(
-                "codex_error",
+                "claude_result",
                 "service unavailable\nYour refresh token was revoked\nquota exceeded"
             ),
             Some(AgentFailure::CredentialInvalidated)
         );
         // "model" and "is not available" on different lines name nothing.
         assert_eq!(
-            provider_failure("codex_error", "Selected model:\nthe tool is not available"),
+            codex_failure("codex_error", "Selected model:\nthe tool is not available"),
             None
         );
         assert_eq!(
@@ -1626,7 +1643,7 @@ mod tests {
             exit_code: 1,
             agent_session: Some("thread".into()),
             failure: Some(AgentFailure::UsageLimit),
-            ..failed_result("provider_rate_limited: rejected: seven_day_overage_included")
+            ..failed_result("provider_usage_limit: rejected: seven_day_overage_included")
         }
     }
 

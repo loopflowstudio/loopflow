@@ -886,6 +886,10 @@ impl Driver {
         let initialize_request_id = self.initialize_request_id.clone();
         let thread_start_request_id = self.thread_start_request_id.clone();
         let reader_owner = owner.clone();
+        let diagnostic = Arc::new(Mutex::new(String::new()));
+        let stderr_task = stderr
+            .map(|stderr| spawn_stderr_logger(stderr, "harness::codex", Some(diagnostic.clone())));
+        let reader_diagnostic = diagnostic.clone();
         let reader_task = tokio::spawn(async move {
             let mut initialized_tx = Some(initialized_tx);
             let mut thread_id_tx = Some(thread_id_tx);
@@ -1001,17 +1005,21 @@ impl Driver {
 
             turn_in_progress.store(false, Ordering::Relaxed);
             if !shutdown_requested.load(Ordering::Relaxed) {
+                let detail = crate::os_process::exit_reason(
+                    &reader_diagnostic
+                        .lock()
+                        .expect("stderr diagnostic lock poisoned"),
+                );
                 let _ = event_tx.send(ConversationEvent::Error {
                     code: "codex_disconnected".to_string(),
-                    message: "codex app-server disconnected".to_string(),
+                    message: format!(
+                        "codex app-server disconnected{}",
+                        loopflow_harness::sanitize_error_message(&detail)
+                    ),
                     evidence: None,
                 });
             }
         });
-
-        let diagnostic = Arc::new(Mutex::new(String::new()));
-        let stderr_task = stderr
-            .map(|stderr| spawn_stderr_logger(stderr, "harness::codex", Some(diagnostic.clone())));
 
         self.child = child;
         self.outbound_tx = Some(outbound_tx);
@@ -1138,7 +1146,7 @@ impl super::Launcher for loopflow_harness::Codex {
         matches!(code, "codex_disconnected" | "codex_dispatch_rejected")
     }
     fn classify_failure(&self, code: &str, message: &str) -> Option<crate::agent::AgentFailure> {
-        crate::agent::provider_failure(code, message)
+        crate::agent::codex_failure(code, message)
     }
     fn reach(&self, endpoints: &Endpoints) -> Option<Reach> {
         endpoints.endpoint.clone().map(Reach::Codex)

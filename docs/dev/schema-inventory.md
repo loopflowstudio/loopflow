@@ -15,11 +15,11 @@ foreign keys.
 
 | Table | Destination | Single writer | Upgrade source or blocker |
 | --- | --- | --- | --- |
-| `tasks` | `work` | Work planning | Copy existing Work IDs, parentage, brief, rank, and lifecycle. Split external references and local execution facts out before switching. |
+| `tasks` | `work` | Work planning | Preserve existing IDs, parentage, brief, rank, and lifecycle. My Work and Org Areas have no repository ID. A Repository Work carries a portable network remote, never a checkout path. |
 | `waves` | `work` | Work planning | Use the Work rows seeded by the Work-tree migration. Retain released Wave IDs and resolved successor routes. |
 | `projects` | `work_links`, `link_observations` | Tracker reconciliation | Keep Work link identity apart from provider fields. Move Project description or order only where it owns a distinct fact. Settle the released Initiative-field bridge first. |
 | `work_links` | `work_links` | Work binding transaction | Copy links, stable external identities, and unlink tombstones. Import observations separately. |
-| `work_settings` | `work_settings` | Work settings transaction | Leaf-key Hub records with clearing tombstones. Imported Wave defaults use the same write. |
+| `work_settings` | `work_settings` | Work settings transaction | Leaf-key Hub records with clearing tombstones on their owner’s channel. Imported Wave defaults use the same write. |
 | `local_work_settings` | Checkout-local config file | Schema cutover | Keeps old Machine-local settings out of Hub records pending export. |
 | `usage_daily_rollups` | `usage_daily_rollups` | Origin Machine | Daily aggregates for the Personal channel. No raw history or local paths. |
 | `work_memories` | `work_memory` | Work memory transaction | Carry note IDs and resolved owner ancestry from the existing rows. |

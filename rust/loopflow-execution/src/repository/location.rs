@@ -236,9 +236,20 @@ fn register(
     bind: Option<&RepositoryId>,
     locked: bool,
 ) -> crate::store::StoreResult<RepositoryId> {
+    let root = Path::new(repo);
+    let remote = (bind.is_none() && root.join(".git").exists())
+        .then(|| clone_origin(root))
+        .flatten();
     loop {
         let prepared = prepare_registration(store, repo, bind, locked)?;
-        if store.register_repository(repo, &prepared.inputs, &prepared.id, bind.is_some())? {
+        if crate::ops::work::register_repository(
+            store,
+            repo,
+            &prepared.inputs,
+            &prepared.id,
+            bind.is_some(),
+            remote.as_deref(),
+        )? {
             return Ok(prepared.id);
         }
     }
@@ -532,7 +543,7 @@ mod tests {
         let later = RepositoryId::new();
         bind_repository(&store, "/repo", &later).unwrap();
         assert!(!store
-            .register_repository("/repo", &inputs, &RepositoryId::new(), false)
+            .register_repository("/repo", &inputs, &RepositoryId::new(), false, None)
             .unwrap());
         assert_eq!(ensure_repository(&store, "/repo").unwrap(), later);
     }

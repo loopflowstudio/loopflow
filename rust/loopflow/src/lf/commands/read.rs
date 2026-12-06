@@ -147,6 +147,15 @@ pub enum Read {
     #[serde(rename = "work.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
+
+    /// `lf work tree --json`: the saved Personal Work tree.
+    #[serde(rename = "work.list")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkList>()))]
+    WorkList,
+    /// `lf work sync-status --json`: delivery for the Personal and repository channels.
+    #[serde(rename = "sync.status")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SyncStatus>()))]
+    SyncStatus,
     /// `lf --cwd <directory> task status <issue> --json`: one Task's status
     /// and its planning.
     #[serde(rename = "task.status")]
@@ -478,6 +487,8 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "show", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "get", work, "--json"]),
+            Self::WorkList => words(&["work", "tree", "--json"]),
+            Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
             }
@@ -929,16 +940,21 @@ impl Read {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
             Self::WorkGet { directory, work } => {
-                let repo = loopflow_execution::repository::discover(directory)?;
-                let detail =
-                    loopflow_execution::ops::work::detail(&repo, work)?.ok_or_else(|| {
-                        not_found(
-                            format!("Work {work:?} was not found"),
-                            serde_json::json!({ "work": work }),
-                        )
-                    })?;
+                let repo = loopflow_execution::repository::containing(directory)?;
+                let detail = loopflow_execution::ops::work::detail(
+                    repo.as_ref().map(|repo| repo.as_path()),
+                    work,
+                )?
+                .ok_or_else(|| {
+                    not_found(
+                        format!("Work {work:?} was not found"),
+                        serde_json::json!({ "work": work }),
+                    )
+                })?;
                 value(&detail)
             }
+            Self::WorkList => value(&loopflow_execution::ops::work::list()?),
+            Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
             }
@@ -1216,6 +1232,8 @@ impl Read {
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::WorkList
+            | Self::SyncStatus
             | Self::GraphRunGet { .. }
             | Self::SessionUsage { .. }
             | Self::TaskContext { .. }

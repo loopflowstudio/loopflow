@@ -464,6 +464,12 @@ Hub this Machine.
 The hub carries that PR line for Tasks in the shared plan. The line stays
 visible when new work starts and changes when the Task next publishes.
 
+Use `lf work tree --json` to inspect the saved tree from `My Work` down,
+including repositories and ended Work. `lf work sync-status --json` shows
+pending records, a frozen upload sequence if there is one, and the last
+delivery error or refusal for each channel. Both read this Machine's store
+without contacting the hub.
+
 Planning records, portable settings, work memory, and daily usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,
 `repo_root`, `chrome`, `context.paste`, `scratch.backup`, `machine.jobs`,

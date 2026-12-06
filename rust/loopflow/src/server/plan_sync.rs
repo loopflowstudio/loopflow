@@ -1230,7 +1230,7 @@ mod tests {
         let id = hub.repository_id(hub_repo).unwrap().unwrap();
         let registration = spoke.repository_registration(spoke_repo).unwrap();
         assert!(spoke
-            .register_repository(spoke_repo, &registration, &id, true)
+            .register_repository(spoke_repo, &registration, &id, true, None)
             .unwrap());
         let task = loopflow_model::durable::TaskId::new();
         hub.create_task(&NewTask {
@@ -1587,7 +1587,7 @@ mod tests {
         let spoke_repo = spoke_repo.to_str().unwrap();
         let registration = spoke.repository_registration(spoke_repo).unwrap();
         spoke
-            .register_repository(spoke_repo, &registration, &repository, true)
+            .register_repository(spoke_repo, &registration, &repository, true, None)
             .unwrap();
         let measured = TaskId::new();
         let unpriced = TaskId::new();
@@ -1708,7 +1708,7 @@ mod tests {
         let repository = hub.repository_id(hub_repo).unwrap().unwrap();
         let registration = replica.repository_registration(rental_repo).unwrap();
         assert!(replica
-            .register_repository(rental_repo, &registration, &repository, true)
+            .register_repository(rental_repo, &registration, &repository, true, None)
             .unwrap());
         let hub_id = hub.saved_local_machine().unwrap().id;
         let rental = replica.saved_local_machine().unwrap().id;

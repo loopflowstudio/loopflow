@@ -7686,6 +7686,40 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf work tree --json`: the saved Personal Work tree.",
+          "properties": {
+            "kind": {
+              "const": "work.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkList"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work sync-status --json`: delivery for the Personal and repository channels.",
+          "properties": {
+            "kind": {
+              "const": "sync.status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SyncStatus"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf --cwd <directory> task status <issue> --json`: one Task's status\nand its planning.",
           "properties": {
             "directory": {
@@ -14088,6 +14122,40 @@
         }
       ]
     },
+    "SyncChannelStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "degraded_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_flight_sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pending_unsent": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/SyncScope"
+        }
+      },
+      "required": [
+        "scope",
+        "pending_unsent",
+        "in_flight_sequence",
+        "degraded_reason"
+      ],
+      "type": "object"
+    },
     "SyncClass": {
       "enum": [
         "stale_empty",
@@ -14183,6 +14251,21 @@
           "type": "object"
         }
       ]
+    },
+    "SyncStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/SyncChannelStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "channels"
+      ],
+      "type": "object"
     },
     "SyncStrategy": {
       "enum": [
@@ -19091,6 +19174,25 @@
         "wave",
         "session",
         "execution_machine"
+      ],
+      "type": "object"
+    },
+    "WorkList": {
+      "additionalProperties": false,
+      "properties": {
+        "revisions": {
+          "$ref": "#/$defs/Revisions"
+        },
+        "works": {
+          "items": {
+            "$ref": "#/$defs/Work"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "works",
+        "revisions"
       ],
       "type": "object"
     },

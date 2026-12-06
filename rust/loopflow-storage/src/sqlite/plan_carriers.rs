@@ -11,6 +11,7 @@ use super::SqliteStore;
 use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
+use loopflow_model::contract::{SyncChannelStatus, SyncStatus};
 use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField, PlanRecord, PlanRecordKind,
@@ -19,6 +20,25 @@ use loopflow_model::plan::{
 use PlanRecordKind::{Comment, UsageDailyRollup, Work, WorkLink, WorkMemory, WorkSetting};
 
 pub const PERSONAL_CHANNEL: &str = "personal";
+
+const UNSENT_RECORDS: &str = "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1";
+const BOOTSTRAP_RECORDS: &str =
+    "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects')";
+
+fn pending_records(bootstrapped: bool) -> &'static str {
+    if bootstrapped {
+        UNSENT_RECORDS
+    } else {
+        BOOTSTRAP_RECORDS
+    }
+}
+
+fn pending_count(conn: &Connection, repo: &str, bootstrapped: bool) -> StoreResult<u64> {
+    let pending = pending_records(bootstrapped);
+    Ok(conn
+        .prepare_cached(&format!("SELECT COUNT(*) FROM ({pending})"))?
+        .query_row([repo], |row| row.get::<_, i64>(0))? as u64)
+}
 
 fn scope_in(conn: &Connection, repo: &str) -> StoreResult<Option<SyncScope>> {
     if repo == PERSONAL_CHANNEL {
@@ -401,6 +421,51 @@ fn staged_upload(
 }
 
 impl SqliteStore {
+    /// Read delivery for the selected routes without selecting a Hub or staging a page.
+    pub fn sync_status(&self) -> StoreResult<SyncStatus> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut repos = snapshot
+            .prepare_cached("SELECT repo,id FROM repository_plans WHERE selected=1 ORDER BY id")?;
+        let repositories = repos
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let scopes = std::iter::once((PERSONAL_CHANNEL.to_owned(), SyncScope::personal_root()))
+            .chain(repositories.into_iter().map(|(repo, id)| {
+                (
+                    repo,
+                    SyncScope::repository(loopflow_model::durable::RepositoryId::from_raw(id)),
+                )
+            }));
+        let mut channels = Vec::new();
+        for (repo, scope) in scopes {
+            let (pending_unsent, in_flight_sequence, degraded_reason) = if let Some(carrier) =
+                carrier_in(&snapshot, &repo)?
+            {
+                let pending_unsent = pending_count(&snapshot, &repo, carrier.bootstrapped)?;
+                let in_flight_sequence = snapshot.prepare_cached(
+                        "SELECT seq FROM plan_outgoing WHERE repository_id=?1 AND hub_id=?2 AND page IS NOT NULL",
+                    )?.query_row(params![scope.channel_id(), carrier.peer], |row| row.get::<_, i64>(0))
+                        .optional()?.map(|seq| seq as u64);
+                let reason = carrier
+                    .error
+                    .or_else(|| carrier.not_taken.map(|skip| skip.reason));
+                (pending_unsent, in_flight_sequence, reason)
+            } else {
+                (0, None, None)
+            };
+            channels.push(SyncChannelStatus {
+                scope,
+                pending_unsent,
+                in_flight_sequence,
+                degraded_reason,
+            });
+        }
+        Ok(SyncStatus { channels })
+    }
+
     pub fn plan_scope(&self, repo: &str) -> StoreResult<Option<SyncScope>> {
         scope_in(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
@@ -507,16 +572,10 @@ impl SqliteStore {
     pub fn plan_unsent(&self, repo: &str, peer: &str, limit: usize) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let pending = if carrier_in(&snapshot, repo)?
-            .is_some_and(|held| held.peer == peer && held.bootstrapped)
-        {
-            "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo=?1"
-        } else {
-            "SELECT owner_table,owner_id FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects')"
-        };
-        let count = snapshot
-            .prepare_cached(&format!("SELECT COUNT(*) FROM ({pending})"))?
-            .query_row([repo], |row| row.get::<_, i64>(0))? as usize;
+        let bootstrapped =
+            carrier_in(&snapshot, repo)?.is_some_and(|held| held.peer == peer && held.bootstrapped);
+        let count = pending_count(&snapshot, repo, bootstrapped)? as usize;
+        let pending = pending_records(bootstrapped);
         let mut query = snapshot.prepare_cached(&format!("{pending} LIMIT ?2"))?;
         let first = query
             .query_map(params![repo, limit as i64], |row| {

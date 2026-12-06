@@ -222,8 +222,18 @@ impl SqliteStore {
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let task = TaskId::from_raw(id.as_str());
-        let before = super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
-        super::children::require_task_not_deleted(&transaction, &before)?;
+        if repo == super::plan_carriers::PERSONAL_CHANNEL {
+            if rank.is_some() {
+                return Err(StoreError::InvalidData(
+                    "only repository Work has a board rank".into(),
+                ));
+            }
+            at(&transaction, id)?.ok_or(StoreError::NotFound)?;
+        } else {
+            let before =
+                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+            super::children::require_task_not_deleted(&transaction, &before)?;
+        }
         work_records::save_work(&transaction, repo, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =

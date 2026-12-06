@@ -427,6 +427,18 @@ def test_ops_seams_reject_imports_and_qualified_calls(
     assert next(s for s in report.ops_seams if s.name == f"ops/{seam}").status == "FAIL"
 
 
+def test_planning_mutations_stay_in_work_ops(repo: Path) -> None:
+    owner = (architecture.OPS / "work.rs").as_posix()
+    caller = "rust/loopflow/src/example.rs"
+    mutation = "fn save() { store.edit_work_settings(); }"
+    _write(repo, owner, mutation)
+    _write(repo, caller, mutation)
+    report = architecture.check_repository(repo)
+    assert report.errors == [f"route edit_work_settings through ops/work: {caller}"]
+    _write(repo, caller, "#[cfg(test)] " + mutation)
+    assert architecture.check_repository(repo).ok
+
+
 def test_zero_file_ops_seams_are_pending_in_text_and_json(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

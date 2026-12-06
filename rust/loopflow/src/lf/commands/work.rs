@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
 use loopflow_execution::command::CommandIo;
-use loopflow_execution::ops::{planning_sync, tracker};
+use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
@@ -108,10 +108,7 @@ pub(crate) fn create_named(
         if let Some(description) = description {
             fields.push(PlanField::Description(Some(description)));
         }
-        let id = WorkId::new();
-        let work = store
-            .sqlite
-            .save_work(&repo.to_string(), &id, &fields, None)?;
+        let work = work::create(&store.sqlite, &repo.to_string(), &fields)?;
         let work = if let Some(provider) = project_tracker {
             tracker::link_work_project(&store, repo.as_path(), &work, provider, None)
                 .await
@@ -122,7 +119,7 @@ pub(crate) fn create_named(
                         tracker::make_project_command(&work.identifier, provider)
                     )
                 })?;
-            require_work(&store, &repo.to_string(), id.as_str())?
+            require_work(&store, &repo.to_string(), work.id.as_str())?
         } else {
             work
         };
@@ -174,9 +171,7 @@ pub(crate) fn update(
             "work update requires --name, --title, --description, --edit, --rank, --assignee or --parent"
         );
         let tracker = tracker::local_tracker(&store.sqlite, repo.as_path());
-        let work = store
-            .sqlite
-            .update_work(&repo.to_string(), id, &fields, tracker, rank)?;
+        let work = work::update(&store.sqlite, &repo.to_string(), id, &fields, tracker, rank)?;
         let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(
             loopflow_model::durable::TaskId::from_raw(id.as_str()),
         );
@@ -291,7 +286,7 @@ pub(crate) fn pin(directory: &Path, address: &str, pin: bool) -> Result<()> {
     block_on(async {
         let store = planning_sync::planning_store().await?;
         let work = require_work(&store, &repo.to_string(), address)?;
-        Ok(store.sqlite.set_work_pin(&work.id, pin)?)
+        Ok(work::pin(&store.sqlite, &work.id, pin)?)
     })
 }
 

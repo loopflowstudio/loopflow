@@ -2626,7 +2626,7 @@ pub async fn retire_work(
     let reason = reason.to_owned();
     let work = id.clone();
     let retired = run_sqlite(&store.sqlite, move |sqlite| {
-        sqlite.retire_work(&work, &reason)
+        super::work::retire(&sqlite, &work, &reason)
     })
     .await
     .map_err(task_error)?;
@@ -3357,22 +3357,21 @@ pub(crate) fn append_task_comment_as(
             author,
         )
     };
-    store
-        .sqlite
-        .append_task_comment(
-            &task.id,
-            &loopflow_model::comment::TaskComment {
-                id: id.clone(),
-                body,
-                author,
-                created_at: Some(
-                    time::OffsetDateTime::now_utc()
-                        .format(&Rfc3339)
-                        .map_err(task_error)?,
-                ),
-            },
-        )
-        .map_err(task_error)?;
+    super::work::append_comment(
+        &store.sqlite,
+        &task.id,
+        &loopflow_model::comment::TaskComment {
+            id: id.clone(),
+            body,
+            author,
+            created_at: Some(
+                time::OffsetDateTime::now_utc()
+                    .format(&Rfc3339)
+                    .map_err(task_error)?,
+            ),
+        },
+    )
+    .map_err(task_error)?;
     Ok(id)
 }
 

@@ -1189,6 +1189,8 @@ impl TaskCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::Get { .. }
+            | Self::Tree { .. }
+            | Self::SyncStatus { .. }
             | Self::Detail { .. }
             | Self::List { .. }
             | Self::Show { .. }
@@ -2165,6 +2167,18 @@ impl AutoCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
+    /// Read the saved Personal Work tree
+    #[command(hide = true)]
+    Tree {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read pending Hub sync delivery
+    #[command(hide = true)]
+    SyncStatus {
+        #[arg(long)]
+        json: bool,
+    },
     /// Read the saved Work plan and Machine-local spend
     #[command(hide = true)]
     Get {
@@ -2709,7 +2723,10 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
 impl TaskCommand {
     pub fn selector(&self) -> Option<&str> {
         match self {
-            Self::List { .. } | Self::Create { .. } => None,
+            Self::List { .. }
+            | Self::Create { .. }
+            | Self::Tree { .. }
+            | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }
@@ -2754,7 +2771,10 @@ impl TaskCommand {
 
     pub fn selector_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::List { .. } | Self::Create { .. } => None,
+            Self::List { .. }
+            | Self::Create { .. }
+            | Self::Tree { .. }
+            | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
             | Self::Status { issue, .. }
             | Self::Abandon { issue, .. }

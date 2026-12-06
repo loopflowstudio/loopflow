@@ -2,13 +2,15 @@
 
 use std::path::Path;
 
-use loopflow_model::contract::{Comment, MemoryNote, Setting, Work, WorkDetail, WorkSpend};
+use loopflow_model::contract::{
+    Comment, MemoryNote, Setting, Work, WorkDetail, WorkList, WorkSpend,
+};
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::{WorkId, WorkSelector};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Row};
 
 use super::usage_rollups::subtree_spend;
-use crate::work::ancestry::{full_lineage, select_in};
+use crate::work::ancestry::{full_lineage, select_in, spend_subtree};
 use crate::{StoreError, StoreResult};
 
 /// This read must see a missing history file as missing, even when the shared
@@ -22,10 +24,20 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
     }
     let mut conn = super::open_unmigrated(path)?;
     let snapshot = conn.savepoint()?;
-    let Some(repository) = super::repositories::repository_id_in(&snapshot, repo)? else {
-        return Ok(None);
+    let id = match WorkId::parse(address).ok() {
+        Some(id)
+            if snapshot
+                .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
+                .exists([&id])? =>
+        {
+            Some(id)
+        }
+        _ => match super::repositories::repository_id_in(&snapshot, repo)? {
+            Some(repository) => select_in(&snapshot, &repository, &WorkSelector::parse(address))?,
+            None => None,
+        },
     };
-    let Some(id) = select_in(&snapshot, &repository, &WorkSelector::parse(address))? else {
+    let Some(id) = id else {
         return Ok(None);
     };
     let (lineage, brief) = work_lineage(&snapshot, &id)?;
@@ -62,12 +74,49 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
     }))
 }
 
+impl super::SqliteStore {
+    /// The complete saved tree and its planning revision, read in one snapshot.
+    pub fn planning_tree(&self) -> StoreResult<WorkList> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut query = snapshot.prepare_cached(&format!(
+            "{} SELECT w.id,w.parent_task_id,w.short_name,
+                COALESCE(w.issue_title,w.issue_identifier,w.id),
+                CASE WHEN w.id=s.repository THEN s.repository END,w.remote_url
+             FROM subtree s CROSS JOIN tasks w ON w.id=s.id ORDER BY s.depth,w.id",
+            spend_subtree("?1"),
+        ))?;
+        let works = query
+            .query_map([WorkId::personal_root()], work_row)?
+            .collect::<Result<_, _>>()?;
+        let revisions = snapshot
+            .prepare_cached("SELECT domain,revision FROM store_revisions WHERE domain='planning'")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(WorkList {
+            works,
+            revisions: loopflow_model::revisions::Revisions(revisions),
+        })
+    }
+}
+
+fn work_row(row: &Row<'_>) -> rusqlite::Result<Work> {
+    Ok(Work {
+        id: row.get(0)?,
+        parent_id: row.get(1)?,
+        short_name: row.get(2)?,
+        title: row.get(3)?,
+        repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
+        remote_url: row.get(5)?,
+    })
+}
+
 fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
     let mut query = conn.prepare_cached(&format!(
         "{} SELECT w.id,w.parent_task_id,w.short_name,
               COALESCE(w.issue_title,w.issue_identifier,w.id),
-              CASE WHEN w.id=l.repository THEN l.repository END,
-              CASE WHEN l.depth=0 THEN w.issue_description END,w.remote_url
+              CASE WHEN w.id=l.repository THEN l.repository END,w.remote_url,
+              CASE WHEN l.depth=0 THEN w.issue_description END
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
         full_lineage("?1"),
     ))?;
@@ -75,15 +124,8 @@ fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, Strin
     let mut brief = None;
     let mut rows = query.query([id])?;
     while let Some(row) = rows.next()? {
-        lineage.push(Work {
-            id: row.get(0)?,
-            parent_id: row.get(1)?,
-            short_name: row.get(2)?,
-            title: row.get(3)?,
-            repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
-            remote_url: row.get(6)?,
-        });
-        brief = row.get(5)?;
+        lineage.push(work_row(row)?);
+        brief = row.get(6)?;
     }
     Ok((lineage, brief.unwrap_or_default()))
 }
@@ -157,6 +199,26 @@ mod tests {
         (home, store, root)
     }
 
+    #[test]
+    fn personal_tree_and_sync_status_seek_their_records() {
+        use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
+
+        let (_home, store, repo) = fixture();
+        let peer = MachineId::new();
+        store.select_carrier(REPO, peer.as_str()).unwrap();
+        let traced = statements(&store, || {
+            assert_no_empty_writes(&store, || {
+                let tree = store.planning_tree().unwrap();
+                assert_eq!(tree.works[0].id, WorkId::personal_root());
+                assert_eq!(tree.works[1].id, repo);
+                assert!(tree.revisions.0.contains_key("planning"));
+                assert_eq!(store.sync_status().unwrap().channels.len(), 2);
+            });
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
     fn create(store: &SqliteStore, parent: &WorkId, name: &str, setting: Option<Value>) -> WorkId {
         let id = WorkId::new();
         let fields = vec![
@@ -203,13 +265,15 @@ mod tests {
                 params![org, remote, root],
             )
             .unwrap();
-            conn.execute(
-                "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
-                 VALUES(?1,'personal','wave',?2,'Org note','fixture',1,1)",
-                params![MemoryId::new().as_str(), org],
+        }
+        store
+            .add_memory(
+                super::super::plan_carriers::PERSONAL_CHANNEL,
+                &org,
+                "Org note",
+                "fixture",
             )
             .unwrap();
-        }
         let area = create(&store, &root, "area", Some(json!("codex")));
         let leaf = create(&store, &area, "leaf", Some(Value::Null));
         let sibling = create(&store, &area, "sibling", None);

@@ -282,19 +282,29 @@ fn config_land_defaults_to_gh() {
 }
 
 #[test]
-fn positional_config_explain_matches_launch_and_server() {
+fn work_step2_single_writer_acceptance() {
     use crate::isolated_lf::{isolated_lf, isolated_read};
     use loopflow::lf::commands::read::Read;
     use loopflow::server::wire::Operation;
     use loopflow_execution::config::files::Destination;
+    use loopflow_execution::{ops::work, repository::location, store::opening::open_ephemeral};
     use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
+    use loopflow_model::contract::{Remote, SpendCompleteness, SyncStatus, WorkDetail, WorkList};
     use loopflow_model::id::WorkId;
-    use loopflow_model::plan::PlanField;
+    use loopflow_model::plan::{PlanField, SyncScope};
+    use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
 
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     std::env::set_var("LF_HOME", home.path());
+    let upstream = "https://example.test/studio/work.git";
+    assert!(std::process::Command::new("git")
+        .current_dir(repo.path())
+        .args(["config", "remote.origin.url", upstream])
+        .status()
+        .unwrap()
+        .success());
     let git_config = "# Agent belongs to the repo.\nagent: claude:repo\n";
     repo.create_file(".lf/config.yaml", git_config);
     repo.create_file(".lf/skills/implement.md", "Implement the fixture.\n");
@@ -306,7 +316,6 @@ fn positional_config_explain_matches_launch_and_server() {
     let run = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
     let key = "skills.implement.agent";
-    run(&["config", "set", "--global", key, "codex:global"]);
     let work: serde_json::Value =
         serde_json::from_str(&run(&["work", "create", "--name", "feature", "--json"])).unwrap();
     let work_id: WorkId = work["task"]["id"].as_str().unwrap().parse().unwrap();
@@ -316,37 +325,283 @@ fn positional_config_explain_matches_launch_and_server() {
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let repository_id = store.repository_id(repo_str).unwrap().unwrap();
     let repo_work: WorkId = repository_id.as_str().parse().unwrap();
-    let org = WorkId::new();
-    store
-        .save_work(
-            "personal",
-            &org,
-            &[
-                PlanField::Parent(Some(WorkId::personal_root())),
-                PlanField::ShortName(Some("studio".into())),
-            ],
-            None,
+    let personal = PERSONAL_CHANNEL;
+    let root = WorkId::personal_root();
+    assert_eq!(root.to_string(), "6a270ff8-8482-5c54-9ba6-23d2786d9769");
+    let org = work::create(
+        &store,
+        personal,
+        &[
+            PlanField::Parent(Some(root.clone())),
+            PlanField::ShortName(Some("studio".into())),
+            PlanField::Title(Some("Studio".into())),
+        ],
+    )
+    .unwrap()
+    .id;
+    work::update(
+        &store,
+        repo_str,
+        &repo_work,
+        &[PlanField::Parent(Some(org.clone()))],
+        None,
+        None,
+    )
+    .unwrap();
+    let set =
+        |store: &SqliteStore, channel: &str, id: &WorkId, key: &str, value: serde_json::Value| {
+            work::edit_settings_on(store, channel, id, None, |values| {
+                values.insert(key.into(), value);
+                Ok(())
+            })
+            .unwrap();
+        };
+    set(&store, personal, &org, "agent", "pi".into());
+    let memory = work::edit_memory(
+        &store,
+        personal,
+        work::MemoryEdit::Add {
+            owner: &org,
+            text: "Keep shared planning here.",
+            source: "fixture",
+        },
+    )
+    .unwrap();
+    run(&["config", "set", "--global", "default_agent", "codex"]);
+
+    let machines = tempfile::tempdir().unwrap();
+    let hub_home = machines.path().join("mini-heart");
+    let hub_repo = TestRepo::new();
+    let hub_path = hub_repo.path().canonicalize().unwrap();
+    let hub_channel = hub_path.to_str().unwrap();
+    let hub = open_ephemeral(&hub_home.join("loopflow.db")).unwrap();
+    location::bind_repository(&hub, hub_channel, &repository_id).unwrap();
+    let rental = open_ephemeral(&machines.path().join("rental/loopflow.db")).unwrap();
+    let hub_machine = hub.saved_local_machine().unwrap().id;
+    let peer = hub_machine.as_str();
+    let names = Default::default();
+    let budget = 256 * 1024;
+    let pull = |replica: &SqliteStore, from: &str, to: &str| {
+        let carrier = replica.select_carrier(to, peer).unwrap();
+        let page = hub
+            .plan_records_since(from, carrier.seen_seq.unwrap_or(0), budget)
+            .unwrap();
+        assert!(!page.more);
+        assert!(replica
+            .import_hub_records(to, &page.records, page.seq, &names, peer)
+            .unwrap()
+            .is_empty());
+    };
+    let stage = |replica: &SqliteStore, channel: &str| {
+        replica
+            .stage_plan_upload(channel, peer, None, budget)
+            .unwrap()
+            .map(|(request, next)| {
+                assert!(next.is_none());
+                request
+            })
+    };
+    let sync = |replica: &SqliteStore, from: &str, to: &str| {
+        if !replica.select_carrier(from, peer).unwrap().may_upload() {
+            pull(replica, to, from);
+        }
+        if let Some(request) = stage(replica, from) {
+            let skipped = hub.receive_plan_upload(to, &request, &names, None).unwrap();
+            assert!(skipped.is_empty(), "{skipped:?}");
+            replica
+                .acknowledge_plan_upload(from, &request.scope, peer, request.sender_seq, &skipped)
+                .unwrap();
+        }
+        pull(replica, to, from);
+    };
+    sync(&store, personal, personal);
+    sync(&store, repo_str, hub_channel);
+
+    let tree: WorkList = serde_json::from_str(&run(&["work", "tree", "--json"])).unwrap();
+    assert_eq!(tree.works[0].id, root);
+    assert_eq!(tree.works[0].title, "My Work");
+    let saved_repo = tree.works.iter().find(|node| node.id == repo_work).unwrap();
+    assert_eq!(saved_repo.parent_id.as_ref(), Some(&org));
+    assert_eq!(saved_repo.remote_url.as_deref(), Some(upstream));
+    assert_eq!(tree.works, hub.planning_tree().unwrap().works);
+    assert_eq!(
+        hub.show_memory(personal, memory.as_str()).unwrap().owner,
+        org
+    );
+
+    run(&["config", "set", "--global", key, "codex:global"]);
+    run(&["config", "set", "--work", "feature", "agent", "codex"]);
+    run(&["config", "set", "--work", "feature", "yolo", "true"]);
+    run(&["config", "unset", "--work", "feature", "yolo"]);
+    let mini = |args: &[&str]| isolated_read(hub_repo.path(), &hub_home, args, None);
+    mini(&["config", "set", "--work", "feature", "context.diff", "true"]);
+    mini(&["config", "set", "--global", "skills.review.agent", "claude"]);
+    sync(&store, personal, personal);
+    sync(&store, repo_str, hub_channel);
+    let settings = |machine: &SqliteStore, channel: &str, owner: &WorkId| {
+        loopflow_storage::sqlite::work_detail::work_detail(
+            &machine.path().unwrap(),
+            channel,
+            owner.as_str(),
         )
-        .unwrap();
-    store
-        .save_work(
-            repo_str,
-            &repo_work,
-            &[PlanField::Parent(Some(org.clone()))],
-            None,
+        .unwrap()
+        .unwrap()
+        .settings
+        .into_iter()
+        .filter(|setting| setting.work_id == *owner)
+        .map(|setting| (setting.key, setting.value))
+        .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    for (machine, channel) in [(&store, repo_str), (&hub, hub_channel)] {
+        let global = settings(machine, channel, &root);
+        assert_eq!(
+            global["skills.implement.agent"],
+            Some("codex:global".into())
+        );
+        assert_eq!(global["skills.review.agent"], Some("claude".into()));
+        let local = settings(machine, channel, &work_id);
+        assert_eq!(local["agent"], Some("codex".into()));
+        assert_eq!(local["yolo"], None);
+        assert_eq!(local["context.diff"], Some(true.into()));
+        let checkout = if channel == repo_str {
+            repo.path()
+        } else {
+            hub_repo.path()
+        };
+        let home = if channel == repo_str {
+            home.path()
+        } else {
+            &hub_home
+        };
+        let result = isolated_lf(
+            checkout,
+            home,
+            &["config", "set", "--work", "feature", "chrome", "true"],
         )
+        .wait_with_output()
+        .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--global"));
+    }
+    sync(&store, personal, personal);
+    sync(&store, repo_str, hub_channel);
+    let status =
+        || serde_json::from_str::<SyncStatus>(&run(&["work", "sync-status", "--json"])).unwrap();
+    let idle = status();
+    assert_eq!(idle.channels.len(), 2);
+    assert_eq!(idle.channels[0].scope, SyncScope::personal_root());
+    assert!(idle
+        .channels
+        .iter()
+        .all(|channel| channel.pending_unsent == 0 && channel.in_flight_sequence.is_none()));
+
+    set(&store, repo_str, &work_id, "agent", "claude".into());
+    let lost = stage(&store, repo_str).unwrap();
+    assert!(hub
+        .receive_plan_upload(hub_channel, &lost, &names, None)
+        .unwrap()
+        .is_empty());
+    store
+        .record_carrier_exchange(repo_str, Err("reply dropped"))
+        .unwrap();
+    set(&store, repo_str, &work_id, "agent", "pi".into());
+    let during = &status().channels[1];
+    assert_eq!(during.pending_unsent, 1);
+    assert_eq!(during.in_flight_sequence, Some(lost.sender_seq as u64));
+    assert_eq!(during.degraded_reason.as_deref(), Some("reply dropped"));
+    let retry = stage(&store, repo_str).unwrap();
+    assert_eq!(retry, lost);
+    let skipped = hub
+        .receive_plan_upload(hub_channel, &retry, &names, None)
         .unwrap();
     store
-        .edit_work_settings("personal", &org, None, |values| {
-            values.insert("agent".into(), "pi".into());
-            Ok(())
-        })
+        .acknowledge_plan_upload(repo_str, &retry.scope, peer, retry.sender_seq, &skipped)
         .unwrap();
+    let next = stage(&store, repo_str).unwrap();
+    assert_eq!(next.sender_seq, retry.sender_seq + 1);
+    sync(&store, repo_str, hub_channel);
+    assert_eq!(
+        settings(&hub, hub_channel, &work_id)["agent"],
+        Some("pi".into())
+    );
+    assert_eq!(
+        settings(&store, repo_str, &work_id)["agent"],
+        Some("pi".into())
+    );
+    store.record_carrier_exchange(repo_str, Ok(None)).unwrap();
+
+    let measured: serde_json::Value = serde_json::from_str(&run(&[
+        "work",
+        "create",
+        "--parent",
+        "feature",
+        "Measure spend",
+        "--json",
+    ]))
+    .unwrap();
+    let measured_id = measured["task"]["id"].as_str().unwrap();
+    sync(&store, repo_str, hub_channel);
+    let rental_machine = rental.saved_local_machine().unwrap().id;
+    for (machine, turn, provider, cost) in [
+        (&hub, "hub", "claude", Some(1.0)),
+        (&store, "laptop", "codex", None),
+        (&rental, "rental", "claude", Some(2.0)),
+    ] {
+        machine
+            .execute_history(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,
+                started_at,skill,provider,input_tokens,output_tokens,cost_usd)
+             VALUES('fixture','native',?1,?2,1796428800,'implement',?3,10,3,?4)",
+                rusqlite::params![turn, measured_id, provider, cost],
+            )
+            .unwrap();
+        work::refresh_local_usage_rollups(machine).unwrap();
+    }
+    sync(&rental, personal, personal);
+    sync(&store, personal, personal);
+    let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
+    let next_day = day.next_day().unwrap();
+    let rank = store.top_task_spend(day, next_day).unwrap();
+    assert_eq!(rank[0].work_id.as_str(), measured_id);
+    assert_eq!(rank[0].spend.completeness, SpendCompleteness::Partial);
+    assert_eq!(rank[0].spend.totals.cost_usd, Some(3.0));
+    assert_eq!(rank[0].spend.totals.input_tokens, 30);
+    assert_eq!(
+        store
+            .average_task_spend(day, next_day)
+            .unwrap()
+            .average_cost_usd,
+        Some(3.0)
+    );
+    let matrix = store.skill_agent_spend(day, next_day).unwrap();
+    assert_eq!(matrix.len(), 2);
+    let detail: WorkDetail =
+        serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
+    assert_eq!(detail.spend.machines.len(), 3);
+    assert!(detail.spend.machines.iter().any(|row| matches!(
+        row, Remote::Cached { value, .. }
+            if value.machine_id == rental_machine && value.cost_usd == Some(2.0)
+    )));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
     let arguments = ["config", "explain", "--work", "feature", key, "--json"];
     let cli: ConfigExplain = serde_json::from_str(&run(&arguments)).unwrap();
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
+    for (read, expected) in [
+        (
+            Read::WorkList,
+            serde_json::to_value(
+                serde_json::from_str::<WorkList>(&run(&["work", "tree", "--json"])).unwrap(),
+            )
+            .unwrap(),
+        ),
+        (Read::SyncStatus, serde_json::to_value(status()).unwrap()),
+    ] {
+        assert_eq!(
+            connection.request(Operation::Read(read)).unwrap().result,
+            expected
+        );
+    }
     let served = |connection: &mut loopflow_execution::machine::client::Connection| {
         connection.request(Operation::Read(Read::ConfigExplain {
             destination: Destination::PersonalWave {
@@ -408,15 +663,6 @@ fn positional_config_explain_matches_launch_and_server() {
         git_config
     );
 
-    let local_only = isolated_lf(
-        repo.path(),
-        home.path(),
-        &["config", "set", "--work", "feature", "chrome", "true"],
-    )
-    .wait_with_output()
-    .unwrap();
-    assert!(!local_only.status.success());
-    assert!(String::from_utf8_lossy(&local_only.stderr).contains("--global"));
     for malformed in ["agent: [broken\n", "agent: codex\nagent: claude\n"] {
         repo.create_file(".lf/config.yaml", malformed);
         let failed = isolated_lf(repo.path(), home.path(), &arguments)

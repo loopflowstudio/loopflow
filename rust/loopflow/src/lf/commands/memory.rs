@@ -229,8 +229,11 @@ async fn save(
     repo: &str,
     change: Change<'_>,
 ) -> Result<MemorySaved> {
+    use loopflow_execution::ops::work::{edit_memory, MemoryEdit};
     let sqlite = &store.sqlite;
-    let id = match change {
+    let destination;
+    let owner;
+    let edit = match change {
         Change::Add {
             target,
             text,
@@ -238,13 +241,17 @@ async fn save(
         } => {
             let repository =
                 loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
-            let owner = target.resolve(store, directory, repo, repository).await?;
-            sqlite.add_memory(repo, &owner, text, source)?
+            owner = target.resolve(store, directory, repo, repository).await?;
+            MemoryEdit::Add {
+                owner: &owner,
+                text,
+                source,
+            }
         }
-        Change::Edit { id, text } => sqlite.edit_memory(repo, id, text)?,
-        Change::Retire { id } => sqlite.retire_memory(repo, id)?,
+        Change::Edit { id, text } => MemoryEdit::Edit { id, text },
+        Change::Retire { id } => MemoryEdit::Retire { id },
         Change::Promote { id, target } => {
-            let destination = match target {
+            destination = match target {
                 Target::Ambient => None,
                 target => {
                     let repository = sqlite
@@ -253,10 +260,15 @@ async fn save(
                     Some(target.resolve(store, directory, repo, repository).await?)
                 }
             };
-            sqlite.promote_memory(repo, id, destination.as_ref())?
+            MemoryEdit::Promote {
+                id,
+                destination: destination.as_ref(),
+            }
         }
     };
-    Ok(MemorySaved { id })
+    Ok(MemorySaved {
+        id: edit_memory(sqlite, repo, edit)?,
+    })
 }
 
 pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {

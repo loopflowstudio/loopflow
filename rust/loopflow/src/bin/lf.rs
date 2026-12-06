@@ -1092,6 +1092,8 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
+        TaskCommand::Tree { .. } => loopflow::lf::commands::screens::print(Read::WorkList),
+        TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print(Read::SyncStatus),
         TaskCommand::Get { issue, .. } => loopflow::lf::commands::screens::print(Read::WorkGet {
             directory: repo.to_owned(),
             work: issue.clone(),
@@ -1916,7 +1918,10 @@ fn run() -> anyhow::Result<()> {
     // open a ledger. Those paths can initialize a missing history database.
     if !cli.context && !cli.explain {
         if let Some(Commands::Task {
-            cmd: command @ TaskCommand::Get { .. },
+            cmd:
+                command @ (TaskCommand::Get { .. }
+                | TaskCommand::Tree { .. }
+                | TaskCommand::SyncStatus { .. }),
         }) = &cli.command
         {
             return run_task_command(&cli, &std::env::current_dir()?, command);

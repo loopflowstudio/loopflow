@@ -249,14 +249,7 @@ pub async fn link_work_project(
     let work = work.id.clone();
     let existing = existing.is_some();
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-        loopflow_storage::sqlite::linear_events::link_work_project(
-            &sqlite,
-            &work,
-            &project,
-            now(),
-            provider,
-            existing,
-        )
+        super::work::link_project(&sqlite, &work, &project, now(), provider, existing)
     })
     .await
     .map_err(message)?;
@@ -273,7 +266,7 @@ pub async fn unlink_work_project(
     let _lock = super::planning_sync::lock_work_planning(work.as_str()).await?;
     let work = work.clone();
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-        loopflow_storage::sqlite::linear_events::unlink_work_project(&sqlite, &work, tracker)
+        super::work::unlink_project(&sqlite, &work, tracker)
     })
     .await
     .map_err(message)

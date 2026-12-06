@@ -193,11 +193,12 @@ struct SessionChatModelTests {
         #expect(model.reading == Reading.available(good).failed("SQLite busy"))
         #expect(model.receivedAt == readAt)
         #expect(model.expandedKeys == [key(1)])
-        #expect(!model.canSubmit)
+        #expect(model.canSubmit)
 
         model.apply(.unavailable(lastGood: nil, reason: "connection lost"), receivedAt: later)
         #expect(model.reading == Reading.available(good).failed("connection lost"))
         #expect(model.receivedAt == readAt)
+        #expect(!model.canSubmit)
 
         let facts = ChatTranscript(source: .factsOnly(reason: "expired", turnCount: 7))
         model.apply(.available(facts), receivedAt: later)
@@ -207,6 +208,41 @@ struct SessionChatModelTests {
         #expect(model.draft == "wait until you're back")
         #expect(model.canSubmit)
         #expect(model.timeline.turns.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func servedUnreadablePageAllowsSubmitAndManualResend(hasLastGood: Bool) async throws {
+        let model = SessionChatModel()
+        let good = hasLastGood ? transcript([turn([tool(1, .runs)])]) : nil
+        let unreadable = ChatTranscript(source: .unreadable(reason: "SQLite busy"))
+        if let good { model.apply(.available(good)) }
+        model.draft = "check the queue"
+
+        model.apply(.available(unreadable))
+        #expect(model.reading.value == good)
+        #expect(model.canSubmit)
+        await model.submit { _, _ in throw URLError(.networkConnectionLost) }
+        let unconfirmed = try #require(model.submissions.first)
+        #expect(model.canResend(unconfirmed))
+
+        model.apply(.available(unreadable).failed("Offline"))
+        model.draft = "keep this draft"
+        #expect(!model.canSubmit)
+        #expect(!model.canResend(unconfirmed))
+        #expect(model.reading.value == good)
+        #expect(model.reading.failure == "Offline")
+
+        model.apply(.available(unreadable))
+        #expect(model.canSubmit)
+        #expect(model.canResend(unconfirmed))
+        let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Delivery waits for the next tool call.")
+        await model.resend(unconfirmed.id) { body, requestID in
+            #expect(body == unconfirmed.body)
+            #expect(requestID == unconfirmed.id)
+            return receipt
+        }
+        #expect(model.submissions.first?.state == .saved(receipt))
+        #expect(model.draft == "keep this draft")
     }
 
     @Test func sourceAbsenceDoesNotConfuseEmptyHistoryWithMissingText() {
@@ -235,14 +271,17 @@ struct SessionChatModelTests {
         #expect(model.draft.isEmpty)
     }
 
-    @Test func oneExplicitSubmitKeepsTheExactBodyAndServerSentence() async throws {
+    @Test func oneExplicitSubmitKeepsTheExactBodyAndRefreshesDeliveryBySteerID() async throws {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .noConversation)))
         model.draft = " \n "
-        await model.submit { _, _ in Issue.record("Whitespace is not a steer"); return "" }
+        await model.submit { _, _ in
+            Issue.record("Whitespace is not a steer")
+            throw CancellationError()
+        }
         #expect(model.submissions.isEmpty)
         model.draft = "  **Review**\n"
-        let sentence = "Saved. The Session is set to wake in its terminal."
+        let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Saved. The Session is set to wake in its terminal.")
         await model.submit { body, id in
             #expect(body == "  **Review**\n")
             #expect(model.submissions.count == 1)
@@ -253,12 +292,47 @@ struct SessionChatModelTests {
             #expect(!model.submissions.isEmpty)
             model.draft = "next draft"
             #expect(!model.canSubmit)
-            await model.submit { _, _ in Issue.record("Duplicate in-flight submit"); return "" }
-            return sentence
+            await model.submit { _, _ in
+                Issue.record("Duplicate in-flight submit")
+                throw CancellationError()
+            }
+            return receipt
         }
         #expect(model.draft == "next draft")
-        #expect(try #require(model.submissions.first).state == .saved(sentence: sentence))
+        let saved = try #require(model.submissions.first)
+        #expect(saved.state == .saved(receipt))
         #expect(model.canSubmit)
+
+        model.apply("Unknown steer", forSteer: saved.id)
+        #expect(model.submissions == [saved])
+        let delivered = "Delivered to the Session."
+        model.apply(delivered, forSteer: receipt.steerID)
+        #expect(model.submissions.first?.state == .saved(ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered)))
+        #expect(model.submissions.first?.id == saved.id)
+        #expect(model.submissions.first?.body == saved.body)
+    }
+
+    @Test func hostReceiptSettlesAnUnconfirmedRequestWithoutResending() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "check the queue"
+        var attempts = 0
+        let steer: SessionChatModel.Steer = { _, _ in
+            attempts += 1
+            throw URLError(.networkConnectionLost)
+        }
+        await model.submit(using: steer)
+        let unconfirmed = try #require(model.submissions.first)
+        let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Delivered to the Session.")
+        model.apply(receipt, forRequest: receipt.steerID)
+        #expect(model.submissions == [unconfirmed])
+
+        model.apply(receipt, forRequest: unconfirmed.id)
+        #expect(model.submissions.first?.state == .saved(receipt))
+        #expect(model.submissions.first?.id == unconfirmed.id)
+        #expect(model.submissions.first?.body == unconfirmed.body)
+        await model.resend(unconfirmed.id, using: steer)
+        #expect(attempts == 1)
     }
 
     @Test func rejectedSteerRestoresTheDraftUnlessThereIsNewText() async {
@@ -290,12 +364,19 @@ struct SessionChatModelTests {
 
         model.apply(fresh.failed("offline"))
         model.draft = "another draft"
-        await model.submit { _, _ in Issue.record("A stale reading must not submit"); return "" }
-        await model.resend(unconfirmed.id) { _, _ in Issue.record("A stale reading must not resend"); return "" }
+        await model.submit { _, _ in
+            Issue.record("A stale reading must not submit")
+            throw CancellationError()
+        }
+        await model.resend(unconfirmed.id) { _, _ in
+            Issue.record("A stale reading must not resend")
+            throw CancellationError()
+        }
         model.apply(fresh)
         #expect(attempts == 1)
         #expect(model.submissions == [unconfirmed])
 
+        let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Saved exactly as requested")
         await model.resend(unconfirmed.id) { body, id in
             attempts += 1
             #expect(body == unconfirmed.body)
@@ -309,16 +390,19 @@ struct SessionChatModelTests {
             attempts += 1
             #expect(body == unconfirmed.body)
             #expect(id == unconfirmed.id)
-            return "Saved exactly as requested"
+            return receipt
         }
         #expect(attempts == 3)
-        #expect(model.submissions.first?.state == .saved(sentence: "Saved exactly as requested"))
+        #expect(model.submissions.first?.state == .saved(receipt))
         #expect(model.draft == "another draft")
 
         await model.submit { _, _ in throw lost }
         let dismissed = try #require(model.submissions.last)
         model.dismiss(dismissed.id)
-        await model.resend(dismissed.id) { _, _ in Issue.record("A dismissed steer must not resend"); return "" }
+        await model.resend(dismissed.id) { _, _ in
+            Issue.record("A dismissed steer must not resend")
+            throw CancellationError()
+        }
         #expect(model.submissions.count == 1)
     }
 

@@ -61,8 +61,12 @@ struct ChatComposerView: View {
             case .submitting:
                 Text("Submitting")
                     .foregroundStyle(palette.textSecondary)
-            case .saved(let sentence):
-                Text(verbatim: sentence)
+            case .saved(let receipt):
+                Text(verbatim: receipt.steerID)
+                    .font(Typography.mono)
+                    .foregroundStyle(palette.textSecondary)
+                    .textSelection(.enabled)
+                Text(verbatim: receipt.sentence)
                     .foregroundStyle(palette.textSecondary)
             case .unconfirmed(let reason):
                 Text("Delivery unconfirmed")

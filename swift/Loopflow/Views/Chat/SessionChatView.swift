@@ -27,7 +27,8 @@ public struct SessionChatActions {
 }
 
 /// Renders the window last applied to the host-owned model. The host owns
-/// subscription, paging, and the explicit Session steer write.
+/// subscription, paging, and the explicit Session steer write. It applies
+/// receipt and delivery updates to the model separately from transcript pages.
 public struct SessionChatView: View {
     let model: SessionChatModel
     let actions: SessionChatActions

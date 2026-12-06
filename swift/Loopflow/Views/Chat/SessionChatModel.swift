@@ -1,11 +1,21 @@
 import Foundation
 import Observation
 
+public struct ChatSteerReceipt: Equatable, Sendable {
+    public let steerID: String
+    public let sentence: String
+
+    public init(steerID: String, sentence: String) {
+        self.steerID = steerID
+        self.sentence = sentence
+    }
+}
+
 /// Owned by the host for one (Machine, Session), not by the chat pane.
 @MainActor
 @Observable
 public final class SessionChatModel {
-    public typealias Steer = @MainActor (_ body: String, _ requestID: String) async throws -> String
+    public typealias Steer = @MainActor (_ body: String, _ requestID: String) async throws -> ChatSteerReceipt
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -17,7 +27,7 @@ public final class SessionChatModel {
     public struct Submission: Identifiable, Equatable, Sendable {
         public enum State: Equatable, Sendable {
             case submitting
-            case saved(sentence: String)
+            case saved(ChatSteerReceipt)
             case unconfirmed(reason: String)
             case failed(reason: String)
         }
@@ -27,7 +37,9 @@ public final class SessionChatModel {
         public fileprivate(set) var state: State
     }
 
+    /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
     public private(set) var reading: Reading<ChatTranscript> = .loading
+    private var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
     public var density: ChatDensity = .compact {
         didSet { if density != oldValue { projectTimeline() } }
@@ -48,6 +60,7 @@ public final class SessionChatModel {
     /// `receivedAt` dates the value, not a failed attempt to replace it.
     public func apply(_ next: Reading<ChatTranscript>, receivedAt: Date? = nil) {
         if next.isLoading { return }
+        lastReadSucceeded = next.current != nil
         if case .unreadable(let reason) = next.value?.source {
             reading = reading.failed(next.failure ?? reason)
             return
@@ -126,7 +139,7 @@ public final class SessionChatModel {
     }
 
     private var canWrite: Bool {
-        reading.current != nil && !submissions.contains { $0.state == .submitting }
+        lastReadSucceeded && !submissions.contains { $0.state == .submitting }
     }
 
     var canSubmit: Bool {
@@ -176,10 +189,26 @@ public final class SessionChatModel {
         submissions.removeAll { $0.id == id && $0.state != .submitting }
     }
 
+    /// Reconcile an unknown outcome with the Machine's receipt for the original request.
+    public func apply(_ receipt: ChatSteerReceipt, forRequest requestID: String) {
+        guard let index = submissions.firstIndex(where: { $0.id == requestID }),
+              case .unconfirmed = submissions[index].state else { return }
+        submissions[index].state = .saved(receipt)
+    }
+
+    /// Replace a saved steer’s delivery sentence with a newer one from the Machine.
+    public func apply(_ sentence: String, forSteer steerID: String) {
+        guard let index = submissions.firstIndex(where: {
+            if case .saved(let receipt) = $0.state { return receipt.steerID == steerID }
+            return false
+        }) else { return }
+        submissions[index].state = .saved(ChatSteerReceipt(steerID: steerID, sentence: sentence))
+    }
+
     private func send(_ submission: Submission, using steer: Steer) async {
         let state: Submission.State
         do {
-            state = .saved(sentence: try await steer(submission.body, submission.id))
+            state = .saved(try await steer(submission.body, submission.id))
         } catch let rejection as SteerRejected {
             if case .unconfirmed = submission.state {
                 // A rejected resend does not establish what the first attempt did.

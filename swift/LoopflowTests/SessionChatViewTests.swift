@@ -19,10 +19,12 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: "Source expired")
 
         let unreadable = SessionChatModel()
+        unreadable.draft = "check the queue"
         unreadable.apply(.available(ChatTranscript(source: .unreadable(reason: "Transcript file busy"))))
         let error = try SessionChatView(model: unreadable, actions: actions(retry: { retries += 1 })).inspect()
         _ = try error.find(text: "Transcript unreadable")
         _ = try error.find(text: "Transcript file busy")
+        #expect(!(try error.find(button: "Send").isDisabled()))
         try error.find(button: "Retry").tap()
         #expect(retries == 1)
     }
@@ -38,6 +40,13 @@ struct SessionChatViewTests {
         let view = SessionChatView(model: model, actions: actions(retry: { retries += 1 }))
 
         #expect(!(try view.inspect().find(button: "Steer").isDisabled()))
+        model.apply(.available(ChatTranscript(source: .unreadable(reason: "Transcript file busy"))))
+        let busy = try view.inspect()
+        _ = try busy.find(textWhere: { text, _ in text.hasPrefix("Was working as of ") })
+        _ = try busy.find(text: "Transcript file busy")
+        _ = try busy.find(text: "Last good reply")
+        #expect(!(try busy.find(button: "Steer").isDisabled()))
+
         model.apply(running.failed("Machine unreachable"))
         let stale = try view.inspect()
         _ = try stale.find(textWhere: { text, _ in text.hasPrefix("Was working as of ") })
@@ -113,9 +122,16 @@ struct SessionChatViewTests {
         let view = SessionChatView(model: model, actions: actions())
         _ = try view.inspect().find(text: "Steer Session")
         model.draft = "sleep awhile"
-        let sentence = "Saved to the Session. Delivery waits for the next tool call."
-        await model.submit { _, _ in sentence }
-        _ = try view.inspect().find(text: sentence)
+        let receipt = ChatSteerReceipt(
+            steerID: "steer-1", sentence: "Saved to the Session. Delivery waits for the next tool call."
+        )
+        await model.submit { _, _ in receipt }
+        _ = try view.inspect().find(text: receipt.steerID)
+        _ = try view.inspect().find(text: receipt.sentence)
+        let delivered = "Delivered to the Session."
+        model.apply(delivered, forSteer: receipt.steerID)
+        _ = try view.inspect().find(text: delivered)
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: receipt.sentence) }
         model.draft = "check back"
         await model.submit { _, _ in throw URLError(.networkConnectionLost) }
         _ = try view.inspect().find(text: "Delivery unconfirmed")
@@ -123,7 +139,7 @@ struct SessionChatViewTests {
         model.apply(model.reading.failed("Offline"))
         #expect(try view.inspect().find(button: "Resend").isDisabled())
         try view.inspect().find(button: "Dismiss").tap()
-        #expect(model.submissions.map(\.state) == [.saved(sentence: sentence)])
+        #expect(model.submissions.map(\.state) == [.saved(ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered))])
     }
 
     @Test func compactReadsAreLazyAndFailuresStayOpenInZen() throws {
@@ -192,7 +208,10 @@ struct SessionChatViewTests {
         openTerminal: @escaping () -> Void = {},
         openReference: @escaping (MarkdownReference) -> Void = { _ in }
     ) -> SessionChatActions {
-        SessionChatActions(steer: { _, _ in Issue.record("Unexpected steer"); return "" },
+        SessionChatActions(steer: { _, _ in
+                               Issue.record("Unexpected steer")
+                               throw CancellationError()
+                           },
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
                            openTerminal: openTerminal, openReference: openReference)
     }

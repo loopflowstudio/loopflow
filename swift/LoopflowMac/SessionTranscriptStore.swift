@@ -1,18 +1,16 @@
 import Foundation
 import Loopflow
-import SwiftUI
+import Observation
 
 struct SessionTranscriptKey: Hashable {
-    let machineId: String
+    let machineId: String?
     let sessionId: String
-}
 
-extension SessionTranscriptKey {
     @MainActor
     init?(pane: PaneState, workspace: SessionsWorkspace) {
         guard let sessionId = pane.sessionId else { return nil }
-        self.init(machineId: pane.content.location?.machineId ?? workspace.location?.machineId
-                  ?? workspace.localMachineId ?? "", sessionId: sessionId)
+        machineId = pane.content.location?.machineId ?? workspace.location?.machineId ?? workspace.localMachineId
+        self.sessionId = sessionId
     }
 }
 
@@ -24,7 +22,7 @@ enum SessionPaneMode: String, CaseIterable {
 @MainActor
 @Observable
 final class SessionTranscriptRegistry {
-    nonisolated static let shared = SessionTranscriptRegistry()
+    static let shared = SessionTranscriptRegistry()
 
     private struct Entry {
         var mode: SessionPaneMode = .tui
@@ -32,8 +30,6 @@ final class SessionTranscriptRegistry {
     }
 
     private var entries: [SessionTranscriptKey: Entry] = [:]
-
-    nonisolated init() {}
 
     func mode(for key: SessionTranscriptKey) -> SessionPaneMode { entries[key]?.mode ?? .tui }
 
@@ -47,24 +43,13 @@ final class SessionTranscriptRegistry {
 
     func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { entries[key]?.store }
 
-    func open(_ key: SessionTranscriptKey, makeStore: () -> SessionTranscriptStore) -> SessionTranscriptStore {
+    @discardableResult
+    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
-        let store = makeStore()
+        let store = SessionTranscriptStore(sessionID: key.sessionId, directory: sessions.repoPath, query: sessions.query)
         entries[key, default: Entry()].store = store
         return store
     }
-
-    /// Only prune entries in the observed collection. Switching Workspaces
-    /// changes the collection on screen, not the lifetime of other Sessions.
-    func prune(keeping keys: Set<SessionTranscriptKey>, previouslyKnown: Set<SessionTranscriptKey>) {
-        for key in previouslyKnown.subtracting(keys) {
-            entries.removeValue(forKey: key)?.store?.deactivate()
-        }
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var sessionTranscripts: SessionTranscriptRegistry = .shared
 }
 
 typealias SessionSteerTransport = @Sendable (_ operation: JSONValue, _ requestID: String?) async throws -> RawJSON
@@ -109,11 +94,8 @@ final class SessionTranscriptStore {
         follow()
     }
 
-    func deactivate(_ host: UUID? = nil) {
-        guard visible else { return }
-        if let host { hosts.remove(host) }
-        else { hosts.removeAll() }
-        guard !visible else { return }
+    func deactivate(_ host: UUID) {
+        guard hosts.remove(host) != nil, !visible else { return }
         visibility += 1
         paging = false
         readingTask?.cancel()
@@ -141,7 +123,7 @@ final class SessionTranscriptStore {
             // by this transport. A failed live link never chooses a new route.
             guard let stream = try? query.subscribeSessionTranscript(id: sessionID) else {
                 do {
-                    let page = try await Self.readTailOrHistory(query, sessionID)
+                    let page = try await query.sessionTranscript(id: sessionID)
                     if !Task.isCancelled { self?.acceptTail(page, readAt: nil) }
                 } catch {
                     if !Task.isCancelled { self?.failed(error.localizedDescription) }
@@ -150,12 +132,11 @@ final class SessionTranscriptStore {
             }
             do {
                 for try await bytes in stream.lines {
-                    let frame = try await Task.detached { try Frame(bytes) }.value
+                    let frame = try await Self.decodeFrame(bytes)
                     guard !Task.isCancelled else { break }
-                    switch frame {
-                    case .page(let page, let readAt): self?.acceptTail(page, readAt: readAt)
-                    case .unavailable(let reason): self?.failed(reason)
-                    }
+                    if let reason = frame.unavailable { self?.failed(reason) }
+                    else if let page = frame.body { self?.acceptTail(page, readAt: frame.readAt) }
+                    else { self?.failed("The Machine did not return a transcript") }
                 }
                 if !Task.isCancelled { self?.failed("Transcript stream closed") }
             } catch {
@@ -167,16 +148,9 @@ final class SessionTranscriptStore {
         }
     }
 
-    private enum Frame: Sendable {
-        case page(SessionTranscriptPage, Revisions?)
-        case unavailable(String)
-
-        init(_ bytes: Data) throws {
-            let frame = try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: bytes)
-            if let reason = frame.unavailable { self = .unavailable(reason) }
-            else if let page = frame.body { self = .page(page, frame.readAt) }
-            else { self = .unavailable("The Machine did not return a transcript") }
-        }
+    @concurrent
+    private static func decodeFrame(_ bytes: Data) async throws -> sending SubscriptionFrame<SessionTranscriptPage> {
+        try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: bytes)
     }
 
     private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
@@ -201,43 +175,44 @@ final class SessionTranscriptStore {
     }
 
     func loadEarlier() async {
-        guard visible, !paging, model.reading.current != nil, let cursor = window.older else { return }
-        let generation = visibility
-        paging = true
-        pagingFailure = nil
-        defer { if visibility == generation { paging = false } }
-        do {
-            let page = try await Self.readTailOrHistory(query, sessionID, before: cursor)
-            guard visibility == generation, !Task.isCancelled, window.older == cursor,
-                  model.reading.current != nil else { return }
-            if case .unreadable(let reason, _) = page.sourceState { pagingFailure = reason }
-            else {
-                window.prepend(page, before: cursor)
-                publish(readAt: model.reading.readAt)
+        await loadPage(cursor: { window.older }, read: { cursor in
+            try await query.sessionTranscript(id: sessionID, before: cursor)
+        }) { page, cursor in
+            if case .unreadable(let reason, _) = page.sourceState {
+                pagingFailure = reason
+                return
             }
-        } catch {
-            guard visibility == generation, !Task.isCancelled, window.older == cursor,
-                  model.reading.current != nil else { return }
-            await pagingFailed(error, visibility: generation)
+            window.prepend(page, before: cursor)
+            publish(readAt: model.reading.readAt)
         }
     }
 
     func loadMore(_ key: ChatItemKey) async {
-        guard visible, !paging, model.reading.current != nil,
-              let (slot, cursor) = window.nextChunk(for: key) else { return }
+        guard let slot = window.nextChunk(for: key) else { return }
+        await loadPage(cursor: { window.chunkCursor(at: slot) }, read: { cursor in
+            try await query.sessionTranscriptChunk(id: sessionID, more: cursor)
+        }) { chunk, cursor in
+            window.append(chunk, at: slot, after: cursor)
+            publish(readAt: model.reading.readAt)
+        }
+    }
+
+    private func loadPage<Page>(cursor currentCursor: () -> String?, read: (String) async throws -> Page,
+                                apply: (Page, String) -> Void) async {
+        guard visible, !paging, model.reading.current != nil, let cursor = currentCursor() else { return }
         let generation = visibility
+        func stillCurrent() -> Bool {
+            visibility == generation && !Task.isCancelled && model.reading.current != nil && currentCursor() == cursor
+        }
+
         paging = true
         pagingFailure = nil
         defer { if visibility == generation { paging = false } }
         do {
-            let chunk = try await Self.readChunk(query, sessionID, cursor)
-            guard visibility == generation, !Task.isCancelled, model.reading.current != nil else { return }
-            window.append(chunk, at: slot, after: cursor)
-            publish(readAt: model.reading.readAt)
+            let page = try await read(cursor)
+            if stillCurrent() { apply(page, cursor) }
         } catch {
-            guard visibility == generation, !Task.isCancelled, window.chunkCursor(at: slot) == cursor,
-                  model.reading.current != nil else { return }
-            await pagingFailed(error, visibility: generation)
+            if stillCurrent() { await pagingFailed(error, visibility: generation) }
         }
     }
 
@@ -249,23 +224,13 @@ final class SessionTranscriptStore {
         window.invalidateCursors()
         let revision = tailRevision
         do {
-            let page = try await Self.readTailOrHistory(query, sessionID)
+            let page = try await query.sessionTranscript(id: sessionID)
             guard visibility == generation, tailRevision == revision, !Task.isCancelled else { return }
             acceptTail(page, readAt: nil)
         } catch {
             guard visibility == generation, tailRevision == revision, !Task.isCancelled else { return }
             failed(error.localizedDescription)
         }
-    }
-
-    @concurrent
-    private static func readTailOrHistory(_ query: RegistryQuery, _ sessionID: String, before: String? = nil) async throws -> SessionTranscriptPage {
-        try await query.sessionTranscript(id: sessionID, before: before)
-    }
-
-    @concurrent
-    private static func readChunk(_ query: RegistryQuery, _ sessionID: String, _ cursor: String) async throws -> TranscriptItemChunk {
-        try await query.sessionTranscriptChunk(id: sessionID, more: cursor)
     }
 
     func steer(body: String, requestID: String) async throws -> ChatSteerReceipt {

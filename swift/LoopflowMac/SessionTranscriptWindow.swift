@@ -50,10 +50,10 @@ struct SessionTranscriptWindow: Sendable {
         let field: Field
     }
 
-    func nextChunk(for key: ChatItemKey) -> (slot: ChunkSlot, cursor: String)? {
+    func nextChunk(for key: ChatItemKey) -> ChunkSlot? {
         for field in ChunkSlot.Field.allCases {
             let slot = ChunkSlot(item: key, field: field)
-            if let cursor = chunkCursor(at: slot) { return (slot, cursor) }
+            if chunkCursor(at: slot) != nil { return slot }
         }
         return nil
     }

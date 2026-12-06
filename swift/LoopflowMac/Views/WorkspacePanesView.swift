@@ -336,7 +336,7 @@ struct SplitDivider: View {
 
 struct SessionPaneView: View {
     @Environment(\.theme) private var theme
-    @Environment(\.sessionTranscripts) private var transcripts
+    private let transcripts = SessionTranscriptRegistry.shared
     @State private var changingSession = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pane: PaneState
@@ -359,10 +359,6 @@ struct SessionPaneView: View {
     private var item: SessionItem? {
         guard case .session(let id?, _) = pane.content else { return nil }
         return sessions.sessions.first { $0.id == id }
-    }
-
-    private var chatKey: SessionTranscriptKey? {
-        item == nil ? nil : SessionTranscriptKey(pane: pane, workspace: workspace)
     }
 
     private var showsStrip: Bool { item != nil || (store.visibleLayout?.allPanes.count ?? 0) > 1 }
@@ -515,7 +511,7 @@ struct SessionPaneView: View {
                     .help(error).accessibilityLabel(error)
             }
             Spacer(minLength: 8)
-            if let key = chatKey {
+            if item != nil, let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
                 Picker("Session view", selection: Binding(
                     get: { transcripts.mode(for: key) },
                     set: { mode in
@@ -818,7 +814,7 @@ struct SessionPaneView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let item, let key = chatKey {
+        if let item, let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
             sessionContent(item, key: key)
         } else {
             companionContent.padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
@@ -867,11 +863,7 @@ struct SessionPaneView: View {
         }
         .onChange(of: mode == .chat ? key : nil, initial: true) { _, visibleKey in
             peeking = nil
-            if let visibleKey {
-                _ = transcripts.open(visibleKey) {
-                    SessionTranscriptStore(sessionID: item.id, directory: sessions.repoPath, query: sessions.query)
-                }
-            }
+            if let visibleKey { transcripts.open(visibleKey, in: sessions) }
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { peeking = nil }
@@ -901,7 +893,7 @@ struct SessionPaneView: View {
                 FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
             }
             SessionChatView(model: transcript.model, actions: SessionChatActions(
-                steer: { body, requestID in try await transcript.steer(body: body, requestID: requestID) },
+                steer: transcript.steer,
                 loadEarlier: { Task { await transcript.loadEarlier() } },
                 loadMore: { key in Task { await transcript.loadMore(key) } },
                 retry: transcript.retry,

@@ -19,9 +19,11 @@ struct SessionTranscriptStoreTests {
         })
         let store = makeStore(query)
         let host = UUID()
+        let replacement = UUID()
         store.activate(host)
         defer {
-            store.deactivate()
+            store.deactivate(host)
+            store.deactivate(replacement)
             frames.finish()
         }
 
@@ -35,7 +37,7 @@ struct SessionTranscriptStoreTests {
 
         // A new pane can mount before the old one disappears. The remaining
         // host keeps this same subscription, not just the last-good rows.
-        store.activate(UUID())
+        store.activate(replacement)
         store.deactivate(host)
         #expect(cancellations.withLock { $0 } == 0)
 
@@ -90,8 +92,9 @@ struct SessionTranscriptStoreTests {
             }
         })
         let store = makeStore(query)
-        store.activate(UUID())
-        defer { store.deactivate() }
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host) }
         try await eventually { store.model.reading.current != nil }
         let tailItem = try #require(store.model.reading.current?.turns.first?.items.first)
 
@@ -157,8 +160,9 @@ struct SessionTranscriptStoreTests {
             }
         })
         let store = makeStore(query)
-        store.activate(UUID())
-        defer { store.deactivate() }
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host) }
         try await eventually { store.model.reading.current != nil }
         if chunk { await store.loadMore(key(2)) } else { await store.loadEarlier() }
         #expect(store.model.reading.current?.turns.flatMap(\.items).map(\.key) == [key(2, gen: "new")])
@@ -199,16 +203,17 @@ struct SessionTranscriptStoreTests {
             }
             return RawJSON(answer)
         }
-        store.activate(UUID())
+        let host = UUID()
+        store.activate(host)
         defer {
-            store.deactivate()
+            store.deactivate(host)
             frames.finish()
         }
         frames.yield(try frame(page(items: [message(1, "Before the steer")])))
         try await eventually { store.model.reading.current != nil }
 
         store.model.draft = "Check the second case"
-        let steer: SessionChatModel.Steer = { try await store.steer(body: $0, requestID: $1) }
+        let steer: SessionChatModel.Steer = store.steer
         await store.model.submit(using: steer)
         let submission = try #require(store.model.submissions.first)
         guard case .unconfirmed = submission.state else {
@@ -235,8 +240,9 @@ struct SessionTranscriptStoreTests {
         let store = makeStore(query) { _, _ in
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
         }
-        store.activate(UUID())
-        defer { store.deactivate() }
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host) }
         try await eventually { store.model.reading.current?.source == .noConversation }
 
         store.model.draft = "Please try this"

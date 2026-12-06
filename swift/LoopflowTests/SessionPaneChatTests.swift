@@ -24,7 +24,6 @@ struct SessionPaneChatTests {
         let session = try #require(store.sessionPane)
         let key = try #require(SessionTranscriptKey(pane: session, workspace: workspace))
         let transcripts = SessionTranscriptRegistry.shared
-        defer { transcripts.prune(keeping: [], previouslyKnown: [key]) }
 
         #expect(transcripts.mode(for: key) == .tui)
         try workspace.toggleShell()
@@ -66,7 +65,6 @@ struct SessionPaneChatTests {
         let pane = try #require(workspace.multiplexer.sessionPane)
         let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let transcripts = SessionTranscriptRegistry.shared
-        defer { transcripts.prune(keeping: [], previouslyKnown: [key]) }
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
             model: WorkModel(query: query, repoPath: sessions.repoPath), onFocus: { _, _ in })
 
@@ -76,9 +74,7 @@ struct SessionPaneChatTests {
         #expect(transcripts.store(for: key) == nil)
 
         transcripts.setMode(.chat, for: key)
-        let transcript = transcripts.open(key) {
-            SessionTranscriptStore(sessionID: id, directory: sessions.repoPath, query: query)
-        }
+        let transcript = transcripts.open(key, in: sessions)
         transcript.model.draft = "An unsent message"
         _ = try view.inspect().find(SessionChatView.self)
         #expect(try view.inspect().findAll(ConversationPlaceholder.self).isEmpty)
@@ -104,11 +100,8 @@ struct SessionPaneChatTests {
         let pane = try #require(workspace.multiplexer.sessionPane)
         let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let transcripts = SessionTranscriptRegistry.shared
-        defer { transcripts.prune(keeping: [], previouslyKnown: [key]) }
         transcripts.setMode(.chat, for: key)
-        let transcript = transcripts.open(key) {
-            SessionTranscriptStore(sessionID: record.id, directory: sessions.repoPath, query: query)
-        }
+        let transcript = transcripts.open(key, in: sessions)
         transcript.model.apply(.available(ChatTranscript(source: .read)))
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
             model: WorkModel(query: query, repoPath: sessions.repoPath), onFocus: { _, _ in })
@@ -174,7 +167,7 @@ struct SessionPaneChatTests {
         let sessionID = try #require(pane.terminal)
         let shellID = try #require(shellPane.terminal)
         let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
-        let transcripts = SessionTranscriptRegistry()
+        let transcripts = SessionTranscriptRegistry.shared
         let terminal = workspace.surfaces.view(for: sessionID)
         let shell = workspace.surfaces.view(for: shellID)
         terminal.frame.size = CGSize(width: 480, height: 480)
@@ -186,7 +179,7 @@ struct SessionPaneChatTests {
                                styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HostedPanes(
             pane: pane, shellPaneID: shellPane.id, shellID: shellID, sessions: sessions, workspace: workspace, model: model
-        ).environment(\.sessionTranscripts, transcripts).transaction { $0.disablesAnimations = true })
+        ).transaction { $0.disablesAnimations = true })
         defer {
             window.contentView = nil
             terminal.destroySurface()

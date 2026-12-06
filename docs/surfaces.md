@@ -197,54 +197,29 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Chat and TUI in a Session pane
 
-Session panes open in **TUI** by default so terminal workflows stay untouched.
-Click **Chat** in the pane strip or press **⌘⇧G** (`lf desktop do toggle-chat -p session`)
-to view the same Session's live transcript in place without restarting the agent
-or detaching its terminal:
+Session panes open in **TUI** by default. Click **Chat** in the pane strip or
+press **⌘⇧G** to read the same Session’s live transcript. The shortcut also
+works from a companion Shell or Browser pane. Chat works before a terminal has
+opened. An open terminal keeps running while Chat is visible and receives no
+keystrokes or resizes.
 
-```text
-Claude ▾   ↻   +                                            [Chat | TUI]
-Transcript                                           [All | Compact | Zen]
-  Read 3 files · Ran cargo test (passed)
-  Updated swift/LoopflowMac/DesktopActions.swift:688 and added the unit test.
-
-Steer Session
-  0199a318 · "Desktop Chat toggle" will read it at the next turn
-  [ Also check remote Task links…                                   ]  [Steer]
-```
-
-Switching to **Chat** unmounts the terminal view while keeping its live surface
-pooled in memory. The terminal gives up focus and receives no attach, resize,
-or keystroke frames while Chat is visible.
-**Chat** works even before a terminal is open in that pane.
-
-- **Toggle and peek.** Switch with `[Chat | TUI]` in the pane strip or **⌘⇧G**.
-  While reading in Chat (with focus outside text fields), hold `` ` `` to peek
-  at the TUI without moving terminal focus; release `` ` `` to return to Chat.
-  Typing `` ` `` in the **Message** box inserts a backtick as usual. Returning
-  to **TUI** shows the pane's pooled terminal immediately when one is already
-  open, or the pane's existing placeholder with its open button — toggling
-  never attaches or starts a terminal on its own.
-- **Keep your place.** Reading position survives Chat ↔ TUI switches and
-  `` ` `` peeks in the same pane. Expanded rows, transcript detail
-  (**All**, **Compact**, **Zen**), composer draft, and steer receipts also
-  survive pane zoom or hide and Work switches.
-  **Load earlier** walks backward through older pages (crossing earlier provider
-  threads when present), and long message bodies or tool outputs expand in
-  chunks on demand.
-- **Open references beside the pane.** Click an inline file reference in Chat
-  to open a checkout file in **Files** beside the Session pane (at its line
-  number when given) or reveal a safe local document in Finder; remote Task
-  paths resolve on the Task's Machine. Task links (`loopflow://…`) open the
-  Task in Desktop, and PR references open the Task's diff or pull request.
-- **Steer Session.** The composer sends through `session.steer` rather than
-  pasting text into the terminal. The button reads **Steer** while a turn is
-  running and **Send** when idle; pressing `↑` in an empty draft recalls your
-  last prompt. Each submission shows its steer ID and live delivery status as
-  the Machine records delivery. A rejected steer shows **Steer failed** with
-  the Machine's reason and restores your draft; a dropped or unconfirmed reply
-  shows **Delivery unconfirmed** with an explicit **Resend** button that reuses
-  the same request ID so the server never duplicates the steer.
+- Hold the backtick key while reading to peek at the terminal. Release it to
+  return to the same scroll position. In the composer, a backtick types normally.
+  Select **TUI** to resume using the terminal. If the pane has no live surface,
+  use its **Open** button to connect.
+- **Load earlier** reads previous pages, including earlier provider threads.
+  Expand long messages and tool output to read more. Switching between Chat and
+  TUI keeps your reading position. Expanded rows, transcript detail, draft,
+  and steer receipts also survive pane zoom, hide, and Work switches.
+- Click a checkout file reference to open **Files** beside the Session at the
+  cited line. Remote paths resolve on the Task’s Machine. Safe local documents
+  outside the checkout are revealed in Finder. Task links open the Task in Desktop,
+  and matching PR references open its diff or pull request.
+- Use **Steer** during a turn or **Send** when idle to submit a Session steer.
+  Press ↑ in an empty composer to recall your last prompt. A saved steer shows
+  its ID and delivery status. **Steer failed** restores your draft and shows
+  the Machine’s reason. For **Delivery unconfirmed**, **Resend** reuses the
+  original request ID so a lost reply can be recovered safely.
 
 | Condition | Chat shows |
 |---|---|

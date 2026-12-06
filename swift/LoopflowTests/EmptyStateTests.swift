@@ -50,8 +50,9 @@ struct EmptyStateTests {
         #expect(!model.repositoryIsEmpty(workspace))
         // Its pane says the failure, so the line above the panes stays away.
         let sessions = SessionsStore(repoPath: NSTemporaryDirectory())
-        #expect(ConversationPlaceholder.namesFailure(in: workspace, model: model, sessions: sessions))
-        _ = try ConversationPlaceholder(workspace: workspace, model: model, sessions: sessions).inspect()
+        let context = model.paneContext(in: workspace, sessions: sessions)
+        #expect(ConversationPlaceholder.namesFailure(in: workspace, context: context, sessions: sessions))
+        _ = try ConversationPlaceholder(workspace: workspace, context: context).inspect()
             .find(text: "Conversation failed to open")
         workspace.conversationError = nil
         workspace.visit()

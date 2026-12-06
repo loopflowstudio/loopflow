@@ -3,16 +3,63 @@ import Foundation
 import Loopflow
 import SwiftUI
 
+/// Inputs owned by the window mounting the panes, not by the layout.
+@MainActor
+struct PaneContext {
+    let notices: () -> NoticeCenter
+    var isOpening: () -> Bool = { false }
+    var openConversation: (() async -> Void)?
+    var savedReason: () -> String? = { nil }
+    var startOffer: () -> AnyView? = { nil }
+    var task: (String) -> RoadmapTask? = { _ in nil }
+    var graph: (String) -> TaskGraph? = { _ in nil }
+    var taskContent: ((String, WorkspaceIdentity?) -> AnyView)?
+    var graphLog: ((String, WorkspaceIdentity?, @escaping () -> Void) -> AnyView)?
+    var sessionChanged: (String) -> Void = { _ in }
+    var openWorkLink: ((URL) async throws -> Void)?
+    var sessionOpenMetrics: (() -> (String?, Int?))?
+    enum Source: Equatable {
+        case window(ObjectIdentifier)
+        case inputs(UUID)
+    }
+
+    /// Reused only when the actions all capture the same owners.
+    var source: Source = .inputs(UUID())
+}
+
 /// Render a Work’s retained pane layout and content stores.
 struct WorkspacePanesView: View {
-    @Environment(\.palette) private var palette
     let workspace: SessionsWorkspace
     let isFocused: Bool
     let sessions: SessionsStore
-    let model: WorkModel
+    let context: PaneContext
     let onFocus: (String, String?) -> Void
     var face: PaneState? = nil
     var onEnter: (() -> Void)? = nil
+
+    var body: some View {
+        WorkspacePaneLayout(workspace: workspace, isFocused: isFocused, face: face,
+            show: { pane in onFocus(pane.id, pane.sessionId) }) { pane, focused in
+                SessionPaneView(pane: pane, isFocused: focused, sessions: sessions,
+                    workspace: workspace, context: context, onFocus: onFocus, onEnter: onEnter)
+            } recovery: {
+                if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id))) {
+                    ConversationOpenButton(failed: workspace.conversationError != nil, open: context.openConversation)
+                }
+            }
+    }
+}
+
+/// The split tree, focus, and geometry are shared. Each surface owns its leaf
+/// content and recovery actions, so Atlas does not prepare legacy records.
+struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
+    @Environment(\.palette) private var palette
+    let workspace: SessionsWorkspace
+    let isFocused: Bool
+    var face: PaneState? = nil
+    let show: (PaneState) -> Void
+    @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
+    @ViewBuilder let recovery: () -> Recovery
 
     var body: some View {
         let store = workspace.multiplexer
@@ -24,13 +71,8 @@ struct WorkspacePanesView: View {
                 panes(layout)
             } else {
                 EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
-                    if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id))) {
-                        ConversationOpenButton(workspace: workspace, model: model, sessions: sessions)
-                    }
-                    Button("Show pane") {
-                        let pane = store.focusedPane
-                        onFocus(pane.id, pane.sessionId)
-                    }
+                    recovery()
+                    Button("Show pane") { show(store.focusedPane) }
                 }
             }
         }
@@ -42,8 +84,7 @@ struct WorkspacePanesView: View {
     private func panes(_ layout: LayoutNode) -> some View {
         MultiplexerNodeView(node: layout,
             focusedPaneId: isFocused ? workspace.multiplexer.focusedPaneId : "",
-            sessions: sessions, workspace: workspace, model: model,
-            onFocus: onFocus, onEnter: onEnter)
+            store: workspace.multiplexer, paneContent: paneContent)
             .padding(PaneGeometry.spacing)
             .background(palette.surfaceMuted)
             .accessibilityIdentifier("sessions-multiplexer")
@@ -54,20 +95,19 @@ struct WorkspacePanesView: View {
     }
 }
 
-/// The one action of a Work whose conversation is not open here: Retry after a
-/// failure, else Open. The model routes it by the Work's kind.
+/// The one action of a Work whose conversation is not open here.
 struct ConversationOpenButton: View {
-    let workspace: SessionsWorkspace
-    let model: WorkModel
-    let sessions: SessionsStore
+    let failed: Bool
+    let open: (() async -> Void)?
 
     var body: some View {
-        let failed = workspace.conversationError != nil
-        Button(failed ? "Retry" : "Open conversation") {
-            Task { await model.openConversation(in: workspace, store: sessions) }
+        if let open {
+            Button(failed ? "Retry" : "Open conversation") {
+                Task { await open() }
+            }
+            .help(failed ? "Try opening this conversation again" : "Open this conversation here, starting it if it has none")
+            .accessibilityIdentifier("open-conversation")
         }
-        .help(failed ? "Try opening this conversation again" : "Open this conversation here, starting it if it has none")
-        .accessibilityIdentifier("open-conversation")
     }
 }
 
@@ -77,34 +117,32 @@ struct ConversationOpenButton: View {
 /// conversation: it says what Start will run.
 struct ConversationPlaceholder: View {
     let workspace: SessionsWorkspace
-    let model: WorkModel
-    let sessions: SessionsStore
+    let context: PaneContext
 
     var body: some View {
-        if model.conversationIsOpening(workspace) {
+        if context.isOpening() {
             SessionOpeningView(screen: nil)
-        } else if workspace.key.kind == .task, let task = model.task(id: workspace.key.id)?.task, task.awaitsStart {
-            TaskStartOffer(model: model, task: task)
+        } else if let offer = context.startOffer() {
+            offer
         } else {
             let error = workspace.conversationError
             EmptyState(title: error == nil ? "Conversation not open" : "Conversation failed to open",
                        sentence: error == nil ? note : nil, machine: error) {
-                ConversationOpenButton(workspace: workspace, model: model, sessions: sessions)
+                ConversationOpenButton(failed: error != nil, open: context.openConversation)
             }
         }
     }
 
     private var note: String? {
         if workspace.conversationClosed { return "Closed here. Select it again to reopen the conversation." }
-        return model.showsSavedWork ? WorkCache.savedReason : nil
+        return context.savedReason()
     }
 
     /// Whether a pane on screen draws this workspace's failed opening as its
     /// own state, so the line above the panes does not say it a second time.
     @MainActor
-    static func namesFailure(in workspace: SessionsWorkspace, model: WorkModel, sessions: SessionsStore) -> Bool {
-        if model.conversationIsOpening(workspace) { return false }
-        if workspace.key.kind == .task, model.task(id: workspace.key.id)?.task.awaitsStart == true { return false }
+    static func namesFailure(in workspace: SessionsWorkspace, context: PaneContext, sessions: SessionsStore) -> Bool {
+        if context.isOpening() || context.startOffer() != nil { return false }
         let store = workspace.multiplexer
         let panes = store.zoomedPaneId.flatMap { store.layout.pane(for: $0) }.map { [$0] }
             ?? store.visibleLayout?.allPanes ?? []
@@ -165,7 +203,7 @@ extension WorkspacePanesView: Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         MainActor.assumeIsolated {
             lhs.workspace === rhs.workspace && lhs.isFocused == rhs.isFocused && lhs.sessions === rhs.sessions
-                && lhs.model === rhs.model && lhs.face == rhs.face
+                && lhs.context.source == rhs.context.source && lhs.face == rhs.face
         }
     }
 }
@@ -185,28 +223,17 @@ enum PaneGeometry {
         bottomTrailingRadius: workspaceCornerRadius, topTrailingRadius: 0)
 }
 
-private struct MultiplexerNodeView: View {
+private struct MultiplexerNodeView<Pane: View>: View {
     let node: LayoutNode
     let focusedPaneId: String
-    let sessions: SessionsStore
-    let workspace: SessionsWorkspace
-    let model: WorkModel
-    let onFocus: (String, String?) -> Void
-    let onEnter: (() -> Void)?
-
-    private var store: MultiplexerStore { workspace.multiplexer }
+    let store: MultiplexerStore
+    @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
 
     // Structural, not AnyView: SwiftUI diffs panes and splits by their types.
     @ViewBuilder var body: some View {
         switch node {
         case .leaf(let pane):
-            SessionPaneView(
-                pane: pane,
-                isFocused: pane.id == focusedPaneId,
-                sessions: sessions,
-                workspace: workspace, model: model, onFocus: onFocus, onEnter: onEnter
-            )
-            .id(pane.id)
+            paneContent(pane, pane.id == focusedPaneId).id(pane.id)
         case .split(let axis, let first, let second, let ratio):
             GeometryReader { geometry in
                 let vertical = axis == .vertical
@@ -235,12 +262,7 @@ private struct MultiplexerNodeView: View {
     }
 
     private func _child(_ child: LayoutNode) -> MultiplexerNodeView {
-        MultiplexerNodeView(
-            node: child,
-            focusedPaneId: focusedPaneId,
-            sessions: sessions,
-            workspace: workspace, model: model, onFocus: onFocus, onEnter: onEnter
-        )
+        MultiplexerNodeView(node: child, focusedPaneId: focusedPaneId, store: store, paneContent: paneContent)
     }
 }
 
@@ -342,7 +364,7 @@ struct SessionPaneView: View {
     let isFocused: Bool
     let sessions: SessionsStore
     let workspace: SessionsWorkspace
-    let model: WorkModel
+    let context: PaneContext
     let onFocus: (String, String?) -> Void
     var onEnter: (() -> Void)? = nil
 
@@ -369,7 +391,7 @@ struct SessionPaneView: View {
         switch item.state {
         case .opening: return item.lastScreen != nil
         case .prepared: return sessions.attachment(item.id) == .opening
-        case .pending: return model.conversationIsOpening(workspace) && item.lastScreen != nil
+        case .pending: return context.isOpening() && item.lastScreen != nil
         case .live, .failed, .ended: return false
         }
     }
@@ -584,7 +606,7 @@ struct SessionPaneView: View {
                     Button(page.rawValue, systemImage: page.symbol) {
                         guard let browser = workspace.showBrowser(.files, from: pane) else { return }
                         do {
-                            let files = try workspace.files(for: browser.content, task: model.task(id: taskId)?.task, query: sessions.query)
+                            let files = try workspace.files(for: browser.content, task: context.task(taskId), query: sessions.query)
                             files.page = page
                         } catch { paneFailed(error) }
                     }
@@ -597,7 +619,7 @@ struct SessionPaneView: View {
                 workspace.showBrowser(.graphLog, from: pane)
             }
         }
-        if workspace.key.kind == .task {
+        if workspace.key.taskId != nil {
             Button("Shell", systemImage: "terminal") {
                 if let shell = store.shellPane, shell.content.selectedShell != nil { store.setFocusedPane(shell.id) }
                 else { do { try workspace.newShell() } catch { paneFailed(error) } }
@@ -616,14 +638,14 @@ struct SessionPaneView: View {
         case .browser(let task, _, _, _): return task
         default:
             if let work = primarySession?.record.work, work.kind == .task { return work.id }
-            return workspace.key.kind == .task ? workspace.key.id : nil
+            return workspace.key.taskId
         }
     }
 
     private func changeSession(_ session: SessionItem, agent: String?) {
         workspace.visit()
         changingSession = true
-        let notices = model.navigation.notices
+        let notices = context.notices()
         Task { @MainActor in
             defer { changingSession = false }
             do {
@@ -640,16 +662,14 @@ struct SessionPaneView: View {
                     store.replace(pane.id, with: .session(id: record.id, location: record.workspace?.identity))
                 }
                 workspace.presentation.selectedSessionId = record.id
-                if model.workspaceKey(for: model.selection, repository: workspace.key.repository) == workspace.key {
-                    model.navigation.selectedSessionId = record.id
-                }
+                context.sessionChanged(record.id)
             } catch { paneFailed(error, in: notices) }
         }
     }
 
     /// The asking window's Notice; a late reply keeps the window it started in.
     private func paneFailed(_ error: Error, in notices: NoticeCenter? = nil) {
-        (notices ?? model.navigation.notices).post(Notice("Could not change pane: \(error.localizedDescription)"))
+        (notices ?? context.notices()).post(Notice("Could not change pane: \(error.localizedDescription)"))
     }
 
     @ViewBuilder
@@ -747,7 +767,7 @@ struct SessionPaneView: View {
     /// Files, then whatever else is open beside them.
     @ViewBuilder private var browserTabs: some View {
         if case .browser(let taskId, let tabs, let selected, _) = pane.content {
-            let task = model.task(id: taskId)?.task
+            let task = context.task(taskId)
             let files = try? workspace.files(for: pane.content, task: task, query: sessions.query, follow: false)
             let shownPage = files?.shownPage(hasTask: task != nil)
             let selectedID = selected == BrowserTab.files.id ? shownPage?.rawValue ?? selected : selected
@@ -799,7 +819,7 @@ struct SessionPaneView: View {
     private var content: some View {
         switch pane.content {
         case .session where !workspace.canOpenTerminals:
-            ConversationPlaceholder(workspace: workspace, model: model, sessions: sessions)
+            ConversationPlaceholder(workspace: workspace, context: context)
         case .shell where !workspace.canOpenTerminals && pane.content.selectedShell != nil:
             Button("Open shell") {
                 focusPane()
@@ -813,7 +833,7 @@ struct SessionPaneView: View {
                     _sessionPlaceholder(item)
                 }
             } else {
-                ConversationPlaceholder(workspace: workspace, model: model, sessions: sessions)
+                ConversationPlaceholder(workspace: workspace, context: context)
             }
         case .shell:
             VStack(spacing: 0) {
@@ -858,13 +878,12 @@ struct SessionPaneView: View {
                 if !showsStrip { browserTabs.padding(PaneGeometry.inset) }
                 switch pane.content.selectedBrowserTab {
                 case .graphLog:
-                    GraphProcessLog(model: model, taskId: taskId, location: location,
-                        query: sessions.query, openFiles: { workspace.showBrowser(.files, from: pane) })
+                    context.graphLog?(taskId, location, { workspace.showBrowser(.files, from: pane) })
                         .id(pane.incarnation)
                         .background(PaneFocusTarget(isFocused: isFocused))
                         .simultaneousGesture(TapGesture().onEnded { focusPane() })
                 case .files, .changes:
-                    let task = model.task(id: taskId)?.task
+                    let task = context.task(taskId)
                     switch Result(catching: { try workspace.files(for: pane.content, task: task, query: sessions.query, follow: false) }) {
                     case .success(let files) where files.notStarted:
                         EmptyState(title: "Not started", sentence: "This Task has no checkout on its Machine yet.") {
@@ -872,7 +891,7 @@ struct SessionPaneView: View {
                         }
                     case .success(let files):
                         TaskFilesView(store: files, checkoutBase: task?.reference.workspace?.baseCommit, task: task,
-                            graph: task.flatMap { model.taskWork[$0.id].value?.graph }, isFocused: isFocused, addToConversation: conversationInput())
+                            graph: task.flatMap { context.graph($0.id) }, isFocused: isFocused, addToConversation: conversationInput())
                             .background(PaneFocusTarget(isFocused: isFocused, searching: files.filePicker != nil || files.find != nil))
                             .task(id: pane.content.selectedBrowserTab?.id) {
                                 // A tab names its own comparison, never one Graph step's.
@@ -891,19 +910,7 @@ struct SessionPaneView: View {
                         EmptyState(title: "Files did not open", machine: error.localizedDescription)
                     }
                 case .task:
-                    if let task = model.task(id: taskId)?.task {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: Spacing.md) {
-                                Text(task.task.title).font(Typography.textStrong)
-                                TaskPlanningFactsView(task: task)
-                                TaskWorkflowHeader(model: model, task: task, work: model.taskWork[taskId])
-                                MarkdownBlocks(source: task.task.description).equatable()
-                                TaskWorkView(model: model, task: task)
-                                GraphProcessLog(model: model, taskId: taskId, location: location,
-                                    query: sessions.query, showsPosition: false)
-                            }.padding(Spacing.md)
-                        }.textSelection(.enabled)
-                    } else { EmptyState(title: "Task is unavailable") }
+                    context.taskContent?(taskId, location)
                 case .url(let id, let url):
                     BrowserPageView(pages: workspace.pages, id: id, url: url).id(id)
                         .simultaneousGesture(TapGesture().onEnded { focusPane() })
@@ -922,7 +929,7 @@ struct SessionPaneView: View {
     func _sessionPlaceholder(_ item: SessionItem) -> some View {
         switch item.state {
         case .opening, .prepared,
-             .pending where model.conversationIsOpening(workspace):
+             .pending where context.isOpening():
             SessionOpeningView(screen: item.lastScreen)
         case .ended(let output):
             VStack(alignment: .leading, spacing: Spacing.md) {
@@ -951,8 +958,9 @@ struct SessionPaneView: View {
     private func openButton(_ item: SessionItem) -> some View {
         if let action = item.record.action {
             Button(action.label) {
+                let (repository, liveSessions) = context.sessionOpenMetrics?() ?? (sessions.repoPath, sessions.sessions.count)
                 Perf.userAction(.taskWorkspaceReady, scenario: "session", id: item.id,
-                                repository: model.repoPath, liveSessions: model.liveSessionCount,
+                                repository: repository, liveSessions: liveSessions,
                                 owner: workspace.performanceOwner) {
                     sessions.beginPaneLoad(item.id)
                     Perf.acknowledged(.taskWorkspaceReady, id: item.id, owner: workspace.performanceOwner)
@@ -993,7 +1001,7 @@ struct SessionPaneView: View {
     }
 
     func openTerminalLink(_ link: TerminalHyperlink, at location: WorkspaceIdentity) async {
-        let notices = model.navigation.notices
+        let notices = context.notices()
         do {
             switch link {
             case .defaultApp(let url):
@@ -1001,11 +1009,10 @@ struct SessionPaneView: View {
             case .externalScheme(let url):
                 externalLink = ExternalLinkConfirmation(url: url, notices: notices)
             case .work(let url):
-                guard let open = model.openResolvedWorkLink else {
+                guard let open = context.openWorkLink else {
                     throw RegistryQueryError("This window cannot open Work links.")
                 }
-                let resolved = try await sessions.query.workLink(url)
-                try await open(resolved)
+                try await open(url)
             case .file(let file):
                 try await openTerminalFile(file, at: location)
             case .refused(let reason):
@@ -1019,9 +1026,9 @@ struct SessionPaneView: View {
     }
 
     private var activeFilesPlace: SessionsWorkspace.FilesPlace? {
-        guard workspace.key.kind == .task,
+        guard let ownTask = workspace.key.taskId,
               case .browser(let taskId, _, _, let location)? = store.browserPane?.content else { return nil }
-        let task = model.task(id: workspace.key.id)?.task
+        let task = context.task(ownTask)
         guard let place = try? workspace.filesPlace(taskId: taskId, task: task, location: workspace.location ?? location),
               let machine = place.machine ?? workspace.localMachineId else { return nil }
         if let owner = task?.ownerMachineId ?? workspace.owner, owner != machine { return nil }
@@ -1079,7 +1086,7 @@ struct SessionPaneView: View {
     /// says nothing: Files names its own Machine and checkout, and the pane's
     /// recorded place may be one the Task left.
     private var showsContext: Bool {
-        guard workspace.key.kind == .task else { return true }
+        guard workspace.key.taskId != nil else { return true }
         if case .browser = pane.content { return false }
         return pane.content.location != workspace.location
     }
@@ -1088,7 +1095,7 @@ struct SessionPaneView: View {
         let fallback: String = switch pane.content {
         case .session: "Session"
         case .shell: "Shell"
-        case .browser(let task, _, _, _): model.task(id: task)?.task.task.identifier ?? "Task"
+        case .browser(let task, _, _, _): context.task(task)?.task.identifier ?? "Task"
         }
         return PaneProgramHeading(provider: paneSessions.count == 1 ? paneSessions.first?.presentationProvider : nil,
             title: paneSessions.count == 1 ? paneSessions.first?.record.title ?? _title : _title,

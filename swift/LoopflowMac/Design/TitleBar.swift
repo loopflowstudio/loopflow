@@ -65,7 +65,7 @@ struct TitleBar: View {
                     Text(verbatim: word).foregroundStyle(palette.titlebarSecondaryText).fixedSize()
                         .accessibilityIdentifier("task-heading-state")
                 }
-                if let workspace = model.shownWorkspace, workspace.key.kind == .task, workspace.key.id == task.task.id {
+                if let workspace = model.shownWorkspace, workspace.key.taskId == task.task.id {
                     ShowHiddenMenu(workspace: workspace).font(Typography.meta)
                     let store = workspace.multiplexer
                     if let zoomed = store.zoomedPaneId, let pane = store.layout.pane(for: zoomed) {

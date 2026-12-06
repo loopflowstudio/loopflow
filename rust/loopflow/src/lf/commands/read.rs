@@ -263,7 +263,7 @@ pub enum Read {
     #[serde(rename = "machine.state")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
     MachineStateGet,
-    /// `lf machine run <run_id> --json`: one Run and every step it took or stopped at.
+    /// `lf run status <run_id> --json`: one Run and every step it took or stopped at.
     #[serde(rename = "run.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
     RunGet { run_id: loopflow_model::id::RunId },
@@ -619,7 +619,7 @@ impl Read {
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::ReadyList => words(&["machine", "ready", "--json"]),
             Self::MachineStateGet => words(&["machine", "state", "--json"]),
-            Self::RunGet { run_id } => words(&["machine", "run", run_id.as_str(), "--json"]),
+            Self::RunGet { run_id } => words(&["run", "status", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {

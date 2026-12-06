@@ -133,7 +133,7 @@ Start a Run from your terminal or on another Machine.
 lf run LOO-12 ship-api                   # run a named Flow on a Task
 lf -b run LOO-12 ship-api                # follow recommendations through checkpoints
 lf --machine mini -b run LOO-12 ship-api # run on a remote Machine
-lf run --flow .lf/flows/ship-api.yaml --context --json   # preview first step's context without launching
+lf run standalone ship-api --context --json            # preview first step's context without launching
 ```
 
 **One Flow directory per repository.** New repositories store Flows in
@@ -379,7 +379,7 @@ and its generation so you (or an `open` parent Session) can answer it:
 ```bash
 lf machine ready --json
 lf run answer <run_step_id> --generation <generation> continue --json
-# {"outcome": "accepted", ...}
+# {"kind": "accepted", ...}
 ```
 
 A Run freezes either a named repository/builtin Flow (`flow.kind = "named"`)
@@ -389,14 +389,17 @@ compiler, resolves its Skills in the Workspace checkout, and freezes the
 compiled definition onto the Run at admission — so recovery and Machine moves
 never re-read `.lf/scratch/migrate-flow.yaml`. `lf run status <run-id> --json`
 (`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. A Flow with no
-checkpoint runs straight to `ended`.
+checkpoint runs straight to `ended`. Pass `--request-id` if you need to retry
+the admission and recover the same Run ID. A second answer for an already
+answered checkpoint returns `already_answered` with the winning answer.
 
 At most one live primary Run holds a Workspace at a time — including while
 waiting at a checkpoint or recovering after a carrier exit — until it ends,
 fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Non-primary
-Runs (such as standalone investigations) run beside the primary Run without
-moving its cursor.
+Runs started with `lf run standalone <flow>` run beside the primary Run
+without moving its cursor. Continue a parked standalone Run with
+`lf run continue <process-id>`.
 
 ### Build and customize review pages
 

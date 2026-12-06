@@ -139,8 +139,7 @@ pub fn admit(
         args.extend(["-a".into(), agent.clone()]);
     }
     args.extend([
-        "work".into(),
-        "admit".into(),
+        "run".into(),
         "--json".into(),
         format!("--request-id={request_id}"),
     ]);

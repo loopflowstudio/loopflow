@@ -2023,7 +2023,7 @@ sys.exit(code)
     assert!(!ran.success(), "{}", ran.text);
     assert!(
         ran.text.contains(
-            "stopped after a provider refusal at graph show late: codex_error: You’ve hit your usage limit. there is no `agents` list; `lf work run INF-123` starts the run again at it"
+            "stopped after a provider refusal at graph show late: codex_error: You’ve hit your usage limit. there is no `agents` list; `lf run INF-123` starts the run again at it"
         ),
         "{}",
         ran.text
@@ -2040,7 +2040,7 @@ sys.exit(code)
         );
         assert!(status.contains("there is no `agents` list"), "{status}");
         assert!(
-            status.contains("`lf work run INF-123` starts the run again at it"),
+            status.contains("`lf run INF-123` starts the run again at it"),
             "{status}"
         );
     }

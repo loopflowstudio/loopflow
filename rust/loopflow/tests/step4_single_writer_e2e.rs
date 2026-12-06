@@ -15,7 +15,8 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
     CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
-    ReadyItemKind, ReadyList, Run, RunAdmitRequest, RunState, RunStepState, WorkState,
+    ReadyItemKind, ReadyList, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStepState,
+    WorkState,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::{MachineServer, TestRepo};
@@ -353,6 +354,102 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert_eq!(open(false), None);
     assert!(!state().open, "closing is the same one fact");
+}
+
+#[test]
+fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let created = json_cli(path, &home, &["work", "create", "Run CLI proof", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap();
+    let _server = Server::start(path, &home);
+    let draft = ".lf/scratch/demo-flow.yaml";
+    let yaml = "- cmd: help work\n- checkpoint: approve\n- cmd: help flow\n";
+    repo.create_file(draft, yaml);
+    let caller = path.join("subdir");
+    std::fs::create_dir(&caller).unwrap();
+    let admit = |flow: &str| -> RunAdmitResult {
+        serde_json::from_value(json_cli(
+            &caller,
+            &home,
+            &[
+                "run",
+                work,
+                "--flow",
+                flow,
+                "--request-id",
+                "cli-flow",
+                "--json",
+            ],
+        ))
+        .unwrap()
+    };
+    let admitted = admit("../.lf/scratch/demo-flow.yaml");
+    std::fs::remove_file(path.join(draft)).unwrap();
+    assert_eq!(admit(yaml).run_id, admitted.run_id);
+
+    let checkpoint = wait_for(|| {
+        let ready: ReadyList =
+            serde_json::from_value(json_cli(path, &home, &["machine", "ready", "--json"])).unwrap();
+        ready.items.into_iter().find_map(|item| match item.kind {
+            ReadyItemKind::Checkpoint { checkpoint }
+                if item.work_id.as_ref() == Some(&admitted.work_id) =>
+            {
+                Some(checkpoint)
+            }
+            _ => None,
+        })
+    });
+    let step = checkpoint.run_step_id.as_str();
+    let generation = checkpoint.generation.to_string();
+    assert!(
+        read(path, &home, &["machine", "ready"], None).contains(&format!(
+            "lf run answer {step} --generation {generation} continue"
+        ))
+    );
+    let answer = || -> CheckpointReplyResult {
+        serde_json::from_value(json_cli(
+            path,
+            &home,
+            &[
+                "run",
+                "answer",
+                step,
+                "--generation",
+                &generation,
+                "continue",
+                "--json",
+            ],
+        ))
+        .unwrap()
+    };
+    let CheckpointReplyResult::Accepted { answer: winner } = answer() else {
+        panic!("first answer must advance the Run");
+    };
+    assert_eq!(
+        answer(),
+        CheckpointReplyResult::AlreadyAnswered { answer: winner }
+    );
+    let ended = wait_for(|| {
+        let run: Run = serde_json::from_value(json_cli(
+            path,
+            &home,
+            &["run", "status", admitted.run_id.as_str(), "--json"],
+        ))
+        .unwrap();
+        (run.position.state == RunState::Ended).then_some(run)
+    });
+    assert!(matches!(ended.flow, FlowSource::Ephemeral { .. }));
+    assert_eq!(ended.steps.len(), 3, "the tail runs once after the answer");
+    assert!(ended
+        .steps
+        .iter()
+        .all(|step| step.state == RunStepState::Succeeded));
 }
 
 /// Demo step 1's hands-off half: an ephemeral Flow with no checkpoint, admitted

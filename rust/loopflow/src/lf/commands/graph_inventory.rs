@@ -137,7 +137,7 @@ pub fn show_run(selector: &str, json: bool) -> Result<bool> {
                 .parked_graph(&summary.id.parse()?)?
                 .is_some_and(|run| run.continued_by.is_none())
         {
-            println!("Continue with `lf graph continue {}`.", summary.id);
+            println!("Continue with `lf run continue {}`.", summary.id);
         }
         Ok(true)
     })

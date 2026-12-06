@@ -259,7 +259,7 @@ enum TaskRunStopped {
     #[error("the run of {run} failed {TASK_RUN_ATTEMPTS} times with the same error; this Task run stops here: {cause}")]
     Repeated { run: String, cause: String },
     #[error(
-        "the run of {run} stopped before any agent started, and `lf work run {issue}` starts it again there: {cause}"
+        "the run of {run} stopped before any agent started, and `lf run {issue}` starts it again there: {cause}"
     )]
     Unlaunched {
         issue: String,
@@ -267,7 +267,7 @@ enum TaskRunStopped {
         cause: String,
     },
     #[error(
-        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf work run {issue}` starts the run again at it"
+        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf run {issue}` starts the run again at it"
     )]
     Limit {
         issue: String,
@@ -1310,7 +1310,7 @@ impl RunningGraph<'_> {
     ) -> Result<(String, String)> {
         let mut text = self.breakpoint_review(step, &cursor)?;
         let (body, leaf) = cursor.current_body(self.steps);
-        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf task run --at-arrival {carrier} --reason <their-reply-and-selected-option>`."));
+        text.push_str(&format!("\nPresent the result, links, proposed next action and questions in this conversation. Discuss questions here. When the person chooses, continue with `lf run --at-arrival {carrier} --reason <their-reply-and-selected-option>`."));
         if return_target(body, leaf.index).is_some() {
             text.push_str(
                 " To change the loop decision, include `--decision advance` or `--decision iterate`.",
@@ -1648,7 +1648,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             .sqlite
             .park_graph(&self.process, &serde_json::to_string(&checkpoint)?)?;
         eprintln!("{review}");
-        eprintln!("Continue with `lf graph continue {}`.", self.process);
+        eprintln!("Continue with `lf run continue {}`.", self.process);
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
             eprintln!(

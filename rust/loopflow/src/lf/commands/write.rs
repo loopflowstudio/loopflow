@@ -259,8 +259,8 @@ writes! {
         session: Option<loopflow_model::id::LfSessionId>,
     } => CheckpointReplyResult;
     { reply, session, .. } => launch::start_with(directory, &[
-        "task".into(),
-        "reply".into(),
+        "run".into(),
+        "answer".into(),
         "--json".into(),
         format!("--generation={}", reply.generation),
     ].into_iter().chain(session.iter().map(|session| format!("--session={session}"))).chain([

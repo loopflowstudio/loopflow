@@ -216,20 +216,22 @@ fn retired_launch_flags_are_rejected() {
 }
 
 #[test]
-fn removed_run_dispatch_reports_owners_without_launching() {
+fn run_help_shows_start_and_control_verbs_without_launching() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();
-    for args in [["run", "paired"], ["run", "--help"], ["help", "run"]] {
-        let result = run(repo.path(), home.path(), &args);
-        assert_eq!(result.status.code(), Some(2));
-        let error = String::from_utf8_lossy(&result.stderr);
-        assert!(error.contains("ambiguous command 'run'"), "{error}");
-        assert!(error.contains("lf work run"), "{error}");
-        assert!(result.stdout.is_empty());
+    for args in [["run", "--help"], ["help", "run"]] {
+        let help = String::from_utf8(success(run(repo.path(), home.path(), &args))).unwrap();
+        assert!(help.contains("[WORK] [FLOW]"), "{help}");
+        for verb in ["ls", "status", "pause", "resume", "answer"] {
+            assert!(
+                help.lines()
+                    .any(|line| line.split_whitespace().next() == Some(verb)),
+                "{help}"
+            );
+        }
     }
     let overview = String::from_utf8(success(run(repo.path(), home.path(), &["help"]))).unwrap();
-    assert!(overview.contains("lf graph <name>"), "{overview}");
-    assert!(!overview.contains("lf run "), "{overview}");
+    assert!(overview.contains("lf run <work> [flow]"), "{overview}");
     assert!(!home.path().join(".lf").exists());
 }
 
@@ -369,7 +371,7 @@ fn list_preserves_kinds_overrides_sources_and_reserved_invocations() {
         .iter()
         .find(|row| row["kind"] == "graph" && row["name"] == "list")
         .unwrap();
-    assert_eq!(reserved["invocation"], "lf graph -- list");
+    assert_eq!(reserved["invocation"], "lf run standalone list");
     assert!(!entries
         .iter()
         .any(|row| row["name"] == "solo" && row["kind"] == "graph"));

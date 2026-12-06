@@ -271,16 +271,12 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                     None => println!("{}", item.sentence),
                 }
                 if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
-                    let values = checkpoint
-                        .options
-                        .iter()
-                        .map(|option| option.value.as_str())
-                        .collect::<Vec<_>>()
-                        .join("|");
-                    println!(
-                        "  lf work reply {} {values} --generation {}",
-                        checkpoint.run_step_id, checkpoint.generation
-                    );
+                    for option in &checkpoint.options {
+                        println!(
+                            "  lf run answer {} --generation {} {}",
+                            checkpoint.run_step_id, checkpoint.generation, option.value
+                        );
+                    }
                 }
             }
             return Ok(());

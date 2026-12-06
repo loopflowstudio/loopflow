@@ -61,6 +61,11 @@ pub fn resolve_child(
         };
         return Ok(Some(vec![owner.to_owned()]));
     }
+    // Run also has a Work positional. Only exact verbs take precedence over
+    // Work names, so `lf run a` does not turn into `lf run answer`.
+    if prefix == ["run"] {
+        return Ok(None);
+    }
     // The retired PR group would otherwise abbreviate commands such as prune.
     if prefix.is_empty() && name == "pr" {
         return Ok(None);
@@ -565,7 +570,8 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             "Usage: lf <name> [message] | <command>\n\n",
             "Run\n",
             "  lf pursue [message]        build a change through to a published PR\n",
-            "  lf graph <name> [message]   select a graph explicitly\n",
+            "  lf run <work> [flow]       start or continue a Work's Run\n",
+            "  lf run standalone <flow>   run a Flow in this checkout\n",
             "  lf skill <name> [message]   select a skill explicitly\n\n",
             "Deliver\n",
             "  lf commit                  commit changes and push\n",
@@ -574,7 +580,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             "  lf submit                  sync and publish for a person to merge\n",
             "  lf land                    sync, repair failing CI, and wait for merge\n\n",
             "Discover\n",
-            "  lf list                    commands, skills, and graphs\n",
+            "  lf list                    commands, Skills, and Flows\n",
             "  lf help <path>             explain a command or definition\n",
             "  lf help --all              show the complete command tree\n",
             "  lf docs [topic]            read embedded user docs\n\n",
@@ -590,7 +596,7 @@ pub fn render_help(path: &[String], repo: &Path, all: bool) -> Result<String> {
             ));
         }
         output.push_str("\nSelect: --repo <name-or-path>, --machine <label-or-id>, --work <selector>, --wt <name>, --cwd <path>\n--repo resolves names under repo_root (default ~/src) on the selected Machine.\n--machine otherwise uses its saved remote repository.\nWith --machine: --forward-agent\nAgent selection: -a, --agent <harness[:model]> selects this invocation and its Graph steps; unrelated child work keeps its own preferences\n");
-        output.push_str("\nOmit owners when a command is unique: lf land → lf wt land.\nCommands take precedence; lf skill NAME and lf graph NAME select definitions.\n");
+        output.push_str("\nOmit owners when a command is unique: lf land → lf wt land.\nCommands take precedence; lf skill NAME runs a Skill and lf flow show NAME inspects a Flow.\n");
         return Ok(output);
     }
     let definition = match path {
@@ -644,6 +650,9 @@ fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
 }
 
 pub(crate) fn definition_invocation(tree: &Command, name: &str, kind: DefinitionKind) -> String {
+    if kind == DefinitionKind::Graph {
+        return format!("lf run standalone {name}");
+    }
     let label = kind.as_str();
     let owner = tree
         .find_subcommand(label)

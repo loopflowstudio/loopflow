@@ -47,8 +47,8 @@ With `--no-wait`, the last line identifies the armed head.
 PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-If a Task's run dies, the Machine server starts it again as `lf work run`
-within a minute, up to five times. Repeated failed repairs back off from 1
+If a Task's Run dies, the Machine server starts it again within a minute,
+up to five times. Repeated failed repairs back off from 1
 to 30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
 startup retries per repair. To stop repairs on one Task, use
 `lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
@@ -298,8 +298,8 @@ lf pool slots mini 3                                  # resize capacity without 
 lf ondemand add code --provider daytona --vcpus 4 --memory-gb 8 --max 2 --max-usd-per-hour 0.40
 lf ondemand add modal --provider modal --vcpus 8 --memory-gb 16 --max 2 --max-usd-per-hour 1
 lf ondemand add gpu --provider runpod --vcpus 8 --memory-gb 32 --gpu A40 --max 1 --max-usd-per-hour 1
-lf work run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
-lf work run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
+lf run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
+lf run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
 lf --work infrastructure config set machine.capacity modal   # Wave Tasks rent from `modal`
 lf machine end modal-1                                # copy records home and return early
 ```
@@ -309,7 +309,7 @@ $ lf pool list
 lab
   mini · $0.00 · never expires · 1/3 slots · holds task_a1b2c3
 
-$ lf work run LOO-570 --rent modal --quote
+$ lf run LOO-570 --rent modal --quote
 would rent 8 vCPU 16 GB burst on modal at $0.95184/h ceiling, ≤ $3.80736 until 18:40; runs nothing
 
 $ lf machine end modal-1
@@ -325,7 +325,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `lf pool slots <machine> <N>` accepts any positive capacity and preserves
   held Tasks. For multi-slot machines, `lf pool list` shows used and total
   slots. Its JSON includes `ownership.slots` for every member.
-- When `lf work run` or `lf work admit` takes up a Graph, an existing checkout
+- When `lf run` takes up a Graph, an existing checkout
   supplies its Graph, Skills, and config, including `auto: on`. Before the
   checkout exists, the same definitions come from the commit it will hold
   (the existing Task branch, the stack parent's branch, or the base revision).
@@ -335,14 +335,14 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `AWS_REGION`). The Machine that rents checks its environment first and
   then the Doppler project configured for its Loopflow home (normally `~/.lf`).
   A local shell can also pass keys with `doppler run -- lf …`.
-- With a remote hub, run `lf ondemand` commands, `lf work run --rent`,
+- With a remote hub, run `lf ondemand` commands, `lf run --rent`,
   `lf machine login <provider> <rental>` and `lf machine end <rental>` from
   your current Machine. They use the hub's templates and rentals. Give the
   hub's Machine server access to the provider credentials. The hub signs the
   rental in with its own logins, clones its checkout there, and starts the Task
   with what the hub's checkout forwards. It records the deadline and spending
   cap, collects Session history, and gives the rental back once its work is
-  done. `lf work run --rent` returns once the Task starts. It honors the
+  done. `lf run --rent` returns once the Task starts. It honors the
   selected Graph, `--from`, and `--agent` on the rental.
 - Open the Task's conversation with `lf resume --work <task>`. SSH jumps
   through the hub, which supplies the rental's host key. The laptop needs its
@@ -365,7 +365,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   started. When it confirms nothing started, Loopflow frees the slot and
   restores the previous ownership. A started Graph or an unreachable
   destination keeps the claim. Repeat the placement command to check the
-  recorded Machine, or use `lf work run` to advance its Graph.
+  recorded Machine, or use `lf run` to advance its Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
   release or dev package before signing in. For a local build or an
   expired CI artifact, set `LF_RENT_LINUX_BIN` to the Linux executable.

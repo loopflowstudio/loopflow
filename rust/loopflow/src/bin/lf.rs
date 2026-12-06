@@ -1100,13 +1100,13 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             },
             *json,
         ),
-        TaskCommand::Reply {
+        TaskCommand::Reply(loopflow::lf::CheckpointAnswerArgs {
             step,
             generation,
             value,
             session,
             json,
-        } => loopflow::lf::commands::graph::reply_checkpoint(
+        }) => loopflow::lf::commands::graph::reply_checkpoint(
             cli,
             repo,
             loopflow_model::contract::CheckpointReplyRequest {
@@ -1833,6 +1833,21 @@ fn run() -> anyhow::Result<()> {
             return Err(loopflow_execution::process::CommandExit(code).into());
         }
     };
+    // Read an ephemeral Flow at the caller before --repo/--wt or the Run
+    // carrier changes directories. The typed request carries YAML, not a path.
+    if let Some(Commands::Task {
+        cmd:
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
+                flow: Some(flow), ..
+            }),
+    }) = &mut cli.command
+    {
+        let path = Path::new(flow);
+        if path.is_file() {
+            *flow = std::fs::read_to_string(path)
+                .with_context(|| format!("could not read Flow file {}", path.display()))?;
+        }
+    }
     // Only a command that changes Work writes a journal trace, and a Graph
     // step always does.
     if !journal::take_graph_step() && !cli.command.as_ref().is_none_or(Commands::changes_work) {
@@ -2533,7 +2548,7 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply { .. }
+                cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply(_)
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
             }) | Some(Commands::Skill {
@@ -2682,6 +2697,38 @@ fn dispatch_here(
                 }
             },
         );
+    }
+    if let Some(Commands::Task {
+        cmd: TaskCommand::Run(run),
+    }) = &cli.command
+    {
+        if run.flow.is_some() || run.request_id.is_some() {
+            let directory = std::env::current_dir()?;
+            let work = run
+                .issue
+                .as_ref()
+                .or(cli.task.as_ref())
+                .context("No Work selected")?;
+            let repo = selected_task_repository(&cli, &directory, Some(work))?;
+            journal::admit_process(&directory, args);
+            return loopflow::lf::commands::graph::admit_task_run(
+                &cli,
+                loopflow_model::contract::RunAdmitRequest {
+                    directory: repo,
+                    request_id: run
+                        .request_id
+                        .clone()
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                    work: work.clone(),
+                    graph: run.graph.clone(),
+                    flow: run.flow.clone(),
+                    from: run.from.clone(),
+                    agent: cli.agent.clone(),
+                    approve: cli.batch,
+                },
+                run.json,
+            );
+        }
     }
     // Placement chooses or rents the Machine and hands the Task to it, from
     // the flags or the scope's default capacity; the ordinary dispatch below
@@ -3255,7 +3302,8 @@ fn execute_command(
             Commands::List { .. }
             | Commands::Help { .. }
             | Commands::Docs { .. }
-            | Commands::Flow { .. },
+            | Commands::Flow { .. }
+            | Commands::Run(_),
         ) => {
             unreachable!("inspection returned before execution")
         }

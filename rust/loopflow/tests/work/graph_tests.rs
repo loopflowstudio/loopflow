@@ -795,7 +795,7 @@ fn standalone_review(output: &std::process::Output) -> String {
 
 fn continuation_id(text: &str) -> &str {
     text.lines()
-        .find_map(|line| line.strip_prefix("Continue with `lf graph continue "))
+        .find_map(|line| line.strip_prefix("Continue with `lf run continue "))
         .and_then(|rest| rest.strip_suffix("`."))
         .unwrap_or_else(|| panic!("No continuation in {text}"))
 }

@@ -16,3 +16,8 @@ the Skill. Legacy spellings remain readable for the cutover.
 The Loopflow repository's context and trace area now lives in
 `.lf/wave/context/`. At cutover, rename the live Work with
 `lf work update flow --name context` and rename the corresponding tracker project.
+
+Use `lf run WORK` to start or continue a Run and `lf run status RUN_ID` to read
+it. `lf machine ready` prints the `lf run answer` command for each waiting
+checkpoint. Update scripts that use `lf work run`, `lf work reply`, or
+`lf machine run` before the hidden spellings are removed.

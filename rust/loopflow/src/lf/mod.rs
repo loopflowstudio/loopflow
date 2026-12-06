@@ -305,6 +305,12 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
+        if let Some(Commands::Run(_)) = &self.command {
+            let Some(Commands::Run(args)) = self.command.take() else {
+                unreachable!("matched the Run command");
+            };
+            self.command = Some(args.into_command());
+        }
         if matches!(self.command, Some(Commands::Wave { .. })) {
             let Some(Commands::Wave { cmd }) = self.command.take() else {
                 unreachable!("matched the compatibility command");
@@ -577,12 +583,15 @@ impl Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// Create, inspect and run Work in the repository tree
+    /// Create and inspect Work in the repository tree
     #[command(name = "work", alias = "task")]
     Task {
         #[command(subcommand)]
         cmd: TaskCommand,
     },
+    /// Start, inspect, pause, or answer Runs
+    #[command(args_conflicts_with_subcommands = true)]
+    Run(RunArgs),
     /// Save and read memory on Work
     Memory {
         #[command(subcommand)]
@@ -1183,6 +1192,7 @@ impl Commands {
     /// Whether running this command changes state, and so writes a journal trace.
     pub fn changes_work(&self) -> bool {
         match self {
+            Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
             Self::Task { cmd } => cmd.changes_work(),
             Self::Wave { cmd } => matches!(cmd, WaveCommand::Sync { .. }),
             Self::Memory { cmd } => cmd.changes_work(),
@@ -1255,7 +1265,7 @@ impl TaskCommand {
             | Self::Auto { .. }
             | Self::Pause { .. }
             | Self::Admit { .. }
-            | Self::Reply { .. }
+            | Self::Reply(_)
             | Self::Interrupt { .. } => true,
         }
     }
@@ -2244,14 +2254,155 @@ impl AutoCommand {
     }
 }
 
+#[derive(Args, Debug)]
+pub struct RunArgs {
+    #[command(flatten)]
+    start: TaskRunArgs,
+    #[command(subcommand)]
+    command: Option<RunCommand>,
+}
+
+#[derive(Subcommand, Debug)]
+enum RunCommand {
+    /// List recent Runs, optionally for one Work
+    Ls {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
+        #[arg(long)]
+        after: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one Run and every step it took or stopped at
+    Status {
+        run_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Hold the Run and keep its conversation open
+    Pause {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        /// Stop the Run so another can start
+        #[arg(long)]
+        stop: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Continue the Work's standing Run (same as `lf run WORK`)
+    Resume(TaskRunArgs),
+    /// Answer a waiting checkpoint by its exact step and generation
+    Answer(CheckpointAnswerArgs),
+    /// Run a named Flow in this checkout without advancing its primary Run
+    Standalone {
+        flow: String,
+        /// Direction for the Flow
+        message: Vec<String>,
+    },
+    /// Continue a standalone Run past its checkpoint
+    Continue {
+        run: loopflow_model::id::LfProcessId,
+        #[arg(long, value_enum)]
+        decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
+        #[arg(long)]
+        reason: Option<String>,
+    },
+}
+
+impl RunArgs {
+    // Both spellings enter the same dispatch and routing. The old command
+    // definitions remain hidden for callers migrating in Step 6.
+    fn into_command(self) -> Commands {
+        let cmd = match self.command {
+            None => TaskCommand::Run(self.start),
+            Some(RunCommand::Resume(args)) => TaskCommand::Run(args),
+            Some(RunCommand::Answer(args)) => TaskCommand::Reply(args),
+            Some(RunCommand::Pause { issue, stop, json }) => {
+                if stop {
+                    TaskCommand::Interrupt { issue, json }
+                } else {
+                    TaskCommand::Pause { issue, json }
+                }
+            }
+            Some(RunCommand::Ls {
+                issue: Some(issue),
+                after,
+                json,
+            }) => TaskCommand::Runs { issue, after, json },
+            Some(RunCommand::Ls {
+                issue: None,
+                after,
+                json,
+            }) => {
+                return Commands::Graph {
+                    cmd: GraphCommand::List {
+                        json,
+                        inventory: commands::graph_inventory::GraphProcessInventoryArgs {
+                            runs: true,
+                            after,
+                            ..Default::default()
+                        },
+                    },
+                }
+            }
+            Some(RunCommand::Status { run_id, json }) => {
+                return Commands::Machine {
+                    cmd: MachineCommand::Run { run_id, json },
+                }
+            }
+            Some(RunCommand::Standalone { flow, message }) => {
+                return Commands::Graph {
+                    cmd: GraphCommand::External(std::iter::once(flow).chain(message).collect()),
+                }
+            }
+            Some(RunCommand::Continue {
+                run,
+                decision,
+                reason,
+            }) => {
+                return Commands::Graph {
+                    cmd: GraphCommand::Continue {
+                        run,
+                        decision,
+                        reason,
+                    },
+                }
+            }
+        };
+        Commands::Task { cmd }
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct CheckpointAnswerArgs {
+    #[arg(value_name = "RUN_STEP")]
+    pub step: loopflow_model::id::RunStepId,
+    #[arg(long)]
+    pub generation: u64,
+    /// `continue`, or a loop decision: advance, iterate, blocked
+    pub value: String,
+    /// The Session answering; a person answers without one
+    #[arg(long)]
+    pub session: Option<loopflow_model::id::LfSessionId>,
+    #[arg(long)]
+    pub json: bool,
+}
+
 // Derive each large argument group separately so Clap does not build all
 // of their arguments in the same debug stack frame.
 #[derive(Args, Debug)]
 pub struct TaskRunArgs {
     #[arg(value_name = "WORK")]
     pub issue: Option<String>,
-    /// A graph to take up in place of the Work's own
+    /// A named Flow to take up in place of the Work's own
+    #[arg(value_name = "FLOW")]
     pub graph: Option<String>,
+    /// Admit an ephemeral Flow from a YAML file or inline YAML
+    #[arg(long, value_name = "YAML_OR_FILE", allow_hyphen_values = true, conflicts_with_all = ["graph", "at_arrival", "decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
+    pub flow: Option<String>,
+    /// Admit a new Run, or recover one by retrying the same request
+    #[arg(long, conflicts_with_all = ["at_arrival", "decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
+    pub request_id: Option<String>,
     /// Start at this step instead: to go back, skip ahead, or stop at a named breakpoint
     #[arg(long, value_name = "STEP")]
     pub from: Option<String>,
@@ -2283,7 +2434,7 @@ pub struct TaskRunArgs {
     /// Open the Work's primary conversation locally after launch returns
     #[arg(long)]
     pub open: bool,
-    /// Print what the run set out to do, as `task.run` returns it
+    /// Print the launch receipt, including the Run ID for a new admission
     #[arg(long)]
     pub json: bool,
 }
@@ -2448,19 +2599,7 @@ pub enum TaskCommand {
     /// Answer a waiting checkpoint by its exact step and generation, and
     /// carry the run it advances (`checkpoint.reply`)
     #[command(hide = true)]
-    Reply {
-        #[arg(value_name = "RUN_STEP")]
-        step: loopflow_model::id::RunStepId,
-        #[arg(long)]
-        generation: u64,
-        /// `continue`, or a loop decision: advance, iterate, blocked
-        value: String,
-        /// The Session answering; a person answers without one
-        #[arg(long)]
-        session: Option<loopflow_model::id::LfSessionId>,
-        #[arg(long)]
-        json: bool,
-    },
+    Reply(CheckpointAnswerArgs),
     /// Admit a new primary Run under an immutable request ID
     #[command(hide = true)]
     Admit {
@@ -2481,6 +2620,7 @@ pub enum TaskCommand {
     /// Run the Work's Graph in its worktree until the next review;
     /// returns once it runs (`-b` runs every step headless to `end` and waits)
     #[command(
+        hide = true,
         after_help = "Work keeps the graph it took up. Its first run can select a graph, inherit \
 a `graph` setting from Work, or use `code`. At a breakpoint the preceding step is finished. Continue to accept its \
 proposal or use --decision and --reason to choose another loop pass. A run that fails starts again at the \
@@ -2612,6 +2752,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         json: bool,
     },
     /// Page the Graphs that ran for this Work
+    #[command(hide = true)]
     Runs {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2801,6 +2942,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         cmd: AutoCommand,
     },
     /// Hold the Work’s Graph at its current step and keep its conversation open
+    #[command(hide = true)]
     Pause {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2808,6 +2950,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         json: bool,
     },
     /// Stop the Task's running Graph or Task run and its scheduled automation
+    #[command(hide = true)]
     Interrupt {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2840,7 +2983,7 @@ impl TaskCommand {
             Self::List(_)
             | Self::Create(_)
             | Self::Tree { .. }
-            | Self::Reply { .. }
+            | Self::Reply(_)
             | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
             | Self::Status { issue, .. }
@@ -2888,7 +3031,7 @@ impl TaskCommand {
             Self::List(_)
             | Self::Create(_)
             | Self::Tree { .. }
-            | Self::Reply { .. }
+            | Self::Reply(_)
             | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
             | Self::Status { issue, .. }
@@ -3283,6 +3426,7 @@ pub enum MachineCommand {
         subscribe: bool,
     },
     /// Show one Run and every step it took or stopped at
+    #[command(hide = true)]
     Run {
         run_id: String,
         #[arg(long)]

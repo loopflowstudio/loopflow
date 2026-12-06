@@ -63,11 +63,7 @@ The one-step protocol window (`MIN_REVISION = 17`) from the Task brief is challe
 
 ## Passes
 
-### Pass 1: Hints that work and name both directions
-- Delete `release_number`. `report_version(name, remote)` prints both repair commands when `remote != local`: `lf machine update <name>` and the pinned local install derived from the remote version string (`X.Y.Z+<sha>` -> `lf install --revision <sha>`; `X.Y.Z` / `X.Y.Z-rc.N` -> `lf install --version X.Y.Z`). `update_command(label)` emits `lf machine update <label>` (shell-quoted only when needed); `ssh_update_command(target)` includes `lf_remote_path()` for unadded `probe_as` failures. Pass the Machine's label in `machine.rs` (`Add`, `Status`, `connection_status`), `connection.rs` (`verify_target_as`), and `ssh.rs` (`Pipe::outdated`); update `tests/fixtures/dto/machine_status.json`.
-- Enrich `ErrorCode::Incompatible` in `machine/client.rs` (`unavailable_on`) with the Machine name and both repair commands. The server's error `data.update` (`client` / `server`) only orders the two lines; when the remote build is unknown the local line is plain `lf install`.
-- Replace the three `ssh <route> lf server status` hints with `lf machine status <name>`.
-- **Verify:** unit tests for the derived commands (dev sha, release, rc) and a `machine_commands.rs` test that `lf machine status` on a skewed pair prints both commands and no bare `ssh … lf`.
+- **Pass 1 done (`c7b91ff86e`).** Both repair hints use registered names, older CLI and protocol refusals name both directions, and 2 focused unit tests plus 5 CLI fixture tests pass. Pass 2 can reuse `build_identity::{release_tag, revision_pin}`. Refusal hints attach at the peer handshake (including subscription handshakes) so relaying keeps the refusing Machine and does not duplicate the hints. Swift checks deferred to CI.
 
 ### Pass 2: One owner for putting a build on a remote, and `lf install --version` / `--revision`
 - Generalize `rental_cli` in `rust/loopflow/src/lf/commands/install/published.rs` into `matching_package(os, arch, needs_app, dir)` returning the staged CLI binary and optional verified `Loopflow.dmg` (GitHub Release + `SHA256SUMS`, `Packages (main)` via `LOOPFLOW_MAIN_PACKAGE_RUN` or `main_run(Some(sha))`, plus same-OS/arch CLI-only fallback to `current_exe()` when no CI package exists).

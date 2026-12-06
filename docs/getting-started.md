@@ -12,9 +12,10 @@ npx skills add loopflowstudio/loopflow --skill loopflow -g   # optional: teach y
 ```
 
 `lf` installs into `~/.local/bin` (override with `LF_INSTALL_DIR=/path`).
-You need `git`, a Git repository, and at least one signed-in coding agent:
-Claude Code, Codex, OpenCode, Pi (1.3+), or Antigravity. Pull requests also need `gh` signed
-in.
+You need at least one signed-in coding agent: Claude Code, Codex, OpenCode, Pi
+(1.3+), or Antigravity. Bare `lf`, `lf <skill>`, and `lf : <prompt>` work in any
+directory — no Git repository required. Managed Work, Workspaces, Flows, and
+Runs need `git`, and pull requests need `gh` signed in.
 
 Prefer Cargo? `cargo install --git https://github.com/loopflowstudio/loopflow --bin lf`.
 On macOS, [`Loopflow.dmg`](https://github.com/loopflowstudio/loopflow/releases/latest/download/Loopflow.dmg)
@@ -28,15 +29,26 @@ lf -a codex : "fix the typo in README"   # run the same prompt on Codex
 ```
 
 If you run `lf` on `main`, it first moves your local commits and uncommitted
-files into a managed worktree under `~/.lf/workspaces/` so the conversation
-cannot dirty `main`. Bare `lf`
-opens a general-purpose conversation with no initial prompt.
+files into a managed Workspace under `~/.lf/workspaces/` so the conversation
+cannot dirty `main`. Bare `lf` opens a general-purpose conversation with no
+initial prompt.
+
+Outside a Git repository, `lf`, `lf <skill>`, and `lf : <prompt>` launch your
+harness directly with zero server or SQLite writes and create no `.lf/` files in
+your working directory. The agent receives compact instructions explaining how
+to run `git init` and step into managed Work when ready. Because nothing is
+written to the store, outside-Git chats do not appear in Desktop, Mobile, or
+`lf session ls`, cannot be reattached later, and their spend does not enter
+usage rollups or `lf config`. Running `lf work` or `lf ws` outside Git prints a
+short reminder to run `git init`, `cd` into a repository, or use bare `lf`.
 
 If you have more than one harness installed, save a default or an automatic
-failover order:
+failover order, or run bare `lf config` to inspect per-Skill spend and edit
+routing interactively:
 
 ```bash
-lf set --global agents claude,codex      # start on Claude; move to Codex on usage limits
+lf config set --global agents claude,codex   # start on Claude; move to Codex on usage limits
+lf config                                    # interactive Skill→Agent routing & spend matrix
 ```
 
 ## 2. Run a Skill
@@ -81,62 +93,67 @@ lf audit: focus on the login form
 
 ## 3. Hand off a Task
 
-A Task gets its own Git worktree, branch, persistent conversation, workflow,
-and pull request. Start one and keep working on something else:
+A Task gets its own managed Workspace (Git worktree and branch), persistent
+conversation, Flow, and pull request. Start one and keep working on something
+else:
 
 ```bash
 lf work create --title "add a divide-by-zero error"       # prints the Task ID
-lf work run <ID> code                                     # creates worktree, builds, publishes PR, then pauses for review
+lf run <ID> code                                          # places Workspace, runs Flow, parks at checkpoint for review
 lf steer <ID> "raise ValueError, not ZeroDivisionError"   # redirects the run before its next step
 ```
 
-`code` is a built-in Graph: it plans, implements in reviewable commits, runs
-`qa`, publishes the PR, pauses for your review, then delivers and merges the
-PR. A Task remembers its Graph, so later `lf work run <ID>` calls continue from
-where it stopped.
-
-- Set `graph: code` in `.lf/config.yaml` to make it the repo default.
-- Run `lf -b task run <ID>` to follow the recommendations through breakpoints for this run.
-- Put `auto: on` beside `graph:` in `.lf/wave/<wave>/config.yaml` to take that
-  Wave's Tasks from request to merged PR autonomously; `lf task auto off <ID>`
-  takes one back.
-
-Check progress anytime:
+`code` is a built-in Flow: it plans, implements in reviewable commits, runs
+`qa`, publishes the PR, parks at a `- checkpoint` for your review, then delivers
+and merges the PR. A Task remembers its Flow, so later `lf run <ID>` calls
+continue from where it stopped. You can also run a one-off agent-authored Flow
+from a scratch file:
 
 ```bash
-lf work status <ID>              # current step, PR status, and what it needs
-lf session list                  # live conversations, OS-confirmed
+lf run <ID> --flow .lf/scratch/custom-flow.yaml
 ```
 
-## 4. Pick up the conversation
-
-At the breakpoint after `ship-review`, your Task conversation has the review
-ready, even if you closed its window while the build ran. Open
-`.lf/scratch/ship-review.html` from the conversation to see what ships, how to
-try it and what the worker recommends doing about anything left out.
+- Run `lf -b run <ID>` to follow recommendations through checkpoints for this Run.
+- Check progress anytime:
 
 ```bash
-lf page open .lf/scratch/ship-review.html   # open in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
-lf resume --work <ID>                   # open the conversation from any terminal, on whichever harness it ran
+lf work show <ID>                # state, Run step, PR status, and what it needs
+lf machine ready                 # checkpoints waiting for your answer
+lf session ls                    # live conversations, OS-confirmed
+```
+
+## 4. Pick up the conversation or answer the checkpoint
+
+At the checkpoint after `ship-review`, your Task conversation has the review
+ready, even if you closed its window while the build ran. Open
+`.lf/scratch/ship-review.html` from the conversation to see what ships, how to
+try it, and what the worker recommends doing about anything left out.
+
+```bash
+lf page open .lf/scratch/ship-review.html                  # open in your browser or Desktop Files; highlight, choose, and press ⌘↩ to steer
+lf session attach --work <ID>                              # open the conversation from any terminal, on whichever harness it ran
+lf run answer <run-step-id> --generation <n> continue      # answer a checkpoint listed by `lf machine ready`
 ```
 
 Highlight text and pick choices on the page, then press `⌘↩` to reply.
 Reply “Cover zero divided by zero before merging” to send the build
 through another pass with that direction. If the review recommends delivery
-and you agree, `lf task run <ID>` continues to delivery.
+and you agree, answer the checkpoint or run `lf run <ID>` to continue to
+delivery.
 
 ## 5. Land it
 
 ```bash
-lf task auto on <ID>             # follow the recommendations through delivery
-lf task auto off <ID>            # wait at the next breakpoint and disarm auto-merge
+lf work auto on <ID>             # follow recommendations through delivery
+lf work auto off <ID>            # wait at the next checkpoint and disarm auto-merge
 ```
 
-`lf task auto on` turns auto on and runs the Task: the Graph continues through the remaining breakpoints, then `deliver` runs `reflect` (folds your feedback
+`lf work auto on` turns auto on and runs the Task: the Flow continues through
+the remaining checkpoints, then `deliver` runs `reflect` (folds your feedback
 into skill improvements) and `lf land` (syncs, pushes, and repairs failing CI
-until the PR merges). It returns once
-the run starts, like `lf task run` (`-b` waits until merge). The Task completes
-when its PR merges, and `lf wt prune` cleans up finished worktrees later.
+until the PR merges). It returns once the Run starts, like `lf run` (`-b` waits
+until merge). The Task completes when its PR merges, and `lf ws prune` cleans up
+finished Workspaces later.
 
 The same delivery verbs work on any branch outside a Task:
 

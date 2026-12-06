@@ -6,56 +6,58 @@ lf init
 npx skills add loopflowstudio/loopflow --skill loopflow -g   # teach your coding agent to use lf
 ```
 
-`lf` is how your agent orchestra conducts itself. It's a task system for coding
-agents: you say what you want, and each Task gets its own conversation, its own
-workflow and its own pull request. Organize Tasks into Waves to give each area of
-work its own defaults. It works with Claude Code, Codex, OpenCode, Pi and Antigravity, on your
-existing subscriptions, inside whatever terminal, multiplexer and tracker you
-already use.
+Loopflow is **Notion meets Rex** for coding agents: a structured Work tree with
+persistent briefs, memory, and settings paired with native terminals and
+Flow-driven Runs. Open it in Loopflow Desktop on macOS, check in on your phone
+from Ready and reflowed transcripts, stay in Rex/cmux/Herdr/tmux, or run bare
+`lf` anywhere — even outside Git. It works with Claude Code, Codex, OpenCode,
+Pi, and Antigravity on your existing subscriptions.
 
 **Your agent can drive it.** The last install line teaches your own coding agent
 to use `lf`, so you can just ask it: *"Split the auth cleanup into Tasks and run
 them with lf."* [What the skill teaches](https://github.com/loopflowstudio/loopflow/blob/main/skills/loopflow/README.md).
 
-Run Tasks in parallel, each in its own worktree and branch. Nothing is hosted:
-conversations stay on your machine, and only the plan and work memory travel,
-through your own hub Machine over SSH. In a Linear or Asana repository the hub
-is also the one Machine that talks to the tracker.
+Run Tasks in parallel, each in its own Workspace (worktree and branch). Nothing
+is hosted: conversations stay on your machine, and only the plan, work memory,
+and daily usage rollups travel through your own hub Machine over SSH. In a
+Linear or Asana repository the hub is also the one Machine that talks to the
+tracker.
 
-**1. A Task is a conversation with a workflow behind it.**
+**1. A Task is a conversation with a Flow behind it.**
 
 ```bash
-lf work create "fix the flaky retry test" --run       # files it, starts its workflow, opens its conversation
-lf -b work create "fix the flaky retry test" --run    # straight to a merged PR, no stops
-lf resume --work <ID>                                 # pick up its conversation from any terminal
+lf work create "fix the flaky retry test" --run       # files it, admits its Flow, opens its conversation
+lf -b run <ID>                                        # follow recommendations through checkpoints
+lf session attach --work <ID>                         # pick up its conversation from any terminal
 ```
 
 Each Task carries:
 
 - **One conversation.** A persistent chat thread with your agent where everything
   about the Task goes: you talk in it, reviews happen in it, results come back to
-  it. Open it in several terminals or Desktop at once; it outlives closed
-  windows, `lf install` updates, crashes and reboots.
-- **A workflow (Graph).** Steps like `design`, `implement`, `qa`, `ship-review`,
-  and `deliver`, each running on its configured agent in the Task's worktree.
-  At a breakpoint, the Task conversation shows the finished work and the
-  proposed next step. Reply to choose a direction, or run `lf task run <ID>`
-  to take the recommendation. Batch and Auto take it without stopping.
-- **Its own pull request, branch and tracker issue,** kept together, through
+  it. Open it in several terminals, Desktop, or Mobile at once; it outlives closed
+  windows, `lf install` updates, crashes, and reboots.
+- **A Flow and its Runs.** Steps like `design`, `implement`, `qa`, `ship-review`,
+  and `deliver`, each running on its configured agent in the Task's Workspace.
+  At a `- checkpoint`, the Run parks until you answer it (`lf machine ready` →
+  `lf run answer`) or reply in the Task conversation.
+- **Its own pull request, branch, and tracker issue,** kept together through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
-- **Its history.** Every conversation, Graph run and step, and what each cost.
+- **Its history and spend.** Every conversation, Run, step, and rollup cost
+  (`lf work spend <ID>`, `lf config`).
 
 ```bash
 lf steer <ID> "keep the retry budget at 3"   # redirects running work at its next turn or step
-lf work status <ID>                          # where it stands and what it needs from you
-lf session usage --work <ID>                 # tokens and cost across every run
+lf work show <ID>                            # where it stands and what it needs from you
+lf machine ready                             # checkpoints waiting for your answer
 lf land                                      # merge when CI passes; repair failures if not
 ```
 
-**2. Write down how work runs.** A Task's workflow is a Graph: a YAML list of
-Skills, and a Skill is a Markdown file, both in your repository and reviewed like
-code. Each step can name its own agent, and `agents: [claude, codex]` moves
-headless work to the next one when a provider hits its usage limit.
+**2. Write down how work runs — or let an agent draft a Flow for one Run.**
+A Flow is a YAML list of Skills, commands, loops, and checkpoints in `.lf/flows/`
+(or a scratch file for one ephemeral Run), and a Skill is a Markdown file. Each
+step can name its own agent, and `agents: [claude, codex]` moves headless work
+to the next one when a provider hits its usage limit.
 
 ```markdown
 <!-- .lf/skills/audit.md -->
@@ -66,44 +68,53 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 ```
 
 ```yaml
-# .lf/graphs/ship-api.yaml
+# .lf/flows/ship-api.yaml
 - design                # writes a proposed plan in .lf/scratch/plan.md
-- breakpoint            # review the plan before implementation starts
+- checkpoint            # review the plan before implementation starts
 - implement             # commits its work on the branch
 - audit                 # runs on Codex per its frontmatter
-- cmd: land  # syncs and merges when CI passes
+- cmd: land             # syncs and merges when CI passes
 ```
 
 ```bash
-lf design                       # work on a design together in this terminal
-lf graph ship-api               # review the finished plan at your terminal
-lf task run <ID> ship-api       # review the finished plan in the Task conversation
-lf -b task run <ID> ship-api    # carry the proposed plan straight into implementation
+lf design                                             # work on a design together in this terminal
+lf run <ID> ship-api                                  # run a named Flow on a Task
+lf run <ID> --flow .lf/scratch/custom-flow.yaml       # freeze an ephemeral Flow for one Run
+lf run answer <step-id> --generation <n> continue     # answer a parked checkpoint
 ```
 
-Built-in Graphs (`feature`, `code`, `quick`, `research`, `optimize`) work out of
-the box and are templates you can customize (`lf graph customize feature`).
-Extend built-in or repository Skills with `extends: lf:<name>` or `extends: <name>` instead of forking them.
+Built-in Flows (`feature`, `code`, `quick`, `research`, `optimize`) work out of
+the box and are templates you can customize (`lf flow customize feature`).
+Extend built-in or repository Skills with `extends: lf:<name>` or `extends: <name>`
+instead of forking them.
 
-**3. Organize Work into named areas.** Group related Work under a durable
-brief and share settings and memory through its descendants.
+**3. Organize Work into named areas and tune Skill→Agent routing.** Group
+related Work under a durable brief and share settings and memory through its
+descendants. Run bare `lf config` to inspect per-Skill spend and fallbacks and
+adjust which agent handles each Skill.
 
 ```bash
 lf work create --name infrastructure --description "Keep production reliable."
-lf --work infrastructure config set graph code
-lf --work infrastructure config set agent claude:opus
-lf --work infrastructure config set machine.tasks mini
-lf work list --work infrastructure
+lf config set --work infrastructure agent claude:opus
+lf config set --work infrastructure machine.tasks mini
+lf work ls --work infrastructure
+lf config                                             # interactive Skill→Agent routing & spend matrix
 ```
 
-**Without a Task,** `lf` still launches any agent or Skill directly:
+**Without a Task — or even without Git —** `lf` launches any agent or Skill
+directly:
 
 ```bash
-lf : "fix the flaky retry test"            # launch your default agent
+lf : "fix the flaky retry test"            # launch your default agent (works outside Git too)
 lf -a codex : "fix the flaky retry test"   # run the same prompt on Codex
 lf debug -c                                # paste an error from clipboard, find and fix the cause
-lf resume                                  # return to this checkout's conversation
+lf session attach                          # return to this Workspace's conversation
 ```
+
+Outside a Git repository, bare `lf`, `lf <skill>`, and `lf : <prompt>` skip the
+server and SQLite store completely, write nothing to your working directory, and
+give the agent compact instructions to `git init` and step into managed Work
+whenever you want.
 
 ## What makes Loopflow different
 
@@ -114,11 +125,12 @@ lf resume                                  # return to this checkout's conversat
 - **Any agent, per step.** Send design to Claude, implementation to Codex and
   commit messages to Haiku. When a provider hits its usage limit, headless
   steps move to the next agent in your `agents` list, or wait and try again.
-- **Workflows are files in your repository.** Skills are Markdown and Graphs
-  are YAML under `.lf/`, reviewed like code. A Graph can loop
-  (`sync → implement` inside `concept-review`), branch (`xor`), write the docs before the
-  code (`write-docs`), keep QA playbooks (`.lf/qa/`), and stop for you with
-  one summary page (`ship-review`).
+- **Flows are files in your repository — or drafted per Run.** Skills are
+  Markdown and Flows are YAML under `.lf/flows/`, reviewed like code (or passed
+  via `--flow .lf/scratch/flow.yaml` for a single ephemeral Run). A Flow can
+  loop (`sync → implement` inside `concept-review`), branch (`xor`), write the
+  docs before the code (`write-docs`), keep QA playbooks (`.lf/qa/`), and stop
+  at a `- checkpoint` with one summary page (`ship-review`).
 - **Your team keeps its tools.** Teammates review PRs on GitHub and comment in
   Linear or Asana without installing `lf`; their comments reach running agents
   as steers. Your own hub Machine keeps the plan the same across your Machines
@@ -135,7 +147,7 @@ lf resume                                  # return to this checkout's conversat
 | Parallel Tasks, steering, stacking PRs, and team sync (hub, Linear, Asana) | [Work](work.md) |
 | Persistent conversations, multi-terminal views, and crash/reboot recovery | [Sessions](sessions.md) |
 | Mixing Claude, Codex, OpenCode, Pi, and Antigravity + automatic usage-limit failover | [Configuration](config.md#keep-going-when-a-provider-runs-out) · [Native authentication](subscriptions.md) |
-| Custom Skills (`extends:`), Graphs, loops, `ship-review`, and `qa` | [Orchestration](orchestration.md) |
+| Custom Skills (`extends:`), Flows, checkpoints, ephemeral Flows, `ship-review`, and `qa` | [Orchestration](orchestration.md) |
 | Auto-merge, CI repair (`lf land`), stacked PRs, and releases | [Ops](ops.md) |
 | Running on SSH machines, pools, or rented Daytona/Modal/RunPod/AWS boxes | [Machines](ops.md#machines) · [Sign in on any Machine](subscriptions.md#sign-in-on-any-machine) |
 | Loopflow Desktop, Rex, cmux, Herdr, tmux, or building a custom UI | [Surfaces](surfaces.md) · [Workspaces](workspaces.md) |
@@ -151,12 +163,12 @@ Each page picks up where the previous one leaves off:
 |---|---|---|
 | Start | [Get started](getting-started.md) | Install, first Skill, first Task, review, and ship |
 | Work | [Work](work.md) | Multiple Tasks, steering, shared plans (hub/Linear/Asana), Waves |
-| Sessions | [Sessions](sessions.md) | Multi-view attach, `lf resume`, update/crash survival, switching agents |
+| Sessions | [Sessions](sessions.md) | Multi-view attach, `lf session attach`, bare `lf` outside Git, update/crash survival, switching agents |
 | Ops | [Ops](ops.md) | PRs, CI repair, releases, checkouts/stacking, SSH & rented machines |
 | Surfaces | [Surfaces](surfaces.md) · [Workspaces](workspaces.md) | Desktop, Rex, cmux, Herdr, tmux, `lf open`, `--subscribe --json` |
 | Client server | [Connect clients](server.md) | Local server lifecycle, Desktop reconnect, phone access over Tailscale |
 | Telemetry | [Telemetry](telemetry.md) | Cost, context budgets, transcripts, live runs, `lf doctor` |
-| Orchestration | [Orchestration](orchestration.md) | Custom Skills, Graphs, loops, `xor`, `optimize`, `ship-review`, Goals |
+| Orchestration | [Orchestration](orchestration.md) | Custom Skills, Flows, checkpoints, ephemeral Flows, loops, `xor`, `optimize`, `ship-review` |
 | Agent API | [The Agent API](agent-api.md) | Driving `lf` from another agent: delegate, steer, ship, observe |
 | Reference | [Configuration](config.md) · [Native authentication](subscriptions.md) · [Security](security.md) · [Glossary](glossary.md) · [`lf` reference](lf-reference.md) · [Troubleshooting](troubleshooting.md) | Exact settings, auth, trust boundaries, terms, CLI flags, fixes |
 
@@ -164,18 +176,17 @@ Each page picks up where the previous one leaves off:
 
 ```text
 .lf/                      # Committed repo config and extensions
-  config.yaml             # Default graph, tracker, context, merge method
-  config.local.yaml       # Your private repo/Wave preferences (auto-excluded from Git)
+  config.yaml             # Default flow/graph, tracker, context, merge method (read-only to lf)
+  config.local.yaml       # Your private Machine-local repo overrides (auto-excluded from Git)
   skills/                 # Repo Skills (extend or replace builtins)
-  graphs/                 # Repo Graphs
+  flows/                  # Repo Flows (.lf/graphs/ stays readable until migrated)
   components/             # Custom <lf-component> templates for review pages
   theme.css               # Optional CSS custom properties for review pages
   qa/                     # Repo QA playbooks, updated by `qa`
-  wave/<name>/            # Wave GOAL.md and config.yaml
 .lf/scratch/              # Git-ignored working notes with optional per-branch backup
-~/.lf/                    # Global config, skills, managed worktrees, and local SQLite stores
+~/.lf/                    # Global config, skills, managed Workspaces, and local SQLite stores
   workspaces/             # Managed Git worktrees (<repo>/<slot>; override with workspaces_dir)
-  loopflow.db             # Active state: Tasks, work memory, Sessions, running Processes
+  loopflow.db             # Active state: Work, Runs, Workspaces, work memory, Sessions, rollups
   history.db              # Turns (kept) and Session history (90 days)
 ```
 

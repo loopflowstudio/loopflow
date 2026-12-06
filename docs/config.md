@@ -1,10 +1,49 @@
 # Configuration
 
-Use `lf config set` or its shortcut `lf set` to save portable settings on Work
-(including `--global` on `My Work`) and sync them across your Machines.
+Run bare `lf config` to open the interactive Skill→Agent routing and usage
+matrix, or use `lf config set` (shortcut `lf set`) to save portable settings on
+Work (including `--global` on `My Work`) and sync them across your Machines.
 Machine-local settings stay in `~/.lf/config.yaml` or `.lf/config.local.yaml`,
-and committed repository defaults live in `.lf/config.yaml`. Launch settings can
-target a Skill or Graph step.
+and committed repository defaults live in `.lf/config.yaml` (strictly
+read-only to `lf`). Launch settings can target a Skill or Flow step.
+
+## Skill→Agent matrix (`lf config`)
+
+```bash
+lf config                     # interactive TTY matrix (table when piped)
+lf config --json              # machine-readable routes + rollup usage
+lf config --work platform     # start scoped to an area
+```
+
+```text
+Scope: repository (loopflow)   Window: 30d   Total: $142.80 · Avg/task: $4.46
+Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
+design            claude:opus    My Work          48     1.9M   $28.40   19.9%          0
+implement         codex          repo            312    14.2M   $64.10   44.9%          3
+concept-review    claude:opus    repo             61     2.7M   $24.90   17.4%          1
+commit-message    claude:haiku   My Work         190     0.4M    $0.85    0.6%          0
+
+Top tasks (30d): LOO-1278 ($18.20), LOO-1241 ($14.90), ...
+[Enter] edit  [u] clear  [x] explain  [s] scope  [w] window (7d/30d/all)  [q] quit
+```
+
+Bare `lf config` pairs each Skill's effective agent and winning layer with its
+usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
+fallback counts, plus total spend, average spend per Task, and the top-10 Tasks
+in the selected window (`7d`, `30d`, or `all`).
+
+- **Interactive edits in place:** press `Enter` to set an agent override at the
+  active scope, `u` to clear it (recording a `cleared` tombstone that falls
+  through to the next layer), `x` to inspect the full precedence chain, `s` to
+  switch scopes, and `w` to toggle the time window.
+- **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
+  `lf config` prints a plain formatted table; `lf config --json` returns the
+  `routes` and `usage` objects.
+- **Rollup-backed and honest about missing data:** `lf config` reads
+  `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
+  it and spend + fallbacks cover every synced Machine. Unpriced turns report
+  `null` cost/share/average (never `$0.00`), and a window where no turn
+  recorded its routed agent reports `fallbacks: null` (never `0`).
 
 ## Common recipes
 
@@ -60,13 +99,13 @@ on. Each move prints the provider's error and the next agent. See
   It checks the launcher and, for Claude and Codex, the native login. The first
   usable entry keeps its configured model. If the whole list is unavailable,
   Loopflow checks the other installed harnesses.
-- **Graph steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
+- **Flow steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
   minutes, retrying from the first entry after each wait before stopping.
   If the last agent exhausts its transient retries, the step stops.
 - **Other headless commands** stop once the list is exhausted (commit message
   generation falls back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
-  switch with `lf -a codex resume <session>`.
+  switch with `lf session switch <session> -a codex`.
 - **Single-entry bare `claude`** (`agents: [claude]` or `default_agent: claude`)
   tries Claude's other models (Opus → Sonnet → Haiku). Pinning a model
   (`claude:opus`) stays on that model.
@@ -112,26 +151,26 @@ duplicate keys fail rather than falling back silently. `lf config set` and
 `lf config unset` never edit `.lf/config.yaml`, even with `--shared`. Change
 it in Git.
 
-### Target one step inside a Graph
+### Target one step inside a Flow
 
-Give a Graph step an `id:` to configure that occurrence independently:
+Give a Flow step an `id:` to configure that occurrence independently:
 
 ```yaml
-# .lf/graphs/release.yaml
+# .lf/flows/release.yaml
 - step: {name: implement, id: write-code}
 - qa
 - step: {name: implement, id: fix-review}
 ```
 
 ```bash
-lf set graphs.release.steps.fix-review.agent claude
+lf config set graphs.release.steps.fix-review.agent claude
 ```
 
 ### Override a single command
 
 ```bash
 lf -a claude design                                  # one conversation
-lf -a codex graph release                            # every step in this Graph run
+lf -a codex run LOO-12 release                       # every step in this Run
 lf --setting 'skill.implement.yolo=false' implement  # any typed setting
 LF_SETTINGS='{skill: {design: {agent: claude}}}' lf design
 ```
@@ -165,14 +204,14 @@ earlier contributions.
 
 ```bash
 lf config explain --work platform/sync agent --json # trace one key through the positional chain
-lf config settings --skill implement           # effective values and where they came from
-lf config settings --skill implement --explain # every candidate, file, and why it won
-lf config settings --skill implement --all     # include built-in defaults
-lf config settings --graph release --step write-code --json
-lf config catalog --json                       # every supported key, type, and scope
-lf config scope --json                         # checkout settings and editable declarations
+lf config show --skill implement                    # effective values and where they came from (`settings` is an alias)
+lf config show --skill implement --explain          # every candidate, file, and why it won
+lf config show --skill implement --all              # include built-in defaults
+lf config show --graph release --step write-code --json
+lf config catalog --json                            # every supported key, type, and scope
+lf config scope --json                              # checkout settings and editable declarations
 lf --work frontend config scope --skill design --json
-lf context --json                              # context budgets and current usage
+lf context --json                                   # context budgets and current usage
 ```
 
 `lf config explain` uses the exact same positional resolver as launches, showing
@@ -200,7 +239,7 @@ global layer.
 From the repository, `--work sync` selects a top-level `sync` or a unique
 nested match. Use `--work platform/sync` to select the nested Work explicitly.
 Both forms ignore ASCII case. `lf config get` reads the declaration at the
-selected Work. `lf config settings` shows the effective values, including those
+selected Work. `lf config show` shows the effective values, including those
 it inherits.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
@@ -344,11 +383,11 @@ brew install --cask antigravity-cli     # installs the `agy` command
 agy                                     # sign in
 lf -a agy implement
 lf -b -a agy:gemini-3.8-flash-high implement
-lf work run LOO-12 -a agy               # every step of the Task
+lf run LOO-12 -a agy                    # every step of the Task
 ```
 
-Loopflow's skills and Graphs appear in `agy`'s `/skills` after `lf install`
-([Skill and Graph discovery](#skill-and-graph-discovery)).
+Loopflow's skills and Flows appear in `agy`'s `/skills` after `lf install`
+([Skill and Flow discovery](#skill-and-flow-discovery)).
 
 Bare `agy` uses the model `agy` is set to; `agy:<model>` takes a name from
 `agy models`. Antigravity owns its
@@ -356,10 +395,10 @@ sign-in and conversations under `~/.gemini/antigravity-cli`; Loopflow gives
 each launch its instructions and hooks in a folder under the checkout's
 `.lf/prompts/`; a launch writes nothing to `~/.gemini`. A step gets the Task's
 context and hears `lf steer` after its next tool. A spent quota, a signed-out
-`agy` or an unserved model moves a Graph step to the next `agents` entry:
+`agy` or an unserved model moves a Flow step to the next `agents` entry:
 
 ```bash
-lf work status LOO-12
+lf work show LOO-12
 #   implement went on under claude after: agy_error: invalid model selection (--model "gemini-9" --effort ""): model gemini-9 is not recognized as a known model or custom model in settings
 ```
 
@@ -478,12 +517,13 @@ What enters a launch:
   `.lf/config.local.yaml` or `~/.lf/config.yaml`.
   [Working notes](ops.md#working-notes)
 
-## Skill and Graph discovery
+## Skill and Flow discovery
 
 ```bash
 lf list skill                 # resolved source for every runnable skill
+lf flow list                  # repository and builtin Flows
 lf help qa                    # resolved source and instructions for qa
-lf self sync-skills --yes     # export Loopflow skills and Graphs to harness menus
+lf self sync-skills --yes     # export Loopflow skills and Flows to harness menus
 # synced skills (3 written, 0 pruned, 0 skipped)
 agy -p "/skills" | cut -f1    # implement, kickoff, code, … beside Antigravity's own
 ```
@@ -500,11 +540,11 @@ in `.lf/skills`. Discovery skips hidden files and directories such as
 `.codex/skills/.system`. It also skips Claude Desktop's `.claude/skills/synced/`
 cache when that directory has no `SKILL.md` of its own.
 
-`lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
+`lf install` and `lf self sync-skills` export only Loopflow's skills and Flows
 to harness menus. Run `lf self sync-skills --yes` after adding a personal
 skill. Add `--repo` to export this repository's definitions.
 
-| Harness | Personal (`~/.lf/skills`), builtins, and builtin Graphs | `--repo`: repository `.lf/skills` and `.lf/graphs` |
+| Harness | Personal (`~/.lf/skills`), builtins, and builtin Flows | `--repo`: repository `.lf/skills` and `.lf/flows` |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
 | Codex, OpenCode, Pi, Antigravity | `~/.agents/skills` | `.agents/skills` |

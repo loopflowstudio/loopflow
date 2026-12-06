@@ -148,29 +148,34 @@ repository can fetch `refs/lf/scratch/<branch>`. See
 ## Checkouts and stacked PRs
 
 ```bash
-lf commit -m "retry budget"         # commit and push the branch
+lf commit -m "retry budget"         # commit and push the branch (`lf ws commit`)
 lf commit --no-push -m "draft"      # keep the commit local
 lf sync --plan                      # preview what sync would do without touching git
-lf sync                             # merge main (or stack parent) into this branch
+lf sync                             # merge main (or stack parent) into this branch (`lf ws sync`)
 lf sync LOO-12                      # stack this Task on LOO-12 and merge its branch
-lf wt create spike                  # create a managed worktree under ~/.lf/workspaces/
-lf wt create spike --stack          # branch from this checkout's branch; sync and PRs follow it
-lf wt list --json                   # inspect worktrees and their workspace_id
-lf wt prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
+lf ws place spike                   # create a managed Workspace under ~/.lf/workspaces/
+lf ws place spike --stack           # branch from this Workspace's branch; sync and PRs follow it
+lf ws place --work LOO-12           # place a Workspace for existing Work
+lf ws ls --json                     # inspect Workspaces and their workspace_id
+lf ws path spike                    # print the Workspace's path on disk
+lf ws rm spike                      # remove a managed Workspace
+lf ws prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
 ```
 
-With the default settings, `lf wt create spike` prints a path such as
+(`lf wt` remains a compatible alias for `lf ws`.)
+
+With the default settings, `lf ws place spike` prints a path such as
 `~/.lf/workspaces/app-30115cfb/spike`. To choose another directory on this
 Machine, set [`workspaces_dir`](config.md#workspaces-directory).
 
-Existing Task checkouts keep their path and `workspace_id`. For a linked worktree
-created outside Loopflow, `lf wt list --json` shows a null `workspace_id`
-until a command such as `lf wt switch` adopts it in place.
+Existing Task Workspaces keep their path and `workspace_id`. For a linked
+worktree created outside Loopflow, `lf ws ls --json` shows a null `workspace_id`
+until a command such as `lf ws path` adopts it in place.
 
 Creation and publication require a branch in a working checkout. For a
 detached HEAD, run `git switch -c <branch>`. For a bare repository, enter a
 working checkout or clone one. If Loopflow detects a second clone, the error
-names the selected checkout where you can run `lf wt create <name>`.
+names the selected checkout where you can run `lf ws place <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes
@@ -189,8 +194,8 @@ Stack one Task on any other open Task that has a branch, before the parent
 lands or even opens a PR:
 
 ```bash
-lf work run LOO-13 --stack-on LOO-12   # new Task forked from LOO-12's branch
-lf sync LOO-12                         # stack an existing Task on LOO-12 from its worktree
+lf run LOO-13 --stack-on LOO-12        # new Task forked from LOO-12's branch
+lf sync LOO-12                         # stack an existing Task on LOO-12 from its Workspace
 lf sync main                           # detach LOO-13 and deliver it independently on main
 ```
 
@@ -217,7 +222,7 @@ Synced onto origin/jack/loo-12-retry-budget.
   $ lf sync
   stack parent LOO-12's PR #1971 closed without merging; `lf sync LOO-12` restacks this Task on its branch, `lf sync main` detaches it
   ```
-- Always record stacks with `lf work run --stack-on`, `lf work checkout --stack-on`,
+- Always record stacks with `lf run --stack-on`, `lf ws place --work <ID> --stack-on`,
   or `lf sync <ID>`, not manual `git merge` or `gh pr edit --base`. If a PR's
   base disagrees with the recorded stack, `lf publish` leaves the base
   untouched and prints the command to align either side.

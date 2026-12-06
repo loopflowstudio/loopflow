@@ -7,14 +7,15 @@ Every term the docs use, in one plain sentence.
 | Term | What it means |
 |---|---|
 | **Skill** | One step: Markdown instructions for an agent in `.lf/skills/` (or a builtin). |
-| **Graph** | A YAML workflow of Skills, commands, loops, and branches in `.lf/graphs/` (or a builtin). |
-| **Workflow** | The Graph a Task took up and the step it currently stands at. |
-| **Checkpoint** | A `- checkpoint` (or `- checkpoint: <name>`) step in a Flow where a Run waits for a reply from you or from an `open` parent Work's live Session on the same Machine. |
-| **Breakpoint** | Compatible alias for `- checkpoint` in a Graph. A Task stops there with the preceding step’s result ready to discuss in its conversation. Auto and `-b` follow the proposed continuation. |
-| **Loopflow** | A graph that can go back and try again. Exactly: a graph with at least one backward edge. |
+| **Flow** | A YAML definition of Skills, commands, loops, branches, and checkpoints in `.lf/flows/` (or a builtin, or an ephemeral YAML file passed to `lf run --flow`). Repositories that still keep `.lf/graphs/` read from there until migrated. |
+| **Run** | One execution of a Flow on a Workspace, started, inspected, paused, and answered under `lf run`. |
+| **Workspace** | A managed Git worktree and branch tracked by Loopflow and operated under `lf ws`. |
+| **Checkpoint** | A `- checkpoint` (or `- checkpoint: <name>`) step in a Flow where a Run waits for a reply (`lf run answer`) from you or from an `open` parent Work's live Session on the same Machine. |
+| **Breakpoint** | Compatible alias for `- checkpoint` in a Flow. |
+| **Loopflow** | A Flow that can go back and try again. Exactly: a Flow with at least one backward edge. |
 | **Deciding step** | The final Skill of a `loop:` block, returning `advance`, `iterate`, or `blocked`. |
 | **Work** | A node with an immutable ID, title, and direct parent in one recursive tree rooted at `My Work` (your Personal Root), above optional Org Areas, repositories (`repo_…`), areas, and Tasks. |
-| **Task** | The name Desktop uses for a deliverable in the Work tree. Work keeps its ID when it acquires a checkout, Graph, or pull request. |
+| **Task** | The name Desktop uses for a deliverable in the Work tree. Work keeps its ID when it acquires a Workspace, Flow, or pull request. |
 | **Parent** / **child** | A Work relationship set with `--parent`. Settings, memory, and tracker links inherit along it, and spend rolls up through it. |
 | **Area** | Work with a flat `short_name`, addressable by a name such as `sync` or a path such as `platform/sync` (or an Org Area grouping repositories under `My Work`). Desktop calls repository areas Waves. |
 | **Plan** | Your Work tree, key-level portable settings, tracker links, comments, memory, and daily usage rollups, synced through your hub across the Personal channel (`My Work` and Org Areas) and each repository's channel. |
@@ -22,8 +23,8 @@ Every term the docs use, in one plain sentence.
 | **Memory** | Notes attached to Work with `lf memory`, inherited by descendants and synced across your Machines. |
 | **Session** (**LfSession**) | A continuable agent conversation (interactive or headless) with identity, steers, and native provider history. |
 | **Work session** | A Work conversation in a held terminal that survives window close and `lf install` and wakes on steers. |
-| **Worker** | A headless step of a Task Graph whose turns are reported to the server. |
-| **Chat** | A direct terminal conversation (`lf`, `lf <skill>`) that runs straight in your terminal and ends with it. |
+| **Worker** | A headless step of a Run whose turns are reported to the server. |
+| **Chat** | A direct terminal conversation (`lf`, `lf <skill>`, `lf : <prompt>`) that runs straight in your terminal and ends with it. Outside Git, chats skip the server and SQLite store completely. |
 | **Batch** | A direct headless run (`lf -b <skill>`) that prints its answer and exits. |
 | **Available** | A conversation ready for your next turn (its last turn ended or it asked for input). |
 | **Machine** | One OS user's Loopflow authority and data directory, used as a local or SSH execution destination. |

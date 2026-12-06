@@ -133,7 +133,7 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
   turn on Auto to land or choose a step from **Start from**.
   The chip beside ▶ shows **Pausing…** or **Unpausing…** while the Machine answers.
-  `lf work run` resumes from the saved position.
+  `lf run` resumes from the saved position.
   The Auto switch can be turned off during a hold.
 - **Task workspace:** three resizable panes: `session` (conversation — **TUI**
   by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
@@ -491,7 +491,7 @@ all of them on that one. Workflows under "Run without stopping" never wait for
 you; one that lands the PR before any stop, like `quick`, reads **merges without
 asking** (`lf work auto off` still holds before `land`). **More ›** holds the pieces other
 Graphs include, such as `build` and `deliver`, and Graphs with no
-`description:` ([describe a Graph](orchestration.md#describe-a-graph)). A
+`description:` ([describe a Flow](orchestration.md#describe-a-flow)). A
 Graph that runs for a Wave is not offered for a Task. The
 [New Task](#new-task) sheet's workflow menu and an unstarted Task's
 **Start with…** are this list.
@@ -614,6 +614,13 @@ connection errors from ended rentals.
 
 ## Loopflow for iPhone
 
+Loopflow for iPhone opens on **Ready** — the same Flow-driven checkpoint queue
+as `lf machine ready` (`ready.list`) — with Atlas Work tree drill-down beside
+it. Tap a waiting checkpoint to inspect what finished and send an atomic reply
+(checked against `(run_step_id, generation)`, so answering on Desktop and
+iPhone at the same time never advances a Run twice), or drill into any Work in
+the tree.
+
 Suppose `LOO-12` is running in a wide terminal on your Mac or another Machine —
 in Desktop, Ghostty, Rex, or tmux — and you open it on your iPhone over
 [Tailscale](server.md#phone-access). Once a Task has a conversation, it opens
@@ -703,10 +710,10 @@ same `--subscribe --json` streams (NDJSON, one line on every change until stdin
 closes):
 
 ```bash
-lf work list --subscribe --json
-lf work status LOO-12 --subscribe --json
+lf work ls --subscribe --json
+lf work show LOO-12 --subscribe --json
 lf memory list --subscribe --json
-lf session list --subscribe --json
+lf session ls --subscribe --json
 lf session history --since 7d --subscribe --json
 lf session transcript <id> --subscribe --json
 lf repo tracker --subscribe --json
@@ -728,7 +735,7 @@ filters; see [Work](work.md#see-where-everything-stands)).
  "lifecycle": "active", "selection_states": ["open", "busy", "active", "working"]}
 ```
 
-**Session record shape** (`lf session list --json`):
+**Session record shape** (`lf session ls --json`):
 
 ```json
 {"id": "session_…", "title": "Search transcripts", "provider": "claude", "interactive": true,

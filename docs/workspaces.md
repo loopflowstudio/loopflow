@@ -1,18 +1,27 @@
-# Open conversations and workspaces
+# Open conversations and Workspaces
 
 ```bash
+lf ws place spike                   # create a managed Workspace under ~/.lf/workspaces/
+lf ws place --work ENG-123          # place a Workspace for existing Work
+lf ws ls --json                     # inspect managed Workspaces on this Machine
+lf ws path spike                    # print the Workspace's path (e.g. `cd "$(lf ws path spike)"`)
 lf open --work ENG-123              # attach the Task's conversation in this terminal
 lf open --work ENG-123 --tab        # open it in a sibling tab
 lf open --work ENG-123 --focus      # reveal an existing view
-lf work run ENG-123 --open          # start or continue its Graph, then open its conversation
+lf run ENG-123 --open               # admit or continue its Flow, then open its conversation
 ```
 
-`lf open` attaches to the current workspace's conversation. That can be the
-checkout Session or the ongoing Session for named Work or a repository. Use
+`lf ws` manages Git Workspaces on this Machine (`place`, `ls`, `path`, `sync`,
+`publish`, `land`, `commit`, `submit`, `rm`, `prune`; `lf wt` stays as a
+compatible alias). Running `lf ws` outside a Git repository prints a reminder
+to run `git init`, `cd <repo>`, or use bare `lf`.
+
+`lf open` attaches to the current Workspace's conversation. That can be the
+Workspace Session or the ongoing Session for named Work or a repository. Use
 `--work <selector>` to select Work by name, path, ID, or tracker identifier.
 Use `--session <id>` to open an exact conversation.
 Opening creates a first conversation if none exists and continues ended
-Sessions from saved history, without advancing a Graph or replaying prompts.
+Sessions from saved history, without advancing a Flow or replaying prompts.
 
 ## Choose where it appears
 
@@ -58,7 +67,7 @@ rental.
 | What happens | You see |
 |---|---|
 | The Machine doesn't answer | The open fails naming the Machine, with `ssh <route> lf server status` to check it; retry the same command |
-| The Task has no checkout yet | **Not started**; `lf work run LOO-12` starts it |
+| The Task has no Workspace yet | **Not started**; `lf run LOO-12` or `lf ws place --work LOO-12` starts it |
 | The Task moves while its tab is open | The tab stays on the Session it opened, on the old Machine, until that Session ends; `lf open --work LOO-12` again opens it where it is now |
 
 ## Open a workspace overview

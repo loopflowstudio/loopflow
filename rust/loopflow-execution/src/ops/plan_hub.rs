@@ -58,7 +58,11 @@ pub fn set_hub(store: &SqliteStore, hub: Option<&MachineId>) -> Result<()> {
         for repo in store.repository_paths()? {
             let repo = repo.to_string_lossy();
             if let Some(repository) = store.repository_id(&repo)? {
-                store.select_carrier(&repo, &repository, hub.as_str())?;
+                store.select_carrier(
+                    &repo,
+                    &loopflow_model::plan::SyncScope::repository(repository),
+                    hub.as_str(),
+                )?;
             }
         }
     } else {

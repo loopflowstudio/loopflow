@@ -654,7 +654,8 @@ pub(super) fn parent_refusal(
                  SELECT id FROM tasks WHERE id=?2
                  UNION SELECT t.parent_task_id FROM tasks t JOIN up ON up.id=t.id
                  WHERE t.parent_task_id IS NOT NULL
-             ) SELECT child.repository_id=parent.repository_id, EXISTS(SELECT 1 FROM up WHERE id=?1)
+             ) SELECT parent.repository_id IS CASE WHEN child.id=child.repository_id
+                   THEN NULL ELSE child.repository_id END, EXISTS(SELECT 1 FROM up WHERE id=?1)
                FROM tasks child JOIN tasks parent ON parent.id=?2 WHERE child.id=?1",
         )?
         .query_row(params![task, parent], |row| Ok((row.get(0)?, row.get(1)?)))

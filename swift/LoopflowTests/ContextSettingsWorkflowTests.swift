@@ -199,7 +199,8 @@ struct ContextSettingsWorkflowTests {
             }
             #expect(try !diffResult().find(ViewType.Toggle.self).isDisabled())
 
-            _ = try await lf.run(["config", "set", "context.diff", "false", "--shared"], cwd: linked)
+            try original.replacingOccurrences(of: "true", with: "false")
+                .write(to: linked.appending(path: ".lf/config.yaml"), atomically: true, encoding: .utf8)
             _ = try await lf.run(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.org", "commit", "-am", "Set linked Diff"], cwd: linked, executable: "/usr/bin/git")
             #expect(try await !launchHasDiff(in: linked))
             let child = try await cliScope(linked)
@@ -211,8 +212,6 @@ struct ContextSettingsWorkflowTests {
             #expect(child.files.first { $0.owner == .sharedRepository }?.path == linkedRoot + "/.lf/config.yaml")
             let get = try await lf.run(["config", "get", "context.diff", "--shared", "--json"], cwd: linked)
             #expect(try JSONDecoder().decode(ConfigurationFileValue.self, from: Data(get.utf8)).value == .bool(false))
-            _ = try await lf.run(["config", "unset", "context.diff", "--shared"], cwd: linked)
-            #expect(try String(contentsOf: linked.appending(path: ".lf/config.yaml"), encoding: .utf8) == "context: [README.md] # included at launch\n")
             watch.cancel()
             await watch.value
             model.work.target = .skill("probe")

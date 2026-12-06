@@ -281,7 +281,11 @@ for line in sys.stdin:
         assert!(registry.is_file());
         let db = rusqlite::Connection::open(&registry).unwrap();
         let tasks: i64 = db
-            .query_row("SELECT count(*) FROM tasks", [], |row| row.get(0))
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE repository_id IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
         assert_eq!(tasks, 0, "replay requires no registered planning Work");
 

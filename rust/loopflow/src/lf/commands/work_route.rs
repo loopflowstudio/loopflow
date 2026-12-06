@@ -233,7 +233,7 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         if let Some(repo) = &repository {
             if let Some(work) = store.work_at_from(repo, selector, scope.as_ref())? {
                 anyhow::ensure!(
-                    !takes_checkout || work.parent_id.is_some(),
+                    !takes_checkout || !work.id.is_repository(),
                     "the repository root has no Work checkout; select a child to run"
                 );
                 *selector = work.id.to_string();
@@ -332,7 +332,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
         }
         anyhow::bail!("unknown Work {address:?}");
     };
-    if work.parent_id.is_none() {
+    if work.id.is_repository() {
         cli.work = None;
         anyhow::ensure!(
             !execution,

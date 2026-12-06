@@ -1924,7 +1924,10 @@ fn unique_task_id(
 }
 
 pub(super) fn task_on(conn: &Connection, task_id: &TaskId) -> StoreResult<Option<Task>> {
-    let mut query = conn.prepare_cached(&format!("{cols} WHERE t.id=?1", cols = *TASK_COLUMNS))?;
+    let mut query = conn.prepare_cached(&format!(
+        "{cols} WHERE t.id=?1 AND t.repository_id IS NOT NULL",
+        cols = *TASK_COLUMNS
+    ))?;
     query
         .query_row([task_id.as_str()], |row| map_task_row(conn, row))
         .optional()

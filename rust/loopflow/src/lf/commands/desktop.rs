@@ -1073,14 +1073,17 @@ pub fn save_arrangement(
             if resolved.members.is_empty() {
                 return Err(StoreError::NotFound.into());
             }
-            Ok(serde_json::to_value(store.edit_task(
-                &loopflow_model::durable::TaskId::parse(task)?,
-                *revision,
-                &loopflow_storage::work::task::TaskUpdate {
-                    title: Some(name.clone()),
-                    ..Default::default()
-                },
-            )?)?)
+            Ok(serde_json::to_value(
+                loopflow_execution::ops::work::edit_task(
+                    &store,
+                    &loopflow_model::durable::TaskId::parse(task)?,
+                    *revision,
+                    &loopflow_storage::work::task::TaskUpdate {
+                        title: Some(name.clone()),
+                        ..Default::default()
+                    },
+                )?,
+            )?)
         }
         _ => Ok(serde_json::to_value(save_dashboard(
             selected, directory, cmd, input,

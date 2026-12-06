@@ -173,12 +173,17 @@ the top of active work when the sidebar sorts by status. Open it to read the
 finished step's result and respond. You can leave the conversation and come
 back to the same choice.
 
-`lf task status` and Desktop's workflow bar show the same sentence about
+`lf work status` and Desktop's workflow bar show the same sentence about
 the current step and the next stop. For scripts, `--json` includes the steps,
 the current step index, `graph.control` for the action and position label,
-and `graph.sentence`.
-Before a Task starts, Desktop
-gets its workflow from [the Graph catalog](orchestration.md#describe-a-graph).
+and `graph.sentence`. Before a Task starts, Desktop gets its workflow from
+[the Graph catalog](orchestration.md#describe-a-graph).
+
+Subtree spend rolls up across your Machines (laptop, hub, and drained rentals)
+over the Personal sync channel, keeping token totals and completeness
+(`complete`, `partial`, or `unavailable`) beside provider cost. When no turn
+under a Task or its descendants recorded a cost, cost stays omitted (`null` in
+JSON), never `$0.00`.
 
 Every read queries this machine's local store, so it answers instantly and
 works offline.
@@ -417,9 +422,13 @@ its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
-Work, tracker links, settings, last published pull requests, comments, order,
-and [memory](#memory) created or edited on either Machine appear on the other
-through the hub. Create a named area before filing Work under it.
+Work, tracker links, key-level settings, last published pull requests, comments,
+order, and [memory](#memory) created or edited on either Machine appear on the
+other through the hub. The hub exchanges a **Personal channel** first —
+carrying your root `My Work` node, optional Org Areas above repositories,
+portable `--global` settings, personal/org memory, and daily usage rollups — and
+then each bound repository's channel. Create a named area before filing Work
+under it.
 
 ```text
 laptop$ lf work create --name billing
@@ -443,10 +452,18 @@ Hub this Machine.
 The hub carries that PR line for Tasks in the shared plan. The line stays
 visible when new work starts and changes when the Task next publishes.
 
-Planning records and work memory travel through the hub. Each Machine keeps
-its own pins, checkouts, Sessions, transcripts, prompts, Graphs, processes, and
-credentials. Claims follow your Git `user.email`. No Git refs are pushed or
-fetched for the plan.
+Use `lf work tree --json` to inspect the saved tree from `My Work` down,
+including repositories and ended Work. `lf work sync-status --json` shows
+pending records, a frozen upload sequence if there is one, and the last
+delivery error or refusal for each channel. Both read this Machine's store
+without contacting the hub.
+
+Planning records, portable settings, work memory, and daily usage rollups travel
+through the hub. Each Machine keeps its own Machine-local settings (`hub`,
+`repo_root`, `chrome`, `context.paste`, `scratch.backup`, `machine.jobs`,
+`logs.*`), pins, checkouts, Sessions, transcripts, prompts, Graphs, processes,
+and credentials — none of those serialize onto either sync channel. Claims
+follow your Git `user.email`. No Git refs are pushed or fetched for the plan.
 
 Set the hub once per Machine, not per repository; it serves every repository
 whose clone is bound to the same repository ID on both Machines. The hub's
@@ -483,8 +500,14 @@ shared fields:
   to the hub's arrival order. If the hub saves an edit and its reply is lost,
   the retry leaves any intervening edits in place.
 - When two Machines edit different fields of the same record offline (for
-  example, the title on your laptop and the description on the hub), both edits
-  survive.
+  example, the title on your laptop and the description on the hub), or
+  different leaf setting keys on the same Work (for example,
+  `skill.implement.agent` on your laptop and `skill.review.agent` on the hub),
+  both edits survive. Clearing a setting (`lf config unset`) syncs as a
+  tombstone so the removal reaches offline Machines.
+- If a repository is reparented under an Org Area, the Personal channel delivers
+  the Org Area first; a repository page that arrives before its Org Area retries
+  after Personal sync.
 - When two people claim the same Task before seeing each other, the first claim
   holds by the writing Machine's claim time. The other's run stops and its work
   stays in its checkout.
@@ -548,11 +571,11 @@ and changes stay synchronized both ways:
 
 ```bash
 lf machine login linear                         # or: lf machine login asana
-lf config set --shared repo.tracker.linear.team "<linear-team-id>"
 ```
 
-Select a Linear Team claimed for this repository. For Asana, add your team
-to `.lf/config.yaml`:
+For Linear, set `tracker.linear.team` in `.lf/config.yaml` to a Team claimed
+for this repository and commit the file. For Asana, add your team to the same
+file:
 
 ```yaml
 # .lf/config.yaml
@@ -627,9 +650,11 @@ Tracker: linear. 3 open · 1 recently retired.
 
 ## Named areas
 
-Every repository has a root Work. Any Work can have a name, a brief, children,
+All Work sits in one recursive tree rooted at `My Work` (your Personal Root),
+above optional Org Areas and your repositories. Any Work — including `My Work`,
+an Org Area, a repository, or a Task — can have a name, a brief, children,
 settings, and memory. Run `lf work checkout` or `lf work run` on a named area
-to give it a checkout or Graph under the same ID.
+inside a repository to give it a checkout or Graph under the same ID.
 
 ```bash
 lf work create --name billing --description "Replace legacy billing with metered usage."
@@ -676,7 +701,8 @@ lf work create "Unify Work tree" --parent platform/sync
 lf work list --work platform
 ```
 
-Settings and memory inherit through every parent up to the repository. Set an
+Settings and memory inherit through every parent up through the repository, any
+Org Area, and `My Work`. Set an
 area's brief with `lf work update platform --description -` for piped Markdown
 or `lf work update platform --edit` to use your Git editor. The update keeps
 the Work's ID and children.
@@ -852,8 +878,8 @@ a unique hex prefix of at least four digits.
 `lf work update`. Plain creation files under the repository root.
 `lf work update <selector> --parent none` moves Work to the root.
 Create and status JSON carry the direct tree parent in `task.parent_id`
-and its row in `parent`. The repository root has a null parent. Named Work
-carries its flat segment in `task.short_name`. Status also includes
+and its row in `parent`. A repository's parent is its Org Area or `My Work`.
+Named Work carries its flat segment in `task.short_name`. Status also includes
 `children`, tracker `links`, and recorded `spend_usd`.
 
 **Graph selection.** A Task keeps the graph it took up. Before its first run:

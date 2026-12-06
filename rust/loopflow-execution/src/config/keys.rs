@@ -463,40 +463,40 @@ mod tests {
         let repo = tempfile::tempdir().unwrap();
         let dir = repo.path().join(".lf");
         std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("config.yaml");
+        let path = dir.join("config.local.yaml");
         std::fs::write(
             &path,
             "tracker: {git: {remote: upstream, personal: true}}\n",
         )
         .unwrap();
-        let shared = Destination::SharedRepository {
+        let private = Destination::PersonalRepository {
             repository: repo.path().into(),
         };
-        set(&shared, "repo.tracker.git.remote", "origin").unwrap();
-        assert_eq!(get(&shared, "tracker.git.personal").unwrap().value, true);
-        set(&shared, "repo.tracker.linear.team", "team-id").unwrap();
+        set(&private, "repo.tracker.git.remote", "origin").unwrap();
+        assert_eq!(get(&private, "tracker.git.personal").unwrap().value, true);
+        set(&private, "repo.tracker.linear.team", "team-id").unwrap();
         assert_eq!(
             yaml(&std::fs::read_to_string(&path).unwrap()),
             yaml("planning: {provider: linear, team: team-id}")
         );
         assert_eq!(
-            get(&shared, "repo.tracker").unwrap().value,
+            get(&private, "repo.tracker").unwrap().value,
             yaml("linear: {team: team-id}")
         );
-        assert!(get(&shared, "tracker.asana.team").unwrap().value.is_null());
-        assert!(set(&shared, "tracker.linear.remote", "origin").is_err());
-        assert!(get(&shared, "tracker.git.team").is_err());
-        unset(&shared, "tracker.git").unwrap();
+        assert!(get(&private, "tracker.asana.team").unwrap().value.is_null());
+        assert!(set(&private, "tracker.linear.remote", "origin").is_err());
+        assert!(get(&private, "tracker.git.team").is_err());
+        unset(&private, "tracker.git").unwrap();
         assert_eq!(
-            get(&shared, "tracker.linear.team").unwrap().value,
+            get(&private, "tracker.linear.team").unwrap().value,
             "team-id"
         );
-        unset(&shared, "tracker.linear.team").unwrap();
-        assert_eq!(get(&shared, "tracker").unwrap().value, yaml("linear: {}"));
-        set(&shared, "tracker", "{asana: {team: design}}").unwrap();
-        assert_eq!(get(&shared, "tracker.asana.team").unwrap().value, "design");
-        unset(&shared, "repo.tracker").unwrap();
-        assert!(get(&shared, "tracker").unwrap().value.is_null());
+        unset(&private, "tracker.linear.team").unwrap();
+        assert_eq!(get(&private, "tracker").unwrap().value, yaml("linear: {}"));
+        set(&private, "tracker", "{asana: {team: design}}").unwrap();
+        assert_eq!(get(&private, "tracker.asana.team").unwrap().value, "design");
+        unset(&private, "repo.tracker").unwrap();
+        assert!(get(&private, "tracker").unwrap().value.is_null());
     }
 
     #[test]

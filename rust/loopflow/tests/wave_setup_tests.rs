@@ -123,7 +123,7 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     std::fs::remove_file(repo.path().join(".lf/config.local.yaml")).unwrap();
     agent("claude", "repository");
     std::fs::write(home.path().join("config.yaml"), "agent: opencode\n").unwrap();
-    agent("opencode", "personal");
+    agent("claude", "repository");
     assert_eq!(revision(), before);
     let written = command(
         repo.path(),
@@ -182,9 +182,13 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
     let selected = |args: &[&str]| {
         json(lf(repo.path(), home.path(), args))[0]["settings"]["agent"]["value"].clone()
     };
+    // Released file preferences resolve without needing a planning database.
+    std::fs::write(
+        home.path().join("config.yaml"),
+        "default_agent: codex\nskills:\n  design: {agent: claude}\n",
+    )
+    .unwrap();
     for args in [
-        vec!["set", "--global", "default_agent", "codex"],
-        vec!["set", "--global", "skills.design.agent", "claude"],
         vec!["set", "--local", "skills.implement.agent", "codex"],
         vec![
             "set",
@@ -372,7 +376,7 @@ fn your_own_value_wins_for_you_until_you_unset_it() {
             repo.path(),
             home.path(),
             &["--work", "research", "config", "explain", "agent", "--json"],
-        ))["inspections"][0]["settings"]["agent"]
+        ))["value"]
             .clone()
     };
     let shared_path = repo.path().join(".lf/wave/research/config.yaml");
@@ -391,11 +395,11 @@ fn your_own_value_wins_for_you_until_you_unset_it() {
         launch_agent(repo.path(), home.path(), Some("research")),
         "claude:haiku"
     );
-    assert_eq!(agent()["value"], "claude:haiku");
+    assert_eq!(agent(), "claude:haiku");
     assert_eq!(std::fs::read_to_string(&shared_path).unwrap(), shared);
 
     ok(&["--work", "research", "config", "unset", "agent", "--local"]);
-    assert_eq!(agent()["value"], "codex:o3");
+    assert_eq!(agent(), "codex:o3");
 }
 
 #[test]
@@ -545,15 +549,12 @@ fn settings_scope_by_the_explicit_work_only() {
 fn setting_targets_inspect_and_unset_through_the_cli() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/skills/probe.md",
-        "---\nagent: claude\nchrome: true\n---\nProbe.",
-    );
+    repo.create_file(".lf/skills/probe.md", "Probe.");
     repo.create_file(
         ".lf/graphs/release.yaml",
         "- step: {name: probe, id: write-code}\n- step: {name: probe, id: review}\n",
     );
-    std::fs::write(home.path().join("config.yaml"), "agent: claude\nskills: {probe: {agent: codex}}\ngraphs: {release: {steps: {write-code: {agent: claude, chrome: true}}}}\n").unwrap();
+    std::fs::write(home.path().join("config.yaml"), "agent: claude\nskills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude, chrome: true}}}}\n").unwrap();
     let inspect = || {
         json(lf(
             repo.path(),

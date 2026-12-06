@@ -225,7 +225,10 @@ struct EffectiveSettings {
 
 impl EffectiveSettings {
     fn read(repository: Option<&Path>, wave: Option<&str>, skill: Option<&Skill>) -> Result<Self> {
-        let general = crate::config::resolved(repository, wave)?;
+        let general = match repository {
+            Some(repository) => crate::config::resolved(Some(repository), wave)?,
+            None => crate::config::resolved_global_file()?,
+        };
         let resolved = match skill {
             Some(skill) => Arc::new(crate::config::settings::resolve(
                 &general.config,

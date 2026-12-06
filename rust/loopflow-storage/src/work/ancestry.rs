@@ -1,6 +1,6 @@
 //! Resolve Work identities in a repository and walk their ancestors.
 
-use crate::sqlite::{repositories::repository_id_in, SqliteStore};
+use crate::sqlite::{plan_carriers::PERSONAL_CHANNEL, repositories::repository_id_in, SqliteStore};
 use crate::StoreResult;
 use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::{WaveId, WorkId, WorkSelector};
@@ -23,11 +23,23 @@ const LINEAGE: &str = "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
     SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id={start}
     UNION ALL
     SELECT t.id,t.parent_task_id,t.repository_id,ancestor.depth+1
-    FROM lineage ancestor CROSS JOIN tasks t ON t.id=ancestor.parent AND t.repository_id=ancestor.repository
+    FROM lineage ancestor CROSS JOIN tasks t ON t.id=ancestor.parent AND t.repository_id IS ancestor.repository
 )";
 
 pub(crate) fn lineage(start: &str) -> String {
     LINEAGE.replace("{start}", start)
+}
+
+/// Follow placement above the repository. Repository-relative selectors still use `lineage`.
+pub(crate) fn full_lineage(start: &str) -> String {
+    format!(
+        "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
+            SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id={start}
+            UNION ALL
+            SELECT t.id,t.parent_task_id,t.repository_id,a.depth+1 FROM lineage a
+            CROSS JOIN tasks t ON t.id=a.parent WHERE a.depth<64
+        )"
+    )
 }
 
 /// All descendants, including ended Work whose records still belong here.
@@ -38,6 +50,19 @@ pub(crate) fn subtree(root: &str) -> String {
             UNION ALL
             SELECT t.id,t.repository_id,b.depth+1,t.parent_task_id FROM subtree b
             CROSS JOIN tasks t ON t.parent_task_id=b.id WHERE t.repository_id=b.repository
+        )"
+    )
+}
+
+/// Usage follows the full Personal tree, including repositories placed below
+/// Org Areas. Repository-local selectors still use the narrower subtree.
+pub(crate) fn spend_subtree(root: &str) -> String {
+    format!(
+        "WITH RECURSIVE subtree(id,repository,depth) AS (
+            SELECT id,repository_id,0 FROM tasks WHERE id={root}
+            UNION ALL
+            SELECT t.id,t.repository_id,b.depth+1 FROM subtree b
+            CROSS JOIN tasks t ON t.parent_task_id=b.id WHERE b.depth<64
         )"
     )
 }
@@ -293,7 +318,8 @@ pub(crate) fn work_path(id: &str) -> String {
                     ({OPEN_WORK}) AS open,l.depth,CASE
                  WHEN substr(w.id,1,5)='task_' THEN substr(w.id,6,6)
                  ELSE substr(w.id,1,6) END AS prefix
-             FROM lineage l CROSS JOIN tasks w ON w.id=l.id WHERE l.parent IS NOT NULL
+             FROM lineage l CROSS JOIN tasks w ON w.id=l.id
+             WHERE l.parent IS NOT NULL AND w.id IS NOT w.repository_id
          ) SELECT group_concat(segment, '/') FROM (
              SELECT CASE
                  WHEN p.short_name IS NOT NULL THEN
@@ -431,12 +457,13 @@ impl<'a> WorkAncestry<'a> {
         let mut query = self.conn.prepare_cached(&format!(
             "{}
              SELECT t.id FROM lineage l CROSS JOIN tasks t ON t.id=l.id
-             JOIN repository_plans r ON r.id=l.repository
-             WHERE r.repo=?2 AND (t.short_name IS NULL OR t.abandoned_at IS NULL)
+             LEFT JOIN repository_plans r ON r.id=l.repository
+             WHERE (r.repo=?2 OR (l.repository IS NULL AND ?2=?3))
+               AND (t.short_name IS NULL OR t.abandoned_at IS NULL)
              ORDER BY l.depth",
             lineage("?1"),
         ))?;
-        let rows = query.query_map(params![id, self.repo], |row| row.get(0))?;
+        let rows = query.query_map(params![id, self.repo, PERSONAL_CHANNEL], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }

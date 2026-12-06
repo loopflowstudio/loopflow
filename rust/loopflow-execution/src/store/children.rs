@@ -46,7 +46,7 @@ impl Store {
         let id = id.clone();
         let patch = patch.clone();
         run_sqlite(&self.sqlite, move |store| {
-            store.edit_task(&id, expected_revision, &patch)
+            crate::ops::work::edit_task(&store, &id, expected_revision, &patch)
         })
         .await
     }

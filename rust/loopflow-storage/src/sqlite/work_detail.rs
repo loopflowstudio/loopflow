@@ -1,18 +1,16 @@
 //! One planning snapshot, with optional Machine-local usage evidence.
 
 use std::path::Path;
-use std::time::Duration;
 
 use loopflow_model::contract::{
-    Comment, MachineSpend, MemoryNote, Remote, Setting, SpendCompleteness, Work, WorkDetail,
-    WorkSpend,
+    Comment, MemoryNote, Setting, Work, WorkDetail, WorkList, WorkSpend,
 };
-use loopflow_model::durable::{MachineId, MemoryId, RepositoryId};
+use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::{WorkId, WorkSelector};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, Row};
 
-use super::work_tree::{usage_owners, USAGE_SCOPE};
-use crate::work::ancestry::{lineage, select_in};
+use super::usage_rollups::subtree_spend;
+use crate::work::ancestry::{full_lineage, select_in, spend_subtree};
 use crate::{StoreError, StoreResult};
 
 /// This read must see a missing history file as missing, even when the shared
@@ -26,10 +24,20 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
     }
     let mut conn = super::open_unmigrated(path)?;
     let snapshot = conn.savepoint()?;
-    let Some(repository) = super::repositories::repository_id_in(&snapshot, repo)? else {
-        return Ok(None);
+    let id = match WorkId::parse(address).ok() {
+        Some(id)
+            if snapshot
+                .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
+                .exists([&id])? =>
+        {
+            Some(id)
+        }
+        _ => match super::repositories::repository_id_in(&snapshot, repo)? {
+            Some(repository) => select_in(&snapshot, &repository, &WorkSelector::parse(address))?,
+            None => None,
+        },
     };
-    let Some(id) = select_in(&snapshot, &repository, &WorkSelector::parse(address))? else {
+    let Some(id) = id else {
         return Ok(None);
     };
     let (lineage, brief) = work_lineage(&snapshot, &id)?;
@@ -37,8 +45,12 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
 
     let mut memory = Vec::new();
     let mut settings = Vec::new();
+    let mut owner_channel = "personal";
     for owner in &lineage {
-        memory.extend(memory_in(&snapshot, repo, owner)?);
+        if owner.repository_id.is_some() {
+            owner_channel = repo;
+        }
+        memory.extend(memory_in(&snapshot, owner_channel, owner)?);
         settings.extend(
             super::work_records::settings_in(&snapshot, owner.id.as_str())?
                 .into_iter()
@@ -50,24 +62,7 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
         );
     }
     let comments = comments_in(&snapshot, &id)?;
-    let machine_id = super::durable::map_local_machine(&snapshot)?.id;
-    // Optional evidence must not delay the planning read behind a history lock.
-    snapshot.busy_timeout(Duration::ZERO)?;
-    let spend = match crate::history::attach_existing(&snapshot, path)
-        .and_then(|()| spend_in(&snapshot, machine_id.clone(), &id))
-    {
-        Ok(spend) => spend,
-        Err(error) => {
-            tracing::debug!(%error, "Work spend unavailable");
-            MachineSpend {
-                machine_id,
-                completeness: SpendCompleteness::Unavailable,
-                cost_usd: None,
-                input_tokens: None,
-                output_tokens: None,
-            }
-        }
-    };
+    let machines = subtree_spend(&snapshot, path, &id)?;
     Ok(Some(WorkDetail {
         work,
         lineage,
@@ -75,34 +70,62 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
         memory,
         settings,
         comments,
-        spend: WorkSpend {
-            machines: vec![Remote::Live { value: spend }],
-        },
+        spend: WorkSpend { machines },
     }))
+}
+
+impl super::SqliteStore {
+    /// The complete saved tree and its planning revision, read in one snapshot.
+    pub fn planning_tree(&self) -> StoreResult<WorkList> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut query = snapshot.prepare_cached(&format!(
+            "{} SELECT w.id,w.parent_task_id,w.short_name,
+                COALESCE(w.issue_title,w.issue_identifier,w.id),
+                CASE WHEN w.id=s.repository THEN s.repository END,w.remote_url
+             FROM subtree s CROSS JOIN tasks w ON w.id=s.id ORDER BY s.depth,w.id",
+            spend_subtree("?1"),
+        ))?;
+        let works = query
+            .query_map([WorkId::personal_root()], work_row)?
+            .collect::<Result<_, _>>()?;
+        let revisions = snapshot
+            .prepare_cached("SELECT domain,revision FROM store_revisions WHERE domain='planning'")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(WorkList {
+            works,
+            revisions: loopflow_model::revisions::Revisions(revisions),
+        })
+    }
+}
+
+fn work_row(row: &Row<'_>) -> rusqlite::Result<Work> {
+    Ok(Work {
+        id: row.get(0)?,
+        parent_id: row.get(1)?,
+        short_name: row.get(2)?,
+        title: row.get(3)?,
+        repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
+        remote_url: row.get(5)?,
+    })
 }
 
 fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
     let mut query = conn.prepare_cached(&format!(
         "{} SELECT w.id,w.parent_task_id,w.short_name,
               COALESCE(w.issue_title,w.issue_identifier,w.id),
-              CASE WHEN w.id=l.repository THEN l.repository END,
+              CASE WHEN w.id=l.repository THEN l.repository END,w.remote_url,
               CASE WHEN l.depth=0 THEN w.issue_description END
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
-        lineage("?1"),
+        full_lineage("?1"),
     ))?;
     let mut lineage = Vec::new();
     let mut brief = None;
     let mut rows = query.query([id])?;
     while let Some(row) = rows.next()? {
-        lineage.push(Work {
-            id: row.get(0)?,
-            parent_id: row.get(1)?,
-            short_name: row.get(2)?,
-            title: row.get(3)?,
-            repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
-            remote_url: None,
-        });
-        brief = row.get(5)?;
+        lineage.push(work_row(row)?);
+        brief = row.get(6)?;
     }
     Ok((lineage, brief.unwrap_or_default()))
 }
@@ -146,47 +169,13 @@ fn comments_in(conn: &Connection, id: &WorkId) -> StoreResult<Vec<Comment>> {
     Ok(comments)
 }
 
-fn spend_sql() -> String {
-    format!(
-        "{} SELECT SUM(input_tokens),SUM(output_tokens),SUM(cost_usd),
-             COUNT(CASE WHEN started_at IS NULL OR usage_final IS NOT 1
-                          OR usage_partial IS NOT 0 OR input_tokens IS NULL
-                          OR output_tokens IS NULL OR cost_usd IS NULL THEN 1 END)
-         FROM history.turns WHERE {USAGE_SCOPE}",
-        usage_owners()
-    )
-}
-
-fn spend_in(conn: &Connection, machine_id: MachineId, id: &WorkId) -> StoreResult<MachineSpend> {
-    let (input, output, cost_usd, incomplete): (Option<i64>, Option<i64>, _, i64) = conn
-        .query_row(&spend_sql(), [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?;
-    let tokens = |count: Option<i64>| {
-        count
-            .map(u64::try_from)
-            .transpose()
-            .map_err(|_| StoreError::InvalidData("negative Work token count".into()))
-    };
-    Ok(MachineSpend {
-        machine_id,
-        completeness: if incomplete == 0 {
-            SpendCompleteness::Complete
-        } else {
-            SpendCompleteness::Partial
-        },
-        input_tokens: tokens(input)?,
-        output_tokens: tokens(output)?,
-        cost_usd,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sqlite::SqliteStore;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness};
+    use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::plan::PlanField;
     use serde_json::{json, Value};
 
@@ -210,18 +199,49 @@ mod tests {
         (home, store, root)
     }
 
+    #[test]
+    fn personal_tree_and_sync_status_seek_their_records() {
+        use crate::query_plans::{assert_no_empty_writes, growing_scans, statements};
+
+        let (_home, store, repo) = fixture();
+        let peer = MachineId::new();
+        store
+            .select_carrier(
+                REPO,
+                &store.plan_scope(REPO).unwrap().unwrap(),
+                peer.as_str(),
+            )
+            .unwrap();
+        let traced = statements(&store, || {
+            assert_no_empty_writes(&store, || {
+                let tree = store.planning_tree().unwrap();
+                assert_eq!(tree.works[0].id, WorkId::personal_root());
+                assert_eq!(tree.works[1].id, repo);
+                assert!(tree.revisions.0.contains_key("planning"));
+                assert_eq!(store.sync_status().unwrap().channels.len(), 2);
+            });
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
     fn create(store: &SqliteStore, parent: &WorkId, name: &str, setting: Option<Value>) -> WorkId {
         let id = WorkId::new();
-        let mut fields = vec![
+        let fields = vec![
             PlanField::Parent(Some(parent.clone())),
             PlanField::ShortName(Some(name.into())),
             PlanField::Title(Some(name.into())),
             PlanField::Description(Some(format!("{name}'s brief"))),
         ];
-        if let Some(value) = setting {
-            fields.push(PlanField::Settings([("agent".into(), value)].into()));
-        }
         store.save_work(REPO, &id, &fields, None).unwrap();
+        if let Some(value) = setting {
+            store
+                .edit_work_settings(REPO, &id, None, |settings| {
+                    settings.insert("agent".into(), value);
+                    Ok(())
+                })
+                .unwrap();
+        }
         id
     }
 
@@ -233,8 +253,33 @@ mod tests {
     }
 
     #[test]
-    fn work_detail_preserves_planning_ancestry_and_measured_usage() {
+    fn personal_root_work_detail_preserves_planning_ancestry_and_measured_usage() {
         let (_home, store, root) = fixture();
+        let personal = WorkId::personal_root();
+        let org = WorkId::new();
+        let remote = "https://example.com/org/repository.git";
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO tasks(id,parent_task_id,issue_identifier,issue_title,short_name,created_at)
+                 VALUES(?1,?2,'studio','Studio','studio',1)",
+                params![org, personal],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE tasks SET parent_task_id=?1,remote_url=?2 WHERE id=?3",
+                params![org, remote, root],
+            )
+            .unwrap();
+        }
+        store
+            .add_memory(
+                super::super::plan_carriers::PERSONAL_CHANNEL,
+                &org,
+                "Org note",
+                "fixture",
+            )
+            .unwrap();
         let area = create(&store, &root, "area", Some(json!("codex")));
         let leaf = create(&store, &area, "leaf", Some(Value::Null));
         let sibling = create(&store, &area, "sibling", None);
@@ -272,15 +317,25 @@ mod tests {
                 .unwrap();
         }
         let detail = work_detail(&path, REPO, "area/leaf").unwrap().unwrap();
+        assert_eq!(
+            store.work_by_id(&leaf).unwrap().unwrap().identifier,
+            "area/leaf"
+        );
         assert_eq!(detail.brief, "leaf's brief");
         assert_eq!(
             detail.lineage.iter().map(|w| &w.id).collect::<Vec<_>>(),
-            [&root, &area, &leaf]
+            [&personal, &org, &root, &area, &leaf]
         );
+        assert_eq!(detail.lineage[0].title, "My Work");
+        assert_eq!(detail.lineage[0].parent_id, None);
+        assert_eq!(detail.lineage[0].repository_id, None);
+        assert_eq!(detail.lineage[1].parent_id.as_ref(), Some(&personal));
+        assert_eq!(detail.lineage[2].parent_id.as_ref(), Some(&org));
+        assert_eq!(detail.lineage[2].remote_url.as_deref(), Some(remote));
         assert_eq!(
             detail
                 .lineage
-                .first()
+                .get(2)
                 .unwrap()
                 .repository_id
                 .as_ref()
@@ -296,6 +351,7 @@ mod tests {
                 .map(|m| (&m.work_id, m.body.as_str()))
                 .collect::<Vec<_>>(),
             [
+                (&org, "Org note"),
                 (&root, "Root note"),
                 (&area, "Area note"),
                 (&leaf, "Leaf note")
@@ -381,7 +437,10 @@ mod tests {
         let snapshot = conn.savepoint().unwrap();
         crate::history::attach_existing(&snapshot, &path).unwrap();
         let plan = snapshot
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", spend_sql()))
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                super::super::usage_rollups::live_spend_sql()
+            ))
             .unwrap()
             .query_map([&root], |row| row.get::<_, String>(3))
             .unwrap()

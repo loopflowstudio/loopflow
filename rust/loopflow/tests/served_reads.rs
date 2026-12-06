@@ -590,14 +590,14 @@ fn configuration_edits_use_the_server_without_work_processes() {
     let declaration = |value: &str| {
         Operation::Write(Write::ConfigSet {
             destination: Destination::PersonalGlobal {},
-            key: "theme".into(),
+            key: "chrome".into(),
             value: value.into(),
         })
     };
-    assert_eq!(request(declaration("Hearth")).unwrap()["value"], "Hearth");
+    assert_eq!(request(declaration("true")).unwrap()["value"], true);
     let saved = fs::read_to_string(home.path().join("config.yaml")).unwrap();
     assert!(saved.contains("# retained"));
-    assert!(saved.contains("Hearth"));
+    assert!(saved.contains("chrome: true"));
     let refused = request(Operation::Write(Write::ConfigSet {
         destination: Destination::SharedRepository {
             repository: repo.path().to_owned(),
@@ -606,7 +606,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         value: "Wrong scope".into(),
     }))
     .unwrap_err();
-    assert!(refused.message.contains("does not apply"), "{refused:?}");
+    assert!(refused.message.contains("read-only"), "{refused:?}");
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let theme = request(Operation::Write(Write::ConfigTheme { value: None })).unwrap();
     let id = connection
@@ -625,7 +625,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         "{frame}"
     );
     assert!(frame["read_at"].is_null());
-    assert_eq!(theme["value"], "Hearth");
+    assert_eq!(theme["value"], "Linen");
     assert_eq!(fs::read(&database).unwrap(), before);
 }
 
@@ -1652,6 +1652,8 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
         | Read::WorkGet { .. }
+        | Read::WorkList
+        | Read::SyncStatus
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
         | Read::PlanBoard { .. }
@@ -1697,6 +1699,8 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
+                Read::WorkList,
+                Read::SyncStatus,
                 Read::WorkGet {
                     directory: repo.path().to_owned(),
                     work: "INF-123".into(),
@@ -3597,7 +3601,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
         conn.query_row(
-            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            "SELECT count(*) FROM tasks WHERE id <> repository_id",
             [],
             |row| row.get::<_, i64>(0)
         )
@@ -3696,7 +3700,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     assert!(connection.request(Operation::Write(changed)).is_err());
     assert_eq!(
         conn.query_row(
-            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL AND planning_deleted_at IS NULL",
+            "SELECT count(*) FROM tasks WHERE id <> repository_id AND planning_deleted_at IS NULL",
             [],
             |row| row.get::<_, i64>(0)
         )

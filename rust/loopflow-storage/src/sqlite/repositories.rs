@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, RepositoryId, RepositoryIdentity, TaskId};
+use loopflow_model::plan::PlanField;
 
 use super::SqliteStore;
 
@@ -274,15 +275,39 @@ impl SqliteStore {
         inputs: &RepositoryRegistration,
         id: &RepositoryId,
         bind: bool,
+        remote: Option<&str>,
     ) -> StoreResult<bool> {
+        // Git can express a local path or carry credentials. Neither belongs in Work.
+        let remote = remote
+            .map(|url| PlanField::RemoteUrl(Some(url.to_owned())))
+            .filter(|field| super::work_records::validate(field).is_ok());
+        let needs_remote = |conn: &Connection| -> StoreResult<bool> {
+            Ok(remote.is_some()
+                && conn
+                    .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND remote_url IS NULL")?
+                    .exists([id.as_str()])?)
+        };
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         if inputs.selected.as_ref() == Some(id) {
             let snapshot = conn.savepoint()?;
-            return Ok(registration_in(&snapshot, repo)? == *inputs);
+            if !needs_remote(&snapshot)? {
+                return Ok(registration_in(&snapshot, repo)? == *inputs);
+            }
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if !register_in(&tx, repo, inputs, id, bind)? {
             return Ok(false);
+        }
+        if let Some(remote) = remote.as_ref().filter(|_| !bind) {
+            if needs_remote(&tx)? {
+                super::work_records::apply_work(
+                    &tx,
+                    repo,
+                    id.as_str(),
+                    std::slice::from_ref(remote),
+                    super::planning_write::WriteOrigin::Local,
+                )?;
+            }
         }
         tx.commit()?;
         Ok(true)

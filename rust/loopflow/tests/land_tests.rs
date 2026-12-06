@@ -1718,27 +1718,15 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
     let gh = gh_no_pr_script();
     let _env = EnvGuard::new(&[("gh", &gh)]);
     let repo = TestRepo::new();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["memory.md".into()],
-        Some("Memory"),
-    )
-    .unwrap();
-    fs::create_dir_all(persistent.path.join(".lf/scratch/nested")).unwrap();
-    fs::write(
-        persistent.path.join(".lf/scratch/nested/plan.md"),
-        "private\n",
-    )
-    .unwrap();
-    fs::write(persistent.path.join("memory.md"), "next decision\n").unwrap();
+    let persistent = repo.create_persistent_worktree("repo");
+    fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+    loopflow_execution::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory"))
+        .unwrap();
+    fs::create_dir_all(persistent.join(".lf/scratch/nested")).unwrap();
+    fs::write(persistent.join(".lf/scratch/nested/plan.md"), "private\n").unwrap();
+    fs::write(persistent.join("memory.md"), "next decision\n").unwrap();
     submit(
-        &persistent.path,
+        &persistent,
         &LandOptions {
             strict: false,
             commit_message: None,
@@ -1749,17 +1737,17 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
         &NullProgress,
     )
     .unwrap();
-    assert!(persistent.path.is_dir());
+    assert!(persistent.is_dir());
     assert_eq!(
-        fs::read_to_string(persistent.path.join(".lf/scratch/nested/plan.md")).unwrap(),
+        fs::read_to_string(persistent.join(".lf/scratch/nested/plan.md")).unwrap(),
         "private\n"
     );
     assert_eq!(
-        fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
+        fs::read_to_string(persistent.join("memory.md")).unwrap(),
         "next decision\n"
     );
     let committed = Command::new("git")
-        .current_dir(&persistent.path)
+        .current_dir(&persistent)
         .args(["show", "HEAD:memory.md"])
         .output()
         .unwrap();

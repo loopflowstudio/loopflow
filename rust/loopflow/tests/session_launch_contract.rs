@@ -228,6 +228,22 @@ elif os.path.basename(sys.argv[0]) == 'codex':
         command
     }
 
+    fn workspace_id(&self, path: &Path) -> String {
+        let output = self
+            .command()
+            .args(["wt", "list", "--json"])
+            .output()
+            .unwrap();
+        success(&output);
+        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+        rows.iter()
+            .find(|row| row["path"] == path.to_str().unwrap())
+            .unwrap()["workspace_id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
     fn run(&self, args: &[&str]) -> Value {
         let output = self.command().args(args).output().unwrap();
         success(&output);
@@ -2143,6 +2159,16 @@ fn held_named_work_starts_with_its_own_scope() {
     let prepared = run(&["resume", "--work", "platform/sync", "--prepare", "--json"]);
     let session = prepared["id"].as_str().unwrap();
     let work = prepared["work"].as_str().unwrap();
+    let cwd = Path::new(prepared["cwd"].as_str().unwrap());
+    assert!(cwd.starts_with(
+        fixture
+            .home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("machine/workspaces")
+    ));
+    assert!(fixture.workspace_id(cwd).starts_with("ws_"));
 
     fixture.run(&["resume", "--work", "platform/sync"]);
 
@@ -2155,6 +2181,71 @@ fn held_named_work_starts_with_its_own_scope() {
     assert_eq!(manifest.cwd, saved.cwd);
     let scope = manifest.process.unwrap().conversation_context.unwrap().wave;
     assert_eq!(scope.as_deref(), Some(work));
+}
+
+#[test]
+fn repository_session_adopts_a_legacy_checkout_and_recovers_its_commits() {
+    let fixture = Fixture::new("claude:sonnet");
+    let repo = &fixture.repo;
+    let branch = "jack/repo";
+    let main = repo.path().canonicalize().unwrap();
+    let legacy = fixture.home.path().canonicalize().unwrap().join(format!(
+        "{}.repo",
+        main.file_name().unwrap().to_str().unwrap()
+    ));
+
+    let git = |cwd: &Path, args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .unwrap();
+        success(&output);
+    };
+    git(
+        repo.path(),
+        &[
+            "worktree",
+            "add",
+            "-b",
+            branch,
+            legacy.to_str().unwrap(),
+            "main",
+        ],
+    );
+    fs::write(legacy.join("memory.md"), "unpublished").unwrap();
+    git(&legacy, &["add", "memory.md"]);
+    git(&legacy, &["commit", "-m", "Repository notes"]);
+    let prepare = || {
+        let output = fixture
+            .command()
+            .args(["resume", "--prepare", "--json"])
+            .output()
+            .unwrap();
+        success(&output);
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let previous = prepare();
+    assert_eq!(previous["cwd"], legacy.to_str().unwrap());
+    let workspace = fixture.workspace_id(&legacy);
+    assert!(workspace.starts_with("ws_"));
+    fs::remove_dir_all(&legacy).unwrap();
+    let resumed = prepare();
+    let restored = Path::new(resumed["cwd"].as_str().unwrap());
+    assert_eq!(resumed["id"], previous["id"]);
+    assert!(restored.starts_with(
+        fixture
+            .home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("machine/workspaces")
+    ));
+    assert_ne!(fixture.workspace_id(restored), workspace);
+    assert_eq!(
+        fs::read_to_string(restored.join("memory.md")).unwrap(),
+        "unpublished"
+    );
 }
 
 #[test]
@@ -2193,7 +2284,16 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
     );
     let id = first["id"].as_str().unwrap();
     let saved = Path::new(first["cwd"].as_str().unwrap());
-    assert_ne!(saved, fixture.repo.path());
+    assert!(saved.starts_with(
+        fixture
+            .home
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("machine/workspaces")
+    ));
+    let workspace = fixture.workspace_id(saved);
+    assert!(workspace.starts_with("ws_"));
     fs::create_dir(saved.join("nested")).unwrap();
     let alias = fixture.home.path().join("alias");
     std::os::unix::fs::symlink(saved.join("nested"), &alias).unwrap();
@@ -2202,6 +2302,7 @@ fn contextual_resume_uses_scope_and_recovers_unassociated_checkouts() {
             assert_eq!(prepare(cwd, &command)["id"], id);
         }
     }
+    assert_eq!(fixture.workspace_id(saved), workspace);
     let db = rusqlite::Connection::open(fixture.home.path().join("machine/loopflow.db")).unwrap();
     let count = || {
         db.query_row("SELECT count(*) FROM agent_sessions", [], |row| {

@@ -4024,6 +4024,13 @@ fn resume_moves_a_session_to_another_machine() {
     git(&remote_checkout, &["config", "user.email", "test@test.com"]);
     git(&remote_checkout, &["config", "user.name", "Jack"]);
     let remote_checkout = remote_checkout.canonicalize().unwrap();
+    let remote_home = fixture.root.path().join("remote/store");
+    let managed = remote_checkout.parent().unwrap().join("managed");
+    fs::write(
+        remote_home.join("config.yaml"),
+        format!("workspaces_dir: {}\n", managed.display()),
+    )
+    .unwrap();
     let repository = loopflow_execution::durable::RepositoryId::new();
     let local =
         loopflow_execution::store::open_sqlite(&fixture.root.path().join("local/loopflow.db"))
@@ -4098,6 +4105,27 @@ fn resume_moves_a_session_to_another_machine() {
     // Mini holds the same Session in a worktree of the branch, with the transcript.
     let arrived = remote.session(&session).unwrap().unwrap();
     assert!(arrived.completed_at.is_none());
+    assert!(arrived.cwd.starts_with(&managed), "{:?}", arrived.cwd);
+    let listed = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .env_clear()
+        .env("HOME", fixture.root.path().join("remote"))
+        .env("LF_HOME", &remote_home)
+        .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(&remote_checkout)
+        .args(["wt", "list", "--json"])
+        .output()
+        .unwrap();
+    assert_success(&listed);
+    let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
+    let workspace = rows
+        .iter()
+        .find(|row| row["path"] == arrived.cwd.to_str().unwrap())
+        .unwrap();
+    assert!(workspace["workspace_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("ws_"));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "move-demo"

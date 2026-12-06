@@ -382,25 +382,21 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
     repo.stage_all();
     repo.commit("existing scratch");
     repo.push();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
+    let persistent = repo.create_persistent_worktree("repo");
     // Use local HEAD as the fixture base rather than the older remote.
-    let git = |args: &[&str]| git_output(&persistent.path, args);
+    let git = |args: &[&str]| git_output(&persistent, args);
     git(&["merge", "main"]);
-    std::fs::write(persistent.path.join("memory.md"), "durable\n").unwrap();
-    std::fs::write(persistent.path.join("other.md"), "staged\n").unwrap();
+    std::fs::write(persistent.join("memory.md"), "durable\n").unwrap();
+    std::fs::write(persistent.join("other.md"), "staged\n").unwrap();
     git(&["add", "other.md"]);
-    std::fs::write(persistent.path.join("other.md"), "later edit\n").unwrap();
+    std::fs::write(persistent.join("other.md"), "later edit\n").unwrap();
     std::fs::write(
-        persistent.path.join("scratch/design.md"),
+        persistent.join("scratch/design.md"),
         "latest private plan\n",
     )
     .unwrap();
 
-    commit_selected(&persistent.path, &["memory.md".into()], Some("Save memory")).unwrap();
+    commit_selected(&persistent, &["memory.md".into()], Some("Save memory")).unwrap();
 
     assert_eq!(git(&["show", "HEAD:memory.md"]), "durable\n");
     assert_eq!(
@@ -417,15 +413,15 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
     );
     assert_eq!(git(&["show", ":other.md"]), "staged\n");
     assert_eq!(
-        std::fs::read_to_string(persistent.path.join("other.md")).unwrap(),
+        std::fs::read_to_string(persistent.join("other.md")).unwrap(),
         "later edit\n"
     );
     assert_eq!(
-        std::fs::read_to_string(persistent.path.join("scratch/design.md")).unwrap(),
+        std::fs::read_to_string(persistent.join("scratch/design.md")).unwrap(),
         "latest private plan\n"
     );
     commit_selected(
-        &persistent.path,
+        &persistent,
         &["scratch/design.md".into()],
         Some("Update existing research"),
     )
@@ -436,7 +432,7 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
     );
     assert_eq!(git(&["show", ":other.md"]), "staged\n");
     commit_workflow(
-        &persistent.path,
+        &persistent,
         &commit_options("Checkpoint durable changes"),
         &NullProgress,
     )
@@ -445,7 +441,7 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
         git(&["ls-tree", "-r", "--name-only", "HEAD", "--", "scratch"]),
         "scratch/design.md\n"
     );
-    assert!(persistent.path.join("scratch/design.md").exists());
+    assert!(persistent.join("scratch/design.md").exists());
 }
 
 #[test]
@@ -484,12 +480,8 @@ fn new_loopflow_worktrees_keep_scratch_out_of_raw_git_commits() {
     repo.stage_all();
     repo.commit("Track existing note");
     repo.push();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    let checkout = &persistent.path;
+    let persistent = repo.create_persistent_worktree("repo");
+    let checkout = &persistent;
     assert_eq!(
         std::fs::read_to_string(checkout.join(".gitignore")).unwrap(),
         "/generated/\n"

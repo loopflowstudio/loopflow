@@ -261,9 +261,10 @@ pub(super) fn scope_worktree(
     repo: &Path,
     scope: &PrimaryScope,
 ) -> Result<crate::git::worktrees::PlacementPlan> {
-    Ok(crate::git::worktrees::plan_placement(
+    Ok(crate::ops::workspace::preview_placement(
         repo,
         scope_segment(scope)?,
+        None,
     )?)
 }
 
@@ -271,7 +272,9 @@ pub fn ensure_scope_worktree(
     repo: &Path,
     scope: &PrimaryScope,
 ) -> Result<crate::git::worktrees::Worktree> {
-    Ok(crate::git::worktrees::ensure_agent_worktree(
+    let store = crate::ops::workspace::placement_store()?;
+    Ok(crate::ops::workspace::place_scope(
+        &store,
         repo,
         scope_segment(scope)?,
     )?)
@@ -355,9 +358,19 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
         return Ok(session);
     };
     let cwd = match &scope {
-        PrimaryScope::Repository(repo) => ensure_scope_worktree(repo.as_path(), &scope)?.path,
-        PrimaryScope::Named(id) => {
-            ensure_scope_worktree(&work_repository(&store.sqlite, id)?, &scope)?.path
+        PrimaryScope::Repository(_) | PrimaryScope::Named(_) => {
+            let repo = match &scope {
+                PrimaryScope::Repository(repo) => repo.as_path().to_path_buf(),
+                PrimaryScope::Named(id) => work_repository(&store.sqlite, id)?,
+                _ => unreachable!(),
+            };
+            let segment = scope_segment(&scope)?;
+            let sqlite = store.sqlite.clone();
+            crate::journal::request::spawn_blocking(move || {
+                crate::ops::workspace::place_scope(&sqlite, &repo, segment)
+            })
+            .await??
+            .path
         }
         PrimaryScope::Task(task) => {
             let task = store

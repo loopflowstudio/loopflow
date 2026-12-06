@@ -848,80 +848,64 @@ mod tests {
     #[test]
     fn merged_persistent_branch_restarts_from_main_and_keeps_local_files() {
         let repo = loopflow_test_support::TestRepo::new();
-        let persistent = crate::git::worktrees::ensure_agent_worktree(
-            repo.path(),
-            crate::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-        )
-        .unwrap();
-        std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-        crate::ops::commit_selected(&persistent.path, &["memory.md".into()], Some("Memory"))
-            .unwrap();
-        std::fs::write(persistent.path.join(".lf/scratch/plan.md"), "private\n").unwrap();
+        let persistent = repo.create_persistent_worktree("repo");
+        std::fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+        crate::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory")).unwrap();
+        std::fs::write(persistent.join(".lf/scratch/plan.md"), "private\n").unwrap();
 
         // Unmerged commits: the checkout is left alone.
-        let before = git(&persistent.path, &["rev-parse", "HEAD"]);
-        assert!(!restart_landed_branch(&persistent.path).unwrap());
-        assert_eq!(git(&persistent.path, &["rev-parse", "HEAD"]), before);
+        let before = git(&persistent, &["rev-parse", "HEAD"]);
+        assert!(!restart_landed_branch(&persistent).unwrap());
+        assert_eq!(git(&persistent, &["rev-parse", "HEAD"]), before);
 
-        git(repo.path(), &["merge", "--squash", &persistent.branch]);
+        git(repo.path(), &["merge", "--squash", "repo"]);
         repo.commit("Merged document PR");
         repo.push();
-        std::fs::write(persistent.path.join("memory.md"), "followup\n").unwrap();
+        std::fs::write(persistent.join("memory.md"), "followup\n").unwrap();
 
-        assert!(restart_landed_branch(&persistent.path).unwrap());
+        assert!(restart_landed_branch(&persistent).unwrap());
         assert_eq!(
-            git(&persistent.path, &["rev-parse", "HEAD"]),
-            git(&persistent.path, &["rev-parse", "origin/main"])
+            git(&persistent, &["rev-parse", "HEAD"]),
+            git(&persistent, &["rev-parse", "origin/main"])
         );
         assert_eq!(
-            std::fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
+            std::fs::read_to_string(persistent.join("memory.md")).unwrap(),
             "followup\n"
         );
-        assert!(persistent.path.join(".lf/scratch/plan.md").exists());
+        assert!(persistent.join(".lf/scratch/plan.md").exists());
     }
 
     #[test]
     fn commits_made_after_the_merged_push_move_onto_main() {
         let repo = loopflow_test_support::TestRepo::new();
-        let persistent = crate::git::worktrees::ensure_agent_worktree(
-            repo.path(),
-            crate::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-        )
-        .unwrap();
-        std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-        crate::ops::commit_selected(&persistent.path, &["memory.md".into()], Some("Memory"))
-            .unwrap();
-        git(&persistent.path, &["push", "origin", &persistent.branch]);
-        std::fs::write(persistent.path.join("later.md"), "unpublished\n").unwrap();
-        crate::ops::commit_selected(&persistent.path, &["later.md".into()], Some("Later")).unwrap();
-        git(
-            repo.path(),
-            &["merge", "--squash", &format!("{}~1", persistent.branch)],
-        );
+        let persistent = repo.create_persistent_worktree("repo");
+        std::fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+        crate::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory")).unwrap();
+        git(&persistent, &["push", "origin", "repo"]);
+        std::fs::write(persistent.join("later.md"), "unpublished\n").unwrap();
+        crate::ops::commit_selected(&persistent, &["later.md".into()], Some("Later")).unwrap();
+        git(repo.path(), &["merge", "--squash", "repo~1"]);
         repo.commit("Merged document PR");
         repo.push();
-        std::fs::write(persistent.path.join("memory.md"), "local edit\n").unwrap();
-        git(&persistent.path, &["add", "memory.md"]);
-        std::fs::write(persistent.path.join("memory.md"), "later local edit\n").unwrap();
-        let staged = git(&persistent.path, &["diff", "--cached"]);
-        let unstaged = git(&persistent.path, &["diff"]);
+        std::fs::write(persistent.join("memory.md"), "local edit\n").unwrap();
+        git(&persistent, &["add", "memory.md"]);
+        std::fs::write(persistent.join("memory.md"), "later local edit\n").unwrap();
+        let staged = git(&persistent, &["diff", "--cached"]);
+        let unstaged = git(&persistent, &["diff"]);
 
-        assert!(restart_landed_branch(&persistent.path).unwrap());
-        assert_eq!(git(&persistent.path, &["diff", "--cached"]), staged);
-        assert_eq!(git(&persistent.path, &["diff"]), unstaged);
+        assert!(restart_landed_branch(&persistent).unwrap());
+        assert_eq!(git(&persistent, &["diff", "--cached"]), staged);
+        assert_eq!(git(&persistent, &["diff"]), unstaged);
         assert_eq!(
-            git(
-                &persistent.path,
-                &["log", "--format=%s", "origin/main..HEAD"]
-            ),
+            git(&persistent, &["log", "--format=%s", "origin/main..HEAD"]),
             "Later\n"
         );
         assert_eq!(
-            git(&persistent.path, &["show", "HEAD:later.md"]),
+            git(&persistent, &["show", "HEAD:later.md"]),
             "unpublished\n"
         );
         assert_eq!(
-            std::fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
+            std::fs::read_to_string(persistent.join("memory.md")).unwrap(),
             "later local edit\n"
         );
     }
@@ -929,35 +913,23 @@ mod tests {
     #[test]
     fn unpublished_merge_results_survive_persistent_restart() {
         let repo = loopflow_test_support::TestRepo::new();
-        let persistent = crate::git::worktrees::ensure_agent_worktree(
-            repo.path(),
-            crate::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-        )
-        .unwrap();
-        std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-        crate::ops::commit_selected(&persistent.path, &["memory.md".into()], Some("Memory"))
-            .unwrap();
-        git(&persistent.path, &["push", "origin", &persistent.branch]);
-        let pushed = git(&persistent.path, &["rev-parse", "HEAD"]);
+        let persistent = repo.create_persistent_worktree("repo");
+        std::fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+        crate::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory")).unwrap();
+        git(&persistent, &["push", "origin", "repo"]);
+        let pushed = git(&persistent, &["rev-parse", "HEAD"]);
 
-        git(&persistent.path, &["checkout", "-b", "side"]);
-        std::fs::write(persistent.path.join("side.md"), "incoming\n").unwrap();
-        git(&persistent.path, &["add", "side.md"]);
-        git(&persistent.path, &["commit", "-m", "Side document"]);
-        git(&persistent.path, &["checkout", &persistent.branch]);
-        git(
-            &persistent.path,
-            &["merge", "--no-ff", "--no-commit", "side"],
-        );
-        std::fs::write(persistent.path.join("side.md"), "resolved in merge\n").unwrap();
-        std::fs::write(
-            persistent.path.join("resolution.md"),
-            "merge-only decision\n",
-        )
-        .unwrap();
-        git(&persistent.path, &["add", "."]);
-        git(&persistent.path, &["commit", "-m", "Resolve documents"]);
-        let tree = git(&persistent.path, &["rev-parse", "HEAD^{tree}"]);
+        git(&persistent, &["checkout", "-b", "side"]);
+        std::fs::write(persistent.join("side.md"), "incoming\n").unwrap();
+        git(&persistent, &["add", "side.md"]);
+        git(&persistent, &["commit", "-m", "Side document"]);
+        git(&persistent, &["checkout", "repo"]);
+        git(&persistent, &["merge", "--no-ff", "--no-commit", "side"]);
+        std::fs::write(persistent.join("side.md"), "resolved in merge\n").unwrap();
+        std::fs::write(persistent.join("resolution.md"), "merge-only decision\n").unwrap();
+        git(&persistent, &["add", "."]);
+        git(&persistent, &["commit", "-m", "Resolve documents"]);
+        let tree = git(&persistent, &["rev-parse", "HEAD^{tree}"]);
 
         git(repo.path(), &["merge", "--squash", pushed.trim()]);
         repo.commit("Merged document PR");
@@ -965,30 +937,27 @@ mod tests {
         repo.stage_all();
         repo.commit("Upstream document");
         repo.push();
-        std::fs::write(persistent.path.join(".lf/scratch/plan.md"), "local plan\n").unwrap();
+        std::fs::write(persistent.join(".lf/scratch/plan.md"), "local plan\n").unwrap();
 
-        assert!(restart_landed_branch(&persistent.path).unwrap());
+        assert!(restart_landed_branch(&persistent).unwrap());
         assert_eq!(
-            git(&persistent.path, &["show", "HEAD:side.md"]),
+            git(&persistent, &["show", "HEAD:side.md"]),
             "resolved in merge\n"
         );
         assert_eq!(
-            git(&persistent.path, &["show", "HEAD:resolution.md"]),
+            git(&persistent, &["show", "HEAD:resolution.md"]),
             "merge-only decision\n"
         );
         assert_eq!(
-            git(&persistent.path, &["show", "HEAD:upstream.md"]),
+            git(&persistent, &["show", "HEAD:upstream.md"]),
             "new upstream\n"
         );
         assert_eq!(
-            git(
-                &persistent.path,
-                &["diff", "--name-only", tree.trim(), "HEAD"]
-            ),
+            git(&persistent, &["diff", "--name-only", tree.trim(), "HEAD"]),
             "upstream.md\n"
         );
         assert_eq!(
-            std::fs::read_to_string(persistent.path.join(".lf/scratch/plan.md")).unwrap(),
+            std::fs::read_to_string(persistent.join(".lf/scratch/plan.md")).unwrap(),
             "local plan\n"
         );
     }
@@ -997,31 +966,23 @@ mod tests {
     fn persistent_commit_after_merge_starts_from_main() {
         for selected in [true, false] {
             let repo = loopflow_test_support::TestRepo::new();
-            let persistent = crate::git::worktrees::ensure_agent_worktree(
-                repo.path(),
-                crate::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-            )
-            .unwrap();
-            std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-            crate::ops::commit_selected(&persistent.path, &["memory.md".into()], Some("Memory"))
+            let persistent = repo.create_persistent_worktree("repo");
+            std::fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+            crate::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory"))
                 .unwrap();
-            git(repo.path(), &["merge", "--squash", &persistent.branch]);
+            git(repo.path(), &["merge", "--squash", "repo"]);
             repo.commit("Merged document PR");
             repo.push();
 
             // No sync and no settled landing: the next commit notices by itself.
-            std::fs::write(persistent.path.join("memory.md"), "followup\n").unwrap();
+            std::fs::write(persistent.join("memory.md"), "followup\n").unwrap();
             if selected {
-                crate::ops::commit_selected(
-                    &persistent.path,
-                    &["memory.md".into()],
-                    Some("Followup"),
-                )
-                .unwrap();
+                crate::ops::commit_selected(&persistent, &["memory.md".into()], Some("Followup"))
+                    .unwrap();
             } else {
-                git(&persistent.path, &["add", "memory.md"]);
+                git(&persistent, &["add", "memory.md"]);
                 crate::ops::commit_workflow(
-                    &persistent.path,
+                    &persistent,
                     &crate::ops::CommitOptions {
                         message: Some("Followup"),
                         ..crate::ops::CommitOptions::for_task("commit")
@@ -1031,17 +992,10 @@ mod tests {
                 .unwrap();
             }
             assert_eq!(
-                git(
-                    &persistent.path,
-                    &["rev-list", "--count", "origin/main..HEAD"]
-                )
-                .trim(),
+                git(&persistent, &["rev-list", "--count", "origin/main..HEAD"]).trim(),
                 "1"
             );
-            assert_eq!(
-                git(&persistent.path, &["show", "HEAD:memory.md"]),
-                "followup\n"
-            );
+            assert_eq!(git(&persistent, &["show", "HEAD:memory.md"]), "followup\n");
         }
     }
 

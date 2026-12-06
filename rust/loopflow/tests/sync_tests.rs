@@ -2025,26 +2025,18 @@ fn saved_graph_sync_follows_task_parent_and_skips_an_already_contained_head() {
 fn persistent_refresh_preserves_local_plans_and_followup_after_merge() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["memory.md".into()],
-        Some("Memory"),
-    )
-    .unwrap();
-    git(repo.path(), &["merge", "--squash", &persistent.branch]);
+    let persistent = repo.create_persistent_worktree("repo");
+    std::fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+    loopflow_execution::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory"))
+        .unwrap();
+    git(repo.path(), &["merge", "--squash", "repo"]);
     repo.commit("Merged document PR");
     repo.push();
-    std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-    std::fs::write(persistent.path.join("scratch/plan.md"), "private\n").unwrap();
-    std::fs::write(persistent.path.join("memory.md"), "followup\n").unwrap();
+    std::fs::create_dir_all(persistent.join("scratch")).unwrap();
+    std::fs::write(persistent.join("scratch/plan.md"), "private\n").unwrap();
+    std::fs::write(persistent.join("memory.md"), "followup\n").unwrap();
     sync_with_recovery(
-        &persistent.path,
+        &persistent,
         &SyncOptions {
             onto: "origin/main".into(),
             push: false,
@@ -2054,36 +2046,28 @@ fn persistent_refresh_preserves_local_plans_and_followup_after_merge() {
     )
     .unwrap();
     assert_eq!(
-        std::fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
+        std::fs::read_to_string(persistent.join("memory.md")).unwrap(),
         "followup\n"
     );
     assert_eq!(
-        std::fs::read_to_string(persistent.path.join("scratch/plan.md")).unwrap(),
+        std::fs::read_to_string(persistent.join("scratch/plan.md")).unwrap(),
         "private\n"
     );
     // Everything committed had landed, so the branch restarts from main
     // instead of carrying its squash-merged commit into the next PR.
     assert_eq!(
-        git(&persistent.path, &["rev-parse", "HEAD"]),
-        git(&persistent.path, &["rev-parse", "origin/main"])
+        git(&persistent, &["rev-parse", "HEAD"]),
+        git(&persistent, &["rev-parse", "origin/main"])
     );
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["memory.md".into()],
-        Some("Followup"),
-    )
-    .unwrap();
+    loopflow_execution::ops::commit_selected(&persistent, &["memory.md".into()], Some("Followup"))
+        .unwrap();
     assert!(git(
-        &persistent.path,
+        &persistent,
         &["diff", "origin/main...HEAD", "--", "memory.md"]
     )
     .contains("+followup"));
     assert_eq!(
-        git(
-            &persistent.path,
-            &["rev-list", "--count", "origin/main..HEAD"]
-        )
-        .trim(),
+        git(&persistent, &["rev-list", "--count", "origin/main..HEAD"]).trim(),
         "1"
     );
 }
@@ -2096,26 +2080,22 @@ fn persistent_memory_conflict_keeps_private_scratch_and_recovery() {
     repo.stage_all();
     repo.commit("base memory");
     repo.push();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    std::fs::write(persistent.path.join("memory.md"), "persistent\n").unwrap();
+    let persistent = repo.create_persistent_worktree("repo");
+    std::fs::write(persistent.join("memory.md"), "persistent\n").unwrap();
     loopflow_execution::ops::commit_selected(
-        &persistent.path,
+        &persistent,
         &["memory.md".into()],
         Some("Local decision"),
     )
     .unwrap();
-    std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-    std::fs::write(persistent.path.join("scratch/private.md"), "private\n").unwrap();
+    std::fs::create_dir_all(persistent.join("scratch")).unwrap();
+    std::fs::write(persistent.join("scratch/private.md"), "private\n").unwrap();
     repo.create_file("memory.md", "upstream\n");
     repo.stage_all();
     repo.commit("competing decision");
     repo.push();
     let error = sync_with_recovery(
-        &persistent.path,
+        &persistent,
         &SyncOptions {
             onto: "origin/main".into(),
             push: false,
@@ -2131,11 +2111,11 @@ fn persistent_memory_conflict_keeps_private_scratch_and_recovery() {
             ..
         }
     ));
-    assert!(std::fs::read_to_string(persistent.path.join("memory.md"))
+    assert!(std::fs::read_to_string(persistent.join("memory.md"))
         .unwrap()
         .contains("<<<<<<<"));
     assert_eq!(
-        std::fs::read_to_string(persistent.path.join("scratch/private.md")).unwrap(),
+        std::fs::read_to_string(persistent.join("scratch/private.md")).unwrap(),
         "private\n"
     );
 }

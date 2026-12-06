@@ -354,6 +354,20 @@ impl TestRepo {
         worktree
     }
 
+    /// A persistent branch for delivery tests, independent of Session placement.
+    pub fn create_persistent_worktree(&self, branch: &str) -> PathBuf {
+        let path = self.create_named_worktree(branch);
+        run_git(
+            &path,
+            &[
+                "config",
+                &format!("branch.{branch}.loopflow-persistent"),
+                "true",
+            ],
+        );
+        path
+    }
+
     pub fn head_sha(&self) -> String {
         run_git_output(self.repo.as_path(), &["rev-parse", "HEAD"])
     }

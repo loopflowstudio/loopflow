@@ -89,6 +89,8 @@ WORKSPACE_SQL_WRITE = re.compile(
 )
 WORKSPACE_STORAGE = Path("rust/loopflow-storage/src/sqlite/workspaces.rs")
 WORKSPACE_OPS = Path("rust/loopflow-execution/src/ops/workspace.rs")
+GIT_WORKTREES = Path("rust/loopflow-execution/src/git/worktrees.rs")
+APPLY_PLACEMENT = re.compile(r"\bapply_placement_plan\b")
 UNOWNED_WORKSPACE_WRITES = {
     "reserve_workspace",
     "record_unowned_sync",
@@ -585,11 +587,17 @@ def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
                             f"Workspace SQL writes {table.lower()} "
                             f"outside its storage module at {path}:{line}"
                         )
-        if path != WORKSPACE_OPS and writes.search(source):
-            code = _rust_code(source)
-            for call in writes.finditer(code):
-                line = code.count("\n", 0, call.start()) + 1
-                errors.append(f"Workspace write {call[0]} outside ops/workspace at {path}:{line}")
+        if path == WORKSPACE_OPS or not (writes.search(source) or APPLY_PLACEMENT.search(source)):
+            continue
+        code = _rust_code(source)
+        for call in writes.finditer(code):
+            line = code.count("\n", 0, call.start()) + 1
+            errors.append(f"Workspace write {call[0]} outside ops/workspace at {path}:{line}")
+        for call in APPLY_PLACEMENT.finditer(code):
+            if path == GIT_WORKTREES and code[:call.start()].rstrip().endswith("fn"):
+                continue
+            line = code.count("\n", 0, call.start()) + 1
+            errors.append(f"apply_placement_plan outside ops/workspace at {path}:{line}")
     return errors
 
 

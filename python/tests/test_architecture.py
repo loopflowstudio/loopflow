@@ -360,6 +360,24 @@ def test_only_workspace_ops_can_call_unowned_writes(repo: Path) -> None:
     )
 
 
+def test_only_workspace_ops_can_apply_placement(repo: Path) -> None:
+    git = str(architecture.GIT_WORKTREES)
+    _write(
+        repo,
+        git,
+        "pub(crate) fn apply_placement_plan() {}\n"
+        "fn bypass() { apply_placement_plan() }\n"
+        "#[cfg(test)]\nfn fixture() { apply_placement_plan() }\n",
+    )
+    other = "rust/loopflow-execution/src/ops/checkout.rs"
+    _write(repo, other, "fn bypass() { git::worktrees::apply_placement_plan() }\n")
+    _write(repo, str(architecture.WORKSPACE_OPS), "fn place() { apply_placement_plan() }\n")
+    assert [error for error in _errors(repo).splitlines() if "apply_placement_plan" in error] == [
+        f"apply_placement_plan outside ops/workspace at {git}:2",
+        f"apply_placement_plan outside ops/workspace at {other}:1",
+    ]
+
+
 def test_workspace_writer_check_allows_reads_tests_and_the_owner(repo: Path) -> None:
     _write(
         repo,

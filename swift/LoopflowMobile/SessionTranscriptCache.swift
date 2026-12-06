@@ -1,9 +1,9 @@
 import Foundation
 import Loopflow
 
-public struct PendingSessionSteer: Codable, Equatable, Identifiable, Sendable {
-    public let id: String
-    public let body: String
+struct PendingSessionSteer: Codable, Equatable, Sendable {
+    let id: String
+    let body: String
     let machineID: String
     let sessionID: String
     let directory: String

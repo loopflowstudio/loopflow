@@ -519,7 +519,9 @@ extension RegistryQuery {
         }, write: { change in
             String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
-            try await link().write(change, requestID: requestID).revisions
+            try await link().write(change, requestID: requestID)
+        }, operate: { operation in
+            try await link().request(operation, deadline: readDeadline)
         }) { args, _ in
             throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
         }

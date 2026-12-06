@@ -221,3 +221,86 @@ public struct SessionDelivery: Codable, Equatable, Sendable {
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 }
+
+/// Where the steer has been saved so far.
+public enum SteerReached: String, Codable, CaseIterable, Sendable {
+    case owner, shared, here
+}
+
+public struct SteerDelivery: Codable, Equatable, Sendable {
+    public let reached: SteerReached
+    public let runsOn: MachineRef?
+    public let sentence: String
+    public let sessions: [SessionDelivery]
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case reached, sentence, sessions
+        case runsOn = "runs_on"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        reached = try fields.decode(SteerReached.self, forKey: .reached)
+        runsOn = try fields.decodeNil(forKey: .runsOn) ? nil
+            : MachineRef.decodeContract(from: fields.superDecoder(forKey: .runsOn))
+        sentence = try fields.decode(String.self, forKey: .sentence)
+        sessions = try fields.decode([SessionDelivery].self, forKey: .sessions)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(reached, forKey: .reached)
+        if let runsOn {
+            try runsOn.encodeContract(to: fields.superEncoder(forKey: .runsOn))
+        } else {
+            try fields.encodeNil(forKey: .runsOn)
+        }
+        try fields.encode(sentence, forKey: .sentence)
+        try fields.encode(sessions, forKey: .sessions)
+    }
+}
+
+public struct SteerReceipt: Codable, Equatable, Sendable {
+    public let identifier: String?
+    public let steerID: String
+    public let delivery: SteerDelivery
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case identifier, delivery
+        case steerID = "steer_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        identifier = try fields.decode(String?.self, forKey: .identifier)
+        steerID = try fields.decode(String.self, forKey: .steerID)
+        delivery = try fields.decode(SteerDelivery.self, forKey: .delivery)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(identifier, forKey: .identifier)
+        try fields.encode(steerID, forKey: .steerID)
+        try fields.encode(delivery, forKey: .delivery)
+    }
+}
+
+/// What the Machine answering the steer can see about its readers.
+public struct SteerReaders: Codable, Equatable, Sendable {
+    public let sessions: [SessionDelivery]
+    public let summary: String?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case sessions, summary }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        sessions = try fields.decode([SessionDelivery].self, forKey: .sessions)
+        summary = try fields.decode(String?.self, forKey: .summary)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(sessions, forKey: .sessions)
+        try fields.encode(summary, forKey: .summary)
+    }
+}

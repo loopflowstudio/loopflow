@@ -307,6 +307,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
     case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
     case sessionRename(directory: String, id: String, name: String)
+    case sessionSteer(directory: String, session: String?, wave: String?, message: String)
     /// One Program Status reading from the terminal showing a Session. `stream`
     /// names the observer and `sequence` counts its readings from 1.
     case sessionStatus(directory: String, id: String, terminal: String, agentProcess: String?, stream: String,
@@ -401,7 +402,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 repo: id == nil && task == nil && wave == nil ? directory : nil)
         case .sessionNew(_, let requestID, let id, _, let agent):
             return Self.prepared(agent, ["session", "new", id, "--request-id", requestID], repo: nil)
-        case .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
+        case .sessionSteer, .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
         case .desktopDashboardQuery(_, let id, let expression, let revision):
@@ -507,6 +508,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                        "revision": revision, "content": content])
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
+        case .sessionSteer(let directory, let session, let wave, let message):
+            TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave, "message": message])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["directory": directory, "id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,
@@ -628,9 +631,10 @@ public struct RegistryQuery: Sendable {
     /// What a `ServedWrite`'s `argv` prints: made in the app when the
     /// transport can, else run.
     private var write: @Sendable (ServedWrite) async throws -> String
-    /// A change under its request ID, answered with the revisions it advanced;
-    /// nil where the transport cannot say (the CLI).
-    private var change: @Sendable (ServedWrite, String) async throws -> Revisions?
+    /// A change under its request ID, with its result and any advanced revisions.
+    private var change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
+    /// Server operations outside the served Read and Write contracts.
+    private var operate: @Sendable (ServerOperation) async throws -> RawJSON
     /// A served subscription; nil where the transport has none (the CLI).
     private let observeRead: (@Sendable (ServedRead) -> LineSubscription)?
     private let observeWork: (@Sendable () async throws -> WorkObservation)?
@@ -641,7 +645,8 @@ public struct RegistryQuery: Sendable {
         },
         serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
         write: (@Sendable (ServedWrite) async throws -> String)? = nil,
-        change: (@Sendable (ServedWrite, String) async throws -> Revisions?)? = nil,
+        change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil,
+        operate: (@Sendable (ServerOperation) async throws -> RawJSON)? = nil,
         subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
         subscribeWork: (@Sendable () async throws -> WorkObservation)? = nil,
         run: @escaping RegistryRunner
@@ -666,8 +671,11 @@ public struct RegistryQuery: Sendable {
         }
         self.write = write
         self.change = change ?? { change, _ in
-            _ = try await write(change)
-            return nil
+            let stdout = try await write(change)
+            return ServerAnswer(result: RawJSON(Data(stdout.utf8)), revisions: nil)
+        }
+        self.operate = operate ?? { _ in
+            throw RegistryQueryError("This operation requires a Machine server")
         }
         self.run = run
         self.observeWork = subscribeWork
@@ -953,7 +961,16 @@ public struct RegistryQuery: Sendable {
     /// Returns the revisions observed across the write. A Machine failure
     /// carries its code and revisions in `ServerError`.
     public func change(_ change: ServedWrite, requestID: String) async throws -> Revisions? {
-        try await self.change(change, requestID)
+        try await self.change(change, requestID).revisions
+    }
+
+    public func steerSession(directory: String, session: String, message: String, requestID: String) async throws -> SteerReceipt {
+        try await change(.sessionSteer(directory: directory, session: session, wave: nil, message: message), requestID)
+            .result.decode()
+    }
+
+    public func steerReaders(steerID: String) async throws -> SteerReaders {
+        try await operate(.steerDelivery(steer: steerID)).decode()
     }
 
     /// Your registered Machines. This Machine appears only when a default names it.

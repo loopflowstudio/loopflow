@@ -75,6 +75,42 @@ struct RegistryQueryTests {
         #expect(await adoption.attempts == 2)
     }
 
+    @Test func steerUsesTheIdempotentWriteAndLooksUpReadersSeparately() async throws {
+        let receipt = RawJSON(try loadFixtureData("task_steer_receipt.json"))
+        let readers = RawJSON(try loadFixtureData("steer_readers.json"))
+        let revisions = Revisions(["planning": 12])
+        let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, message: "Check")
+        let query = RegistryQuery(change: { change, requestID in
+            #expect(change == write)
+            #expect(requestID == "request-1")
+            return ServerAnswer(result: receipt, revisions: revisions)
+        }, operate: { operation in
+            guard case .steerDelivery(let steer) = operation else { throw RegistryQueryError("Unexpected operation") }
+            #expect(steer == "11111111-1111-4111-8111-111111111111")
+            return readers
+        }) { _, _ in
+            Issue.record("Steering should never fall back to the CLI")
+            throw RegistryQueryError("Unexpected CLI invocation")
+        }
+
+        let saved = try await query.steerSession(directory: "/repo", session: "session_1", message: "Check", requestID: "request-1")
+        #expect(saved.identifier == "MTG-419")
+        #expect(saved.delivery.runsOn?.label == "mini")
+        #expect(try await query.change(write, requestID: "request-1") == revisions)
+        #expect(try await query.steerReaders(steerID: saved.steerID).summary == "Session read the steer")
+    }
+
+    @Test func steerDoesNotChooseAnotherRouteWithoutAServer() async {
+        let cli = RegistryQuery { _, _ in
+            Issue.record("Steering should never run the CLI")
+            return ""
+        }
+        await #expect(throws: RegistryQueryError.self) {
+            try await cli.steerSession(directory: "/repo", session: "session_1", message: "Check", requestID: "request-1")
+        }
+        await #expect(throws: RegistryQueryError.self) { try await cli.steerReaders(steerID: "steer-1") }
+    }
+
     @Test("Settings inspection retains skill and authored occurrence selectors")
     func settingsInspection() throws {
         let read = ServedRead.configSettings(directory: "/r", wave: nil, skill: nil, graph: "release", step: "write-code")

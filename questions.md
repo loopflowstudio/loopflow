@@ -19,3 +19,9 @@
 5. **Release reuses the take-back and treats a stopped Graph as started (concept review):**
    - *Chosen:* Extend `hand_back_prepared` (restore the owner before `sent`: local claim or unowned) rather than add `release_placement_prepared` with a `restore_local` flag; "started" is `graph.is_some() || !graph_processes.is_empty() || terminal`.
    - *Passed over:* The plan's first predicate (`!position.running`), which released a Task whose Graph ran and failed on the machine; and having the destination write its own release, which is cleaner under the single-writer rule but changes what a forwarded `lf task run` carries.
+
+6. **Where Task placement realizes its selected commit (Pass 1):**
+   - Task runs and started admissions reserve a checkout and call `restore_task_checkout`, not `apply_placement_plan` (used by unowned worktrees). Carry the prepared commit through that restore call. Receipts retried after a committed admission keep their captured Graph and restore from recorded placement as before.
+
+7. **An already captured Graph is not selected again (Pass 1):**
+   - `lf task create --run` is the conversation-first receipt path. It captures its Graph before the conversation prepares a checkout, and the launch keeps that capture. The base-revision rule applies where `work run` / `work admit` take up a fresh Graph. The Task Start restart test protects the existing receipt behavior.

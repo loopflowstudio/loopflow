@@ -23,24 +23,6 @@ Run narrowly with:
 
 ## Source of truth & affected surfaces
 
-### 1. Graph & config definitions for a Task run
-- **Canonical source:**
-  - Materialized checkout (`task.worktree` exists on disk with `.git`): read directly from `task.worktree`.
-  - Unmaterialized checkout (new placement in `prepare_new_checkout`, or recorded `task.worktree` absent on disk before `restore_task_checkout`): read-only Git tree extraction from **the commit the checkout will hold**, in `main_repo`. That commit has one owner: the placement. Add `TaskPlacement::checkout_rev()` beside `prepare_placement` (`ops/workspace.rs`) returning what `apply_placement_plan` will check out — `plan.base_ref` for `PlacementStrategy::Create` (already the resolved commit: `origin/<parent.branch>` when stacked, else the fetched upstream base), the branch ref `prepare_placement` already picks (`refs/heads/<branch>`, else `refs/remotes/origin/<branch>`) for `CheckoutExisting` — and have `apply_placement_plan`'s caller and `DefinitionRoot` both read it. Do not re-derive a ref ladder inside `DefinitionRoot`; a second copy can disagree with the checkout that is then created. Restoration uses the same commit `restore_task_checkout` restores.
-  - This applies on every Machine, the laptop included: a new Task's Graph comes from the commit, so uncommitted or unpushed graph edits in the default checkout no longer drive a new Task's run (the checkout created from the base never contained them). Recorded in `questions.md` #4.
-  - Extracted pathspecs (read-only `git ls-tree -r -z <rev> -- ...` + `git cat-file --batch` into a `TempDir`): `.lf/config.yaml`, `.lf/graphs`, `.lf/skills`, `.lf/wave`, `.claude/skills`, `.claude/commands`, `.codex/skills`, `.codex/prompts`, `.agents/skills`.
-  - `CapturedGraph::rebase_sources(temp_root, target_worktree)` rewrites every `SkillOrigin.path` under `temp_root` to the Task's real worktree path before persisting `task_graphs`, so native skill invocation (`skills/invocation.rs`) finds real checkout paths and no temporary path is stored.
-  - Default graph and `auto: on` config use `config::resolved_for_task(def_root, main_repo, Some(task.id))` so checked-in `.lf/config.yaml` / `.lf/wave` come from the target revision while personal/SQLite/Wave settings still resolve against `main_repo`.
-- **Consumers:**
-  - `rust/loopflow-execution/src/ops/run/legacy.rs` (`continue_run` — `lf task run`, `lf task auto on`, remote SSH `task run`, `Write::TaskRun`)
-  - `rust/loopflow-execution/src/ops/run/admission.rs` (`admit` — `lf work admit`, `Write::RunAdmit`)
-  - `rust/loopflow-execution/src/ops/task.rs` (`select_task_run_at`, `task_graph_default`, `prepare_task`)
-  - `rust/loopflow-execution/src/ops/task/auto.rs` (`configured_mark`)
-  - Chat session launches (`lf resume`, `lf new`, `lf skill`) do not take up a Task Graph and stay unchanged.
-- **Absent / error states:**
-  - Missing pathspecs in `<rev>` yield an empty extraction (builtin graphs/skills and `~/.lf/` still apply).
-  - Unresolvable `<rev>` or corrupted git object fails closed before `admit_workspace_and_run` with zero DB or worktree writes.
-
 ### 2. Placement handoff & release on failed launch
 - **Canonical source:** `task_ownership` log in SQLite (with Linear/hub delivery via `sync_after_save`), queried against the target Machine's server (`owner_detail` -> `Read::TaskStatus`).
 - **Mechanism:**
@@ -86,19 +68,15 @@ Run narrowly with:
 
 ## What goes
 
-- Remove the `task.worktree.as_deref().filter(|path| path.join(".git").is_file()).unwrap_or(main)` fallback in `rust/loopflow-execution/src/ops/run/legacy.rs` and `rust/loopflow-execution/src/ops/run/admission.rs` (replaced by `DefinitionRoot` + `.exists()`).
 - Remove `place`'s private spelling of "the owner started it" (`lifecycle terminal || !graph_processes.is_empty()` in `rental.rs`) in favor of the shared predicate.
 - Remove the non-atomic `free_pool_machine` + `hand_off` two-step pool claim in `rust/loopflow/src/lf/commands/rental.rs` (keep `free_pool_machine` read-only for `--quote`, use atomic `place_in_pool` for actual placement).
 - **Exclusions:** Do not auto-fast-forward a remote's default checkout (`~/src/<repo>`), do not add a waiting queue to pools, and do not change rented sandbox single-Task semantics.
 
 ## Passes
 
-### Pass 1 — Resolve Task graphs and config from the target Git revision
-- Add `DefinitionRoot` and read-only Git tree extraction (`git ls-tree -r -z` + `git cat-file --batch`, strict containment) in `loopflow-execution` (under `ops/workspace.rs` or a focused `ops/task/definitions.rs` submodule).
-- Add `CapturedGraph::rebase_sources` in `rust/loopflow-execution/src/task_graph.rs`.
-- Update `continue_run` (`ops/run/legacy.rs`), `admit` (`ops/run/admission.rs`), `select_task_run_at` & `task_graph_default` & `prepare_task` (`ops/task.rs`), and `configured_mark` (`ops/task/auto.rs`) to resolve definitions and `config::resolved_for_task` through `DefinitionRoot`.
-- Add `TaskPlacement::checkout_rev()` and use it for both the checkout and the definitions.
-- Add focused unit tests (the same commit compiles to the same Graph through extraction and through a materialized worktree of it, extraction, symlink/traversal rejection, `SkillOrigin` rebasing, stale-main vs `origin/main` explicit and default graph compilation, stacked parent base, existing worktree edits preserved) and verify existing `ops::task` + `work_admission_vertical_slice` + `task_create_tests` pass.
+### Pass 1 — Complete in `d7fae0219`
+
+Run and admit take up definitions from the commit passed to `restore_task_checkout`, not `apply_placement_plan`. Focused checkout/config/provenance tests, stale-clone CLI runs, receipt recovery, and Task Start across server restart passed. Keep the combined pool acceptance check for Pass 3.
 
 ### Pass 2 — Release failed launches before a Graph starts
 - Extend `SqliteStore::hand_back_prepared` (`rust/loopflow-storage/src/sqlite/task_ownership.rs`) to restore whichever owner preceded `sent` (local `Claim`, or `Unassign` when unowned); call it from a new `ops::task_ownership` release that syncs afterwards. No `release_placement_prepared`.

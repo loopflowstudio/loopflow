@@ -4044,6 +4044,13 @@ fn resume_moves_a_session_to_another_machine() {
     git(&remote_checkout, &["config", "user.email", "test@test.com"]);
     git(&remote_checkout, &["config", "user.name", "Jack"]);
     let remote_checkout = remote_checkout.canonicalize().unwrap();
+    let remote_home = fixture.root.path().join("remote/store");
+    let managed = remote_checkout.parent().unwrap().join("managed");
+    fs::write(
+        remote_home.join("config.yaml"),
+        format!("workspaces_dir: {}\n", managed.display()),
+    )
+    .unwrap();
     let repository = loopflow_execution::durable::RepositoryId::new();
     let local =
         loopflow_execution::store::open_sqlite(&fixture.root.path().join("local/loopflow.db"))
@@ -4118,6 +4125,27 @@ fn resume_moves_a_session_to_another_machine() {
     // Mini holds the same Session in a worktree of the branch, with the transcript.
     let arrived = remote.session(&session).unwrap().unwrap();
     assert!(arrived.completed_at.is_none());
+    assert!(arrived.cwd.starts_with(&managed), "{:?}", arrived.cwd);
+    let listed = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .env_clear()
+        .env("HOME", fixture.root.path().join("remote"))
+        .env("LF_HOME", &remote_home)
+        .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(&remote_checkout)
+        .args(["wt", "list", "--json"])
+        .output()
+        .unwrap();
+    assert_success(&listed);
+    let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
+    let workspace = rows
+        .iter()
+        .find(|row| row["path"] == arrived.cwd.to_str().unwrap())
+        .unwrap();
+    assert!(workspace["workspace_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("ws_"));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "move-demo"
@@ -6393,11 +6421,15 @@ fn a_moved_session_clones_its_repository_where_none_is_checked_out() {
         .join("remote/src")
         .canonicalize()
         .unwrap();
-    assert!(
-        arrived.cwd.canonicalize().unwrap().starts_with(&src),
-        "{}",
-        arrived.cwd.display()
-    );
+    let main = loopflow_execution::git::worktrees::main_repo_root(&arrived.cwd).unwrap();
+    assert!(main.starts_with(&src), "{}", main.display());
+    let workspace_root = fixture
+        .root
+        .path()
+        .join("remote/store/workspaces")
+        .canonicalize()
+        .unwrap();
+    assert!(arrived.cwd.starts_with(workspace_root));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "clone-demo"
@@ -6638,7 +6670,7 @@ fn open_remote_workspace() {
     fs::create_dir(&stale).unwrap();
     for (db, path) in [(&peer, &plan.remote_path), (&laptop, &stale)] {
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.as_str(), path.to_str().unwrap()],
         )
         .unwrap();
@@ -6750,7 +6782,7 @@ echo %local-tab
     // A Task with no conversation yet starts one on mini with the caller's agent.
     let (fresh_plan, fresh) = task_on_mini(&fixture);
     peer.execute(
-        "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+        "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
         [fresh.as_str(), fresh_plan.remote_path.to_str().unwrap()],
     )
     .unwrap();
@@ -6881,7 +6913,7 @@ fn server_routed_task_workspace() {
     }
     let checkout = |db: &rusqlite::Connection, id: &str, path: &Path| {
         db.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
             [id, path.to_str().unwrap()],
         )
         .unwrap();
@@ -8739,7 +8771,7 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
         rusqlite::Connection::open(db)
             .unwrap()
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                 [task.as_str(), path.to_str().unwrap()],
             )
             .unwrap();

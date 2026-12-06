@@ -595,14 +595,14 @@ fn fill_task_contents_in(
         return Ok(());
     }
     let mut query = conn.prepare_cached(
-        "SELECT t.id,t.issue_title,s.id,c.worktree,(SELECT id FROM machines WHERE is_local=1),
+        "SELECT t.id,t.issue_title,s.id,c.path,(SELECT id FROM machines WHERE is_local=1),
                 g.step,g.run_start,a.state,
                 CASE WHEN g.run_start IS NOT NULL OR (h.task_id IS NULL AND t.id IN (SELECT value FROM json_each(?2)))
                      THEN g.graph END, h.task_id IS NOT NULL
          FROM tasks t
          LEFT JOIN task_primary_sessions p ON p.task_id=t.id
          LEFT JOIN agent_sessions s ON s.id=p.session_id AND s.completed_at IS NULL
-         LEFT JOIN task_checkouts c ON c.task_id=t.id
+         LEFT JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
          LEFT JOIN task_graphs g ON g.task_id=t.id
          LEFT JOIN task_auto a ON a.task_id=t.id
          LEFT JOIN task_pauses h ON h.task_id=t.id

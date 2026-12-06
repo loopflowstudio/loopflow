@@ -173,7 +173,8 @@ Each page picks up where the previous one leaves off:
   qa/                     # Repo QA playbooks, updated by `qa`
   wave/<name>/            # Wave GOAL.md and config.yaml
 .lf/scratch/              # Git-ignored working notes with optional per-branch backup
-~/.lf/                    # Global config, skills, and local SQLite stores
+~/.lf/                    # Global config, skills, managed worktrees, and local SQLite stores
+  workspaces/             # Managed Git worktrees (<repo>/<slot>; override with workspaces_dir)
   loopflow.db             # Active state: Tasks, work memory, Sessions, running Processes
   history.db              # Turns (kept) and Session history (90 days)
 ```

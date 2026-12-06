@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use loopflow_model::id::{LfProcessId, WorkspaceId};
 use rusqlite::{params, types::Type, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
@@ -70,6 +71,11 @@ fn map_landing(row: &rusqlite::Row<'_>) -> rusqlite::Result<PrLanding> {
         blocked_reason: row.get(15)?,
         created_at: datetime(16, row.get(16)?)?,
         updated_at: datetime(17, row.get(17)?)?,
+        workspace_id: row.get::<_, Option<String>>(18)?.map(WorkspaceId::from_raw),
+        superseded_at: row
+            .get::<_, Option<i64>>(19)?
+            .map(|at| datetime(19, at))
+            .transpose()?,
     })
 }
 
@@ -78,23 +84,72 @@ const LANDING_COLUMNS: &str = "
     requested_head_sha, observed_head_sha, merge_commit, state, generation,
     supervisor_placement, supervisor_machine_id,
     supervisor_process_id, supervisor_heartbeat_at,
-    blocked_reason, created_at, updated_at";
+    blocked_reason, created_at, updated_at, workspace_id, superseded_at";
 
-pub(super) fn task_landing_in(
+// For legacy receipts without a Workspace the landing generation remains the
+// only fence. A bound receipt also loses authority when its checkout ends or
+// is claimed by different Work, even between Git observation and the write.
+pub(super) const LANDING_WORKSPACE_LIVE: &str = "
+    (pr_landings.workspace_id IS NULL OR EXISTS (
+        SELECT 1 FROM workspaces w WHERE w.id=pr_landings.workspace_id AND w.ended_at IS NULL
+        AND w.path=pr_landings.worktree AND w.branch=pr_landings.branch AND w.work_id IS pr_landings.task_id
+    ))";
+
+pub(super) fn workspace_landing_in(
     conn: &rusqlite::Connection,
-    task: &TaskId,
+    workspace: &WorkspaceId,
     number: u32,
 ) -> StoreResult<Option<PrLanding>> {
     Ok(conn
         .query_row(
             &format!(
                 "SELECT {LANDING_COLUMNS} FROM pr_landings
-                  WHERE task_id=?1 AND pr_number=?2 ORDER BY updated_at DESC, id DESC LIMIT 1"
+                  WHERE workspace_id=?1 AND pr_number=?2 AND superseded_at IS NULL
+                  ORDER BY updated_at DESC, id DESC LIMIT 1"
             ),
-            params![task.as_str(), number],
+            params![workspace.as_str(), number],
             map_landing,
         )
         .optional()?)
+}
+
+fn rearm(
+    conn: &rusqlite::Connection,
+    existing: &PrLanding,
+    request: &PrLanding,
+) -> StoreResult<PrLanding> {
+    if existing.state == PrLandingState::Blocked {
+        conn.execute(
+            "UPDATE pr_landings
+             SET state='watching', generation=generation+1, blocked_reason=NULL,
+                 supervisor_placement=NULL, supervisor_machine_id=NULL,
+                 supervisor_process_id=NULL, supervisor_heartbeat_at=NULL,
+                 worktree=?2, branch=?3
+             WHERE id=?1",
+            params![
+                existing.id.as_str(),
+                request.worktree.display().to_string(),
+                request.branch
+            ],
+        )?;
+    }
+    // An active supervisor keeps its checkout and OS lock through a repair.
+    conn.execute(
+        "UPDATE pr_landings
+         SET requested_head_sha=?2, updated_at=?3, workspace_id=COALESCE(workspace_id,?4)
+         WHERE id=?1",
+        params![
+            existing.id.as_str(),
+            request.requested_head_sha,
+            timestamp(request.updated_at),
+            request.workspace_id.as_ref().map(WorkspaceId::as_str),
+        ],
+    )?;
+    Ok(conn.query_row(
+        &format!("SELECT {LANDING_COLUMNS} FROM pr_landings WHERE id=?1"),
+        [existing.id.as_str()],
+        map_landing,
+    )?)
 }
 
 impl super::SqliteStore {
@@ -103,110 +158,134 @@ impl super::SqliteStore {
         conn.execute(
             "UPDATE pr_landings SET supervisor_placement=NULL, supervisor_machine_id=NULL,
              supervisor_process_id=NULL, supervisor_heartbeat_at=NULL, generation=generation+1
-             WHERE id=?1 AND generation=?2",
+             WHERE id=?1 AND generation=?2 AND superseded_at IS NULL",
             params![landing.id.as_str(), landing.generation as i64],
         )?;
         Ok(())
     }
 
-    pub fn start_or_join_pr_landing(&self, landing: &PrLanding) -> StoreResult<PrLanding> {
+    pub fn repair_landing_for_process(
+        &self,
+        process: &LfProcessId,
+    ) -> StoreResult<Option<PrLandingId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT landing_id FROM ci_incidents
+             WHERE repair_lf_process_id=?1 AND landing_id IS NOT NULL LIMIT 1",
+                [process.as_str()],
+                |row| row.get::<_, String>(0).map(PrLandingId::from_raw),
+            )
+            .optional()?)
+    }
+
+    pub fn start_or_join_pr_landing(
+        &self,
+        landing: &PrLanding,
+        repair_of: Option<&PrLandingId>,
+    ) -> StoreResult<PrLanding> {
         landing
             .validate()
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let existing = transaction
-            .query_row(
-                &format!(
-                    "SELECT {LANDING_COLUMNS} FROM pr_landings
-                     WHERE repo=?1 AND pr_number=?2
-                     ORDER BY CASE WHEN state IN ('watching', 'repairing') THEN 0 ELSE 1 END,
-                              created_at DESC LIMIT 1"
-                ),
-                params![landing.repo, i64::from(landing.pr_number)],
-                map_landing,
-            )
-            .optional()?;
-        if let Some(existing) = existing.filter(|existing| {
-            matches!(
-                existing.state,
-                PrLandingState::Watching | PrLandingState::Repairing | PrLandingState::Blocked
-            )
-        }) {
+        if let Some(id) = &landing.workspace_id {
+            let workspace =
+                super::workspaces::live_workspace_in(&transaction, id)?.filter(|workspace| {
+                    workspace.path == landing.worktree
+                        && workspace.branch == landing.branch
+                        && workspace.work_id == landing.task_id
+                });
+            if workspace.is_none() {
+                return Err(StoreError::InvalidAuthority(format!(
+                    "Workspace {id} no longer owns the requested landing checkout"
+                )));
+            }
+        }
+        let find = |predicate: &str| -> StoreResult<Option<PrLanding>> {
+            Ok(transaction
+                .query_row(
+                    &format!(
+                        "SELECT {LANDING_COLUMNS} FROM pr_landings
+                     WHERE repo=?1 AND pr_number=?2 AND superseded_at IS NULL {predicate}"
+                    ),
+                    params![landing.repo, i64::from(landing.pr_number)],
+                    map_landing,
+                )
+                .optional()?)
+        };
+        let existing = match find("AND state IN ('watching','repairing')")? {
+            Some(active) => Some(active),
+            None => find("ORDER BY created_at DESC, rowid DESC LIMIT 1")?,
+        }
+        .filter(|existing| !existing.state.is_terminal());
+        if let Some(id) = repair_of {
+            if existing.as_ref().is_none_or(|existing| &existing.id != id) {
+                return Err(StoreError::InvalidAuthority(format!(
+                    "CI repair no longer owns landing {id}"
+                )));
+            }
+        }
+        if let Some(existing) = existing {
             if existing.task_id != landing.task_id {
                 return Err(StoreError::InvalidData(format!(
                     "active landing {} belongs to a different Task identity",
                     existing.id
                 )));
             }
-            if existing.state == PrLandingState::Blocked {
-                let generation = existing.generation.checked_add(1).ok_or_else(|| {
-                    StoreError::InvalidData("landing generation is exhausted".to_string())
-                })?;
-                transaction.execute(
-                    "UPDATE pr_landings
-                     SET state='watching', generation=?2, blocked_reason=NULL,
-                         supervisor_placement=NULL, supervisor_machine_id=NULL,
-                         supervisor_process_id=NULL, supervisor_heartbeat_at=NULL,
-                         worktree=?3, branch=?4
-                     WHERE id=?1",
-                    params![
-                        existing.id.as_str(),
-                        generation as i64,
-                        landing.worktree.display().to_string(),
-                        landing.branch,
-                    ],
-                )?;
+            // A joined request never transfers a supervisor to a different
+            // checkout. A legacy receipt can gain the ID only at its old location.
+            if existing.workspace_id.is_some() && existing.workspace_id != landing.workspace_id
+                || existing.workspace_id.is_none()
+                    && landing.workspace_id.is_some()
+                    && (existing.worktree != landing.worktree || existing.branch != landing.branch)
+            {
+                return Err(StoreError::InvalidAuthority(format!(
+                    "active landing {} belongs to a different Workspace",
+                    existing.id
+                )));
             }
-            // Joining updates intent; the active supervisor keeps its checkout
-            // and its OS lock until it finishes. A blocked retry can relocate.
+            if repair_of.is_some() || existing.requested_head_sha == landing.requested_head_sha {
+                let joined = rearm(&transaction, &existing, landing)?;
+                transaction.commit()?;
+                return Ok(joined);
+            }
+            // Keep the last observation and requested head on the old receipt.
+            // Revoking the claim and inserting its replacement commit together.
             transaction.execute(
                 "UPDATE pr_landings
-                 SET requested_head_sha=?2, updated_at=?3
-                 WHERE id=?1 AND state IN ('watching', 'repairing')",
-                params![
-                    existing.id.as_str(),
-                    landing.requested_head_sha,
-                    timestamp(landing.updated_at),
-                ],
+                 SET superseded_at=?2, generation=generation+1,
+                     supervisor_placement=NULL, supervisor_machine_id=NULL,
+                     supervisor_process_id=NULL, supervisor_heartbeat_at=NULL
+                 WHERE id=?1",
+                params![existing.id.as_str(), timestamp(landing.created_at)],
             )?;
-            let joined = transaction.query_row(
-                &format!("SELECT {LANDING_COLUMNS} FROM pr_landings WHERE id=?1"),
-                [existing.id.as_str()],
-                map_landing,
-            )?;
-            transaction.commit()?;
-            return Ok(joined);
-        }
-        let settled_same_head = transaction
+        } else if let Some(existing) = transaction
             .query_row(
                 &format!(
                     "SELECT {LANDING_COLUMNS} FROM pr_landings
-                     WHERE repo=?1 AND pr_number=?2 AND requested_head_sha=?3
+                     WHERE repo=?1 AND pr_number=?2 AND requested_head_sha=?3 AND workspace_id IS ?4
+                       AND superseded_at IS NULL AND state IN ('merged','closed')
                      ORDER BY created_at DESC LIMIT 1"
                 ),
                 params![
                     landing.repo,
                     i64::from(landing.pr_number),
-                    landing.requested_head_sha
+                    landing.requested_head_sha,
+                    landing.workspace_id.as_ref().map(WorkspaceId::as_str),
                 ],
                 map_landing,
             )
-            .optional()?;
-        if let Some(existing) = settled_same_head {
+            .optional()?
+        {
             transaction.commit()?;
             return Ok(existing);
         }
         transaction.execute(
             "INSERT INTO pr_landings (
                 id, repo, pr_number, worktree, branch, task_id,
-                requested_head_sha, observed_head_sha, merge_commit, state, generation, supervisor_placement, supervisor_machine_id,
-                supervisor_process_id, supervisor_heartbeat_at,
-                blocked_reason, created_at, updated_at
-             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10,
-                NULL, NULL, NULL, NULL, NULL, ?11, ?11
-             )",
+                requested_head_sha, observed_head_sha, state, generation, created_at, updated_at, workspace_id
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
             params![
                 landing.id.as_str(),
                 landing.repo,
@@ -219,6 +298,7 @@ impl super::SqliteStore {
                 landing.state.as_str(),
                 landing.generation as i64,
                 timestamp(landing.created_at),
+                landing.workspace_id.as_ref().map(WorkspaceId::as_str),
             ],
         )?;
         transaction.commit()?;
@@ -235,7 +315,6 @@ impl super::SqliteStore {
         .optional()
         .map_err(StoreError::from)
     }
-
     pub fn claim_pr_landing(
         &self,
         landing_id: &PrLandingId,
@@ -261,7 +340,10 @@ impl super::SqliteStore {
             transaction.commit()?;
             return Ok(None);
         };
-        if current.state.is_terminal() || current.generation != expected_generation {
+        if current.superseded_at.is_some()
+            || current.state.is_terminal()
+            || current.generation != expected_generation
+        {
             transaction.commit()?;
             return Ok(None);
         }
@@ -282,10 +364,13 @@ impl super::SqliteStore {
         };
         let now = claim.heartbeat_at;
         let changed = transaction.execute(
-            "UPDATE pr_landings
-             SET generation=?2, supervisor_placement=?3, supervisor_machine_id=?4,
-                 supervisor_process_id=?5, supervisor_heartbeat_at=?6, updated_at=?6
-             WHERE id=?1 AND generation=?7 AND state IN ('watching', 'repairing', 'blocked')",
+            &format!(
+                "UPDATE pr_landings
+                 SET generation=?2, supervisor_placement=?3, supervisor_machine_id=?4,
+                     supervisor_process_id=?5, supervisor_heartbeat_at=?6, updated_at=?6
+                 WHERE id=?1 AND generation=?7 AND state IN ('watching', 'repairing', 'blocked')
+                   AND superseded_at IS NULL AND {LANDING_WORKSPACE_LIVE}"
+            ),
             params![
                 landing_id.as_str(),
                 generation as i64,
@@ -316,12 +401,14 @@ impl super::SqliteStore {
             .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.execute(
-            "UPDATE pr_landings
-             SET state=?3, observed_head_sha=?4, merge_commit=?5,
-                 blocked_reason=?6,
-                 supervisor_heartbeat_at=?7, updated_at=?7
-             WHERE id=?1 AND generation=?2
-               AND state IN ('watching', 'repairing', 'blocked')",
+            &format!(
+                "UPDATE pr_landings
+                 SET state=?3, observed_head_sha=?4, merge_commit=?5,
+                     blocked_reason=?6,
+                     supervisor_heartbeat_at=?7, updated_at=?7
+                 WHERE id=?1 AND generation=?2
+                   AND state IN ('watching', 'repairing', 'blocked') AND superseded_at IS NULL AND {LANDING_WORKSPACE_LIVE}"
+            ),
             params![
                 landing.id.as_str(),
                 landing.generation as i64,
@@ -339,6 +426,7 @@ impl super::SqliteStore {
 mod tests {
     use std::path::PathBuf;
 
+    use rusqlite::params;
     use time::OffsetDateTime;
 
     use crate::pr_landing::{
@@ -355,6 +443,7 @@ mod tests {
                 worktree: PathBuf::from("/tmp/loopflow.make-pr-landing-a-watched"),
                 branch: "jack/make-pr-landing-a-watched".to_string(),
                 task_id: None,
+                workspace_id: None,
                 requested_head_sha: "head-a".to_string(),
             },
             now,
@@ -374,8 +463,8 @@ mod tests {
         let (_directory, store) = store();
         let now = OffsetDateTime::now_utc();
         let candidate = landing(now);
-        let created = store.start_or_join_pr_landing(&candidate).unwrap();
-        let joined = store.start_or_join_pr_landing(&landing(now)).unwrap();
+        let created = store.start_or_join_pr_landing(&candidate, None).unwrap();
+        let joined = store.start_or_join_pr_landing(&landing(now), None).unwrap();
         assert_eq!(joined.id, created.id);
 
         let local = LandingSupervisor {
@@ -425,13 +514,127 @@ mod tests {
         merged.merge_commit = Some("merge-a".to_string());
         assert!(store.update_pr_landing(&merged).unwrap());
 
-        let same_head = store.start_or_join_pr_landing(&landing(now)).unwrap();
+        let same_head = store.start_or_join_pr_landing(&landing(now), None).unwrap();
         assert_eq!(same_head.id, created.id);
         let mut next_head = landing(now);
         next_head.requested_head_sha = "head-b".to_string();
         next_head.observed_head_sha = "head-b".to_string();
-        let next_head = store.start_or_join_pr_landing(&next_head).unwrap();
+        let next_head = store.start_or_join_pr_landing(&next_head, None).unwrap();
         assert_ne!(next_head.id, created.id);
+    }
+
+    #[test]
+    fn workspace_landing_keeps_each_settled_head_and_refuses_a_reused_path() {
+        let (_directory, store) = store();
+        let now = OffsetDateTime::now_utc();
+        let repo = crate::test_fixture::repository(&store, "/tmp/loopflow");
+        let mut first = landing(now);
+        let place = |candidate: &PrLanding| {
+            store
+                .reserve_workspace(
+                    &repo,
+                    &candidate.worktree,
+                    &candidate.branch,
+                    "base",
+                    "feature",
+                    None,
+                )
+                .unwrap()
+                .id
+        };
+        let workspace = place(&first);
+        first.workspace_id = Some(workspace.clone());
+        let first = store.start_or_join_pr_landing(&first, None).unwrap();
+        assert_eq!(first.workspace_id.as_ref(), Some(&workspace));
+        let supervisor = LandingSupervisor {
+            placement: LandingPlacement::Local,
+            process_id: 41,
+            heartbeat_at: now,
+        };
+        let mut settled = store
+            .claim_pr_landing(
+                &first.id,
+                first.generation,
+                &supervisor,
+                now - time::Duration::minutes(1),
+            )
+            .unwrap()
+            .unwrap();
+        settled.state = PrLandingState::Closed;
+        assert!(store.update_pr_landing(&settled).unwrap());
+
+        let mut next = landing(now + time::Duration::seconds(1));
+        next.workspace_id = Some(workspace.clone());
+        next.requested_head_sha = "head-b".into();
+        next.observed_head_sha = "head-b".into();
+        let next = store.start_or_join_pr_landing(&next, None).unwrap();
+        let saved_next = store.get_pr_landing(&next.id).unwrap().unwrap();
+        {
+            let conn = store.conn.lock().unwrap();
+            let plan: String = conn.query_row(
+                "EXPLAIN QUERY PLAN SELECT id FROM pr_landings WHERE workspace_id=?1 AND pr_number=?2 AND superseded_at IS NULL
+                 ORDER BY updated_at DESC, id DESC LIMIT 1",
+                params![workspace.as_str(), next.pr_number],
+                |row| row.get(3),
+            ).unwrap();
+            assert!(
+                plan.starts_with("SEARCH") && plan.contains("pr_landings_workspace_pr"),
+                "{plan}"
+            );
+        }
+        assert_ne!(next.id, first.id);
+        assert_eq!(next.workspace_id, first.workspace_id);
+        assert!(!store.update_pr_landing(&settled).unwrap());
+
+        let incident = "github:ci:proof:head-b";
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO ci_incidents(identity,landing_id,repo,pr_number,failed_head_sha,
+                                      failure_set_json,poll_observed_at,created_at,updated_at)
+             VALUES(?1,?2,?3,?4,'head-b',json_array('check'),1,1,1)",
+                params![incident, next.id.as_str(), next.repo, next.pr_number],
+            )
+            .unwrap();
+        let reserve = || {
+            store
+                .reserve_repair(
+                    incident,
+                    &next,
+                    &loopflow_model::id::LfProcessId::new(),
+                    &crate::graph_process::ExecutionStart::reserved(now.unix_timestamp()),
+                    false,
+                )
+                .unwrap()
+        };
+        assert!(reserve());
+        let claimed = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT landing_id, claimed_landing_generation FROM ci_incidents WHERE identity=?1",
+                [incident],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .unwrap();
+        assert_eq!(claimed, (next.id.to_string(), next.generation as i64));
+        assert!(store.end_unowned_workspace(&workspace).unwrap());
+        assert!(!reserve());
+        assert!(!store.update_pr_landing(&next).unwrap());
+        assert!(store
+            .claim_pr_landing(&next.id, next.generation, &supervisor, now)
+            .unwrap()
+            .is_none());
+        let mut replacement = landing(now);
+        replacement.workspace_id = Some(place(&replacement));
+        let error = store
+            .start_or_join_pr_landing(&replacement, None)
+            .unwrap_err();
+        assert!(error.to_string().contains("different Workspace"), "{error}");
+        assert_eq!(store.get_pr_landing(&next.id).unwrap().unwrap(), saved_next);
     }
 
     #[test]
@@ -446,14 +649,16 @@ mod tests {
         let now = OffsetDateTime::now_utc();
         let mut initial = landing(now);
         initial.task_id = Some(TaskId::new());
-        let created = store.start_or_join_pr_landing(&initial).unwrap();
+        let created = store.start_or_join_pr_landing(&initial, None).unwrap();
 
         let mut revised = initial;
         revised.requested_head_sha = "head-b".to_string();
         revised.observed_head_sha = "head-b".to_string();
         revised.worktree = PathBuf::from("/tmp/another-checkout");
         revised.branch = "another-local-branch".to_string();
-        let joined = store.start_or_join_pr_landing(&revised).unwrap();
+        let joined = store
+            .start_or_join_pr_landing(&revised, Some(&created.id))
+            .unwrap();
 
         assert_eq!(joined.id, created.id);
         assert_eq!(joined.task_id, created.task_id);
@@ -467,7 +672,7 @@ mod tests {
         let (_directory, store) = store();
         let now = OffsetDateTime::now_utc();
         let mut candidate = landing(now);
-        let created = store.start_or_join_pr_landing(&candidate).unwrap();
+        let created = store.start_or_join_pr_landing(&candidate, None).unwrap();
         let claim = LandingSupervisor {
             placement: LandingPlacement::Local,
             process_id: 41,
@@ -488,7 +693,7 @@ mod tests {
         let retries = std::thread::scope(|scope| {
             let retry = || {
                 barrier.wait();
-                store.start_or_join_pr_landing(&candidate).unwrap()
+                store.start_or_join_pr_landing(&candidate, None).unwrap()
             };
             let first = scope.spawn(retry);
             let second = scope.spawn(retry);

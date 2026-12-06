@@ -127,15 +127,22 @@ fn gh_finite_land_script(log_path: &str, merge_race: bool) -> String {
     format!(
         r#"#!/bin/sh
 auto_state="{log_path}.auto"
+pr_state="{log_path}.pr"
 if [ "$1" = "--version" ]; then
   exit 0
 fi
 echo "$@" >> "{log_path}"
 if [ "$1 $2" = "pr list" ]; then
-  echo '[]'
+  if [ -f "$pr_state" ] && ! [ -f "$LF_TEST_REPAIR_PROOF" ]; then
+    head="$(git rev-parse '@{{upstream}}')"
+    echo "[{{\"url\":\"https://example.com/pr/1\",\"state\":\"OPEN\",\"isDraft\":false,\"number\":1,\"mergeCommit\":null,\"headRefOid\":\"$head\"}}]"
+  else
+    echo '[]'
+  fi
   exit 0
 fi
 if [ "$1 $2" = "pr create" ]; then
+  touch "$pr_state"
   echo 'https://example.com/pr/1'
   exit 0
 fi
@@ -171,6 +178,10 @@ if [ "$1 $2" = "pr view" ]; then
   exit 0
 fi
 if [ "$1 $2" = "pr merge" ]; then
+  if [ "$4" = "--disable-auto" ]; then
+    rm -f "$auto_state"
+    exit 0
+  fi
   touch "$auto_state"
   exit 0
 fi
@@ -1250,9 +1261,13 @@ fn submit_does_not_rotate_worktree() {
 #[test]
 fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
     let log_path = repo.bare_path().join("gh.log");
     let script = gh_land_script(log_path.to_string_lossy().as_ref());
-    let _env = EnvGuard::new(&[("gh", script.as_str()), ("open", noop_open_script())]);
+    let _env = EnvGuard::with_lf_home(
+        &[("gh", script.as_str()), ("open", noop_open_script())],
+        home.path(),
+    );
 
     let worktree = repo.create_named_worktree("land");
     let branch = "land";
@@ -1278,6 +1293,7 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let directive_path = repo.path().join("directive.txt");
     let status = Command::new(env!("CARGO_BIN_EXE_lf"))
         .args([
+            "wt",
             "land",
             "--no-wait",
             "--strict",
@@ -1303,6 +1319,19 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
         "lf land --no-wait should create its missing PR, got: {gh_log}"
     );
 
+    let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let receipt: (String, String, Option<String>) = database.query_row(
+        "SELECT w.id, w.path, w.work_id FROM pr_landings l JOIN workspaces w ON w.id=l.workspace_id
+         WHERE l.pr_number=1 AND w.branch='land'",
+        [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).unwrap();
+    assert!(receipt.0.starts_with("ws_"));
+    assert_eq!(
+        std::path::Path::new(&receipt.1),
+        worktree.canonicalize().unwrap()
+    );
+    assert!(receipt.2.is_none());
+
     // The wave home is permanent: arm never rotates the worktree or cds away.
     assert!(
         worktree.exists(),
@@ -1313,6 +1342,266 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
         !directive.contains("cd "),
         "land should not emit a cd directive, got: {directive}"
     );
+}
+
+#[test]
+fn wt_land_after_force_push_keeps_one_pr_and_two_landing_receipts() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let script = gh_existing_pr_script(home.path().join("gh.log").to_str().unwrap());
+    let _env = EnvGuard::with_lf_home(&[("gh", &script)], home.path());
+    let worktree = repo.create_named_worktree("reland");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let land = || {
+        let output = run_lf_isolated(
+            &worktree,
+            home.path(),
+            &[
+                "wt",
+                "land",
+                "--no-wait",
+                "--strict",
+                "--title",
+                "reland",
+                "--body",
+                "Exact head",
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("PR #912 armed for auto-merge"));
+    };
+    fs::write(worktree.join("feature.txt"), "first\n").unwrap();
+    git(&["add", "feature.txt"]);
+    git(&["commit", "-m", "first head"]);
+    git(&["push", "-u", "origin", "reland"]);
+    let first_head = git(&["rev-parse", "HEAD"]);
+    land();
+
+    fs::write(worktree.join("feature.txt"), "rewritten\n").unwrap();
+    git(&["commit", "-am", "rewritten head", "--amend"]);
+    git(&["push", "--force-with-lease"]);
+    let next_head = git(&["rev-parse", "HEAD"]);
+    assert_ne!(first_head, next_head);
+    land();
+    land(); // Same-head retry still joins the replacement.
+
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let rows = db
+        .prepare(
+            "SELECT pr_number, requested_head_sha, generation, superseded_at IS NOT NULL, state
+         FROM pr_landings ORDER BY rowid",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, u32>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, bool>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            (912, first_head, 2, true, "watching".into()),
+            (912, next_head, 1, false, "watching".into()),
+        ]
+    );
+    let count: u32 = db
+        .query_row(
+            "SELECT count(*) FROM pull_requests WHERE github_number=912",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[test]
+fn wt_publish_reuses_workspace_pr_after_lost_create_reply_and_changed_head() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let state = home.path().display();
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then exit 0; fi
+case "$1 $2" in
+ 'pr create')
+    echo create >> '{state}/calls'
+    touch '{state}/created'
+    echo 'fixture lost the create reply' >&2
+    exit 1 ;;
+ 'pr list')
+    if [ -f '{state}/created' ]; then
+        head=$(git ls-remote origin refs/heads/feature | cut -f1)
+        printf '[{{"url":"https://example.com/pr/7","state":"OPEN","number":7,"headRefOid":"%s","baseRefName":"main"}}]\n' "$head"
+    else
+        echo '[]'
+    fi ;;
+ 'pr edit') echo "$@" >> '{state}/calls' ;;
+ *) exit 1 ;;
+esac
+"#,
+    );
+    let _env = EnvGuard::with_lf_home(&[("gh", &script)], home.path());
+    let worktree = repo.create_named_worktree("feature");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let commit = |name: &str| {
+        fs::write(worktree.join(name), name).unwrap();
+        git(&["add", name]);
+        git(&["commit", "-m", name]);
+    };
+    let publish = |title: &str| {
+        Command::new(env!("CARGO_BIN_EXE_lf"))
+            .args([
+                "wt",
+                "publish",
+                "--title",
+                title,
+                "--body",
+                "Reviewer-facing copy",
+            ])
+            .current_dir(&worktree)
+            .output()
+            .unwrap()
+    };
+    commit("first.txt");
+    let lost = publish("first title");
+    assert!(!lost.status.success(), "{lost:?}");
+    assert!(String::from_utf8_lossy(&lost.stderr).contains("fixture lost the create reply"));
+    let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let read = || {
+        database
+            .query_row(
+                "SELECT p.id,p.workspace_id,p.github_number,p.pr_title,p.github_head_sha
+         FROM pull_requests p JOIN workspaces w ON w.id=p.workspace_id WHERE w.path=?1",
+                [worktree.canonicalize().unwrap().to_string_lossy()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<u32>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    let (reservation, workspace, number, _, _) = read();
+    assert_eq!(number, None, "no provider acknowledgement was received");
+    let retry = publish("retry title");
+    assert!(retry.status.success(), "{retry:?}");
+    assert!(String::from_utf8_lossy(&retry.stdout).contains("https://example.com/pr/7"));
+    assert_eq!(read().0, reservation);
+    assert_eq!(read().2, Some(7));
+    commit("second.txt");
+    let second = publish("new title");
+    assert!(second.status.success(), "{second:?}");
+    let current = read();
+    assert_eq!(
+        current,
+        (
+            reservation,
+            workspace,
+            Some(7),
+            Some("new title".into()),
+            Some(git(&["rev-parse", "HEAD"]))
+        ),
+    );
+    let rows: u32 = database
+        .query_row("SELECT count(*) FROM pull_requests", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    let calls = fs::read_to_string(home.path().join("calls")).unwrap();
+    assert_eq!(calls.lines().filter(|call| *call == "create").count(), 1);
+    assert!(calls
+        .lines()
+        .any(|call| call.starts_with("pr edit 7 --title new title")));
+}
+
+#[test]
+fn wt_delivery_refuses_two_open_prs_for_the_head() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let log = home.path().join("gh.log");
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then exit 0; fi
+echo "$@" >> '{}'
+if [ "$1 $2" = "pr list" ]; then
+    echo '[{{"url":"https://example.com/pr/17","state":"OPEN","number":17}},{{"url":"https://example.com/pr/29","state":"OPEN","number":29}}]'
+    exit 0
+fi
+exit 1
+"#,
+        log.display(),
+    );
+    let _env = EnvGuard::with_lf_home(&[("gh", &script)], home.path());
+    let worktree = repo.create_named_worktree("ambiguous");
+    fs::write(
+        worktree.join("authored.txt"),
+        "one branch
+",
+    )
+    .unwrap();
+    for args in [&["add", "."][..], &["commit", "-m", "Authored change"][..]] {
+        assert!(Command::new("git")
+            .args(args)
+            .current_dir(&worktree)
+            .status()
+            .unwrap()
+            .success());
+    }
+    for verb in ["publish", "land"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
+        command.args(["wt", verb, "--title", "A change", "--body", "Authored work"]);
+        if verb == "land" {
+            command.arg("--no-wait");
+        }
+        let output = command.current_dir(&worktree).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{verb} unexpectedly picked a PR");
+        for url in ["https://example.com/pr/17", "https://example.com/pr/29"] {
+            assert!(stderr.contains(url), "{verb}: {stderr}");
+        }
+    }
+    assert!(fs::read_to_string(log)
+        .unwrap()
+        .lines()
+        .all(|line| line.starts_with("pr list ")));
 }
 
 #[test]
@@ -1429,27 +1718,15 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
     let gh = gh_no_pr_script();
     let _env = EnvGuard::new(&[("gh", &gh)]);
     let repo = TestRepo::new();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["memory.md".into()],
-        Some("Memory"),
-    )
-    .unwrap();
-    fs::create_dir_all(persistent.path.join(".lf/scratch/nested")).unwrap();
-    fs::write(
-        persistent.path.join(".lf/scratch/nested/plan.md"),
-        "private\n",
-    )
-    .unwrap();
-    fs::write(persistent.path.join("memory.md"), "next decision\n").unwrap();
+    let persistent = repo.create_persistent_worktree("repo");
+    fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
+    loopflow_execution::ops::commit_selected(&persistent, &["memory.md".into()], Some("Memory"))
+        .unwrap();
+    fs::create_dir_all(persistent.join(".lf/scratch/nested")).unwrap();
+    fs::write(persistent.join(".lf/scratch/nested/plan.md"), "private\n").unwrap();
+    fs::write(persistent.join("memory.md"), "next decision\n").unwrap();
     submit(
-        &persistent.path,
+        &persistent,
         &LandOptions {
             strict: false,
             commit_message: None,
@@ -1460,17 +1737,17 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
         &NullProgress,
     )
     .unwrap();
-    assert!(persistent.path.is_dir());
+    assert!(persistent.is_dir());
     assert_eq!(
-        fs::read_to_string(persistent.path.join(".lf/scratch/nested/plan.md")).unwrap(),
+        fs::read_to_string(persistent.join(".lf/scratch/nested/plan.md")).unwrap(),
         "private\n"
     );
     assert_eq!(
-        fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
+        fs::read_to_string(persistent.join("memory.md")).unwrap(),
         "next decision\n"
     );
     let committed = Command::new("git")
-        .current_dir(&persistent.path)
+        .current_dir(&persistent)
         .args(["show", "HEAD:memory.md"])
         .output()
         .unwrap();
@@ -1566,7 +1843,7 @@ echo repair >> "$LF_TEST_REPAIR_LAUNCHES"
 sleep 12
 printf 'repaired feature\n' > feature.txt
 git add feature.txt && git commit -m 'Repair CI failure' >/dev/null || exit 1
-"$LF_TEST_BIN" land --no-wait --strict --title waited-repair --body Repair-without-Desktop >/dev/null 2>&1 || exit 1
+"$LF_TEST_BIN" land --no-wait --strict --title waited-repair --body Repair-without-Desktop >"$LF_TEST_REPAIR_PROOF.log" 2>&1 || exit 1
 git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
 "#;
     let codex = codex_app_server_script(
@@ -1590,7 +1867,13 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     )
     .unwrap();
     fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
-    let fixture = register_task_with_pr(home.path(), &worktree, "waited-repair", &base);
+    let fixture = support::register_task_with_pr_in_repo(
+        home.path(),
+        repo.path(),
+        &worktree,
+        "waited-repair",
+        &base,
+    );
     support::seed_store(home.path());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     // The Task's own Session stays open in the checkout for the whole landing,
@@ -1758,7 +2041,8 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         let (output, error) = read();
         assert!(
             Instant::now() < deadline,
-            "waited Task did not finish: {output}\n{error}"
+            "waited Task did not finish: {output}\n{error}\n{}",
+            fs::read_to_string(proof.with_extension("log")).unwrap_or_default()
         );
         std::thread::sleep(Duration::from_millis(25));
     };
@@ -1943,7 +2227,8 @@ esac
         &[("gh", &script), ("open", noop_open_script())],
         home.path(),
     );
-    let fixture = register_task_with_pr(home.path(), &worktree, branch, &base);
+    let fixture =
+        support::register_task_with_pr_in_repo(home.path(), repo.path(), &worktree, branch, &base);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let command = || {
@@ -2374,7 +2659,12 @@ for _ in sys.stdin:
             home.path(),
         );
 
-        let mut args = vec![mode, "--worktree", target.to_str().unwrap()];
+        let selector = if mode == "land" {
+            "feature"
+        } else {
+            target.to_str().unwrap()
+        };
+        let mut args = vec![mode, "--worktree", selector];
         if mode == "land" {
             args.push("--no-wait");
         }
@@ -2547,7 +2837,13 @@ fi
         home.path(),
     );
 
-    let parent = register_task_with_pr(home.path(), &parent_path, "parent", &parent_head);
+    let parent = support::register_task_with_pr_in_repo(
+        home.path(),
+        repo.path(),
+        &parent_path,
+        "parent",
+        &parent_head,
+    );
     let child = support::register_sibling_task(&parent, "INF-124", "child", &child_path);
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()

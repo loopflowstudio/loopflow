@@ -30,17 +30,14 @@ pub mod retirement;
 pub use lifecycle::{notice_retained_task, record_abandoned_pr};
 pub use lifecycle::{task_abandon, task_delete, task_repository};
 pub(super) mod delivery;
-pub use delivery::{
-    attach_task_github_pr, clear_task_pr_merge_before_head_mutation, fetch_task_refs,
-    lock_task_pr_mutation, matching_task_pr_merge_request, reconcile_checkout_pr,
-    reconcile_task_pr, record_task_pr_presentation, record_task_pr_range_after_integration,
-    refresh_task_pr_base, refresh_task_pr_for_publication, request_task_pr_merge,
-    request_task_pr_publication, require_task_pr_range_nonempty, settle_task_landing,
-    task_diff_base, task_pr_context, validate_task_pr_range_for_integration, TaskPrContext,
-};
 use delivery::{
     authority_store, missing_task_registry, reconcile_task_pr_observation, resolve_managed_task,
     resolve_upstream_base, ManagedTask,
+};
+pub use delivery::{
+    clear_task_pr_merge_before_head_mutation, fetch_task_refs, lock_task_pr_mutation,
+    reconcile_checkout_pr, reconcile_task_pr, require_task_pr_range_nonempty, settle_task_landing,
+    task_diff_base, TaskPrContext,
 };
 pub(super) mod snapshot;
 pub use snapshot::task_workspace_context;
@@ -66,8 +63,8 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
-    checkout_path_exists, plan_task_placement, prepare_new_checkout, prepare_placement,
-    restore_task_checkout, TaskPlacement,
+    plan_task_placement, prepare_new_checkout, prepare_placement, restore_task_checkout,
+    TaskPlacement,
 };
 use crate::durable::TaskState;
 use crate::git::worktrees::WorktreeSegment;
@@ -513,8 +510,16 @@ async fn current_parent_pr(store: &SharedStore, recorded: TaskPr) -> OpsResult<T
 /// registry is missing/inaccessible/incompatible is refused with an actionable
 /// authority error, so a stacked sync never silently degrades to generic.
 pub fn task_stack(worktree: &Path) -> OpsResult<Option<StackedSync>> {
+    let managed = block_on_task(resolve_managed_task(worktree))?;
+    task_stack_for(worktree, &managed)
+}
+
+pub(super) fn task_stack_for(
+    worktree: &Path,
+    managed: &ManagedTask,
+) -> OpsResult<Option<StackedSync>> {
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(worktree).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(None);
         };
         let Some(parent_id) = task.parent_pr_id.clone() else {
@@ -611,8 +616,11 @@ fn contains_commit(worktree: &Path, commit: &str) -> OpsResult<bool> {
 
 /// Return a stacked child only after its parent has merged. Landing before that
 /// would silently drop a dependency that is not present on the default branch.
-pub fn stack_for_landing(worktree: &Path) -> OpsResult<Option<StackedSync>> {
-    let stacked = task_stack(worktree)?;
+pub(super) fn stack_for_landing(
+    worktree: &Path,
+    managed: &ManagedTask,
+) -> OpsResult<Option<StackedSync>> {
+    let stacked = task_stack_for(worktree, managed)?;
     if let Some(stacked) = &stacked {
         let default = crate::git::get_default_branch(worktree)?;
         if let Some(parent) = stacked.live_parent_branch(&default)? {
@@ -630,15 +638,15 @@ pub fn stack_for_landing(worktree: &Path) -> OpsResult<Option<StackedSync>> {
 /// Refuses with an actionable authority error if the registry is not usable, so
 /// a post-sync base is never silently dropped — the sync already pushed, so
 /// the operator must know the durable record did not advance with it.
-pub fn record_stack_sync(
+pub(super) fn record_stack_sync(
     stacked: &StackedSync,
     new_base: &str,
     clear_parent: bool,
+    store: &SharedStore,
 ) -> OpsResult<()> {
     let task_id = stacked.child.id.clone();
     let new_base = new_base.to_string();
     block_on_task(async move {
-        let store = task_store().await?;
         if clear_parent {
             if let Some(pr) = store.active_task_pr(&task_id).await.map_err(task_error)? {
                 if let Some(github) = pr.github() {
@@ -1411,9 +1419,13 @@ fn validate_preparation_status(task: &Task, status: WorkStatus) -> OpsResult<()>
 
 /// Stack the Task checked out at `worktree` on the open Task `parent`, moving
 /// its PR's base, and say so. Merging the parent is the caller's sync.
-pub fn stack_task(worktree: &Path, parent: &str) -> OpsResult<String> {
+pub(super) fn stack_task(
+    worktree: &Path,
+    parent: &str,
+    managed: &ManagedTask,
+) -> OpsResult<String> {
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(worktree).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Err(task_error(
                 "only a Task's checkout can stack on another Task",
             ));
@@ -1432,7 +1444,8 @@ async fn stack_existing_task(
     requested: &str,
 ) -> OpsResult<String> {
     fetch_task_refs(main_repo)?;
-    let (parent, note) = record_stack_parent(store, main_repo, task, requested).await?;
+    let (parent, parent_label, note) =
+        record_stack_parent(store, main_repo, task, requested).await?;
     let _mutation = lock_task_pr_mutation(task.worktree()?)?;
     let base_commit = if task
         .parent_pr_id
@@ -1450,7 +1463,7 @@ async fn stack_existing_task(
         .stack_task_placement(task, &parent.id, &base_commit)
         .await
         .map_err(|error| task_error(error.to_string()))?;
-    let mut line = format!("Stacked {} on {requested}", task.identifier);
+    let mut line = format!("Stacked {} on {parent_label}", task.identifier);
     if let Some(note) = note {
         line.push_str(&format!("; {note}"));
     }
@@ -1564,7 +1577,7 @@ pub(super) async fn record_stack_parent(
     main_repo: &Path,
     task: &Task,
     requested: &str,
-) -> OpsResult<(TaskPr, Option<String>)> {
+) -> OpsResult<(TaskPr, String, Option<String>)> {
     let mut parent = select_stack_parent(store, task, requested).await?;
     if parent.has_open_pr()
         && crate::git::has_origin(main_repo)?
@@ -1586,7 +1599,11 @@ pub(super) async fn record_stack_parent(
     // A retry keeps its historical parent identity for sync.
     // Its branch may already be deleted and must not be republished.
     if parent.pr.as_ref().is_some_and(TaskPr::is_settled) {
-        return Ok((parent.pr.expect("settled parent has a PR record"), None));
+        return Ok((
+            parent.pr.expect("settled parent has a PR record"),
+            parent.task.identifier,
+            None,
+        ));
     }
     let state = stack_parent_branch(main_repo, &parent)?;
     let mut revoked = None;
@@ -1628,7 +1645,7 @@ pub(super) async fn record_stack_parent(
         None => pushed,
     });
     if let Some(pr) = parent.pr {
-        return Ok((pr, note));
+        return Ok((pr, parent.task.identifier, note));
     }
     let pr = delivery::next_task_pr(store, &parent.task)?;
     if let Err(error) = store.insert_task_pr(&pr).await {
@@ -1639,9 +1656,9 @@ pub(super) async fn record_stack_parent(
             .map_err(task_error)?
             .filter(|active| !active.is_settled())
             .ok_or_else(|| task_error(format!("failed to record stack parent PR: {error}")))?;
-        return Ok((active, note));
+        return Ok((active, parent.task.identifier, note));
     }
-    Ok((pr, note))
+    Ok((pr, parent.task.identifier, note))
 }
 
 /// A parent's merge request recorded for a head other than its branch's.
@@ -2893,17 +2910,9 @@ pub fn task_reopen(issue: &str, note: Option<&str>) -> OpsResult<Task> {
             .map_err(task_error)?
             .ok_or_else(unavailable)?;
         let repo = repository_for_task(&store, &task)?;
-        let checkout_removed = match &task.worktree {
-            Some(path) if task_work_status(&store, &task).await? == WorkStatus::Abandoned => {
-                !checkout_path_exists(path)?
-                    && (task.branch.is_empty()
-                        || !crate::git::worktrees::branch_exists(&repo, &task.branch)?)
-            }
-            _ => false,
-        };
         let task = store
             .sqlite
-            .reopen_task(&task.id, note, checkout_removed)
+            .reopen_task(&task.id, note)
             .map_err(task_error)?;
         super::planning_sync::sync_after_save(
             &store,

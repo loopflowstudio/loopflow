@@ -625,7 +625,7 @@ pub fn retirement() -> (
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree,branch,workspace_slug) VALUES(?1,'/repo.task','task','plan')",
+            "INSERT INTO workspaces(work_id,path,branch,slug,repo_id) VALUES(?1,'/repo.task','task','plan',(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.as_str()],
         )
         .unwrap();

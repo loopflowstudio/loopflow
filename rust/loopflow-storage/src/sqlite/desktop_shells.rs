@@ -155,7 +155,7 @@ mod tests {
         let task = TaskId::new();
         store.conn.lock().unwrap().execute_batch(&format!(
             "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES('{task}','{repo}','SHELL-1',1);
-             INSERT INTO task_checkouts(task_id,worktree,branch) VALUES('{task}','/repo.task','task');",
+             INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES('{task}','/repo.task','task',(SELECT repository_id FROM tasks WHERE id='{task}'));",
             task = task.as_str(),
             repo = repo.as_str(),
         )).unwrap();

@@ -2893,10 +2893,9 @@ fn readable_checkout_names_preserve_explicit_names_and_reject_occupied_branches(
         &["checkout", label, "--name", "login-repair", "--json"],
     );
     assert_eq!(placed["branch"], format!("jack/{label}-login-repair"));
-    assert!(placed["worktree"]
-        .as_str()
-        .unwrap()
-        .ends_with(".login-repair"));
+    let worktree = std::path::Path::new(placed["worktree"].as_str().unwrap());
+    assert!(worktree.starts_with(home.path().canonicalize().unwrap().join("workspaces")));
+    assert!(worktree.ends_with("login-repair"));
     let retained = lf(
         repo.path(),
         home.path(),

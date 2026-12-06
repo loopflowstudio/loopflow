@@ -285,6 +285,7 @@ on the repository or a Work inside it.
 | Claude Chrome tool | `--chrome on` / `--chrome off` | `chrome: true` / `false` |
 | Permission prompts | `--yolo` (skip) · `--setting yolo=false` (ask) | `yolo: false` (ask when attended; default skips) |
 | Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
+| Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
 
@@ -550,6 +551,17 @@ host-local (it never forwards to remote Machines or rentals) and sits beside
 `machine` placement settings (`lf set --global machine.jobs 4` preserves an
 existing `machine: mini` shorthand by expanding it to `tasks` and `session`).
 Interactive conversations opened in a terminal or Desktop are not throttled.
+
+## Workspaces directory
+
+```bash
+lf set --global workspaces_dir /Volumes/fast/lf-workspaces
+lf unset --global workspaces_dir
+```
+
+New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
+`~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
+Existing checkouts keep their paths, and remote Machines use their own settings.
 
 ## Remote work
 

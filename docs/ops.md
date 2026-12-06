@@ -35,7 +35,11 @@ Pull request merged; Task completion can proceed.
 The watcher checks GitHub every 15 seconds until the PR merges or closes.
 It launches `ci-fix` for a failed required check or a merge request GitHub
 evicted. A blocked repair leaves the watcher running. Press `Ctrl+C` to
-stop watching and keep the merge request. Run `lf land` again to resume.
+stop watching and keep the merge request. Run `lf land` again from the same
+checkout to resume. If you push a different head and run `lf land` again, the
+old watcher stops and the new attempt watches the same PR. An admitted
+`ci-fix` re-arms its existing attempt. A new Workspace at the same path cannot
+repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
 
@@ -55,7 +59,13 @@ enforces branch protection and merge queues.
 
 ### Publish, submit, or use `gh`
 
-`lf publish` leaves the branch on its current base and prints the PR URL.
+`lf publish` leaves the branch on its current base and prints the PR URL. Before
+creating a PR, it checks GitHub for an open PR on the same head branch, so
+retrying after a lost reply does not open a duplicate; running `lf publish`
+again updates the open PR's head and copy. If more than one open PR exists on
+the same head branch (for example, opened by hand), `lf publish` and `lf land`
+refuse and print every open PR URL so you can close the extra one before
+retrying.
 `lf submit` prepares it for a reviewer to merge and keeps its reviewers and
 assignees.
 
@@ -143,10 +153,24 @@ lf commit --no-push -m "draft"      # keep the commit local
 lf sync --plan                      # preview what sync would do without touching git
 lf sync                             # merge main (or stack parent) into this branch
 lf sync LOO-12                      # stack this Task on LOO-12 and merge its branch
-lf wt create spike                  # create a sibling worktree
+lf wt create spike                  # create a managed worktree under ~/.lf/workspaces/
 lf wt create spike --stack          # branch from this checkout's branch; sync and PRs follow it
+lf wt list --json                   # inspect worktrees and their workspace_id
 lf wt prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
 ```
+
+With the default settings, `lf wt create spike` prints a path such as
+`~/.lf/workspaces/app-30115cfb/spike`. To choose another directory on this
+Machine, set [`workspaces_dir`](config.md#workspaces-directory).
+
+Existing Task checkouts keep their path and `workspace_id`. For a linked worktree
+created outside Loopflow, `lf wt list --json` shows a null `workspace_id`
+until a command such as `lf wt switch` adopts it in place.
+
+Creation and publication require a branch in a working checkout. For a
+detached HEAD, run `git switch -c <branch>`. For a bare repository, enter a
+working checkout or clone one. If Loopflow detects a second clone, the error
+names the selected checkout where you can run `lf wt create <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes

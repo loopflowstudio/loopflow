@@ -28,7 +28,8 @@ lf -a codex : "fix the typo in README"   # run the same prompt on Codex
 ```
 
 If you run `lf` on `main`, it first moves your local commits and uncommitted
-files into a sibling worktree so the conversation cannot dirty `main`. Bare `lf`
+files into a managed worktree under `~/.lf/workspaces/` so the conversation
+cannot dirty `main`. Bare `lf`
 opens a general-purpose conversation with no initial prompt.
 
 If you have more than one harness installed, save a default or an automatic

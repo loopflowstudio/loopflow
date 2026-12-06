@@ -719,7 +719,12 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
             .worktree
             .clone()
             .ok_or_else(|| anyhow!("Task {} arrived without a checkout", task.identifier))?,
-        (None, Some(checkout)) => check_out(&main, checkout)?,
+        (None, Some(checkout)) => {
+            let sqlite = store.sqlite.clone();
+            let checkout = checkout.clone();
+            crate::journal::request::spawn_blocking(move || check_out(&sqlite, &main, &checkout))
+                .await??
+        }
         (None, None) => bail!("Session {} moved without its checkout", moved_session.id),
     };
     let canonical = crate::repository::discover(&cwd)?;
@@ -857,34 +862,18 @@ fn readable(harness: HarnessKind, base: &Path, files: &[MovedFile]) -> bool {
 /// The worktree holding `checkout.branch` at `checkout.commit` or later:
 /// the main checkout for the default branch, else the branch's worktree,
 /// created from origin when there is none.
-pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
-    let branch = &checkout.branch;
-    crate::git::fetch(main, "origin", branch)?;
-    let existing = crate::git::find_worktree_for_branch(main, branch)?;
-    let path = match existing {
-        Some(path) => path,
-        None => {
-            let leaf = branch
-                .rsplit('/')
-                .next()
-                .unwrap_or(branch)
-                .replace('.', "-");
-            let segment = crate::git::worktrees::WorktreeSegment::parse(&leaf)?;
-            let plan = crate::git::worktrees::plan_branch_placement(main, segment, Some(branch))?;
-            crate::git::worktrees::create_from_placement_plan(main, &plan)?.path
-        }
-    };
-    if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
-        crate::git::scratch::exclude(&path)?;
-        anyhow::ensure!(
-            crate::git::is_clean(&path)?
-                && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,
-            "{} has work on {branch} that {} lacks; reconcile it there, then move again",
-            path.display(),
-            checkout.commit
-        );
-        crate::git::git_stdout(&path, &["merge", "--ff-only", &checkout.commit])?;
-    }
+pub(crate) fn check_out(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    main: &Path,
+    checkout: &MovedCheckout,
+) -> Result<PathBuf> {
+    let path = crate::ops::workspace::place_moved(
+        store,
+        main,
+        &checkout.repository_id,
+        &checkout.branch,
+        &checkout.commit,
+    )?;
     if let Some(scratch) = &checkout.scratch {
         crate::git::scratch::write_scratch(&path, scratch)?;
     }

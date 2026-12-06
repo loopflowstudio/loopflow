@@ -371,8 +371,8 @@ fn task_checkout_prepares_the_conversation_and_manual_launch_reuses_it() {
         };
         let stored: (Option<String>, Option<String>) = db
             .query_row(
-                "SELECT p.session_id,c.worktree FROM tasks
-                 LEFT JOIN task_checkouts c ON c.task_id=tasks.id
+                "SELECT p.session_id,c.path FROM tasks
+                 LEFT JOIN workspaces c ON c.work_id=tasks.id
                  LEFT JOIN task_primary_sessions p ON p.task_id=tasks.id WHERE tasks.id=?1",
                 [id],
                 |row| Ok((row.get(0)?, row.get(1)?)),

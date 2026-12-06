@@ -2126,7 +2126,7 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     fixture
         .sql()
         .execute(
-            "UPDATE task_checkouts SET base_commit='head',workspace_slug='task' WHERE task_id=?1",
+            "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
             [task],
         )
         .unwrap();
@@ -2134,8 +2134,8 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
         .sql()
         .execute(
             "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
-        SELECT tasks.id,planning_completed_at,c.worktree,c.branch,0,'waiting'
-        FROM tasks JOIN task_checkouts c ON c.task_id=tasks.id WHERE tasks.id=?1",
+        SELECT tasks.id,planning_completed_at,c.path,c.branch,0,'waiting'
+        FROM tasks JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
             [task],
         )
         .unwrap();
@@ -2195,7 +2195,7 @@ impl Fixture {
             .unwrap();
         self.sql()
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,?2,'task')",
+                "INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,?2,'task',(SELECT repository_id FROM tasks WHERE id=?1))",
                 rusqlite::params![task, self.repo.path().to_str().unwrap()],
             )
             .unwrap();
@@ -4995,7 +4995,7 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     fixture
         .sql()
         .execute(
-            "UPDATE task_checkouts SET base_commit='head',workspace_slug='task' WHERE task_id=?1",
+            "UPDATE workspaces SET base_commit='head',slug='task' WHERE work_id=?1",
             [task],
         )
         .unwrap();

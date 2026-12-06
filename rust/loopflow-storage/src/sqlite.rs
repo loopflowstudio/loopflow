@@ -59,6 +59,7 @@ pub mod sessions;
 mod turns;
 pub use sessions::SessionCaller;
 pub mod task_ownership;
+pub mod workspaces;
 
 mod steers;
 mod task_comments;
@@ -463,9 +464,14 @@ fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
 pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
     let mut conn = open_unmigrated(path)?;
     let conn = conn.savepoint()?;
+    let (checkouts, prs) = if has_workspaces(&conn)? {
+        ("SELECT work_id AS task_id, branch FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL", "pull_requests")
+    } else {
+        ("SELECT task_id, branch FROM task_checkouts", "task_prs")
+    };
     let mut statement = conn.prepare(&format!(
         "SELECT b.branch,({open}) FROM tasks t JOIN \
-         (SELECT task_id, branch FROM task_checkouts UNION SELECT task_id, branch FROM task_prs) b \
+         ({checkouts} UNION SELECT task_id, branch FROM {prs}) b \
          ON b.task_id=t.id",
         open = unmigrated_task_open(&conn)?,
     ))?;
@@ -481,9 +487,14 @@ pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktree
 }
 
 fn task_worktree_ownership_in(conn: &Connection) -> StoreResult<Vec<TaskWorktreeOwnership>> {
+    let checkouts = if has_workspaces(conn)? {
+        "SELECT work_id AS task_id,path FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL"
+    } else {
+        "SELECT task_id,worktree AS path FROM task_checkouts"
+    };
     let query = format!(
-        "SELECT t.id,c.worktree,t.abandoned_at IS NULL AND NOT ({open}),({open}) \
-         FROM task_checkouts c JOIN tasks t ON t.id=c.task_id",
+        "SELECT t.id,c.path,t.abandoned_at IS NULL AND NOT ({open}),({open})
+         FROM ({checkouts}) c JOIN tasks t ON t.id=c.task_id",
         open = unmigrated_task_open(conn)?,
     );
     let mut statement = conn.prepare(&query)?;
@@ -520,6 +531,12 @@ impl SqliteStore {
             })
             .collect()
     }
+}
+
+fn has_workspaces(conn: &Connection) -> StoreResult<bool> {
+    Ok(conn
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='workspaces'")?
+        .exists([])?)
 }
 
 fn unmigrated_task_open(conn: &Connection) -> StoreResult<String> {

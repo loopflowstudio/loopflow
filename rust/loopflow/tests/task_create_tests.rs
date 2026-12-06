@@ -332,10 +332,10 @@ fn task_create_takes_the_ready_checkout_and_leaves_another() {
     let task = CreationFixture::new();
     task.repo.push();
     let _service = Service::start(&task);
-    let ready = loopflow_execution::git::worktrees::ready_checkout(task.repo.path());
     // The first Start in a repository without one makes it the slower way.
     let first = task.start("First Task");
     task.wait_for_graphs();
+    let ready = task.checkout(&first).parent().unwrap().join(".ready");
     task.wait_for_ready(&ready);
     let made = fs::metadata(&ready).unwrap().ino();
     // Git as Loopflow runs it, from now on.
@@ -750,7 +750,7 @@ impl CreationFixture {
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
         let path: String = db
             .query_row(
-                "SELECT worktree FROM task_checkouts WHERE task_id=?1",
+                "SELECT path FROM workspaces WHERE work_id=?1",
                 [task],
                 |row| row.get(0),
             )

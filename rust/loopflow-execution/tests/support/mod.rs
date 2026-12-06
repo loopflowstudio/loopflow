@@ -596,7 +596,19 @@ pub fn register_task_with_pr(
     branch: &str,
     base_commit: &str,
 ) -> RegisteredTask {
-    let registered = register_task_fixture(home, worktree, branch, base_commit);
+    register_task_with_pr_in_repo(home, worktree, worktree, branch, base_commit)
+}
+
+/// Register a linked Workspace under its main repository rather than naming
+/// the fixture repository after the checkout.
+pub fn register_task_with_pr_in_repo(
+    home: &Path,
+    repo: &Path,
+    worktree: &Path,
+    branch: &str,
+    base_commit: &str,
+) -> RegisteredTask {
+    let registered = register_task_fixture(home, repo, worktree, branch, base_commit);
     tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(registered.store.insert_task_pr(&registered.pr))
@@ -620,15 +632,21 @@ pub fn register_task_without_pr(
     branch: &str,
     base_commit: &str,
 ) -> RegisteredTask {
-    register_task_fixture(home, worktree, branch, base_commit)
+    register_task_fixture(home, worktree, worktree, branch, base_commit)
 }
 
 fn register_task_fixture(
     home: &Path,
+    repo: &Path,
     worktree: &Path,
     branch: &str,
     base_commit: &str,
 ) -> RegisteredTask {
+    let repo = if repo == worktree && worktree.join(".git").is_file() {
+        loopflow::git::worktrees::main_repo_root(worktree).expect("locate the fixture repository")
+    } else {
+        recorded_checkout(repo)
+    };
     let worktree = &recorded_checkout(worktree);
     // Register fixture Tasks before starting the Machine server so its startup
     // and this open cannot compete for the migration write lock.
@@ -643,7 +661,7 @@ fn register_task_fixture(
     let wave = Wave::new(
         WaveId::new(),
         "task-pr-tests".to_string(),
-        worktree.display().to_string(),
+        repo.display().to_string(),
     );
     // The Wave's own Project, which creating the Wave makes.
     let project = Project {
@@ -887,9 +905,10 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     // checkouts nest no Git worktrees, so the deepest one holding `cwd` is it.
     db.execute(
         "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,
-            (SELECT task_id FROM task_checkouts
-             WHERE ?4=rtrim(worktree,'/') OR instr(?4,rtrim(worktree,'/')||'/')=1
-             ORDER BY length(worktree) DESC LIMIT 1))",
+            (SELECT work_id FROM workspaces
+             WHERE ended_at IS NULL AND work_id IS NOT NULL
+               AND (?4=rtrim(path,'/') OR instr(?4,rtrim(path,'/')||'/')=1)
+             ORDER BY length(path) DESC LIMIT 1))",
         rusqlite::params![
             graph_process.as_str(),
             graph,

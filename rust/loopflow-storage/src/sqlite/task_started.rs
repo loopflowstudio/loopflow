@@ -63,7 +63,7 @@ pub(super) fn published_in(
     tasks: &[TaskId],
 ) -> StoreResult<HashSet<TaskId>> {
     let mut statement = conn.prepare_cached(
-        "SELECT DISTINCT task_id FROM task_prs WHERE historical=0
+        "SELECT DISTINCT task_id FROM pull_requests WHERE historical=0 AND task_id IS NOT NULL
             AND publication_requested_at IS NOT NULL
             AND task_id IN (SELECT value FROM json_each(?1))",
     )?;

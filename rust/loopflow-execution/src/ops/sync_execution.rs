@@ -5,8 +5,8 @@ use crate::graph::load_skill;
 use crate::harness::Mode;
 use crate::ops::telemetry::record_ops_metric;
 use crate::ops::{
-    abort_sync_for_resolution, continue_sync_for_resolution, plan_sync, recover_sync,
-    sync_class_name, sync_strategy_name, sync_with_plan, OpsError, Progress, SyncOptions,
+    abort_sync_for_resolution, plan_sync, recover_sync, sync_class_name, sync_strategy_name,
+    OpsError, Progress, SyncOptions,
 };
 use crate::prompt::process::{prepare_process_prompt, ContextSourceOverrides, ProcessPromptInput};
 use anyhow::{anyhow, Result};
@@ -14,9 +14,10 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-pub(crate) fn run_sync_in(
+pub(super) fn run_sync_in(
     repo_root: &Path,
     input: &crate::engine::checkout::SyncInput<'_>,
+    delivery: &super::workspace::Delivery,
     progress: &impl Progress,
 ) -> Result<crate::engine::checkout::Sync> {
     use crate::engine::checkout::Sync;
@@ -39,7 +40,7 @@ pub(crate) fn run_sync_in(
         ));
     }
     if continue_sync {
-        continue_sync_for_resolution(repo_root, adopt)?;
+        super::sync::continue_sync_for(repo_root, adopt, delivery)?;
         return Ok(Sync::Finished {
             message: "Sync complete; branch remains local.".into(),
         });
@@ -74,7 +75,11 @@ pub(crate) fn run_sync_in(
         onto.filter(|target| !plan_only && !on_main && *target != default && *target != upstream)
     {
         if let Some(parent) = crate::ops::task::open_task_named(repo_root, target)? {
-            progress.status(&crate::ops::task::stack_task(repo_root, &parent)?);
+            progress.status(&crate::ops::task::stack_task(
+                repo_root,
+                &parent,
+                &delivery.task,
+            )?);
             onto = None;
         }
     }
@@ -83,7 +88,9 @@ pub(crate) fn run_sync_in(
     let base = if on_main {
         None
     } else {
-        Some(crate::ops::checkout::checkout_base(repo_root, &default)?)
+        Some(crate::ops::checkout::checkout_base_for(
+            repo_root, &default, delivery,
+        )?)
     };
     let stacked = base.as_ref().and_then(|base| base.stack());
     let detach =
@@ -131,11 +138,14 @@ pub(crate) fn run_sync_in(
         fork_base,
     };
     let (verification, agent_launched) = if manual {
-        (sync_with_plan(repo_root, &options, &plan, progress)?, false)
+        (
+            super::sync::sync_with_plan_for(repo_root, &options, &plan, delivery, progress)?,
+            false,
+        )
     } else {
         let recovery_config = load_config_or_default(Some(repo_root));
         crate::ops::checkout::with_preserved_edits(repo_root, || {
-            match sync_with_plan(repo_root, &options, &plan, progress) {
+            match super::sync::sync_with_plan_for(repo_root, &options, &plan, delivery, progress) {
                 Ok(verification) => Ok((verification, false)),
                 Err(OpsError::SyncConflict {
                     onto,

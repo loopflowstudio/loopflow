@@ -1,8 +1,36 @@
 # Operations
 
 `ops` holds the commands' work: Tasks, worktrees, PRs, Graph runs and planning
-synchronization. Most modules explain themselves; this file documents the one
-contract that spans processes and a shared request budget.
+synchronization. Most modules explain themselves; this file documents the
+contracts that span processes, crash boundaries, and shared request budgets.
+
+## Workspace and Run admission
+
+`ops::run::admit` is the single writer that reserves a Workspace and admits a
+primary Run (behind `run.admit`, hidden `lf work admit`, `lf work run`, and
+`task.run`; `task.create --run` shares its `admit_run_in` store writer):
+
+```text
+Phase A  validate Work, hash request_id, check creation_receipts, prepare Git placement (no DB write lock)
+Phase B  one BEGIN IMMEDIATE commit: reserve task_checkouts, insert task_graphs, write IDs-only receipt
+Phase C  realize Git worktree if absent, append comment once, launch detached Graph carrier
+```
+
+- **No external I/O under the write lock.** Git ref/worktree calls and tracker
+  fetches stay outside `BEGIN IMMEDIATE`. If a crash occurs after Phase B and
+  before worktree creation or carrier launch, retrying the same `request_id`
+  resumes Phase C without a second checkout or Run.
+- **IDs-only receipts.** `creation_receipts` (`kind = "run.admit"`) stores only
+  `{workspace_id, run_id}` and the payload fingerprint. Retries project live
+  `Workspace`, `RunState`, and `sentence` from SQLite; if the Run was since
+  replaced, recovery returns `outcome_unknown`.
+- **Standing-Run policy.** `Refuse` (`run.admit`, hidden `lf work admit`) only
+  returns a Run it created and rejects any standing primary Run with `conflict`.
+  `Continue` (`lf work run`, `task.run`) preserves existing continue, `--from`,
+  and auto-join semantics without writing a receipt.
+- **Module seams (`OPS_SEAMS`).** `ops/work.rs` reads SQLite/model only (no
+  `git/`, no `linear/`). `ops/workspace.rs` and `ops/run/` exclude `linear/`;
+  tracker fetches happen in `ops/task.rs` before calling `ops::run::admit`.
 
 ## Tracker queue
 

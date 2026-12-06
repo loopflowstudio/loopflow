@@ -19,6 +19,52 @@ nc -U ~/.lf/machine.sock
   restarts and upgrades. The server resolves the Session under its launch lock
   and keeps the data needed to settle its exit.
 
+## Work read and Run admission
+
+`work.get` and `run.admit` are the first operations speaking the target
+`loopflow-model::contract` wire shapes:
+
+```json
+{"type":"request","id":"wg-1","operation":{"kind":"work.get","directory":"/repo","work":"LOO-12"},"select":null,"sender":null,"request_id":null}
+```
+
+`work.get` returns `WorkDetail` (`work`, root→leaf `lineage`, `brief`,
+`memory`, `settings`, `comments`, `spend`). It is planning-only and identical
+from any Machine: it carries no local path, Workspace, or Run. When local
+`history.db` is absent or unreadable, the answering Machine's `spend` entry
+sets `completeness: "unavailable"` with `null` counts (never `0`).
+
+```json
+{"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","graph":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}
+```
+
+```json
+{
+  "request_id": "req-1",
+  "work_id": "00000000-0000-4000-8000-000000000004",
+  "workspace": {"id": "ws_…", "work_id": "00000000-0000-4000-8000-000000000004", "repository_id": "repo_…", "path": "/repo.record-run", "branch": "record-run", "base_commit": "bbbb…", "stack_parent_work_id": null, "stack_parent_branch": null, "pull_request": null, "landing": null, "ci_incident": null, "primary_run_id": "run_…", "ended_at": null},
+  "run_id": "run_…",
+  "state": "running",
+  "sentence": "Running implement on code."
+}
+```
+
+- **Lost-reply recovery.** `run.admit` records `{workspace_id, run_id}` in
+  `creation_receipts` (`kind = "run.admit"`) under the body `request_id` and is
+  never cached in `command_answers`. Retrying the exact request after a dropped
+  connection or mid-placement crash returns the same `workspace` and `run_id`
+  with live `state` and `sentence`, without creating a second checkout or Run.
+  The envelope `request_id` only correlates the frame.
+- **Conflicts and standing Runs.** Retrying the same `request_id` with any
+  changed payload field returns `conflict` and mutates nothing. If a primary
+  Run already stands on the Workspace (running, waiting, interrupted, or ended
+  on the same Graph), `run.admit` returns `conflict` naming that Run rather
+  than advancing it; continuing and `--from` stay on `task.run` until
+  checkpoint replies land.
+- **Receipt inspection.** `creation.get` recognizes `kind = "run.admit"`. If a
+  Run admitted by an earlier receipt was later replaced, recovery reports
+  `outcome_unknown` instead of replaying stale state.
+
 ## Client contract invariants
 
 - `session.open` sends startup updates as `progress` frames with the

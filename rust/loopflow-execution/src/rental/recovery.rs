@@ -418,7 +418,7 @@ pub(crate) fn place_checkout_scratch(
     } else if !scratch.is_empty() {
         let repo =
             repo.with_context(|| format!("no checkout for notes from {}", checkout.origin))?;
-        moves::check_out(Path::new(&repo), checkout)?;
+        moves::check_out(sqlite, Path::new(&repo), checkout)?;
     }
     Ok(())
 }

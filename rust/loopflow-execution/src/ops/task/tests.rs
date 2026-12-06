@@ -207,7 +207,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     rusqlite::Connection::open(&fixture.database_path)
         .unwrap()
         .execute(
-            "DELETE FROM task_prs WHERE task_id=?1",
+            "DELETE FROM pull_requests WHERE task_id=?1",
             [fixture.task.id.as_str()],
         )
         .unwrap();
@@ -549,7 +549,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     // The Task, with no checkout here, takes the one the Graph is running in.
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();
@@ -887,7 +887,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
     rusqlite::Connection::open(&fixture.database_path)
         .unwrap()
         .execute(
-            "UPDATE task_checkouts SET base_commit=?2 WHERE task_id=?1",
+            "UPDATE workspaces SET base_commit=?2 WHERE work_id=?1",
             rusqlite::params![fixture.task.id.as_str(), pr.base_commit],
         )
         .unwrap();
@@ -919,7 +919,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
     );
     connection.execute_batch(
             "CREATE TRIGGER no_file_task_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(FAIL,'file access cannot update Task'); END;
-             CREATE TRIGGER no_file_pr_update BEFORE UPDATE ON task_prs BEGIN SELECT RAISE(FAIL,'file access cannot reconcile PR'); END;"
+             CREATE TRIGGER no_file_pr_update BEFORE UPDATE ON pull_requests BEGIN SELECT RAISE(FAIL,'file access cannot reconcile PR'); END;"
         ).unwrap();
     crate::ops::linear::LINEAR_TEST_CONTEXT.sync_scope(
         crate::ops::linear::LinearTestContext {
@@ -976,7 +976,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
         pr
     );
     connection
-        .execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM task_prs; DELETE FROM projects;")
+        .execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM pull_requests; DELETE FROM projects;")
         .unwrap();
     crate::ops::linear::LINEAR_TEST_CONTEXT.sync_scope(
         crate::ops::linear::LinearTestContext {
@@ -1039,7 +1039,7 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
         .unwrap();
     connection
         .execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
+            "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
             [fixture.task.id.as_str()],
         )
         .unwrap();
@@ -1630,7 +1630,7 @@ async fn checkout_resolution_reads_only_this_machines_checkouts() {
     assert_eq!(resolved.id, fixture.task.id);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();
@@ -1727,12 +1727,16 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
             worktree: task.worktree.clone().unwrap(),
             branch: task.branch.clone(),
             task_id: Some(task.id.clone()),
+            workspace_id: None,
             requested_head_sha: "original".into(),
         },
         now,
     )
     .unwrap();
-    let landing = store.start_or_join_pr_landing(&landing).await.unwrap();
+    let landing = store
+        .start_or_join_pr_landing(&landing, None)
+        .await
+        .unwrap();
 
     let phase = Arc::new(AtomicUsize::new(0));
     let (observed, mut observations) = tokio::sync::mpsc::unbounded_channel();
@@ -1789,7 +1793,10 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
             store.sqlite.update_task_pr(&pr).unwrap();
             let mut requested = landing.clone();
             requested.requested_head_sha = "repaired".into();
-            store.sqlite.start_or_join_pr_landing(&requested).unwrap();
+            store
+                .sqlite
+                .start_or_join_pr_landing(&requested, Some(&landing.id))
+                .unwrap();
             phase.store(2, Ordering::SeqCst);
             Ok(())
         })
@@ -1909,7 +1916,7 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
     rusqlite::Connection::open(database_path)
         .unwrap()
         .execute(
-            "UPDATE task_checkouts SET branch=?2 WHERE task_id=?1",
+            "UPDATE workspaces SET branch=?2 WHERE work_id=?1",
             rusqlite::params![task.id.as_str(), pr.branch],
         )
         .unwrap();
@@ -1940,6 +1947,7 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
             worktree: task.worktree.as_ref().unwrap().clone(),
             branch: pr.branch.clone(),
             task_id: Some(task.id.clone()),
+            workspace_id: None,
             requested_head_sha: landed_head.clone(),
         },
         now,
@@ -2014,7 +2022,7 @@ async fn watched_landing_completes_task_only_from_merged_pr_evidence() {
     assert_eq!(store.work_status(&work).await.unwrap(), WorkStatus::Done);
     store
         .sqlite
-        .reopen_task(&task.id, Some("New delivery"), false)
+        .reopen_task(&task.id, Some("New delivery"))
         .unwrap();
     store
         .sqlite
@@ -2052,7 +2060,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection.execute_batch(
             "CREATE TRIGGER no_history_task_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(FAIL,'historical Task must remain read-only'); END;
-             CREATE TRIGGER no_history_pr_update BEFORE UPDATE ON task_prs BEGIN SELECT RAISE(FAIL,'historical PR must remain read-only'); END;
+             CREATE TRIGGER no_history_pr_update BEFORE UPDATE ON pull_requests BEGIN SELECT RAISE(FAIL,'historical PR must remain read-only'); END;
              CREATE TRIGGER no_history_event BEFORE INSERT ON task_events BEGIN SELECT RAISE(FAIL,'historical Task must not gain events'); END;"
         ).unwrap();
         crate::ops::linear::LINEAR_TEST_CONTEXT.sync_scope(
@@ -2368,11 +2376,12 @@ async fn stacking_retry_keeps_a_merged_parent_without_republishing_its_branch() 
         if local_branch {
             repo.create_branch(&pr.branch);
         }
-        let (selected, note) =
+        let (selected, label, note) =
             super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
                 .await
                 .unwrap();
         assert_eq!(selected, pr);
+        assert_eq!(label, "FIX-1");
         assert_eq!(note, None);
         assert!(
             !super::ref_exists(repo.bare_path(), &format!("refs/heads/{}", pr.branch)).unwrap()
@@ -2390,6 +2399,7 @@ async fn task_placement_accepts_shared_worktree_names() {
         ("one-two-three-four-five-six", "one-two-three-four-five-six"),
     ] {
         let (plan, slug) = super::plan_task_placement(
+            &fixture.store.sqlite,
             repo.path(),
             &fixture.task,
             None,
@@ -2400,11 +2410,7 @@ async fn task_placement_accepts_shared_worktree_names() {
         )
         .unwrap();
         assert_eq!(slug, expected);
-        assert!(plan.worktree_path.ends_with(format!(
-            "{}.{}",
-            repo.path().file_name().unwrap().to_str().unwrap(),
-            expected
-        )));
+        assert!(plan.worktree_path.ends_with(expected));
         assert!(!plan.worktree_path.exists());
     }
 }
@@ -2530,11 +2536,11 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
         original
     );
 
-    let placement =
-        crate::git::worktrees::create_from_placement_plan(repo.path(), &prepared.plan).unwrap();
-    let placed_head = crate::git::rev_parse(&placement.path, "HEAD").unwrap();
-    let has_later_file = placement.path.join("later.txt").exists();
-    std::fs::remove_dir_all(&placement.path).unwrap();
+    crate::git::worktrees::apply_placement_plan(repo.path(), &prepared.plan, false).unwrap();
+    let path = &prepared.plan.worktree_path;
+    let placed_head = crate::git::rev_parse(path, "HEAD").unwrap();
+    let has_later_file = path.join("later.txt").exists();
+    std::fs::remove_dir_all(path).unwrap();
 
     assert_eq!(placed_head, original);
     assert_eq!(placed_head, prepared.plan.base_ref);
@@ -2611,7 +2617,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
     repo.checkout("main");
     let db = rusqlite::Connection::open(&parent.database_path).unwrap();
     db.execute(
-        "DELETE FROM task_prs WHERE task_id=?1",
+        "DELETE FROM pull_requests WHERE task_id=?1",
         [parent.task.id.as_str()],
     )
     .unwrap();
@@ -2626,7 +2632,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
     };
 
     db.execute(
-        "DELETE FROM task_checkouts WHERE task_id=?1",
+        "DELETE FROM workspaces WHERE work_id=?1",
         [parent.task.id.as_str()],
     )
     .unwrap();
@@ -2638,7 +2644,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
         "{error}"
     );
     db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?5)",
+        "INSERT INTO workspaces(work_id,path,branch,base_commit,slug,repo_id) VALUES(?1,?2,?3,?4,?5,(SELECT repository_id FROM tasks WHERE id=?1))",
         [
             parent.task.id.as_str(),
             &parent.task.worktree.as_ref().unwrap().display().to_string(),
@@ -2795,7 +2801,7 @@ async fn task_preparation_stacks_without_moving_a_published_parents_merge_reques
     .unwrap();
     assert_eq!(prepared.plan.base_ref, published_tip);
     assert_eq!(prepared.pr(&child.id).parent_pr_id, Some(pr.id.clone()));
-    let (_, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
+    let (_, _, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
         .await
         .unwrap();
     let note = note.unwrap();
@@ -3080,7 +3086,7 @@ async fn task_preparation_stacks_on_origin_when_the_parent_branch_diverged() {
             .await
             .unwrap();
     assert_eq!(prepared.plan.base_ref, origin_tip);
-    let (_, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
+    let (_, _, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
         .await
         .unwrap();
     assert_eq!(
@@ -3415,7 +3421,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     )
     .unwrap();
     conn.execute(
-        "UPDATE task_prs SET publication_requested_at=1,github_number=101,
+        "UPDATE pull_requests SET publication_requested_at=1,github_number=101,
             github_url='https://example.test/pr/101' WHERE task_id=?1",
         [fixture.task.id.as_str()],
     )
@@ -3558,7 +3564,7 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     assert!(pr.message.contains("verified merge"));
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM task_prs WHERE task_id=?1",
+        "DELETE FROM pull_requests WHERE task_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();

@@ -168,7 +168,13 @@ async fn read_checkout(
         }
     } else {
         let branch = store.sqlite.task_issue_branch(&task.id)?;
-        let (plan, _) = match super::plan_task_placement(&repo, &task, branch.as_deref(), options) {
+        let (plan, _) = match super::plan_task_placement(
+            &store.sqlite,
+            &repo,
+            &task,
+            branch.as_deref(),
+            options,
+        ) {
             Ok(plan) => plan,
             Err(super::OpsError::Message(reason)) => {
                 report.impediments.push(reason);

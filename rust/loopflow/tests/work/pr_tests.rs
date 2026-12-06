@@ -1644,44 +1644,40 @@ fn persistent_publication_pushes_committed_docs_and_preserves_local_files() {
     let gh = draft_pr_script(&state);
     let _env = EnvGuard::with_lf_home(&[("gh", &gh)], home.path());
     let repo = TestRepo::new();
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    fs::create_dir_all(persistent.path.join(".lf/scratch")).unwrap();
-    fs::write(persistent.path.join(".lf/scratch/design.md"), "private\n").unwrap();
-    fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
+    let persistent = repo.create_persistent_worktree("repo");
+    fs::create_dir_all(persistent.join(".lf/scratch")).unwrap();
+    fs::write(persistent.join(".lf/scratch/design.md"), "private\n").unwrap();
+    fs::write(persistent.join("memory.md"), "accepted\n").unwrap();
     loopflow_execution::ops::commit_selected(
-        &persistent.path,
+        &persistent,
         &["memory.md".into()],
         Some("Save memory"),
     )
     .unwrap();
-    fs::write(persistent.path.join("memory.md"), "next decision\n").unwrap();
-    fs::write(persistent.path.join("unrelated.md"), "unpublished\n").unwrap();
+    fs::write(persistent.join("memory.md"), "next decision\n").unwrap();
+    fs::write(persistent.join("unrelated.md"), "unpublished\n").unwrap();
     let options = PrOptions {
         title: Some("Document accepted decisions".into()),
         body: Some("Durable repository memory.".into()),
         agent: None,
     };
-    let first = create_or_update_pr(&persistent.path, &options, &NullProgress).unwrap();
-    let second = create_or_update_pr(&persistent.path, &options, &NullProgress).unwrap();
+    let first = create_or_update_pr(&persistent, &options, &NullProgress).unwrap();
+    let second = create_or_update_pr(&persistent, &options, &NullProgress).unwrap();
     assert_eq!(first.url, second.url);
     let published = Command::new("git")
-        .current_dir(&persistent.path)
-        .args(["show", &format!("origin/{}:memory.md", persistent.branch)])
+        .current_dir(&persistent)
+        .args(["show", "origin/repo:memory.md"])
         .output()
         .unwrap();
     assert!(published.status.success());
     assert_eq!(published.stdout, b"accepted\n");
     let scratch = Command::new("git")
-        .current_dir(&persistent.path)
+        .current_dir(&persistent)
         .args([
             "ls-tree",
             "-r",
             "--name-only",
-            &format!("origin/{}", persistent.branch),
+            "origin/repo",
             "--",
             ".lf/scratch",
             "unrelated.md",
@@ -1690,9 +1686,9 @@ fn persistent_publication_pushes_committed_docs_and_preserves_local_files() {
         .unwrap();
     assert!(scratch.stdout.is_empty());
     assert_eq!(
-        fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
+        fs::read_to_string(persistent.join("memory.md")).unwrap(),
         "next decision\n"
     );
-    assert!(persistent.path.join(".lf/scratch/design.md").exists());
-    assert!(persistent.path.join("unrelated.md").exists());
+    assert!(persistent.join(".lf/scratch/design.md").exists());
+    assert!(persistent.join("unrelated.md").exists());
 }

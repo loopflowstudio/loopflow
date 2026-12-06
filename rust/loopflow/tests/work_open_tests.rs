@@ -531,7 +531,7 @@ fn opening_an_unplaced_task_places_it_and_starts_its_conversation() {
     assert_eq!(report["receipts"][0]["status"], "usable", "{report}");
     let worktree: String = rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
-        .query_row("SELECT worktree FROM task_checkouts", [], |row| row.get(0))
+        .query_row("SELECT path FROM workspaces", [], |row| row.get(0))
         .unwrap();
     assert!(Path::new(&worktree).is_dir(), "{worktree}");
     let calls = std::fs::read_to_string(log).unwrap();
@@ -1472,7 +1472,7 @@ fn a_remote_machine_opens_its_part_of_an_overview() {
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
         .execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
+            "DELETE FROM workspaces WHERE work_id=?1",
             [registered.task.id.as_str()],
         )
         .unwrap();

@@ -2,8 +2,7 @@ use crate::error::GitError;
 use crate::git::worktree_name::WorktreeName;
 use crate::git::{
     acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch, git_stdout,
-    has_commits_beyond, is_clean, rev_parse, stash_including_untracked, stash_pop, worktree_add,
-    worktree_remove, worktree_remove_owned, WorktreeBranch,
+    is_clean, rev_parse, worktree_add, worktree_remove_owned, WorktreeBranch,
 };
 use crate::naming::git_user;
 use serde::{Deserialize, Serialize};
@@ -240,6 +239,15 @@ pub struct Worktree {
     pub branch: String,
 }
 
+impl From<PlacementPlan> for Worktree {
+    fn from(plan: PlacementPlan) -> Self {
+        Self {
+            path: plan.worktree_path,
+            branch: plan.branch,
+        }
+    }
+}
+
 pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
     if let Some(layout) = crate::git::read_layout(repo) {
         return Ok(layout.common_dir);
@@ -327,68 +335,22 @@ pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
         })
 }
 
-/// Follow an established worktree layout, defaulting to `<parent>/<repo>.<name>`.
-/// The `/`-scoped branch never reaches disk — only the flat dir component does.
-pub fn worktree_dir(repo: &Path, id: &WorktreeName) -> PathBuf {
-    dir_for_component(repo, id.dir_component())
-}
-
-fn dir_for_component(repo: &Path, component: &str) -> PathBuf {
-    let repo_root = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let worktrees = list_porcelain(&repo_root).unwrap_or_default();
-    placement_dir(&repo_root, &worktrees, component)
-}
-
-fn placement_dir(main: &Path, worktrees: &[(PathBuf, Option<String>)], component: &str) -> PathBuf {
-    if let Some(path) = inferred_worktree_dir(main, worktrees, component) {
-        return path;
+/// Older installations kept a detached warm checkout alongside the named
+/// worktrees. Recognize it in listings after switching to managed placement.
+fn legacy_ready_path(main: &Path, worktrees: &[(PathBuf, Option<String>)]) -> PathBuf {
+    let mut parents = worktrees
+        .iter()
+        .filter(|(path, branch)| path != main && branch.is_some() && path.is_dir())
+        .filter_map(|(path, _)| path.parent());
+    if let (Some(first), Some(second)) = (parents.next(), parents.next()) {
+        if first == second && Some(first) != main.parent() && parents.all(|p| p == first) {
+            return first.join("ready");
+        }
     }
     let repo_name = main.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
     main.parent()
         .unwrap_or(main)
-        .join(format!("{repo_name}.{component}"))
-}
-
-fn inferred_worktree_dir(
-    repo: &Path,
-    worktrees: &[(PathBuf, Option<String>)],
-    component: &str,
-) -> Option<PathBuf> {
-    let mut directory = None;
-    let mut examples = 0;
-    for (path, branch) in worktrees {
-        if path == repo || !path.is_dir() {
-            continue;
-        }
-        if branch.is_none() {
-            continue;
-        }
-        // Directory names can outlive branch renames (for example, a host's
-        // city names). Infer placement without guessing a branch transformation.
-        let parent = path.parent()?;
-        // Siblings use the primary checkout's current name. Old prefixes after
-        // a rename do not establish a convention of dropping the repo name.
-        if Some(parent) == repo.parent() {
-            return None;
-        }
-        if directory.is_some_and(|existing| existing != parent) {
-            return None;
-        }
-        directory = Some(parent);
-        examples += 1;
-    }
-    let directory = directory.filter(|_| examples >= 2)?;
-    Some(directory.join(component))
-}
-
-/// The worktree directory for a branch or local name. Invalid flat names use a
-/// neutral fallback; callers that create worktrees validate the segment first.
-pub fn worktree_path(repo: &Path, name: &str) -> PathBuf {
-    let user = git_user(repo).unwrap_or_else(|_| "user".to_string());
-    let component = WorktreeName::parse(name, &user)
-        .map(|id| id.dir_component().to_string())
-        .unwrap_or_else(|| "worktree".to_string());
-    dir_for_component(repo, &component)
+        .join(format!("{repo_name}.ready"))
 }
 
 fn short_hash(value: &str, chars: usize) -> String {
@@ -468,13 +430,16 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
     }
 }
 
-pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
+pub fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
     let mut items = registered_worktrees(repo)?;
     // Git lists the main checkout first. The ready checkout belongs to no
     // Task, so no listing, placement or cleanup sees it.
     if let Some((main, _)) = items.first().cloned() {
-        let ready = placement_dir(&main, &items, READY);
-        items.retain(|(path, branch)| branch.is_some() || *path != ready);
+        let ready = legacy_ready_path(&main, &items);
+        items.retain(|(path, branch)| {
+            branch.is_some()
+                || (*path != ready && path.file_name().is_none_or(|name| name != ".ready"))
+        });
     }
 
     Ok(items)
@@ -499,27 +464,22 @@ pub(super) fn registered_worktrees(
 
 // ---- Ready checkout ----
 
-const READY: &str = "ready";
-
-/// The repository's ready checkout: a detached worktree beside its Task
-/// checkouts at `origin/<default>` as of the last fetch, which a new Task's
-/// branch takes instead of `git worktree add`.
-pub fn ready_checkout(repo: &Path) -> PathBuf {
-    dir_for_component(repo, READY)
-}
-
 /// Move the ready checkout to `destination` on a new `branch` at `base`, and
 /// start making the next; the cost is the diff since it was made. False when
 /// there is none to take, or it is still being made, leaving `destination`
 /// absent.
 pub(crate) fn take_ready_checkout(
     main: &Path,
+    ready: &Path,
     destination: &Path,
     branch: &str,
     base: &str,
 ) -> bool {
-    let ready = ready_checkout(main);
-    if !ready.join(".git").is_file() {
+    if !ready.join(".git").is_file()
+        || !std::fs::symlink_metadata(ready).is_ok_and(|meta| meta.is_dir())
+        || !current_branch(ready).is_ok_and(|branch| branch.is_none())
+        || !is_clean(ready).unwrap_or(false)
+    {
         return false;
     }
     // A single --force replaces a stale registration at the destination; Git
@@ -528,7 +488,7 @@ pub(crate) fn take_ready_checkout(
         .arg("-C")
         .arg(main)
         .args(["worktree", "move", "--force"])
-        .arg(&ready)
+        .arg(ready)
         .arg(destination)
         .output();
     if !moved.as_ref().is_ok_and(|output| output.status.success()) {
@@ -544,7 +504,7 @@ pub(crate) fn take_ready_checkout(
         .as_ref()
         .is_ok_and(|output| output.status.success())
     {
-        prepare_ready_checkout(main);
+        prepare_ready_checkout(main, ready);
         return true;
     }
     tracing::warn!(%branch, output = ?switched, "ready checkout did not switch to the Task's branch");
@@ -560,8 +520,7 @@ pub(crate) fn take_ready_checkout(
 /// Start making the ready checkout unless one exists, in its own session so it
 /// outlives this process, from `origin/<default>` as the last fetch left it.
 /// `--force` replaces the registration a hand-deleted one leaves behind.
-pub fn prepare_ready_checkout(main: &Path) {
-    let ready = ready_checkout(main);
+pub(crate) fn prepare_ready_checkout(main: &Path, ready: &Path) {
     if ready.symlink_metadata().is_ok() {
         return;
     }
@@ -580,7 +539,7 @@ pub fn prepare_ready_checkout(main: &Path) {
             "sh",
         ])
         .arg(main)
-        .arg(&ready)
+        .arg(ready)
         .arg(&base)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -1674,22 +1633,18 @@ pub fn prune_worktrees(
     Ok(report)
 }
 
-pub fn plan_placement(repo: &Path, segment: WorktreeSegment) -> Result<PlacementPlan, GitError> {
-    plan_branch_placement(repo, segment, None)
-}
-
 pub(crate) fn plan_branch_placement(
     repo: &Path,
     segment: WorktreeSegment,
     branch: Option<&str>,
+    planned_path: PathBuf,
 ) -> Result<PlacementPlan, GitError> {
-    let user = git_user(repo)?;
-    let id = WorktreeName::new(&user, segment).ok_or_else(|| GitError::CommandFailed {
-        command: "git worktree add".to_string(),
-        stderr: format!("invalid worktree author: {user}"),
-    })?;
-    let branch = branch.map(str::to_string).unwrap_or_else(|| id.branch());
-    let planned_path = worktree_dir(repo, &id);
+    let branch = match branch {
+        Some(branch) => branch.to_owned(),
+        None => WorktreeName::new(&git_user(repo)?, segment)
+            .expect("git_user returns a nonempty branch-safe author")
+            .branch(),
+    };
     let base_ref = get_default_branch(repo)?;
 
     let existing_worktree_path =
@@ -1715,15 +1670,11 @@ pub(crate) fn plan_branch_placement(
     })
 }
 
-pub fn create_from_placement_plan(repo: &Path, plan: &PlacementPlan) -> Result<Worktree, GitError> {
-    apply_placement_plan(repo, plan, true)
-}
-
-fn apply_placement_plan(
+pub(crate) fn apply_placement_plan(
     repo: &Path,
     plan: &PlacementPlan,
     publish_upstream: bool,
-) -> Result<Worktree, GitError> {
+) -> Result<(), GitError> {
     if plan.strategy != PlacementStrategy::UseExistingWorktree && plan.worktree_path.exists() {
         return Err(GitError::CommandFailed {
             command: "git worktree add".to_string(),
@@ -1763,41 +1714,7 @@ fn apply_placement_plan(
             }
         }
     }
-    Ok(Worktree {
-        path: plan.worktree_path.clone(),
-        branch: plan.branch.clone(),
-    })
-}
-
-/// Resolve or create a persistent worktree for an agent scope.
-///
-/// New branches use the fetched default branch, falling back to cached or local
-/// state offline. Existing placements are reused at their current path.
-pub fn ensure_agent_worktree(
-    main_repo: &Path,
-    segment: WorktreeSegment,
-) -> Result<Worktree, GitError> {
-    let main_repo = main_repo_root(main_repo)?;
-    let lock_path =
-        git_common_dir(&main_repo)?.join(format!("persistent-{}.lock", segment.as_str()));
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(lock_path)?;
-    // Two launches placing the same persistent worktree agree on one checkout.
-    fs2::FileExt::lock_exclusive(&lock)?;
-    let mut plan = plan_placement(&main_repo, segment)?;
-    if plan.strategy == PlacementStrategy::UseExistingWorktree && !plan.worktree_path.exists() {
-        worktree_remove(&main_repo, &plan.worktree_path, true)?;
-        plan.strategy = PlacementStrategy::CheckoutExisting;
-    }
-    if plan.strategy == PlacementStrategy::Create {
-        plan.base_ref = agent_base_ref(&main_repo)?;
-    }
-    let worktree = apply_placement_plan(&main_repo, &plan, false)?;
-    mark_persistent(&main_repo, &worktree.branch)?;
-    Ok(worktree)
+    Ok(())
 }
 
 /// Persistent branches keep their checkout and local plans after delivery.
@@ -1867,131 +1784,12 @@ fn set_branch_config(repo: &Path, branch: &str, key: &str, value: &str) -> Resul
     git_stdout(repo, &["config", &format!("branch.{branch}.{key}"), value]).map(|_| ())
 }
 
-/// Move a bare/default `lf` session off canonical main while preserving both
-/// local commits and uncommitted files. A deliberate non-default checkout and
-/// an existing linked worktree are left alone.
-pub fn move_default_agent_to_worktree(repo: &Path) -> Result<Option<Worktree>, GitError> {
-    let main_repo = main_repo_root(repo)?;
-    let checkout = std::fs::canonicalize(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let canonical = std::fs::canonicalize(&main_repo).unwrap_or_else(|_| main_repo.clone());
-    if checkout != canonical {
-        return Ok(None);
-    }
-
-    let default_branch = get_default_branch(&main_repo)?;
-    if current_branch(&main_repo)?.as_deref() != Some(default_branch.as_str()) {
-        return Ok(None);
-    }
-
-    let base_ref = agent_base_ref(&main_repo)?;
-    let head = rev_parse(&main_repo, "HEAD")?;
-    let dirty = !is_clean(&main_repo)?;
-    let carries_state = dirty || has_commits_beyond(&main_repo, &default_branch, &base_ref)?;
-    let stable = WorktreeSegment::parse("agent").map_err(placement_git_error)?;
-    let expected_stable = worktree_path(&main_repo, stable.as_str());
-    let stable_plan = plan_placement(&main_repo, stable)?;
-    let stable_collision = match stable_plan.strategy {
-        PlacementStrategy::UseExistingWorktree => {
-            normalized_path(&stable_plan.worktree_path) != normalized_path(&expected_stable)
-        }
-        PlacementStrategy::Create | PlacementStrategy::CheckoutExisting => expected_stable.exists(),
-    };
-    let mut plan = if stable_collision
-        || (carries_state && stable_plan.strategy != PlacementStrategy::Create)
-    {
-        unique_agent_plan(&main_repo, &head)?
-    } else {
-        stable_plan
-    };
-    if plan.strategy == PlacementStrategy::Create {
-        plan.base_ref = if carries_state { "HEAD" } else { &base_ref }.to_string();
-    }
-
-    let stashed = stash_including_untracked(&main_repo)?;
-    let worktree = match apply_placement_plan(&main_repo, &plan, false) {
-        Ok(worktree) => worktree,
-        Err(error) => {
-            if stashed {
-                let _ = stash_pop(&main_repo);
-            }
-            return Err(error);
-        }
-    };
-
-    if let Err(error) = reset_checkout_to(&main_repo, &base_ref) {
-        if stashed {
-            let _ = stash_pop(&main_repo);
-        }
-        return Err(error);
-    }
-    if stashed {
-        stash_pop(&worktree.path).map_err(|error| GitError::CommandFailed {
-            command: "move default lf state".to_string(),
-            stderr: format!(
-                "canonical main is clean and the moved state remains recoverable in the latest stash, but applying it in {} failed: {error}",
-                worktree.path.display()
-            ),
-        })?;
-    }
-
-    Ok(Some(worktree))
-}
-
-fn agent_base_ref(main_repo: &Path) -> Result<String, GitError> {
+pub(crate) fn agent_base_ref(main_repo: &Path) -> Result<String, GitError> {
     let base = crate::git::integration_base(main_repo)?;
     match crate::git::fetch_tracking_ref(main_repo, &base) {
         Ok(()) => Ok(base),
         Err(_) if rev_parse(main_repo, &base).is_ok() => Ok(base),
         Err(_) => get_default_branch(main_repo),
-    }
-}
-
-fn unique_agent_plan(repo: &Path, head: &str) -> Result<PlacementPlan, GitError> {
-    for attempt in 0_u32..100 {
-        let nonce = format!(
-            "{head}-{}-{}-{attempt}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(SystemTime::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        );
-        let name = format!("agent-{}", short_hash(&nonce, 8));
-        let segment = WorktreeSegment::parse(&name).map_err(placement_git_error)?;
-        let plan = plan_placement(repo, segment)?;
-        if plan.strategy == PlacementStrategy::Create && !plan.worktree_path.exists() {
-            return Ok(plan);
-        }
-    }
-    Err(GitError::CommandFailed {
-        command: "resolve agent worktree".to_string(),
-        stderr: "could not allocate a unique default-agent worktree".to_string(),
-    })
-}
-
-fn reset_checkout_to(repo: &Path, target: &str) -> Result<(), GitError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["reset", "--hard", target])
-        .output()?;
-    if output.status.success() {
-        return Ok(());
-    }
-    Err(GitError::CommandFailed {
-        command: format!("git reset --hard {target}"),
-        stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-    })
-}
-
-fn normalized_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
-}
-
-fn placement_git_error(error: PlacementError) -> GitError {
-    GitError::CommandFailed {
-        command: "resolve agent worktree".to_string(),
-        stderr: error.to_string(),
     }
 }
 
@@ -2042,12 +1840,12 @@ pub fn push_branch_with_upstream(worktree: &Path, branch: &str) -> Result<(), Gi
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_network_enrichment, diff_shortstats, ensure_agent_worktree, git_common_dir,
-        head_pull_request, list_worktrees, move_default_agent_to_worktree, parse_existing_branches,
-        parse_graphql_budget, parse_pull_request_nodes, plan_placement, remote_stdout,
-        wave_agent_segment, whole_github_answer, worktree_path, GithubBranches, GraphqlBudget,
-        PlacementError, PlacementStrategy, PullRequestNode, PullRequestState, RemoteFacts,
-        RemoteFailure, WorktreePruneReason, WorktreeSegment, WorktreeState,
+        apply_network_enrichment, diff_shortstats, git_common_dir, head_pull_request,
+        list_worktrees, parse_existing_branches, parse_graphql_budget, parse_pull_request_nodes,
+        plan_branch_placement, remote_stdout, wave_agent_segment, whole_github_answer,
+        GithubBranches, GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode,
+        PullRequestState, RemoteFacts, RemoteFailure, WorktreePruneReason, WorktreeSegment,
+        WorktreeState,
     };
     use std::collections::{HashMap, HashSet};
     use std::fs;
@@ -2144,18 +1942,6 @@ mod tests {
         git(&repo, &["push", "-u", "origin", "main"]);
         git(&origin, &["symbolic-ref", "HEAD", "refs/heads/main"]);
         (root, repo)
-    }
-
-    #[test]
-    fn worktree_path_sanitizes_segment_for_filesystem() {
-        let path = worktree_path(Path::new("/tmp/repo"), "new*wave");
-        assert_eq!(path, Path::new("/tmp/repo.new-wave"));
-    }
-
-    #[test]
-    fn worktree_path_uses_neutral_fallback_for_invalid_flat_name() {
-        let path = worktree_path(Path::new("/tmp/repo"), "../..");
-        assert_eq!(path, Path::new("/tmp/repo.worktree"));
     }
 
     #[test]
@@ -2548,59 +2334,12 @@ mod tests {
     fn main_placement_creates_flat_branch() {
         let repo = init_repo();
         let segment = WorktreeSegment::parse("child").unwrap();
-        let plan = plan_placement(repo.path(), segment).expect("plan task wt");
+        let plan =
+            plan_branch_placement(repo.path(), segment, None, repo.path().join("child")).unwrap();
 
         assert_eq!(plan.branch, "tester/child");
         assert_eq!(plan.base_ref, "main");
         assert_eq!(plan.strategy, PlacementStrategy::Create);
-    }
-
-    #[test]
-    fn wave_agent_worktree_is_fetched_isolated_and_reused() {
-        let (_root, repo) = repo_with_origin();
-        std::fs::write(repo.join("upstream.txt"), "new upstream\n").unwrap();
-        git(&repo, &["add", "."]);
-        git(&repo, &["commit", "-m", "upstream"]);
-        git(&repo, &["push", "origin", "main"]);
-        git(&repo, &["reset", "--hard", "HEAD^"]);
-
-        let segment = wave_agent_segment("ship").unwrap();
-        let first = ensure_agent_worktree(&repo, segment.clone()).unwrap();
-        let second = ensure_agent_worktree(&repo, segment).unwrap();
-
-        assert_eq!(first, second);
-        assert_eq!(first.branch, "tester/wave-ship");
-        assert_eq!(
-            super::rev_parse(&first.path, "HEAD").unwrap(),
-            super::rev_parse(&repo, "origin/main").unwrap()
-        );
-        assert!(super::is_clean(&repo).unwrap());
-        assert!(!super::has_commits_beyond(&repo, "main", "origin/main").unwrap());
-    }
-
-    #[test]
-    fn wave_agent_worktree_reuses_a_moved_branch() {
-        let (root, repo) = repo_with_origin();
-        let segment = wave_agent_segment("ship").unwrap();
-        let persistent = ensure_agent_worktree(&repo, segment.clone()).unwrap();
-        let displaced = root.path().join("displaced");
-        git(
-            &repo,
-            &[
-                "worktree",
-                "move",
-                persistent.path.to_str().unwrap(),
-                displaced.to_str().unwrap(),
-            ],
-        );
-
-        let recovered = ensure_agent_worktree(&repo, segment).unwrap();
-        assert_eq!(
-            recovered.path.canonicalize().unwrap(),
-            displaced.canonicalize().unwrap()
-        );
-        assert_eq!(recovered.branch, persistent.branch);
-        assert!(super::is_clean(&repo).unwrap());
     }
 
     #[test]
@@ -2625,78 +2364,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_persistent_checkout_recovers_commits() {
-        let (_root, repo) = repo_with_origin();
-        let segment = wave_agent_segment("ship").unwrap();
-        let persistent = ensure_agent_worktree(&repo, segment.clone()).unwrap();
-        fs::write(persistent.path.join("memory.md"), "unpublished").unwrap();
-        git(&persistent.path, &["add", "memory.md"]);
-        git(&persistent.path, &["commit", "-m", "memory"]);
-        fs::remove_dir_all(&persistent.path).unwrap();
-        let recovered = ensure_agent_worktree(&repo, segment).unwrap();
-        assert_eq!(
-            fs::read_to_string(recovered.path.join("memory.md")).unwrap(),
-            "unpublished"
-        );
-    }
-
-    #[test]
     fn nested_wave_segments_cannot_collapse_into_flat_slugs() {
         let nested = wave_agent_segment("platform/security").unwrap();
         let flat = wave_agent_segment("platform-security").unwrap();
 
         assert_ne!(nested, flat);
         assert!(nested.as_str().starts_with("wave-platform-security-"));
-    }
-
-    #[test]
-    fn default_agent_carries_commits_and_uncommitted_files_off_main() {
-        let (_root, repo) = repo_with_origin();
-        std::fs::write(repo.join("ahead.txt"), "committed ahead\n").unwrap();
-        git(&repo, &["add", "."]);
-        git(&repo, &["commit", "-m", "ahead"]);
-        std::fs::write(repo.join("tracked.txt"), "edited\n").unwrap();
-        std::fs::write(repo.join("untracked.txt"), "untracked\n").unwrap();
-
-        let moved = move_default_agent_to_worktree(&repo)
-            .unwrap()
-            .expect("canonical main moves");
-
-        assert!(super::is_clean(&repo).unwrap());
-        assert_eq!(
-            super::rev_parse(&repo, "HEAD").unwrap(),
-            super::rev_parse(&repo, "origin/main").unwrap()
-        );
-        assert_eq!(
-            std::fs::read_to_string(moved.path.join("tracked.txt")).unwrap(),
-            "edited\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(moved.path.join("untracked.txt")).unwrap(),
-            "untracked\n"
-        );
-        assert!(moved.path.join("ahead.txt").is_file());
-        assert!(move_default_agent_to_worktree(&moved.path)
-            .unwrap()
-            .is_none());
-    }
-
-    #[test]
-    fn default_agent_starts_from_origin_when_clean_main_is_behind() {
-        let (_root, repo) = repo_with_origin();
-        std::fs::write(repo.join("upstream.txt"), "new upstream\n").unwrap();
-        git(&repo, &["add", "."]);
-        git(&repo, &["commit", "-m", "upstream"]);
-        git(&repo, &["push", "origin", "main"]);
-        git(&repo, &["reset", "--hard", "HEAD^"]);
-
-        let moved = move_default_agent_to_worktree(&repo)
-            .unwrap()
-            .expect("canonical main moves");
-
-        let upstream = super::rev_parse(&repo, "origin/main").unwrap();
-        assert_eq!(super::rev_parse(&repo, "HEAD").unwrap(), upstream);
-        assert_eq!(super::rev_parse(&moved.path, "HEAD").unwrap(), upstream);
-        assert!(moved.path.join("upstream.txt").is_file());
     }
 }

@@ -325,7 +325,7 @@ pub(crate) fn task_state_sql(t: &str) -> String {
          THEN 'moving' \
          WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id \
              AND tg.lf_process_id IS NULL AND tg.step NOT IN ('start','end')) THEN 'active' \
-         WHEN NOT EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id={t}.id) \
+         WHEN NOT EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id={t}.id AND c.ended_at IS NULL) \
              AND NOT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
          ELSE 'idle' END",
         done = ended_as_done(t),
@@ -529,7 +529,7 @@ mod durable_store_tests {
             SELECT ?1,repository_id,project_id,?1,?1,1 FROM tasks WHERE id=?2",
             rusqlite::params![other_task.as_str(), task_id.as_str()]).unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/repo.other')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo.other',(SELECT repository_id FROM tasks WHERE id=?1))",
             [other_task.as_str()],
         )
         .unwrap();
@@ -666,7 +666,7 @@ mod durable_store_tests {
             .lock()
             .unwrap()
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1))",
                 rusqlite::params![
                     task.id.as_str(),
                     task.worktree.as_ref().unwrap().to_str().unwrap()

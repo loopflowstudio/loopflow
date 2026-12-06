@@ -635,7 +635,7 @@ mod tests {
                 due_date: None,
             })
             .unwrap();
-        store.conn.lock().unwrap().execute("INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2) ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree", [task.as_str(), worktree]).unwrap();
+        store.conn.lock().unwrap().execute("INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,?2,(SELECT repository_id FROM tasks WHERE id=?1)) ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path", [task.as_str(), worktree]).unwrap();
         task
     }
 
@@ -817,14 +817,14 @@ mod tests {
 
         sql(
             &store,
-            "UPDATE task_checkouts SET branch='retry',base_commit='base' WHERE task_id=?1",
+            "UPDATE workspaces SET branch='retry',base_commit='base' WHERE work_id=?1",
             &child,
         );
         sql(
             &store,
-            "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,created_at,updated_at)
+            "INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,created_at,updated_at)
              SELECT '4f0a3d7e-6c1b-4a52-9d3e-0b8c7a6f5e4d',?1,1,'retry',branch,base_commit,1,1,1
-             FROM task_checkouts WHERE task_id=?1",
+             FROM workspaces WHERE work_id=?1",
             &child,
         );
         assert!(
@@ -833,7 +833,7 @@ mod tests {
         );
         sql(
             &store,
-            "UPDATE task_prs SET github_number=7,github_url='https://example.test/pr/7',merge_commit='abc123' WHERE task_id=?1",
+            "UPDATE pull_requests SET github_number=7,github_url='https://example.test/pr/7',merge_commit='abc123' WHERE task_id=?1",
             &child,
         );
         let (notices, _) = unread(&store, "reader");

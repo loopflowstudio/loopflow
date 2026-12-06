@@ -357,7 +357,7 @@ fn retirement_ends_a_pr_less_tasks_conversations_and_keeps_its_checkout() {
         fixture
             .sql()
             .execute(
-                "DELETE FROM task_prs WHERE task_id=?1",
+                "DELETE FROM pull_requests WHERE task_id=?1",
                 [fixture.task.id.as_str()],
             )
             .unwrap();
@@ -447,8 +447,8 @@ impl Workspace {
         {
             let conn = store.sqlite.conn.lock().unwrap();
             conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,planning_state,planning_completed_at) VALUES(?1,?2,?1,'Retire workspace','',1,1,'completed','2026-11-03T00:00:00Z')", params![id.as_str(),repository.as_str()]).unwrap();
-            conn.execute("INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?3)", params![id.as_str(),checkout.to_str().unwrap(),branch,head]).unwrap();
-            conn.execute("INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,github_url,github_head_sha,merge_commit,created_at,updated_at) VALUES(?1,?1,1,?3,?3,?2,1,1,'https://example.test/pull/1',?2,?2,1,1)", params![id.as_str(),head,branch]).unwrap();
+            conn.execute("INSERT INTO workspaces(work_id,path,branch,base_commit,slug,repo_id) VALUES(?1,?2,?3,?4,?3,(SELECT repository_id FROM tasks WHERE id=?1))", params![id.as_str(),checkout.to_str().unwrap(),branch,head]).unwrap();
+            conn.execute("INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,github_url,github_head_sha,merge_commit,created_at,updated_at) VALUES(?1,?1,1,?3,?3,?2,1,1,'https://example.test/pull/1',?2,?2,1,1)", params![id.as_str(),head,branch]).unwrap();
         }
         let task = store.get_task(&id).await.unwrap().unwrap();
         std::fs::write(checkout.join("discard-me"), "uncommitted work").unwrap();
@@ -779,7 +779,7 @@ fn conversation_cleanup_owns_grace_membership_and_work() {
     // Work in another conversation of the Task holds it.
     let other = store.test_lf_process();
     let other_terminal = held_terminal(&conn);
-    conn.execute("INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/repo.task') ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree", [task.as_str()]).unwrap();
+    conn.execute("INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo.task',(SELECT repository_id FROM tasks WHERE id=?1)) ON CONFLICT(work_id,repo_id) WHERE ended_at IS NULL AND work_id IS NOT NULL DO UPDATE SET path=excluded.path", [task.as_str()]).unwrap();
     conn.execute(
         "UPDATE processes SET pid=?2,os_started_at=?3,held_terminal_id=?4 WHERE id=?1",
         params![other, live.pid, live.started_at, other_terminal],
@@ -850,7 +850,7 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
             .unwrap();
         fixture
             .sql()
-            .execute("UPDATE task_prs SET merge_commit=NULL", [])
+            .execute("UPDATE pull_requests SET merge_commit=NULL", [])
             .unwrap();
         let task = fixture
             .store

@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 use crate::work::task::TaskId;
 pub use loopflow_model::delivery::{PrLandingDataError, PrLandingState};
 pub use loopflow_model::id::LandingId as PrLandingId;
+use loopflow_model::id::WorkspaceId;
 
 pub const SUPERVISOR_STALE_AFTER: time::Duration = time::Duration::minutes(2);
 
@@ -40,6 +41,7 @@ pub struct PrLanding {
     pub worktree: PathBuf,
     pub branch: String,
     pub task_id: Option<TaskId>,
+    pub workspace_id: Option<WorkspaceId>,
     pub requested_head_sha: String,
     pub observed_head_sha: String,
     pub merge_commit: Option<String>,
@@ -49,6 +51,8 @@ pub struct PrLanding {
     pub blocked_reason: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+    /// The receipt lost its claim to a new landing. Its last GitHub state is unchanged.
+    pub superseded_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,6 +62,7 @@ pub struct NewPrLanding {
     pub worktree: PathBuf,
     pub branch: String,
     pub task_id: Option<TaskId>,
+    pub workspace_id: Option<WorkspaceId>,
     pub requested_head_sha: String,
 }
 
@@ -70,6 +75,7 @@ impl PrLanding {
             worktree: input.worktree,
             branch: input.branch,
             task_id: input.task_id,
+            workspace_id: input.workspace_id,
             observed_head_sha: input.requested_head_sha.clone(),
             requested_head_sha: input.requested_head_sha,
             merge_commit: None,
@@ -79,6 +85,7 @@ impl PrLanding {
             blocked_reason: None,
             created_at: now,
             updated_at: now,
+            superseded_at: None,
         };
         landing.validate()?;
         Ok(landing)

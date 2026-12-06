@@ -547,8 +547,7 @@ mod tests {
                 "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
              SELECT printf('task_%032x',x),'{history}',printf('H-%d',x),1 FROM n;
-             INSERT INTO task_checkouts(task_id,worktree,branch)
-             SELECT id,'/history/' || id,'main' FROM tasks;"
+             INSERT INTO workspaces(work_id,repo_id,path,branch) SELECT id,repository_id,'/history/' || id,'main' FROM tasks;"
             ))
             .unwrap();
         let traced = statements(&store, || {

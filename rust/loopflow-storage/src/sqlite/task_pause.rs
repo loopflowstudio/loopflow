@@ -227,7 +227,7 @@ mod tests {
             refusal.ends_with(&paused_sentence(&task.identifier)),
             "{refusal}"
         );
-        store.reopen_task(&id, None, false).unwrap();
+        store.reopen_task(&id, None).unwrap();
         assert!(store.task_pause(&id).unwrap().is_none());
 
         pause();
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(store.task_state(&id).unwrap(), TaskState::Done);
         assert!(store.task_pause(&id).unwrap().is_none());
 
-        store.reopen_task(&id, None, false).unwrap();
+        store.reopen_task(&id, None).unwrap();
         pause();
         store
             .abandon(&WorkRef::Task(id.clone()), "superseded")
@@ -322,10 +322,9 @@ mod tests {
         )
         .unwrap();
         conn.execute_batch(
-            "INSERT INTO task_checkouts(task_id,worktree,branch)
-             SELECT id,'/work/'||id,id FROM tasks WHERE rowid%10=0 AND issue_identifier LIKE 'OPS-%';
+            "INSERT INTO workspaces(work_id,repo_id,path,branch) SELECT id,repository_id,'/work/'||id,id FROM tasks WHERE rowid%10=0 AND issue_identifier LIKE 'OPS-%';
              INSERT INTO task_pauses(task_id,paused_at,paused_by)
-             SELECT task_id,1,'{\"kind\":\"person\",\"name\":\"test\"}' FROM task_checkouts WHERE worktree LIKE '/work/%';
+             SELECT work_id,1,'{\"kind\":\"person\",\"name\":\"test\"}' FROM workspaces WHERE path LIKE '/work/%';
              ANALYZE main;").unwrap();
         let query = format!(
             "SELECT count(*) FROM tasks t WHERE t.issue_identifier LIKE 'OPS-%' AND ({})='idle'",

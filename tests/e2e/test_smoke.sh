@@ -44,10 +44,8 @@
     --diff false \
     | grep -q "Test"
 
-  "$ROOT_DIR/target/debug/lf" wt create smoke-test >/dev/null
-
-  repo_name=$(basename "$repo_dir")
-  wt_path="$(dirname "$repo_dir")/${repo_name}.smoke-test"
+  wt_path=$("$ROOT_DIR/target/debug/lf" wt create smoke-test --json \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin)["path"])')
 
   if [ ! -d "$wt_path" ]; then
     echo "expected worktree at $wt_path" >&2

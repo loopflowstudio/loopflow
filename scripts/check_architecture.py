@@ -81,6 +81,25 @@ SQL_TABLE = re.compile(
     r'(?:["`\[]?\w+["`\]]?\s*\.\s*)?(?:["`\[])?([a-z_][a-z0-9_]*)\b',
     re.IGNORECASE,
 )
+WORKSPACE_SQL_WRITE = re.compile(
+    r"\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|"
+    r"UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+"
+    r'(?:["`\[]?\w+["`\]]?\s*\.\s*)?(?:["`\[])?(workspaces|pull_requests)\b',
+    re.IGNORECASE,
+)
+WORKSPACE_STORAGE = Path("rust/loopflow-storage/src/sqlite/workspaces.rs")
+WORKSPACE_OPS = Path("rust/loopflow-execution/src/ops/workspace.rs")
+GIT_WORKTREES = Path("rust/loopflow-execution/src/git/worktrees.rs")
+APPLY_PLACEMENT = re.compile(r"\bapply_placement_plan\b")
+UNOWNED_WORKSPACE_WRITES = {
+    "reserve_workspace",
+    "record_unowned_sync",
+    "reserve_unowned_pr",
+    "attach_unowned_pr",
+    "record_unowned_pr_copy",
+    "settle_unowned_pr",
+    "end_unowned_workspace",
+}
 CONTRACT_TYPE = re.compile(r"^\s*pub\s+(?:struct|enum|type)\s+([A-Z]\w*)", re.MULTILINE)
 FORBIDDEN_CONTRACT_SUFFIXES = (
     "Breakdown",
@@ -111,6 +130,8 @@ LEAVING_REFERENCES = {
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/session_events.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/sessions.rs"),
+    # Prune reads older registries without claiming or migrating them.
+    ("task_checkouts", "rust/loopflow-storage/src/sqlite.rs"),
 }
 # Delete entries when producers import these DTOs.
 UNPRODUCED_CONTRACTS = {
@@ -553,6 +574,36 @@ def _words(names: set[str], flags: int = 0) -> re.Pattern[str]:
     return re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names))) + r")\b", flags)
 
 
+def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
+    """Workspace owns DML. Task lifecycle transactions compose its storage primitives."""
+    errors = []
+    writes = _words(UNOWNED_WORKSPACE_WRITES)
+    for path, source in sources.items():
+        if path == WORKSPACE_STORAGE:
+            continue
+        if "workspaces" in source.lower() or "pull_requests" in source.lower():
+            for token in RUST_NON_CODE.finditer(source):
+                if token["string"]:
+                    for table in WORKSPACE_SQL_WRITE.findall(_unescape(token["string"])):
+                        line = source.count("\n", 0, token.start()) + 1
+                        errors.append(
+                            f"Workspace SQL writes {table.lower()} "
+                            f"outside its storage module at {path}:{line}"
+                        )
+        if path == WORKSPACE_OPS or not (writes.search(source) or APPLY_PLACEMENT.search(source)):
+            continue
+        code = _rust_code(source)
+        for call in writes.finditer(code):
+            line = code.count("\n", 0, call.start()) + 1
+            errors.append(f"Workspace write {call[0]} outside ops/workspace at {path}:{line}")
+        for call in APPLY_PLACEMENT.finditer(code):
+            if path == GIT_WORKTREES and code[:call.start()].rstrip().endswith("fn"):
+                continue
+            line = code.count("\n", 0, call.start()) + 1
+            errors.append(f"apply_placement_plan outside ops/workspace at {path}:{line}")
+    return errors
+
+
 def _ops_seams(sources: dict[Path, str], errors: list[str]) -> list[OpsSeam]:
     seams = []
     for name, forbidden in OPS_SEAMS.items():
@@ -902,6 +953,7 @@ def check_repository(root: Path = REPO_ROOT) -> Report:
         errors.extend(_link_errors(root, map_section + projections_section + shims_section))
         errors.extend(_wave_locator_errors(sources))
         errors.extend(_leaving_errors(migrations, sources))
+        errors.extend(_workspace_writer_errors(sources))
         seams = _ops_seams(sources, errors)
         errors.extend(_crate_boundary_errors(root))
         errors.extend(_contract_errors(sources))

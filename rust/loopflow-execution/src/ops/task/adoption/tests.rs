@@ -816,7 +816,7 @@ fn checkout_adoption_records_its_open_pull_request() {
     let publication: String = table
         .db()
         .query_row(
-            "SELECT github_url FROM task_prs WHERE task_id=?1",
+            "SELECT github_url FROM pull_requests WHERE task_id=?1",
             [task.id.as_str()],
             |row| row.get(0),
         )

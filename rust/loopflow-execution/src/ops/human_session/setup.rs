@@ -129,9 +129,7 @@ async fn checkout(
         if !placed {
             crate::ops::task::admitted_checkout(&repo, &issue)?;
         }
-        crate::git::worktrees::prepare_ready_checkout(&crate::git::worktrees::main_repo_root(
-            &repo,
-        )?);
+        crate::ops::workspace::prepare_ready(&repo)?;
         Ok(())
     })
     .await??;

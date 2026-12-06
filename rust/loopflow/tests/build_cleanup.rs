@@ -366,10 +366,7 @@ fn build_cleanup_retains_tracked_output_symlink_escape_and_unregistered_ownershi
     age(&fixture.checkout.join("target"));
     Connection::open(fixture.database())
         .unwrap()
-        .execute(
-            "DELETE FROM task_checkouts WHERE task_id=?1",
-            [&fixture.task],
-        )
+        .execute("DELETE FROM workspaces WHERE work_id=?1", [&fixture.task])
         .unwrap();
     assert!(fixture.entry(&fixture.prune(&[]))["reason"]
         .as_str()
@@ -485,7 +482,7 @@ fn build_cleanup_retains_unfinished_association_and_unknown_execution() {
     let conn = Connection::open(fixture.database()).unwrap();
     let pending = loopflow_execution::durable::TaskId::new();
     conn.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,planning_state) SELECT ?1,repository_id,project_id,'PROOF-2',1,'started' FROM tasks WHERE id=?2",params![pending.as_str(),fixture.task]).unwrap();
-    conn.execute("INSERT INTO task_checkouts(task_id,worktree) SELECT ?1,worktree || '/.' FROM task_checkouts WHERE task_id=?2",params![pending.as_str(),fixture.task]).unwrap();
+    conn.execute("INSERT INTO workspaces(work_id,repo_id,path) SELECT ?1,repo_id,path || '/.' FROM workspaces WHERE work_id=?2",params![pending.as_str(),fixture.task]).unwrap();
     let retained = fixture.entry(&fixture.prune(&[]));
     assert!(
         retained["reason"].as_str().unwrap().contains("unfinished"),

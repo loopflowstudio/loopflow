@@ -7016,6 +7016,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         wave: None,
         task,
         message: message.into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
     };
     let mut steer_there = |message, request_id| {
         phone.request_frame(

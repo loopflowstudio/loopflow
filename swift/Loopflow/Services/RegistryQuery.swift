@@ -511,8 +511,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
         case .sessionSteer(let directory, let session, let wave, let task, let message):
+            // Desktop steers reach a running turn at its next hook; only
+            // `lf steer --after-turn` holds one until the turn ends.
             TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave,
-                                           "task": task, "message": message])
+                                           "task": task, "message": message, "delivery": "immediate"])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["directory": directory, "id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,

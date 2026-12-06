@@ -370,11 +370,14 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
         message: String,
+        /// `after_turn` holds the steer until its reader's turn ends.
+        delivery: loopflow_storage::steer::SteerDeliveryMode,
     } => SteerReceipt;
     {
         session,
         wave,
         message,
+        delivery,
         ..
     } => {
         use loopflow_execution::engine::session::SteerScope;
@@ -392,7 +395,7 @@ writes! {
                     directory,
                     scope,
                     message,
-                    loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                    *delivery,
                     participant,
                     |store, steer| Ok(steering.read(store, steer)?),
                 )
@@ -400,6 +403,23 @@ writes! {
             )
         })?
     },
+
+    /// Withdraw a steer saved on this Machine before any Session claims it,
+    /// so none ever reads it; a claimed steer stays delivered.
+    #[serde(rename = "steer.retract")]
+    SteerRetract {
+        directory: PathBuf,
+        steer: loopflow_model::id::SteerId,
+    } => loopflow_storage::steer::SteerRetraction;
+    { steer, .. } => loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        store.sqlite.retract_steer(steer)?.ok_or_else(|| {
+            anyhow::Error::from(loopflow_execution::engine::Error::new(
+                loopflow_execution::engine::ErrorCode::NotFound,
+                format!("steer {steer} was not saved on this Machine"),
+            ))
+        })
+    })?,
 
     /// `lf session rename --json -- <id> <name>`.
     #[serde(rename = "session.rename")]
@@ -966,6 +986,7 @@ macro_rules! directory_of {
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
             | Write::SessionSteer { directory, .. }
+            | Write::SteerRetract { directory, .. }
             | Write::SessionRename { directory, .. }
             | Write::SessionBind { directory, .. }
             | Write::SessionStatus { directory, .. }
@@ -1584,7 +1605,8 @@ mod tests {
             r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday"}"#,
+            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
+            r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,

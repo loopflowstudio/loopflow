@@ -46,7 +46,8 @@ impl SteerDeliveryMode {
 }
 
 /// What asking to retract a steer did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SteerRetraction {
     /// No Session had claimed it; none will.

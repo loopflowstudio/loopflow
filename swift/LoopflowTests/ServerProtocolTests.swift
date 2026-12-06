@@ -45,7 +45,7 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message"])
+        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message", "delivery"])
         #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == ["steer", "task"])
         let operation = ServerOperation.steerDelivery(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
         #expect(try encoded(.request(id: "delivery-1", operation: operation, select: nil, requestID: nil))

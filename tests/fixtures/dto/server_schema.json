@@ -14012,6 +14012,14 @@
       ],
       "type": "object"
     },
+    "SteerDeliveryMode": {
+      "description": "When a steer reaches a running conversation: at its next hook, or only\nonce its turn has ended.",
+      "enum": [
+        "immediate",
+        "after_turn"
+      ],
+      "type": "string"
+    },
     "SteerId": {
       "type": "string"
     },
@@ -14068,6 +14076,60 @@
         "delivery"
       ],
       "type": "object"
+    },
+    "SteerRetraction": {
+      "description": "What asking to retract a steer did.",
+      "oneOf": [
+        {
+          "description": "No Session had claimed it; none will.",
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "outcome": {
+              "const": "retracted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It was retracted earlier, at `at`.",
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "outcome": {
+              "const": "already_retracted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A Session already claimed or read it.",
+          "properties": {
+            "outcome": {
+              "const": "claimed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "StepContext": {
       "properties": {
@@ -21451,6 +21513,7 @@
           "description": "`lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for\none Session, a Wave's Sessions or a repository's Sessions and return\nits delivery receipt.",
           "examples": [
             {
+              "delivery": "immediate",
               "directory": "/repo",
               "kind": "session.steer",
               "message": "Ship the smallest slice first",
@@ -21460,6 +21523,10 @@
             }
           ],
           "properties": {
+            "delivery": {
+              "$ref": "#/$defs/SteerDeliveryMode",
+              "description": "`after_turn` holds the steer until its reader's turn ends."
+            },
             "directory": {
               "type": "string"
             },
@@ -21496,7 +21563,8 @@
             "session",
             "wave",
             "task",
-            "message"
+            "message",
+            "delivery"
           ],
           "type": "object",
           "x-result": {
@@ -21516,6 +21584,42 @@
             },
             "identifier": null,
             "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Withdraw a steer saved on this Machine before any Session claims it,\nso none ever reads it; a claimed steer stays delivered.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "steer.retract",
+              "steer": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "steer.retract",
+              "type": "string"
+            },
+            "steer": {
+              "$ref": "#/$defs/SteerId"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "steer"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SteerRetraction"
+          },
+          "x-result-example": {
+            "at": 1796515200,
+            "outcome": "retracted"
           }
         },
         {

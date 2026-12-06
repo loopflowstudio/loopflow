@@ -2074,6 +2074,8 @@ fn server_operations_match_their_lf_commands() {
         | Write::TaskInterrupt { .. }
         | Write::TaskSave { .. }
         | Write::SessionSteer { .. }
+        // Retracting answers from the steer row; sqlite::steers pins it.
+        | Write::SteerRetract { .. }
         | Write::SessionRename { .. }
         | Write::SessionBind { .. }
         // program_status_cli_observes_available_without_completing_work drives its spelling.
@@ -3030,6 +3032,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             session,
             wave,
             message,
+            delivery,
             ..
         } => {
             let mut spelled = Vec::new();
@@ -3039,6 +3042,9 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             spelled.extend(words(&["steer"]));
             spelled.extend(session.clone());
             spelled.extend(words(&[message, "--json"]));
+            if *delivery == loopflow_storage::steer::SteerDeliveryMode::AfterTurn {
+                spelled.extend(words(&["--after-turn"]));
+            }
             (path(directory), spelled)
         }
         Write::SessionRename {
@@ -3153,7 +3159,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WaveCreate { .. }
         | Write::WaveSync { .. }
         | Write::WavePlanConnect { .. }
-        | Write::WavePlanReteam { .. } => unreachable!("Desktop-only write"),
+        | Write::WavePlanReteam { .. }
+        | Write::SteerRetract { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),
             words(&["graph", "customize", name, "--json"]),

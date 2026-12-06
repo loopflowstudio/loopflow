@@ -47,7 +47,7 @@ pub fn isolated_read(repo: &Path, home: &Path, args: &[&str], input: Option<&str
 
 #[allow(dead_code)] // Not all test binaries launch a server.
 pub struct Server {
-    child: std::process::Child,
+    pub child: std::process::Child,
     pub socket: std::path::PathBuf,
 }
 

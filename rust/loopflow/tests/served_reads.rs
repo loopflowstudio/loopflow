@@ -2655,6 +2655,28 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             (path(directory), spelled)
         }
         Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
+        Write::RunAdmit(request) => {
+            let mut spelled = Vec::new();
+            if request.approve {
+                spelled.push("--batch".to_owned());
+            }
+            if let Some(agent) = &request.agent {
+                spelled.extend(words(&["--agent", agent]));
+            }
+            spelled.extend(words(&[
+                "work",
+                "admit",
+                "--json",
+                "--request-id",
+                &request.request_id,
+            ]));
+            if let Some(from) = &request.from {
+                spelled.extend(words(&["--from", from]));
+            }
+            spelled.extend(words(&["--", &request.work]));
+            spelled.extend(request.graph.iter().cloned());
+            (path(&request.directory), spelled)
+        }
         Write::TaskRun {
             directory,
             issue,

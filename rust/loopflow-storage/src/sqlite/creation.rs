@@ -198,7 +198,7 @@ fn recovery_in(
             let recorded: Option<RunAdmissionIds> = receipt
                 .result
                 .as_ref()
-                .map(|result| RunAdmissionIds::deserialize(result))
+                .map(RunAdmissionIds::deserialize)
                 .transpose()?;
             if current.is_none() || current != recorded {
                 return Ok((

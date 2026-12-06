@@ -5,7 +5,10 @@ use super::{Checkpoint, Landing, MachineWire};
 use crate::durable::MachineRef;
 use crate::id::{WorkId, WorkspaceId};
 
-/// Derived from this Machine's evidence, never a separately stored queue.
+/// Flow-driven readiness derived from this Machine's evidence, never a
+/// separately stored queue. Driven by Run checkpoints, blocked landings, and
+/// account quota limits — never Session turn completions (those stay on
+/// `SessionStatus`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadyList {

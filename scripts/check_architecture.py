@@ -82,6 +82,18 @@ SQL_TABLE = re.compile(
     re.IGNORECASE,
 )
 CONTRACT_TYPE = re.compile(r"^\s*pub\s+(?:struct|enum|type)\s+([A-Z]\w*)", re.MULTILINE)
+FORBIDDEN_CONTRACT_SUFFIXES = (
+    "Breakdown",
+    "Entry",
+    "Node",
+    "Overlay",
+    "Payload",
+    "Reading",
+    "Record",
+    "Response",
+    "Snapshot",
+    "Summary",
+)
 OPS_SEAMS = {"work": ("git", "linear"), "workspace": ("linear",), "run": ("linear",)}
 CRATE_BOUNDARIES = {
     "loopflow-model": {"loopflow-storage", "loopflow-execution", "loopflow"},
@@ -598,12 +610,21 @@ def _contract_errors(sources: dict[Path, str]) -> list[str]:
         for target in qualified.findall(code):
             referenced.update(names.findall(code if target == "*" else target))
     unproduced = declared - referenced
-    return [
-        f"new unproduced contract: {name}" for name in sorted(unproduced - UNPRODUCED_CONTRACTS)
-    ] + [
-        f"stale unproduced-contract entry: {name}"
-        for name in sorted(UNPRODUCED_CONTRACTS - unproduced)
+    naming = [
+        f"contract type {name} uses filler suffix {suffix}; "
+        "use a bare noun or *Status/*List/*Detail/*Request/*Result"
+        for name in sorted(declared)
+        for suffix in FORBIDDEN_CONTRACT_SUFFIXES
+        if name.endswith(suffix)
     ]
+    return (
+        naming
+        + [f"new unproduced contract: {name}" for name in sorted(unproduced - UNPRODUCED_CONTRACTS)]
+        + [
+            f"stale unproduced-contract entry: {name}"
+            for name in sorted(UNPRODUCED_CONTRACTS - unproduced)
+        ]
+    )
 
 
 def _behavioral_guard_errors(root: Path) -> list[str]:

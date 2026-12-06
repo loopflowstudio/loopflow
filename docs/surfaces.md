@@ -619,7 +619,9 @@ switch between a Task's interactive Sessions).
   rental), **Files**, **Changes**, and **Shell** open through the paired server
   as usual, while **Session** shows **This Task runs on \<machine\>** (*Its
   conversation is read on that Machine.*) with **Use terminal here** and no
-  composer — never attaching a terminal automatically.
+  composer — never attaching a terminal automatically. If the paired Machine
+  cannot find the selected conversation locally, **Session** shows **Session not
+  on this Machine** with **Retry** and **Use terminal here**.
 
 ## Script Desktop
 

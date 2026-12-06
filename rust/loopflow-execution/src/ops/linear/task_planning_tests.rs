@@ -1553,21 +1553,49 @@ fn linear_on_demand_acquires_comment_only_changes_and_completion() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         runtime.block_on(async {
             let conn = rusqlite::Connection::open(&fixture.database).unwrap();
-            conn.execute("DELETE FROM planning_scope_checks", []).unwrap();
-            crate::ops::tracker_events::check_repository(&fixture.store, repo.to_str().unwrap()).await.unwrap();
-            let timestamp = time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).unwrap();
-            state.lock().await.comments.push(json!({"id":"new-direction","body":"Keep the saved identity", "createdAt":timestamp,"updatedAt":timestamp,"user":{"id":"person-1","displayName":"Jack Heart","name":"Jack Heart"}}));
-            conn.execute("UPDATE planning_scope_checks SET attempted_at=0", []).unwrap();
-            crate::ops::tracker_events::check_repository(&fixture.store, repo.to_str().unwrap()).await.unwrap();
-            assert!(fixture.store.task_steers(&task.id).await.unwrap().iter().any(|steer| steer.text.contains("Keep the saved identity")));
+            conn.execute("DELETE FROM planning_scope_checks", [])
+                .unwrap();
+            crate::ops::tracker_events::check_repository(&fixture.store, repo.to_str().unwrap())
+                .await
+                .unwrap();
+            let timestamp = time::OffsetDateTime::now_utc()
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap();
+            state.lock().await.comments.push(json!({
+                "id": "00000000-0000-4000-8000-000000000001",
+                "body": "Keep the saved identity",
+                "createdAt": timestamp,
+                "updatedAt": timestamp,
+                "user": {"id": "person-1", "displayName": "Jack Heart", "name": "Jack Heart"}
+            }));
+            conn.execute("UPDATE planning_scope_checks SET attempted_at=0", [])
+                .unwrap();
+            crate::ops::tracker_events::check_repository(&fixture.store, repo.to_str().unwrap())
+                .await
+                .unwrap();
+            assert!(fixture
+                .store
+                .task_steers(&task.id)
+                .await
+                .unwrap()
+                .iter()
+                .any(|steer| steer.text.contains("Keep the saved identity")));
             {
                 let mut provider = state.lock().await;
                 provider.issues[0]["state"]["type"] = json!("completed");
                 mark_issue_updated(&mut provider.issues[0]);
             }
-            conn.execute("UPDATE planning_scope_checks SET attempted_at=0", []).unwrap();
-            crate::ops::tracker_events::check_repository(&fixture.store, repo.to_str().unwrap()).await.unwrap();
-            assert!(fixture.store.task_state(&task.id).await.unwrap().is_terminal());
+            conn.execute("UPDATE planning_scope_checks SET attempted_at=0", [])
+                .unwrap();
+            crate::ops::tracker_events::check_repository(&fixture.store, repo.to_str().unwrap())
+                .await
+                .unwrap();
+            assert!(fixture
+                .store
+                .task_state(&task.id)
+                .await
+                .unwrap()
+                .is_terminal());
         });
     });
 }

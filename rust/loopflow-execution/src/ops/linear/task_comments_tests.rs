@@ -27,6 +27,12 @@ struct Provider {
     lose_reply: bool,
 }
 
+const COMMENT_BOT: &str = "00000000-0000-4000-8000-000000000000";
+const COMMENT_ONE: &str = "00000000-0000-4000-8000-000000000001";
+const COMMENT_TWO: &str = "00000000-0000-4000-8000-000000000002";
+const COMMENT_THREE: &str = "00000000-0000-4000-8000-000000000003";
+const COMMENT_AFTER_RECONNECT: &str = "00000000-0000-4000-8000-000000000004";
+
 fn comment(id: &str, created: Option<&str>, body: Option<&str>, user: Value) -> Value {
     let mut node = json!({"id": id, "updatedAt": "2026-09-25T09:00:00Z", "user": user});
     if let Some(created) = created {
@@ -119,7 +125,7 @@ async fn graphql(
             Thread::Empty => page(provider.posted.clone(), None, false),
             _ => page(
                 vec![comment(
-                    "c-3",
+                    COMMENT_THREE,
                     Some("2026-09-24T12:00:00Z"),
                     Some("Third, written last.\n\n```sh\nlf wave status\n```"),
                     json!({"id":"person-1","displayName":"Jack","name":"Jack H"}),
@@ -136,19 +142,19 @@ async fn graphql(
             (_, Some("cursor-1")) => page(
                 vec![
                     comment(
-                        "c-1",
+                        COMMENT_ONE,
                         Some("2026-09-22T08:00:00Z"),
                         Some("- first\n  - nested\n\n[spec](https://example.com)\n\n<!-- loopflow-steer:legacy -->"),
                         json!({"id":"person-2","displayName":"Maya","name":null}),
                     ),
-                    comment("c-bot", None, None, Value::Null),
+                    comment(COMMENT_BOT, None, None, Value::Null),
                 ],
                 Some("cursor-2"),
                 true,
             ),
             (_, Some("cursor-2")) => page(
                 vec![comment(
-                    "c-2",
+                    COMMENT_TWO,
                     Some("2026-09-23T08:00:00Z"),
                     Some("Keep the API.\n\n<!-- loopflow-requester:\"Jack\" -->\n\n<!-- loopflow-steer:x -->"),
                     Value::Null,
@@ -273,7 +279,7 @@ async fn task_comments_read_and_publish_without_starting_work() {
                     .iter()
                     .map(|c| c.id.as_str())
                     .collect::<Vec<_>>(),
-                ["c-bot", "c-1", "c-2", "c-3"]
+                [COMMENT_BOT, COMMENT_ONE, COMMENT_TWO, COMMENT_THREE]
             );
             let bot = &read.comments[0];
             assert_eq!(bot.author, TaskCommentAuthor::Integration);
@@ -350,7 +356,7 @@ async fn task_comments_read_and_publish_without_starting_work() {
             assert_eq!(store.task_steers(&task.id).await.unwrap(), saved_steers);
             assert_eq!(store.task_comments(&task.id).unwrap().comments.len(), 5);
 
-            provider.lock().await.posted.push(comment("incoming-after-reconnect",
+            provider.lock().await.posted.push(comment(COMMENT_AFTER_RECONNECT,
                 Some("2026-09-27T00:00:01Z"), Some("Keep inbound independent"),
                 json!({"id":"person-1","displayName":"Maya","name":null})));
             crate::ops::tracker_events::refresh_task_comments(&store, &task).await.unwrap();
@@ -396,7 +402,7 @@ async fn task_comments_read_and_publish_without_starting_work() {
 
 
             let delivered = store.task_steers(&task.id).await.unwrap();
-            assert_eq!(delivered.iter().filter(|steer| steer.text.contains("incoming-after-reconnect")).count(), 1);
+            assert_eq!(delivered.iter().filter(|steer| steer.text.contains(COMMENT_AFTER_RECONNECT)).count(), 1);
             assert!(matches!(store.get_task(&task.id).await.unwrap().unwrap().tracker_writeback,
                 loopflow_storage::work::task::LinearWritebackState::Pending {
                     operation: loopflow_storage::work::task::LinearWritebackOperation::CompleteTask, ..

@@ -16,6 +16,7 @@ use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::StoreError;
 
 /// `lf repo tracker`: the planning status.
 pub fn run(json: bool, subscribe: bool) -> Result<()> {
@@ -358,7 +359,23 @@ fn read_hub_status(store: &Store, repo: &str, hub: &Machine) -> Result<HubCarrie
         failing_since: None,
         not_taken: None,
     };
-    if !hub.is_local() {
+    let unsent = if hub.is_local() {
+        store.sqlite.require_plan_epoch().map(|()| None)
+    } else {
+        store
+            .sqlite
+            .plan_unsent(repo, hub.id.as_str(), NAMED)
+            .map(Some)
+    };
+    let unsent = match unsent {
+        Ok(unsent) => unsent,
+        Err(error @ StoreError::PlanEpochMismatch { .. }) => {
+            status.error = Some(error.to_string());
+            return Ok(status);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if let Some(unsent) = unsent {
         let peer = status.machine_id.as_str();
         if let Some(held) = store
             .sqlite
@@ -369,7 +386,6 @@ fn read_hub_status(store: &Store, repo: &str, hub: &Machine) -> Result<HubCarrie
             status.failing_since = held.failing_since;
             status.not_taken = held.not_taken;
         }
-        let unsent = store.sqlite.plan_unsent(repo, peer, NAMED)?;
         status.unsent = unsent.count;
         status.records = unsent
             .first
@@ -500,4 +516,41 @@ fn print_actions(store: &Store, actions: &[TrackerActionStatus]) -> Result<()> {
 
 fn short_id(id: &str) -> &str {
     id.get(..8).unwrap_or(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use loopflow_execution::store::{machines::add_machine, opening::open_ephemeral};
+    use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
+
+    #[test]
+    fn tracker_status_reports_a_local_epoch_mismatch_without_a_saved_exchange_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = Store {
+            sqlite: open_ephemeral(&path).unwrap(),
+        };
+        let repo = dir.path().to_str().unwrap();
+        loopflow_storage::test_fixture::repository(&store.sqlite, repo);
+        let hub = add_machine(&store.sqlite, &MachineId::new(), "hub.test", "mini").unwrap();
+        plan_hub::set_hub(&store.sqlite, Some(&hub.id)).unwrap();
+        let held = store.sqlite.plan_carrier(repo).unwrap().unwrap();
+        assert!(held.error.is_none());
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute(
+                "UPDATE plan_epoch SET protocol_version=?1",
+                [PLAN_PROTOCOL_VERSION + 1],
+            )
+            .unwrap();
+
+        let carrier = status(Some(&store), repo).unwrap().hub.unwrap();
+        assert_eq!(carrier.line, "Hub mini.");
+        assert_eq!(carrier.error.unwrap(), format!(
+            "this store's plan is at protocol v{}; this lf speaks v{PLAN_PROTOCOL_VERSION}; upgrade this Machine",
+            PLAN_PROTOCOL_VERSION + 1,
+        ));
+        assert_eq!(store.sqlite.plan_carrier(repo).unwrap().unwrap(), held);
+    }
 }

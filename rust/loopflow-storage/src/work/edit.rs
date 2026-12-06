@@ -1,6 +1,9 @@
 //! Shared Work values. Execution, Workflow positions, paths and controls are absent.
 use crate::{StoreError, StoreResult};
-use loopflow_model::{id::work_path_segments, plan::WorkValue};
+use loopflow_model::{
+    id::work_path_segments,
+    plan::{CommentId, WorkValue},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -36,9 +39,13 @@ impl WorkEdit {
     }
 }
 
-pub(crate) fn canonical_target(table: &str, id: &str) -> StoreResult<String> {
+fn canonical_target(table: &str, id: &str) -> StoreResult<String> {
     Ok(match table {
-        "waves" | "task_comments" => loopflow_model::id::canonical_uuid(id),
+        "waves" => loopflow_model::id::canonical_uuid(id),
+        "task_comments" => CommentId::parse(id)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?
+            .as_str()
+            .to_owned(),
         "projects" => loopflow_model::id::canonical_prefixed(id, "proj_"),
         "tasks" => loopflow_model::id::canonical_prefixed(id, "task_"),
         "work_memories" => loopflow_model::durable::MemoryId::parse(id)

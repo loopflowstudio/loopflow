@@ -1688,7 +1688,7 @@ done
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/fixture"
 printf '%s\n' '{"type":"user","userType":"external","message":{"content":"Continue the same conversation"}}' > "$CLAUDE_CONFIG_DIR/projects/fixture/$native.jsonl"
 printf '%s:%s:%s\n' "$$" "$LF_CAPTURE_KEY" "$*" >> "$HOME/launches"
-printf 'ready\n'
+printf 'provider %s ready\n' "$LF_CAPTURE_KEY"
 read -r answer < /dev/tty
 printf '%s\n' "$answer" >> "$HOME/answers"
 "#,
@@ -1701,7 +1701,15 @@ printf '%s\n' "$answer" >> "$HOME/answers"
         Terminal::spawn_with_placement(command, Some(true))
     };
     let mut first = launch(&["-a", "claude", "resume"]);
-    let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+    // The provider can log its launch before the Machine hosts its terminal.
+    // Wait for output from this launch, not the previous screen shown on resume.
+    let wait_ready = |viewer: &mut Terminal, launched: &str| {
+        let capture = launched.split(':').nth(1).unwrap();
+        viewer.wait_text(&format!("provider {capture} ready"));
+    };
+    let launches = fixture.launches(1);
+    wait_ready(&mut first, &launches[0]);
+    let session = session_of(&fixture.sql(), &launches[0]);
     let terminal = fixture.terminal_of(&session);
     let attach = || {
         let socket = loopflow_execution::machine::client::attach(
@@ -1732,7 +1740,7 @@ printf '%s\n' "$answer" >> "$HOME/answers"
 
     // Only an explicit resume starts the prepared replacement. Attachment just finds it.
     let mut second = launch(&["resume", &session]);
-    fixture.launches(2);
+    wait_ready(&mut second, &fixture.launches(2)[1]);
     let successor = fixture.terminal_of(&session);
     assert_ne!(successor, terminal);
     let mut viewer = attach();

@@ -23,6 +23,7 @@ use loopflow_storage::changes::{StoreChanges, StoreWaker};
 use loopflow_storage::planning_sync::TrackerReading;
 use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::StoreError;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
@@ -39,7 +40,7 @@ pub(super) struct Handle {
     requests: mpsc::Sender<SyncRequest>,
     reload: Arc<AtomicBool>,
     wake: StoreWaker,
-    sequence: watch::Receiver<Option<i64>>,
+    sequence: watch::Receiver<Result<Option<i64>, Error>>,
 }
 
 struct SyncRequest {
@@ -48,12 +49,18 @@ struct SyncRequest {
 }
 
 impl Handle {
-    pub(super) async fn changed(&self, since: Option<i64>) -> Result<i64> {
+    pub(super) async fn changed(&self, since: Option<i64>) -> Result<i64, Error> {
         let mut sequence = self.sequence.clone();
         let changed = sequence
-            .wait_for(|next| next.is_some() && *next != since)
-            .await?;
-        Ok(changed.expect("a change has a plan sequence"))
+            .wait_for(|next| match next {
+                Ok(next) => next.is_some() && *next != since,
+                Err(_) => true,
+            })
+            .await
+            .map_err(super::service::unavailable)?;
+        changed
+            .clone()
+            .map(|seq| seq.expect("a change has a plan sequence"))
     }
 
     pub(super) async fn sync(&self, directory: Option<PathBuf>) -> Result<()> {
@@ -80,7 +87,7 @@ pub(super) fn start(stop: CancellationToken) -> Result<Handle> {
     let changes = StoreChanges::watch(&path);
     let wake = changes.waker();
     let (requests, incoming) = mpsc::channel(16);
-    let (sequence, reading) = watch::channel(None);
+    let (sequence, reading) = watch::channel(Ok(None));
     let reload = Arc::new(AtomicBool::new(true));
     let worker = Worker::new(wake.clone(), stop);
     let handle = Handle {
@@ -102,7 +109,7 @@ pub(super) fn start(stop: CancellationToken) -> Result<Handle> {
 
 /// The hub checks the trackers for its bound repositories even while its
 /// spokes sleep. Tracker I/O stays off the thread that exchanges their plan.
-async fn watch_trackers(sequence: watch::Receiver<Option<i64>>) {
+async fn watch_trackers(sequence: watch::Receiver<Result<Option<i64>, Error>>) {
     while sequence.has_changed().is_ok() {
         tokio::time::sleep(PULL_EVERY).await;
         let checked = loopflow_execution::journal::request::spawn_blocking(|| {
@@ -138,7 +145,7 @@ fn watch(
     mut changes: StoreChanges,
     mut incoming: mpsc::Receiver<SyncRequest>,
     reload: Arc<AtomicBool>,
-    sequence: watch::Sender<Option<i64>>,
+    sequence: watch::Sender<Result<Option<i64>, Error>>,
     mut worker: Worker,
 ) {
     let mut sqlite = None;
@@ -163,18 +170,25 @@ fn watch(
                 anyhow::ensure!(request.is_none(), "Machine registry is absent");
                 return Ok(None);
             };
+            let sequence_read = store.plan_change_sequence();
+            let next = sequence_read
+                .as_ref()
+                .map(|&seq| Some(seq))
+                .map_err(|error| served_store_error(error, "the serving Machine"));
+            let plan_changed = sequence.send_if_modified(|held| {
+                if *held == next {
+                    return false;
+                }
+                *held = next;
+                true
+            });
+            sequence_read?;
             if refresh {
                 worker.set_hub(store, plan_hub::hub(store)?)?;
             }
             if reconfigure {
                 worker.reset();
             }
-            let next = Some(store.plan_change_sequence()?);
-            let plan_changed = sequence.send_if_modified(|held| {
-                let changed = *held != next;
-                *held = next;
-                changed
-            });
             let hub_nudged = worker.hub.as_mut().is_some_and(PlanConnection::check_watch);
             if let Some(request) = request.take() {
                 let result = if worker.stop.is_cancelled() {
@@ -690,6 +704,25 @@ pub(super) fn require_version(hub: u32, client: u32) -> Result<(), Error> {
     ))
 }
 
+fn served_store_error(error: &StoreError, machine: &str) -> Error {
+    match error {
+        StoreError::PlanEpochMismatch { store, build } => {
+            let action = if store > build {
+                format!("upgrade {machine}")
+            } else {
+                format!("migrate the store on {machine}")
+            };
+            Error::new(
+                ErrorCode::Incompatible,
+                format!("the plan store on {machine} is at protocol v{store}; its lf speaks v{build}; {action}"),
+            )
+        }
+        StoreError::InvalidData(message) => Error::new(ErrorCode::Invalid, message),
+        StoreError::Stale(message) => Error::new(ErrorCode::Conflict, message),
+        _ => Error::new(ErrorCode::Unavailable, error.to_string()),
+    }
+}
+
 fn exchange(
     store: &SqliteStore,
     repo: &str,
@@ -699,7 +732,7 @@ fn exchange(
     let Some(repository) = store.repository_id(repo)? else {
         return Ok(());
     };
-    let held = store.select_carrier(repo, hub.as_str())?;
+    let held = store.select_carrier(repo, &repository, hub.as_str())?;
     let result = (|| {
         // Leave local edits coalescible while the hub is unreachable.
         client.connect()?;
@@ -713,7 +746,7 @@ fn exchange(
                     store,
                     repo,
                     &repository,
-                    &carrier(store, repo)?,
+                    &carrier(store, repo, &repository)?,
                     hub,
                     client,
                 )
@@ -724,11 +757,16 @@ fn exchange(
     match result {
         Ok(skipped) => {
             let refused = NotTaken::of(&skipped);
-            store.record_carrier_exchange(repo, Ok(refused.as_ref()))?;
+            store.record_carrier_exchange(repo, &repository, hub.as_str(), Ok(refused.as_ref()))?;
             refused.map_or(Ok(()), |not_taken| Err(not_taken.into()))
         }
         Err(error) => {
-            store.record_carrier_exchange(repo, Err(&format!("{error:#}")))?;
+            store.record_carrier_exchange(
+                repo,
+                &repository,
+                hub.as_str(),
+                Err(&format!("{error:#}")),
+            )?;
             Err(error)
         }
     }
@@ -745,7 +783,7 @@ fn exchange_pages(
     if !held.may_upload() {
         // Establish the hub’s copy before offering any local records.
         let skipped = pull(store, client, repo, repository, hub, held.seen_seq)?;
-        if !carrier(store, repo)?.may_upload() {
+        if !carrier(store, repo, repository)?.may_upload() {
             return Ok(skipped);
         }
     }
@@ -756,7 +794,7 @@ fn exchange_pages(
         repo,
         repository,
         hub,
-        carrier(store, repo)?.seen_seq,
+        carrier(store, repo, repository)?.seen_seq,
     )?);
     if !sent {
         refresh_tracker(store, client, repo, repository, hub);
@@ -764,10 +802,14 @@ fn exchange_pages(
     Ok(skipped)
 }
 
-fn carrier(store: &SqliteStore, repo: &str) -> Result<PlanCarrier> {
+fn carrier(
+    store: &SqliteStore,
+    repo: &str,
+    repository: &RepositoryId,
+) -> Result<PlanCarrier, StoreError> {
     store
-        .plan_carrier(repo)?
-        .ok_or_else(|| anyhow!("the hub changed during the exchange"))
+        .plan_sync_carrier(repo, repository)?
+        .ok_or_else(|| StoreError::Stale("the hub changed during the exchange".into()))
 }
 
 fn missing_checkout(error: &anyhow::Error, repository: &RepositoryId) -> bool {
@@ -798,6 +840,10 @@ fn pull(
             since,
         })?;
         for record in page.records {
+            // Validate before folding repeated records from later pages over it.
+            record
+                .decode()
+                .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
             let position = positions
                 .entry((record.kind, record.id.clone()))
                 .or_insert(records.len());
@@ -814,6 +860,7 @@ fn pull(
     };
     Ok(store.import_hub_records(
         repo,
+        repository,
         &records,
         seq,
         &store::ownership::machine_names(store)?,
@@ -863,8 +910,10 @@ fn refresh_tracker(
     hub: &MachineId,
 ) {
     let saved = match client.tracker(repository) {
-        Ok(reading) => store.record_tracker_reading(repo, hub, Ok(&reading)),
-        Err(error) => store.record_tracker_reading(repo, hub, Err(&format!("{error:#}"))),
+        Ok(reading) => store.record_tracker_reading(repo, repository, hub, Ok(&reading)),
+        Err(error) => {
+            store.record_tracker_reading(repo, repository, hub, Err(&format!("{error:#}")))
+        }
     };
     if let Err(error) = saved {
         tracing::debug!(%repo, %error, "could not save hub tracker reading");
@@ -878,12 +927,14 @@ pub(super) fn apply_here(
 ) -> Result<PlanApplyResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = checkout(store, &request.repository)?;
-    let not_taken = store.receive_plan_upload(
-        &repo,
-        request,
-        &store::ownership::machine_names(store)?,
-        loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo)),
-    )?;
+    let not_taken = store
+        .receive_plan_upload(
+            &repo,
+            request,
+            &store::ownership::machine_names(store)?,
+            loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo)),
+        )
+        .map_err(|error| served_store_error(&error, "the hub"))?;
     Ok(PlanApplyResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
         not_taken,
@@ -897,7 +948,9 @@ pub(super) fn changes_here(
 ) -> Result<PlanChangesResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = checkout(store, &request.repository)?;
-    Ok(store.plan_records_since(&repo, request.since.unwrap_or(0), BUDGET)?)
+    Ok(store
+        .plan_records_since(&repo, request.since.unwrap_or(0), BUDGET)
+        .map_err(|error| served_store_error(&error, "the hub"))?)
 }
 
 pub(super) fn tracker_here(
@@ -913,17 +966,22 @@ pub(super) fn tracker_here(
 }
 
 fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
-    store
+    if let Some(repo) = store
         .repository_path(repository)
         .context("read the repository's checkout")?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                format!("the hub has no checkout of repository {repository}"),
-            )
-            .with(serde_json::json!({ "repository": repository }))
-            .into()
-        })
+    {
+        return Ok(repo);
+    }
+    // A missing checkout normally prompts the spoke to ask for a clone.
+    store
+        .require_plan_epoch()
+        .map_err(|error| served_store_error(&error, "the serving Machine"))?;
+    Err(Error::new(
+        ErrorCode::NotFound,
+        format!("the hub has no checkout of repository {repository}"),
+    )
+    .with(serde_json::json!({ "repository": repository }))
+    .into())
 }
 
 pub(super) fn replica_here(
@@ -934,10 +992,13 @@ pub(super) fn replica_here(
 ) -> Result<PlanReplicaAnswer> {
     require_version(protocol_version, PLAN_PROTOCOL_VERSION)?;
     use PlanReplicaAction::*;
+    let refuse = |error| served_store_error(&error, "the rental");
     Ok(match action {
         Cursor { repository } => {
             let repo = checkout(store, &repository)?;
-            let held = store.select_carrier(&repo, hub.as_str())?;
+            let held = store
+                .select_carrier(&repo, &repository, hub.as_str())
+                .map_err(refuse)?;
             PlanReplicaAnswer::Cursor {
                 since: held.seen_seq,
                 bootstrapped: held.may_upload(),
@@ -946,22 +1007,27 @@ pub(super) fn replica_here(
         Import { repository, page } => {
             require_version(page.protocol_version, PLAN_PROTOCOL_VERSION)?;
             let repo = checkout(store, &repository)?;
-            let not_taken = store.apply_replica_page(
-                &repo,
-                &page,
-                &store::ownership::machine_names(store)?,
-                hub.as_str(),
-            )?;
+            let not_taken = store
+                .apply_replica_page(
+                    &repo,
+                    &repository,
+                    &page,
+                    &store::ownership::machine_names(store)?,
+                    hub.as_str(),
+                )
+                .map_err(refuse)?;
             PlanReplicaAnswer::Imported { not_taken }
         }
         Stage { repository } => {
             let repo = checkout(store, &repository)?;
-            let held = carrier(store, &repo)?;
+            let held = carrier(store, &repo, &repository).map_err(refuse)?;
             anyhow::ensure!(
                 held.peer == hub.as_str() && held.may_upload(),
                 "the replica has not read this hub's plan"
             );
-            let upload = store.stage_plan_upload(&repo, &repository, hub.as_str(), None, BUDGET)?;
+            let upload = store
+                .stage_plan_upload(&repo, &repository, hub.as_str(), None, BUDGET)
+                .map_err(refuse)?;
             PlanReplicaAnswer::Staged {
                 upload: upload.map(|(request, _)| request),
             }
@@ -973,13 +1039,15 @@ pub(super) fn replica_here(
         } => {
             require_version(receipt.protocol_version, PLAN_PROTOCOL_VERSION)?;
             let repo = checkout(store, &repository)?;
-            store.acknowledge_plan_upload(
-                &repo,
-                &repository,
-                hub.as_str(),
-                sequence,
-                &receipt.not_taken,
-            )?;
+            store
+                .acknowledge_plan_upload(
+                    &repo,
+                    &repository,
+                    hub.as_str(),
+                    sequence,
+                    &receipt.not_taken,
+                )
+                .map_err(refuse)?;
             PlanReplicaAnswer::Acknowledged
         }
     })
@@ -1144,6 +1212,7 @@ mod tests {
     use crate::lf::commands::install::{build_preview, Compatibility, ExecutableCompatibility};
     use crate::work_shadow::{seed, QUEUED, REPO, ROOT, WAVE};
     use anyhow::Result;
+    use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::store::{migrations, opening};
     use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
     use loopflow_model::id::WorkId;
@@ -1161,7 +1230,7 @@ mod tests {
 
     impl<F> PlanCarrierClient for TestHub<'_, F>
     where
-        F: FnMut(PlanChangesRequest) -> Result<PlanChangesResponse>,
+        F: FnMut(&SqliteStore, &PlanChangesRequest) -> Result<PlanChangesResponse>,
     {
         fn connect(&mut self) -> Result<()> {
             Ok(())
@@ -1172,7 +1241,7 @@ mod tests {
         }
 
         fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
-            (self.1)(request)
+            self.1(self.0, &request)
         }
 
         fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading> {
@@ -1223,8 +1292,13 @@ mod tests {
         .unwrap();
 
         let machine = loopflow_execution::store::machines::local_machine(&hub).unwrap();
-        let mut client = TestHub(&hub, |request| changes_here(&hub, &request));
-        exchange(&spoke, spoke_repo, &machine.id, &mut client).unwrap();
+        exchange(
+            &spoke,
+            spoke_repo,
+            &machine.id,
+            &mut TestHub(&hub, changes_here),
+        )
+        .unwrap();
         assert_eq!(spoke.task(&task).unwrap().unwrap().title, "from hub");
     }
 
@@ -1372,15 +1446,6 @@ mod tests {
         }
     }
 
-    fn refuse_final_page(page: &mut PlanChangesResponse) {
-        assert!(!page.more);
-        page.records.push(PlanRecord {
-            kind: PlanRecordKind::Work,
-            id: "invalid-work-id".into(),
-            fields: vec![PlanField::Title(Some("refused Work".into()))],
-        });
-    }
-
     #[test]
     fn work_shadow_spoke_restarts_the_pull_and_holds_uploads_until_a_clean_final_page() {
         let directory = tempfile::tempdir().unwrap();
@@ -1391,13 +1456,13 @@ mod tests {
             peer_path,
             ..
         } = &recovery;
-        let mut disconnected = TestHub(hub, |request: PlanChangesRequest| {
+        let mut disconnected = TestHub(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
             recovery.assert_held(&peer, None);
             anyhow::ensure!(
                 request.since.is_none(),
                 "hub unavailable after the first page"
             );
-            let page = changes_here(hub, &request)?;
+            let page = changes_here(hub, request)?;
             assert!(page.more);
             Ok(page)
         });
@@ -1406,11 +1471,15 @@ mod tests {
         drop(peer);
 
         let peer = opening::open_sqlite(peer_path).unwrap();
-        let mut refusing = TestHub(hub, |request| {
+        let mut refusing = TestHub(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
             recovery.assert_held(&peer, None);
-            let mut page = changes_here(hub, &request)?;
+            let mut page = changes_here(hub, request)?;
             if !page.more {
-                refuse_final_page(&mut page);
+                page.records.push(PlanRecord {
+                    kind: PlanRecordKind::Work,
+                    id: TaskId::new().to_string(),
+                    fields: vec![PlanField::ShortName(Some("invalid/short-name".into()))],
+                });
             }
             Ok(page)
         });
@@ -1418,7 +1487,7 @@ mod tests {
         assert_eq!(error.downcast_ref::<super::NotTaken>().unwrap().count, 1);
         recovery.assert_held(&peer, None);
 
-        let mut clean = TestHub(hub, |request| changes_here(hub, &request));
+        let mut clean = TestHub(hub, changes_here);
         exchange(&peer, REPO, hub_id, &mut clean).unwrap();
         recovery.assert_recovered(&peer);
     }
@@ -1469,7 +1538,12 @@ mod tests {
         let error = exchange_replica(hub, &rental, repository, &mut |mut action| {
             assert!(!matches!(action, Stage { .. }));
             if let Import { page, .. } = &mut action {
-                refuse_final_page(page);
+                assert!(!page.more);
+                page.records.push(PlanRecord {
+                    kind: PlanRecordKind::Work,
+                    id: "invalid-work-id".into(),
+                    fields: vec![PlanField::Title(Some("refused Work".into()))],
+                });
             }
             let answer = ask(action)?;
             if let PlanReplicaAnswer::Cursor {
@@ -1486,7 +1560,13 @@ mod tests {
             Ok(answer)
         })
         .unwrap_err();
-        assert_eq!(error.downcast_ref::<super::NotTaken>().unwrap().count, 1);
+        assert_eq!(
+            error.downcast_ref::<Error>().unwrap().code,
+            ErrorCode::Invalid
+        );
+        assert!(error
+            .to_string()
+            .contains("Work invalid-work-id has an invalid ID for its kind"));
         recovery.assert_held(&peer, intermediate);
 
         exchange_replica(hub, &rental, repository, &mut { ask }).unwrap();
@@ -1580,7 +1660,7 @@ mod tests {
                 &PlanChangesRequest {
                     protocol_version: client,
                     repository,
-                    since: None,
+                    since: Some(17),
                 },
             )
             .unwrap_err();
@@ -1602,6 +1682,311 @@ mod tests {
                 } else {
                     "upgrade the hub"
                 }));
+        }
+    }
+
+    #[test]
+    fn refused_routes_leave_the_cursor_rows_and_receipt_untouched() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("loopflow.db");
+        let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
+        let repo = root.path().to_str().unwrap();
+        let repository = loopflow_storage::test_fixture::repository(&store, repo);
+        let hub = MachineId::new();
+        let task = TaskId::new();
+        store
+            .create_task(&NewTask {
+                id: task.clone(),
+                repository_id: repository.clone(),
+                parent_task_id: None,
+                project_id: None,
+                title: "held".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        let replica = |action| replica_here(&store, PLAN_PROTOCOL_VERSION, &hub, action);
+        replica(PlanReplicaAction::Cursor {
+            repository: repository.clone(),
+        })
+        .unwrap();
+        let initial = PlanChangesResponse {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            seq: 17,
+            more: false,
+            records: vec![],
+        };
+        replica(PlanReplicaAction::Import {
+            repository: repository.clone(),
+            page: initial.clone(),
+        })
+        .unwrap();
+        let (upload, _) = store
+            .stage_plan_upload(repo, &repository, hub.as_str(), None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        let mut request = PlanApplyRequest {
+            sender_seq: 1,
+            records: vec![],
+            ..upload.clone()
+        };
+        let receipt = apply_here(&store, &request).unwrap();
+        let valid = PlanRecord {
+            kind: PlanRecordKind::Work,
+            id: task.to_string(),
+            fields: vec![PlanField::Title(Some("would mutate".into()))],
+        };
+        let invalid = PlanRecord {
+            fields: vec![PlanField::MemoryText("wrong kind".into())],
+            ..valid.clone()
+        };
+        let db = rusqlite::Connection::open(path).unwrap();
+        let saved = || -> (i64, Option<String>, i64, String) {
+            db.query_row("SELECT o.seq,o.page,r.seq,r.not_taken FROM plan_outgoing o JOIN plan_received r USING(repository_id)", [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).unwrap()
+        };
+        let held = store.plan_carrier(repo).unwrap().unwrap();
+        let before = saved();
+        let unchanged = || {
+            assert_eq!(saved(), before);
+            assert_eq!(store.plan_carrier(repo).unwrap().unwrap(), held);
+            assert_eq!(store.task(&task).unwrap().unwrap().title, "held");
+        };
+        let reject = |error: anyhow::Error, code, message: &str| {
+            let refusal = error.downcast_ref::<Error>().unwrap();
+            assert_eq!(refusal.code, code, "{refusal}");
+            assert!(refusal.message.contains(message), "{refusal}");
+        };
+
+        let import = |protocol_version, records| PlanReplicaAction::Import {
+            repository: repository.clone(),
+            page: PlanChangesResponse {
+                protocol_version,
+                records,
+                seq: 18,
+                ..initial.clone()
+            },
+        };
+        reject(
+            replica(import(PLAN_PROTOCOL_VERSION - 1, vec![valid.clone()])).unwrap_err(),
+            ErrorCode::Incompatible,
+            "plan protocol",
+        );
+        unchanged();
+
+        request.sender_seq += 1;
+        request.records = vec![valid.clone(), invalid];
+        let message = format!("Work {task} carries a field of another kind");
+        reject(
+            apply_here(&store, &request).unwrap_err(),
+            ErrorCode::Invalid,
+            &message,
+        );
+        reject(
+            replica(import(PLAN_PROTOCOL_VERSION, request.records.clone())).unwrap_err(),
+            ErrorCode::Invalid,
+            &message,
+        );
+        unchanged();
+
+        db.execute(
+            "UPDATE plan_epoch SET protocol_version=?1",
+            [PLAN_PROTOCOL_VERSION + 1],
+        )
+        .unwrap();
+        request.records = vec![valid.clone()];
+        let changes = PlanChangesRequest {
+            protocol_version: PLAN_PROTOCOL_VERSION,
+            repository: repository.clone(),
+            since: Some(17),
+        };
+        reject(
+            changes_here(&store, &changes).unwrap_err(),
+            ErrorCode::Incompatible,
+            "upgrade the hub",
+        );
+        let unbound = PlanChangesRequest {
+            repository: RepositoryId::new(),
+            ..changes
+        };
+        let error = changes_here(&store, &unbound).unwrap_err();
+        assert!(!super::missing_checkout(&error, &unbound.repository));
+        reject(
+            error,
+            ErrorCode::Incompatible,
+            "upgrade the serving Machine",
+        );
+        reject(
+            apply_here(&store, &request).unwrap_err(),
+            ErrorCode::Incompatible,
+            "upgrade the hub",
+        );
+        for action in [
+            PlanReplicaAction::Cursor {
+                repository: repository.clone(),
+            },
+            import(PLAN_PROTOCOL_VERSION, vec![valid]),
+            PlanReplicaAction::Stage {
+                repository: repository.clone(),
+            },
+            PlanReplicaAction::Acknowledge {
+                repository: repository.clone(),
+                sequence: upload.sender_seq,
+                receipt,
+            },
+        ] {
+            reject(
+                replica(action).unwrap_err(),
+                ErrorCode::Incompatible,
+                "upgrade the rental",
+            );
+        }
+        unchanged();
+    }
+
+    #[test]
+    fn rebinding_drops_the_previous_cursor_even_if_its_pull_is_in_flight() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = |name| {
+            loopflow_execution::store::opening::open_ephemeral(&dir.path().join(name)).unwrap()
+        };
+        let (hub, spoke) = (open("hub.db"), open("spoke.db"));
+        let peer = hub.saved_local_machine().unwrap().id;
+        let repo = "/spoke";
+        loopflow_storage::test_fixture::project(&hub, "/previous", "previous");
+        let previous = hub.repository_id("/previous").unwrap().unwrap();
+        let current = loopflow_storage::test_fixture::repository(&hub, "/current");
+        let bind = |id| {
+            let registration = spoke.repository_registration(repo).unwrap();
+            assert!(spoke
+                .register_repository(repo, &registration, id, true)
+                .unwrap());
+        };
+        bind(&previous);
+        exchange(&spoke, repo, &peer, &mut TestHub(&hub, changes_here)).unwrap();
+        let held = spoke.plan_carrier(repo).unwrap().unwrap();
+        assert!(held.bootstrapped);
+        assert!(held.seen_seq.unwrap() > 0);
+        bind(&previous);
+        assert_eq!(spoke.plan_carrier(repo).unwrap().unwrap(), held);
+
+        let mut in_flight = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+            let page = changes_here(hub, request)?;
+            bind(&current);
+            Ok(page)
+        });
+        let error = exchange(&spoke, repo, &peer, &mut in_flight).unwrap_err();
+        assert!(error.to_string().contains("no longer bound"), "{error}");
+        let reset = spoke.plan_carrier(repo).unwrap().unwrap();
+        assert!(!reset.bootstrapped);
+        assert_eq!(reset.seen_seq, None);
+        assert_eq!(reset.error, None);
+
+        let mut cursors = Vec::new();
+        let mut client = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+            assert_eq!(request.repository, current);
+            cursors.push(request.since);
+            changes_here(hub, request)
+        });
+        exchange(&spoke, repo, &peer, &mut client).unwrap();
+        assert_eq!(cursors.first(), Some(&None));
+    }
+
+    #[test]
+    fn a_later_page_cannot_hide_a_malformed_record_from_the_spoke() {
+        let dir = tempfile::tempdir().unwrap();
+        let store =
+            loopflow_execution::store::opening::open_ephemeral(&dir.path().join("db")).unwrap();
+        let repo = "/spoke";
+        let repository = loopflow_storage::test_fixture::repository(&store, repo);
+        let hub = MachineId::new();
+        let held = store
+            .select_carrier(repo, &repository, hub.as_str())
+            .unwrap();
+        let task = TaskId::new();
+        let mut seen = Vec::new();
+        let mut client = TestHub(&store, |_: &SqliteStore, request: &PlanChangesRequest| {
+            seen.push(request.since);
+            let first = request.since.is_none();
+            Ok(PlanChangesResponse {
+                protocol_version: PLAN_PROTOCOL_VERSION,
+                seq: if first { 1 } else { 2 },
+                more: first,
+                records: vec![PlanRecord {
+                    kind: PlanRecordKind::Work,
+                    id: task.to_string(),
+                    fields: if first {
+                        vec![PlanField::MemoryText("wrong kind".into())]
+                    } else {
+                        vec![PlanField::Title(Some("valid".into()))]
+                    },
+                }],
+            })
+        });
+        let error = super::pull(&store, &mut client, repo, &repository, &hub, None).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("Work {task} carries a field of another kind")),
+            "{error}"
+        );
+        assert_eq!(seen, vec![None]);
+        assert_eq!(store.plan_carrier(repo).unwrap().unwrap(), held);
+        assert!(store.task(&task).unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_running_watch_refuses_instead_of_reusing_a_pre_upgrade_sequence() {
+        use super::{
+            mpsc, watch, Arc, AtomicBool, CancellationToken, Duration, Handle, StoreChanges, Worker,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = loopflow_execution::store::opening::open_ephemeral(&path).unwrap();
+        let changes = StoreChanges::watch(&path);
+        let wake = changes.waker();
+        let (requests, incoming) = mpsc::channel(1);
+        let (sequence, reading) = watch::channel(Ok(None));
+        let reload = Arc::new(AtomicBool::new(true));
+        let handle = Handle {
+            requests,
+            reload: reload.clone(),
+            wake: wake.clone(),
+            sequence: reading,
+        };
+        let stop = CancellationToken::new();
+        let worker = Worker::new(wake.clone(), stop.clone());
+        let worker_path = path.clone();
+        let worker = std::thread::spawn(move || {
+            watch(worker_path, changes, incoming, reload, sequence, worker)
+        });
+        let result = async {
+            let timeout = Duration::from_secs(5);
+            let before = tokio::time::timeout(timeout, handle.changed(None)).await??;
+            rusqlite::Connection::open(path)?.execute(
+                "UPDATE plan_epoch SET protocol_version=?1",
+                [PLAN_PROTOCOL_VERSION + 1],
+            )?;
+            wake.wake();
+            let waiting = tokio::time::timeout(timeout, handle.changed(Some(before))).await?;
+            let new_reader = handle.changed(None).await;
+            Ok::<_, anyhow::Error>((waiting, new_reader))
+        }
+        .await;
+        stop.cancel();
+        handle.finish().await;
+        worker.join().unwrap();
+        // Keep the original SQLite connection open throughout the upgrade.
+        assert!(store.saved_local_machine().is_ok());
+        let (waiting, new_reader) = result.unwrap();
+        for answer in [waiting, new_reader] {
+            let error = answer.unwrap_err();
+            assert_eq!(error.code, ErrorCode::Incompatible);
+            assert!(
+                error.message.contains("upgrade the serving Machine"),
+                "{error}"
+            );
         }
     }
 }

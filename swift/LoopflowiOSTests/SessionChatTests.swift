@@ -14,7 +14,7 @@ final class SessionChatTests: XCTestCase {
         let page = try fixture.page()
         let receivedAt = Date(timeIntervalSince1970: 1_796_508_000)
         try fixture.save(page, receivedAt: receivedAt)
-        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID)
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "Keep this draft"
         stream.resume()
         try await Self.until { stream.model.reading.failure == "Machine offline" }
@@ -70,12 +70,12 @@ final class SessionChatTests: XCTestCase {
     }
 
     func testRestoredSteerResendsFromTheSharedComposerOnlyWhenLive() async throws {
-        let fixture = try await Fixture()
+        let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }
         let page = try fixture.page()
         try fixture.save(page)
         let pending = try fixture.savePendingSteer(directory: "/original/checkout")
-        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID)
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         let workspace = fixture.workspace
         let stale = try workspace.inspect().find(SessionChatView.self)
         XCTAssertNoThrow(try stale.find(text: pending.body))
@@ -96,6 +96,7 @@ final class SessionChatTests: XCTestCase {
         let writes = await fixture.server.sessionSteers
         XCTAssertEqual(writes.count, 1)
         XCTAssertEqual(writes.first?["request_id"], .string(pending.id))
+        XCTAssertEqual(writes.first?["operation"]["task"], .string(fixture.task.id))
         XCTAssertEqual(writes.first?["operation"]["directory"], .string(pending.directory))
         XCTAssertEqual(writes.first?["operation"]["message"], .string(pending.body))
         let saved = try workspace.inspect().find(SessionChatView.self)
@@ -124,7 +125,7 @@ final class SessionChatTests: XCTestCase {
         defer { fixture.forget() }
         try fixture.save(fixture.page())
         let pending = try fixture.savePendingSteer()
-        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID)
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         stream.model.draft = "An unsent message"
         stream.persistDraft()
         XCTAssertNotNil(fixture.cache.loadTail(fixture.sessionID))
@@ -137,27 +138,29 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(stream.model.draft.isEmpty)
         XCTAssertNil(fixture.cache.loadTail(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID), SessionTranscriptCache.Draft())
-        XCTAssertNil(fixture.feed.sessionChats.stream(for: fixture.sessionID).model.reading.value)
+        XCTAssertNil(fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id).model.reading.value)
     }
 
-    func testAnotherMachinesSessionNamesTheMachineWithoutReadingOrAttaching() async throws {
+    func testAnotherMachinesSessionStreamsChatWithoutAttaching() async throws {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }
+        await fixture.server.showTranscript(try fixture.page(message: "Live from mini"))
         fixture.feed.sessionChats.setForeground(true)
         let workspace = fixture.workspace
-        XCTAssertNoThrow(try workspace.inspect().find(text: "This Task runs on mini"))
         XCTAssertNoThrow(try workspace.inspect().find(button: "Use terminal here"))
-        XCTAssertThrowsError(try workspace.inspect().find(text: "Steer Session"))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
         try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
-            try await Self.until {
-                let reads = await fixture.server.subscriptions
-                return reads.contains("task.get") && reads.contains("task.files.watch")
-            }
+            let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+            try await Self.until { stream.isLive }
+            XCTAssertNoThrow(try workspace.inspect().find(text: "Live from mini"))
+            XCTAssertNoThrow(try workspace.inspect().find(text: "Steer Session"))
         }
-        let reads = await fixture.server.subscriptions
-        XCTAssertFalse(reads.contains("session.transcript"))
+        let reads = await fixture.server.transcriptSubscriptions
+        XCTAssertEqual(reads, [.object([
+            "kind": .string("session.transcript"), "id": .string(fixture.sessionID),
+            "task": .string(fixture.task.id), "before": .null,
+        ])])
         let terminalOperations = await fixture.server.terminalOperations
         XCTAssertEqual(terminalOperations, [])
     }
@@ -210,7 +213,7 @@ final class SessionChatTests: XCTestCase {
 
         func savePendingSteer(directory: String = Fixture.checkout) throws -> PendingSessionSteer {
             let pending = PendingSessionSteer(id: UUID().uuidString, body: "An unconfirmed steer",
-                machineID: cache.machineID, sessionID: sessionID, directory: directory)
+                machineID: cache.machineID, sessionID: sessionID, task: task.id, directory: directory)
             try cache.saveDraft(.init(pending: [pending]), sessionID: sessionID)
             return pending
         }

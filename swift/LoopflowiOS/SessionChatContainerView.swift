@@ -6,15 +6,10 @@ import SwiftUI
 /// Chat uses the paired Machine's control connection. The raw terminal is
 /// created by the workspace only after the phone confirms a grid takeover.
 struct SessionChatContainerView: View {
-    enum Conversation {
-        case paired(SessionTranscriptStream)
-        case elsewhere(String)
-    }
-
     let client: RemoteMobileClient
     let task: MobileTask
     let notices: NoticeCenter
-    let conversation: Conversation
+    let stream: SessionTranscriptStream
     let checkout: String?
     let directory: String?
     let pullRequest: URL?
@@ -31,12 +26,7 @@ struct SessionChatContainerView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, Spacing.md)
             Divider()
-            switch conversation {
-            case .elsewhere(let machine):
-                StateView("This Task runs on \(machine)", sentence: "Its conversation is read on that Machine.")
-            case .paired(let stream):
-                chat(stream)
-            }
+            chat
         }
         .navigationDestination(isPresented: Binding(
             get: { fileReference.path != nil }, set: { if !$0 { fileReference.dismiss() } }
@@ -47,23 +37,23 @@ struct SessionChatContainerView: View {
         }
     }
 
-    private func chat(_ stream: SessionTranscriptStream) -> some View {
+    private var chat: some View {
         VStack(spacing: 0) {
             if stream.sessionMissing {
-                StateView("Session not on this Machine", sentence: "The paired Machine couldn’t find this conversation.") {
+                StateView("Session not found", sentence: "The Task’s Machine couldn’t find this conversation.") {
                     Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
                 }
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                SessionChatView(model: stream.model, actions: actions(stream), referencePrefixes: [])
+                SessionChatView(model: stream.model, actions: actions, referencePrefixes: [])
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
         .onChange(of: stream.model.submissions.map(\.id)) { _, _ in stream.persistDraft() }
     }
 
-    private func actions(_ stream: SessionTranscriptStream) -> SessionChatActions {
+    private var actions: SessionChatActions {
         SessionChatActions(steer: { body, requestID in
             try await stream.steer(body: body, requestID: requestID, directory: directory)
         }, loadEarlier: {

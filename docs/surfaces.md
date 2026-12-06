@@ -219,7 +219,9 @@ keystrokes or resizes.
   Press ↑ in an empty composer to recall your last prompt. A saved steer shows
   its ID and delivery status. **Steer failed** restores your draft and shows
   the Machine’s reason. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID so a lost reply can be recovered safely.
+  original request ID. The Machine that saved the steer remembers its receipt
+  for one day. Resending after the Task moves can save a second steer on the new
+  Machine.
 
 | Condition | Chat shows |
 |---|---|

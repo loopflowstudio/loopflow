@@ -172,6 +172,45 @@ required-nullable `duration_ms`:
   the paging boundary and can expire a chunk token for the old text. When routed
   with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.
+- **Mid-turn output (`in_flight`).** Subscribed tail pages (`--subscribe`,
+  without `--before`) for a live interactive Codex Session include an ephemeral
+  `in_flight` overlay while a turn streams:
+
+  ```json
+  "in_flight": {
+    "turn_id": "turn_8a1c",
+    "items": [
+      {"key": {"source_gen": "live_inc_4f2a9c10e7b31802", "record_locator": "turn_8a1c/msg_09", "part_ordinal": 0},
+       "native_id": "msg_09", "at": null,
+       "content": {"kind": "message", "phase": null,
+                   "body": {"text": "Checking the retry helper", "total_bytes": 25, "more": null}}},
+      {"key": {"source_gen": "live_inc_4f2a9c10e7b31802", "record_locator": "turn_8a1c/call_12", "part_ordinal": 0},
+       "native_id": "call_12", "at": null,
+       "content": {"kind": "tool", "name": "exec", "effect": "runs", "status": "running",
+                   "input": {"text": "cargo test -p loopflow-execution", "total_bytes": 32, "more": null},
+                   "output": {"text": "test codex_live_tap::mid_turn ... ok\n", "total_bytes": 5120, "more": null},
+                   "duration_ms": null}}
+    ]
+  }
+  ```
+
+  `in_flight` is always present and `null` on older pages, bare one-shot reads
+  without an active subscriber, headless or raw Codex Sessions, and Claude,
+  Antigravity, OpenCode, and Pi Sessions. Live items use the same
+  `TranscriptItem` shape (`message`, `thought`, `tool`) and `effect` rules as
+  canonical rows, stay strictly in memory (never written to disk or SQLite),
+  and come from a passive read-only connection to the Session's local
+  `codex app-server` socket that ignores approval requests and leaves the TUI
+  undisturbed if closed. Bounds are 8 items, 4 KiB per item (`more` is always
+  `null`; prose and thought keep leading bytes, streaming tool output keeps
+  trailing bytes, and `total_bytes` larger than the text byte length signals
+  truncation), and 16 KiB total inside the 256 KiB page limit. Each live item
+  disappears as its matching `native_id` flushes to `turns`; settled items hold
+  for up to 2 s (or until the next turn starts) so the final reply does not
+  blink before rollout flush, while disconnect, process exit, server restart
+  (a new `live_<incarnation>` in `source_gen`), or an unsupported protocol
+  clears `in_flight` to `null` without affecting `source_state` or canonical
+  reads.
 - **Partial turns and records.** If the opening of a turn is on an earlier page,
   its `key`, `started_at`, and `usage` are null. A JSONL record larger than
   16 MiB appears as `omitted_record`.

@@ -82,6 +82,39 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         })
     }
 
+    func observeSessionTranscript(id: String, connecting: @escaping @MainActor @Sendable () -> Void) -> ServerWatch<RawJSON> {
+        ServerLink.subscribe(.sessionTranscript(id: id, before: nil), connect: { [self] in
+            await connecting()
+            return try await connection()
+        }, map: { update in
+            guard case .reading(let frame) = update else { return nil }
+            return frame
+        })
+    }
+
+    func steerSession(_ steer: PendingSessionSteer) async throws -> ChatSteerReceipt {
+        guard steer.machineID == savedMachine.machineID else {
+            throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
+        }
+        do {
+            let answer = try await connection().sendRawOperation(.object([
+                "kind": .string("session.steer"), "directory": .string(steer.directory),
+                "session": .string(steer.sessionID), "wave": .null, "message": .string(steer.body),
+            ]), requestID: steer.id)
+            let receipt = try answer.decode(MobileSteerReceipt.self)
+            return ChatSteerReceipt(steerID: receipt.steerID, sentence: receipt.delivery.sentence)
+        } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
+            throw SessionChatModel.SteerRejected(error.message)
+        }
+    }
+
+    func steerDelivery(steerID: String) async throws -> MobileSteerReaders {
+        let answer = try await connection().sendRawOperation(.object([
+            "kind": .string("steer.delivery"), "steer": .string(steerID),
+        ]))
+        return try answer.decode(MobileSteerReaders.self)
+    }
+
     /// The Machine's Waves that are still in use.
     public func waves() async throws -> [Wave] {
         try await query.allWaves().filter { $0.status != .abandoned }

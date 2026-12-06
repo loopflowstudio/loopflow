@@ -1,6 +1,6 @@
 //! A step waiting out a usage limit does so in its own Process. When that
 //! Process ends first (a restart, a reboot), the wait's record says which step
-//! the run was waiting at. `lf task run` starts the run again at that step, so
+//! the run was waiting at. `lf work run` starts the run again at that step, so
 //! the steps before it stay done; the recovery sweep does so by itself once the
 //! wait is over, for a Task that `restarts_by_itself`. A restart runs under the
 //! agent the waiting step was explicitly given, not the one of whoever's read

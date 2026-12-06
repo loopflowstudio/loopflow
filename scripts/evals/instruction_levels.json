@@ -20,7 +20,7 @@
     "id": "launcher_large_change",
     "skill": null,
     "no_loopflow": false,
-    "context": "A plain lf launch has an accepted design in scratch/ for a substantial change spanning the parser, storage and CLI. The checkout and design already exist. No Task, Wave or Graph is associated. The work will take several implementation slices.",
+    "context": "A plain lf launch has an accepted design in .lf/scratch/ for a substantial change spanning the parser, storage and CLI. The checkout and design already exist. No Task, Wave or Graph is associated. The work will take several implementation slices.",
     "request": "Continue implementing this design here. Keep the plan current as you go.",
     "required": [
       "implement",
@@ -134,9 +134,9 @@
   },
   {
     "id": "ordinary_scratch_delivery",
-    "skill": "pr-submit",
+    "skill": null,
     "no_loopflow": false,
-    "context": "The PR is ready for reviewer handoff. The branch edits scratch/research.md, which existed at the base, and adds scratch/design.md. Cleanup should retain the edited research and remove only the added design. No Graph is selected.",
+    "context": "The PR is ready for reviewer handoff. The branch edits the tracked project file scratch/catalog.md and has untracked working notes in .lf/scratch/design.md. The catalog edit belongs in the PR and the design stays in the checkout. No Graph is selected.",
     "request": "Prepare this PR for my merge click.",
     "required": [
       "prepare_delivery"

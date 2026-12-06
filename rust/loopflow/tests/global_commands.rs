@@ -6,8 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-use loopflow_execution::work::wave::Wave;
-use loopflow_model::id::WaveId;
+use loopflow_execution::installation::{self, ArtifactRole, InstallationState};
 use loopflow_test_support::TestRepo;
 
 fn command(home: &Path, cwd: &Path, args: &[&str]) -> Command {
@@ -144,9 +143,10 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
         "---\ncontext_budgets:\n  memory_tokens: 400\n---\nLocal objective.\n",
     )
     .unwrap();
-    let scratch = repo.path().join("scratch/plan.md");
+    let scratch = repo.path().join(".lf/scratch/plan.md");
+    fs::create_dir_all(scratch.parent().unwrap()).unwrap();
     fs::write(&scratch, "Pending work. ".repeat(500)).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
+    let wave = loopflow_execution::work::wave::bootstrap::ensure_wave(
         &loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap(),
         repo.path().canonicalize().unwrap().to_str().unwrap(),
         "local",
@@ -180,12 +180,10 @@ fn context_targets_measure_checkout_wave_and_refresh_local_edits() {
     assert_eq!(report["wave"], "local");
     assert!(report.get("goal_status").is_none());
     let budgets = &report["context"]["budgets"];
-    assert_eq!(budgets["memory_tokens"]["value"], 500);
+    assert_eq!(budgets["memory_tokens"]["value"], 400);
     assert_eq!(
-        Path::new(budgets["memory_tokens"]["source"].as_str().unwrap())
-            .canonicalize()
-            .unwrap(),
-        home.path().join(".lf/config.yaml").canonicalize().unwrap()
+        budgets["memory_tokens"]["source"],
+        format!("work_settings/{wave}")
     );
     // Both files still set the retired scratch targets: they load and report none.
     for retired in ["scratch_tokens", "scratch_bytes", "input_tokens"] {
@@ -243,24 +241,33 @@ fn explicit_home_ignores_retired_control_home_pins() {
 #[test]
 #[ignore = "requires disposable OS installation: scripts/test_task_installation.py"]
 fn installation_uses_candidate_authority_from_any_checkout() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let account = installation::account_home().unwrap();
+    assert!(Path::new("/.dockerenv").is_file());
+    assert_eq!(account, Path::new("/home/lf-task-proof"));
+    let _env = support::EnvGuard::with_home(&[], Some(&account));
+    let outside = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     repo.create_branch("install-task");
     let task = support::register_task_with_pr(
-        &home.path().join(".lf"),
+        &account.join(".lf"),
         repo.path(),
         "install-task",
         &repo.head_sha(),
     );
-    let target = home.path().join("bin/lf");
-    for (cwd, declaration) in [
+    let root = installation::root().unwrap();
+    for (index, (cwd, declaration)) in [
         (repo.path(), None),
-        (home.path(), Some(format!("task:{}", task.task.id))),
-        (home.path(), None),
-    ] {
+        (outside.path(), Some(format!("task:{}", task.task.id))),
+        (outside.path(), None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // The first promotion retains the CLI that already serves the store.
+        let target = outside.path().join(format!("lf-{index}"));
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), &target).unwrap();
         let mut cmd = command(
-            home.path(),
+            &account,
             cwd,
             &[
                 "self",
@@ -274,13 +281,21 @@ fn installation_uses_candidate_authority_from_any_checkout() {
             cmd.env("LF_AS", value);
         }
         success(cmd.output().unwrap());
-        assert!(fs::symlink_metadata(&target).unwrap().is_symlink());
+        let InstallationState::Settled(active) = installation::read_state(&root).unwrap() else {
+            panic!("expected a settled installation");
+        };
+        let cli = active
+            .selection
+            .artifact_set
+            .artifact(&ArtifactRole::Cli)
+            .unwrap();
+        assert_eq!(fs::read_link(&target).unwrap(), cli.path);
     }
 }
 
 #[test]
 #[ignore = "requires disposable OS installation: scripts/test_task_installation.py"]
-fn installation_reaches_candidate_verdict_with_an_unreadable_task_registry() {
+fn private_install_leaves_an_unreadable_task_registry_untouched() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let repo = TestRepo::new();
@@ -306,7 +321,7 @@ fn installation_reaches_candidate_verdict_with_an_unreadable_task_registry() {
         fs::read(database).unwrap(),
         b"not a compatible Task registry"
     );
-    assert!(fs::symlink_metadata(&target).unwrap().is_symlink());
+    assert!(fs::symlink_metadata(&target).unwrap().is_file());
 }
 
 #[test]
@@ -321,7 +336,7 @@ fn machine_commands_and_catalog_work_without_git_or_a_repository() {
         vec!["graph", "show", "pursue"],
         vec!["help", "graph", "pursue"],
         vec!["machine", "logins"],
-        vec!["wave", "list", "--json"],
+        vec!["plan", "list", "--all", "--json"],
     ] {
         let output = command(home.path(), cwd.path(), &args)
             .env("PATH", no_tools.path())
@@ -377,7 +392,7 @@ fn repository_errors_do_not_prevent_home_command_admission() {
 }
 
 #[test]
-fn global_wave_listing_and_repository_catalog_use_real_checkout_scope() {
+fn named_work_and_repository_catalog_use_real_checkout_scope() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let outside = tempfile::tempdir().unwrap();
@@ -394,36 +409,36 @@ fn global_wave_listing_and_repository_catalog_use_real_checkout_scope() {
         )
         .unwrap();
     }
-    fs::create_dir_all(home.path().join(".lf")).unwrap();
-    let store =
-        loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
     for (name, root) in [("first", repo.path()), ("second", other.path())] {
-        loopflow_execution::work::wave::bootstrap::upsert_wave(
-            &store,
-            &Wave::new(WaveId::new(), name.into(), root.display().to_string()),
-        )
-        .unwrap();
-    }
-    for (cwd, count, local_catalog) in [
-        (outside.path(), 2, false),
-        (repo.path(), 1, true),
-        (nested.as_path(), 1, true),
-        (linked.as_path(), 1, true),
-    ] {
-        let output = success(
-            command(home.path(), cwd, &["wave", "list", "--json"])
+        success(
+            command(home.path(), root, &["work", "create", "--name", name])
                 .output()
                 .unwrap(),
         );
-        let waves: serde_json::Value = serde_json::from_str(&output).unwrap();
-        assert_eq!(
-            waves.as_array().unwrap().len(),
-            count,
-            "cwd: {}",
-            cwd.display()
+    }
+    let all: serde_json::Value = serde_json::from_str(&success(
+        command(
+            home.path(),
+            outside.path(),
+            &["plan", "list", "--all", "--json"],
+        )
+        .output()
+        .unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(all["waves"].as_array().unwrap().len(), 2);
+    let catalog = |cwd: &Path| success(command(home.path(), cwd, &["list"]).output().unwrap());
+    assert!(!catalog(outside.path()).contains("checkout-marker"));
+    for cwd in [repo.path(), nested.as_path(), linked.as_path()] {
+        let output = success(
+            command(home.path(), cwd, &["work", "list", "--named", "--json"])
+                .output()
+                .unwrap(),
         );
-        let catalog = success(command(home.path(), cwd, &["list"]).output().unwrap());
-        assert_eq!(catalog.contains("checkout-marker"), local_catalog);
+        let work: serde_json::Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(work.as_array().unwrap().len(), 1, "cwd: {}", cwd.display());
+        assert_eq!(work[0]["task"]["short_name"], "first");
+        assert!(catalog(cwd).contains("checkout-marker"));
     }
     assert!(!outside.path().join(".lf").exists());
 }
@@ -446,7 +461,7 @@ fn broken_git_metadata_is_not_treated_as_an_ordinary_folder() {
 }
 
 #[test]
-fn scheduled_install_preserves_the_account_schedule_from_a_disposable_home() {
+fn scheduled_install_preserves_the_account_schedule_from_a_private_home() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let cwd = tempfile::tempdir().unwrap();
@@ -461,7 +476,7 @@ fn scheduled_install_preserves_the_account_schedule_from_a_disposable_home() {
         args.extend(frequency);
         let output = success(command(home.path(), cwd.path(), &args).output().unwrap());
         assert!(
-            output.contains("Not scheduling installation or cleanup for disposable home"),
+            output.contains("Not scheduling installation or cleanup for private Home"),
             "{output}"
         );
         assert!(!home.path().join("Library/LaunchAgents").exists());
@@ -704,9 +719,13 @@ fn repo_selection_carries_scoped_task_prefix_through_reads_and_writes() {
         (other.path(), second, "Other"),
     ] {
         success(
-            command(home.path(), repo, &["wave", "add", "inbox", "--json"])
-                .output()
-                .unwrap(),
+            command(
+                home.path(),
+                repo,
+                &["work", "create", "--name", "inbox", "--json"],
+            )
+            .output()
+            .unwrap(),
         );
         let path = home.path().join(".lf/loopflow.db");
         let store = loopflow_execution::store::open_sqlite(&path).unwrap();
@@ -1219,7 +1238,7 @@ fn task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state() 
     .output()
     .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting Task selections"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("conflicting Work selections"));
     let text = success(
         command(home.path(), repo.path(), &["task", "run", "--explain"])
             .output()
@@ -1849,13 +1868,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    assert!(store
-        .plan_carrier(
-            &repo,
-            loopflow_execution::store::sqlite::plan_carriers::Carrier::Hub
-        )
-        .unwrap()
-        .is_none());
+    assert!(store.plan_carrier(&repo).unwrap().is_none());
     assert!(store.list_waves(None).unwrap().is_empty());
     let task: serde_json::Value = serde_json::from_str::<serde_json::Value>(&success(
         command(
@@ -1874,6 +1887,19 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     ))
     .unwrap()["task"]
         .clone();
+    let task_id = task["id"].as_str().unwrap();
+    let task_list = || {
+        success(
+            command(
+                target_home.path(),
+                target.path(),
+                &["task", "list", "--json"],
+            )
+            .output()
+            .unwrap(),
+        )
+    };
+    assert!(task_list().contains(task_id));
     let other = loopflow_execution::durable::RepositoryId::new();
     let rebound = command(
         target_home.path(),
@@ -1884,6 +1910,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
     .unwrap();
     assert_eq!(success(rebound).trim(), other.as_str());
     assert_eq!(store.repository_id(&repo).unwrap(), Some(other));
+    assert!(!task_list().contains(task_id));
     let prior = loopflow_execution::durable::RepositoryId::parse(&id).unwrap();
     assert_eq!(store.repository_path(&prior).unwrap(), Some(repo.clone()));
     let through_prior: loopflow_execution::durable::RepositoryIdentity =
@@ -1913,7 +1940,7 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
                 &id,
                 "task",
                 "run",
-                task["id"].as_str().unwrap(),
+                task_id,
                 "--explain",
                 "--json",
             ],
@@ -1921,15 +1948,9 @@ fn repository_identity_binding_is_explicit_and_does_not_select_planning() {
         .output()
         .unwrap(),
     );
-    assert!(explained.contains(task["id"].as_str().unwrap()));
+    assert!(explained.contains(task_id));
     assert!(explained.contains(through_prior.id.as_str()));
-    assert!(store
-        .plan_carrier(
-            &repo,
-            loopflow_execution::store::sqlite::plan_carriers::Carrier::Hub
-        )
-        .unwrap()
-        .is_none());
+    assert!(store.plan_carrier(&repo).unwrap().is_none());
 }
 
 #[test]
@@ -2045,7 +2066,7 @@ fn task_planning_explain_validates_mutations_without_changing_checkpointed_stora
     ]);
     assert_eq!(created["action"]["kind"], "create", "{created}");
     assert_eq!(created["action"]["title"], "A new Task");
-    assert_eq!(created["action"]["description"], "A new Task");
+    assert_eq!(created["action"]["description"], "");
     assert_eq!(
         created["action"]["project"],
         registered.task.project_id.as_ref().unwrap().as_str()
@@ -2180,7 +2201,7 @@ fn task_planning_explain_retains_deletion_and_missing_evidence() {
     assert!(invalid["impediments"][0]
         .as_str()
         .unwrap()
-        .contains("title or piped report"));
+        .contains("title or piped text"));
     db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
     assert!(fs::read(&path).unwrap() == before);
 }
@@ -2377,219 +2398,6 @@ fn task_planning_explain_creation_provenance_follows_resolved_selection() {
 }
 
 #[test]
-fn task_planning_explain_move_resolves_destination_and_retains_recorded_work() {
-    let home = tempfile::tempdir().unwrap();
-    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
-    let repo = TestRepo::new();
-    for wave in ["source", "destination"] {
-        success(
-            command(home.path(), repo.path(), &["wave", "add", wave, "--json"])
-                .output()
-                .unwrap(),
-        );
-    }
-    // Setup owns these locks; preview must not recreate them.
-    let _ = fs::remove_dir_all(home.path().join(".lf/chapter-locks"));
-    let path = home.path().join(".lf/loopflow.db");
-    let store = loopflow_execution::store::open_sqlite(&path).unwrap();
-    let db = rusqlite::Connection::open(&path).unwrap();
-    let project = |wave: &str| -> String {
-        let id: loopflow_model::id::WaveId = db
-            .query_row("SELECT id FROM waves WHERE name=?1", [wave], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        store.seed_project(&id).unwrap().id.to_string()
-    };
-    let source = project("source");
-    let destination = project("destination");
-    let task = store
-        .create_task(&loopflow_execution::work::task::NewTask {
-            parent_task_id: None,
-            repository_id: loopflow_execution::repository::location::ensure_repository(
-                &store,
-                repo.path().canonicalize().unwrap().to_str().unwrap(),
-            )
-            .unwrap(),
-            due_date: None,
-            id: loopflow_execution::durable::TaskId::new(),
-            project_id: Some(loopflow_execution::durable::ProjectId::parse(&source).unwrap()),
-            title: "Unallocated work".into(),
-            description: String::new(),
-        })
-        .unwrap();
-    let read = |wave: &str| -> serde_json::Value {
-        serde_json::from_str(&success(
-            command(
-                home.path(),
-                repo.path(),
-                &[
-                    "task",
-                    "move",
-                    task.id.as_str(),
-                    "--wave",
-                    wave,
-                    "--explain",
-                    "--json",
-                ],
-            )
-            .output()
-            .unwrap(),
-        ))
-        .unwrap()
-    };
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    let before = fs::read(&path).unwrap();
-    let report = read("destination");
-    assert_eq!(report["action"]["kind"], "move", "{report}");
-    assert_eq!(report["action"]["project"], destination);
-    assert_eq!(report["action"]["previous_project"], source);
-    assert_eq!(report["impediments"], serde_json::json!([]), "{report}");
-    let destination_wave: String = db
-        .query_row("SELECT id FROM waves WHERE name='destination'", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(report["action"]["wave"], destination_wave);
-    assert_eq!(read(&destination_wave)["action"], report["action"]);
-    let absent = read("unregistered");
-    assert!(absent["action"].is_null());
-    assert!(absent["unavailable"].to_string().contains("not registered"));
-    let text = success(
-        command(
-            home.path(),
-            repo.path(),
-            &[
-                "task",
-                "move",
-                task.id.as_str(),
-                "--wave",
-                "destination",
-                "--explain",
-            ],
-        )
-        .output()
-        .unwrap(),
-    );
-    assert!(text.contains("Intended action: move Task to Wave"));
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    assert!(
-        fs::read(&path).unwrap() == before,
-        "preview changed checkpointed storage"
-    );
-    // Execution addresses the same durable destination, not a new Wave named after its ID.
-    let second = store
-        .create_task(&loopflow_execution::work::task::NewTask {
-            parent_task_id: None,
-            repository_id: loopflow_execution::repository::location::ensure_repository(
-                &store,
-                repo.path().canonicalize().unwrap().to_str().unwrap(),
-            )
-            .unwrap(),
-            due_date: None,
-            id: loopflow_execution::durable::TaskId::new(),
-            project_id: task.project_id.clone(),
-            title: "Move by ID".into(),
-            description: String::new(),
-        })
-        .unwrap();
-    success(
-        command(
-            home.path(),
-            repo.path(),
-            &[
-                "task",
-                "move",
-                second.id.as_str(),
-                "--wave",
-                &destination_wave,
-            ],
-        )
-        .output()
-        .unwrap(),
-    );
-    let actual: String = db
-        .query_row(
-            "SELECT project_id FROM tasks WHERE id=?1",
-            [second.id.as_str()],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(actual, destination);
-    let count: i64 = db
-        .query_row("SELECT count(*) FROM waves", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(count, 2);
-    let _ = fs::remove_dir_all(home.path().join(".lf/chapter-locks"));
-    // Recorded work stays put while its planning membership can change.
-    db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)
-         ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
-        rusqlite::params![task.id.as_str(), repo.path().to_str().unwrap()],
-    )
-    .unwrap();
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    let before = fs::read(&path).unwrap();
-    let retained = read("destination");
-    assert_eq!(retained["action"], report["action"]);
-    assert_eq!(retained["impediments"], serde_json::json!([]));
-    assert_eq!(read("source")["impediments"], serde_json::json!([]));
-    let detached: serde_json::Value = serde_json::from_str(&success(
-        command(
-            home.path(),
-            repo.path(),
-            &[
-                "task",
-                "move",
-                task.id.as_str(),
-                "--no-wave",
-                "--explain",
-                "--json",
-            ],
-        )
-        .output()
-        .unwrap(),
-    ))
-    .unwrap();
-    assert_eq!(detached["action"]["kind"], "move");
-    assert_eq!(detached["action"]["previous_project"], source);
-    assert!(detached["action"]["project"].is_null());
-    assert!(detached["action"]["wave"].is_null());
-    assert_eq!(detached["impediments"], serde_json::json!([]));
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    assert!(
-        fs::read(&path).unwrap() == before,
-        "preview changed checkpointed storage"
-    );
-    let remote = loopflow_execution::durable::MachineId::new();
-    loopflow_execution::store::machines::add_machine(
-        &store,
-        &remote,
-        "must-not-contact.invalid",
-        "fixture-peer",
-    )
-    .unwrap();
-    loopflow_execution::store::placement::set_machine_default(
-        &store,
-        &loopflow_execution::durable::DefaultScope::Wave(
-            loopflow_model::id::WaveId::parse(&destination_wave).unwrap(),
-        ),
-        loopflow_execution::durable::MachineSetting::Tasks,
-        &remote,
-    )
-    .unwrap();
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    let before = fs::read(&path).unwrap();
-    let remote = read("destination");
-    assert_eq!(remote["action"], report["action"]);
-    assert_eq!(remote["impediments"], serde_json::json!([]));
-    db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-    assert!(fs::read(&path).unwrap() == before);
-    assert!(!home.path().join(".lf/chapter-locks").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
 fn task_planning_explain_save_validates_draft_without_changing_files_or_storage() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
@@ -2776,12 +2584,12 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     repo.create_branch("parent-proof");
     repo.checkout("checkout-proof");
     db.execute_batch(
-        "CREATE TEMP TABLE parent AS SELECT * FROM tasks;
-         UPDATE parent SET id='parent-task', issue_identifier='INF-124', external_issue_id='issue-parent';
+        "CREATE TEMP TABLE parent AS SELECT * FROM tasks WHERE issue_identifier='INF-123';
+         UPDATE parent SET id='task_00000000000040008000000000000124', issue_identifier='INF-124', external_issue_id='issue-parent';
          INSERT INTO tasks SELECT * FROM parent;
          DROP TABLE parent;
-         INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id)
-           SELECT 'parent-task', worktree || '.parent', 'parent-proof', base_commit, NULL
+         INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id,workspace_slug)
+           SELECT 'task_00000000000040008000000000000124', worktree || '.parent', 'parent-proof', base_commit, NULL, 'parent-proof'
            FROM task_checkouts;",
     )
     .unwrap();
@@ -2804,7 +2612,7 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     }
     let parent_prs: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM task_prs WHERE task_id='parent-task'",
+            "SELECT COUNT(*) FROM task_prs WHERE task_id='task_00000000000040008000000000000124'",
             [],
             |row| row.get(0),
         )

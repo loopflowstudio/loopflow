@@ -9,12 +9,14 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::machine::files::MovedFile;
 use crate::machine::ssh::sh_quote;
 
 /// The values a launch forwards, read on this Machine. Debug shows names only.
 pub struct Forwarded {
     env: Vec<(String, SecretString)>,
     files: Vec<(PathBuf, Vec<u8>)>,
+    task_scratch: Vec<MovedFile>,
     /// `forward.env` names Claude's token but this Machine has no value for it.
     lacks_claude_token: bool,
 }
@@ -48,12 +50,8 @@ pub fn read(directory: &Path) -> Result<Forwarded> {
         if !valid_name(&name) {
             bail!("forward.env entry {name:?} is not an environment variable name");
         }
-        let value = std::env::var(&name)
-            .ok()
-            .filter(|value| !value.is_empty())
-            .or_else(|| doppler_value(&name, directory));
-        match value {
-            Some(value) => env.push((name, SecretString::new(value))),
+        match secret_env(&name, directory) {
+            Some(value) => env.push((name, value)),
             None if name == crate::machine::login::CLAUDE_TOKEN_ENV => lacks_claude_token = true,
             None => bail!(
                 "forward.env names {name}, which has no value on this Machine: export it, \
@@ -64,6 +62,7 @@ pub fn read(directory: &Path) -> Result<Forwarded> {
     Ok(Forwarded {
         env,
         files: read_files(config.files)?,
+        task_scratch: Vec::new(),
         lacks_claude_token,
     })
 }
@@ -85,6 +84,10 @@ fn read_files(entries: Vec<String>) -> Result<Vec<(PathBuf, Vec<u8>)>> {
 }
 
 impl Forwarded {
+    pub fn carry_task_scratch(&mut self, scratch: Vec<MovedFile>) {
+        self.task_scratch = scratch;
+    }
+
     /// The environment values, which a request carries itself; the files stay
     /// for [`deliver`].
     pub fn take_secrets(&mut self) -> crate::machine::wire::Secrets {
@@ -132,6 +135,7 @@ pub fn refresh_files(directory: &Path, machine: &Machine) -> Result<usize> {
     let forwarded = Forwarded {
         env: Vec::new(),
         files: read_files(config.forward.files)?,
+        task_scratch: Vec::new(),
         lacks_claude_token: false,
     };
     transfer(
@@ -149,7 +153,7 @@ fn transfer(
     delivery: FileDelivery,
     notices: &mut dyn Write,
 ) -> Result<Option<String>> {
-    if forwarded.env.is_empty() && forwarded.files.is_empty() {
+    if forwarded.env.is_empty() && forwarded.files.is_empty() && forwarded.task_scratch.is_empty() {
         return Ok(None);
     }
     let mut script = vec!["set -e".to_owned(), "umask 077".to_owned()];
@@ -178,22 +182,34 @@ fn transfer(
         script.push(format!("receive_file {path} {} {mode}", bytes.len()));
         input.extend_from_slice(bytes);
     }
-    let env_file = (!forwarded.env.is_empty()).then(|| {
-        let block: String = forwarded
-            .env
-            .iter()
-            .map(|(name, value)| format!("export {name}={}\n", sh_quote(value.expose_secret())))
-            .collect();
-        let file = format!(".lf/forward/{}", uuid::Uuid::new_v4().simple());
+    let mut environment: String = forwarded
+        .env
+        .iter()
+        .map(|(name, value)| format!("export {name}={}\n", sh_quote(value.expose_secret())))
+        .collect();
+    let scratch_file = (!forwarded.task_scratch.is_empty()).then(launch_file_name);
+    if let Some(file) = &scratch_file {
+        environment.push_str(&format!(
+            "export {}={}\n",
+            crate::ops::task::remote::TASK_SCRATCH_ENV,
+            remote_path(file)
+        ));
+    }
+    let env_file = (!environment.is_empty()).then(|| {
+        let file = launch_file_name();
         script.push(format!(
-            "[ -d \"$HOME/.lf/forward\" ] || mkdir -p \"$HOME/.lf/forward\"; \
-             dd bs=1 count={} of={} 2>/dev/null",
-            block.len(),
+            "mkdir -p \"$HOME/.lf/forward\"; dd bs=1 count={} of={} 2>/dev/null",
+            environment.len(),
             remote_path(&file)
         ));
-        input.extend_from_slice(block.as_bytes());
+        input.extend_from_slice(environment.as_bytes());
         file
     });
+    if let Some(file) = scratch_file {
+        // Notes are last, so a large screenshot can stream through cat.
+        script.push(format!("cat > {}", remote_path(&file)));
+        serde_json::to_writer(&mut input, &forwarded.task_scratch)?;
+    }
     let mut child = Command::new("ssh")
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,
@@ -231,6 +247,10 @@ fn transfer(
     Ok(env_file)
 }
 
+fn launch_file_name() -> String {
+    format!(".lf/forward/{}", uuid::Uuid::new_v4().simple())
+}
+
 /// `preamble`, after reading the delivered environment and removing its file.
 pub fn sourced(env_file: &str, preamble: &str) -> String {
     format!(
@@ -262,6 +282,15 @@ fn home_relative(entry: &str) -> Result<PathBuf> {
         bail!("forward.files entry {entry:?} must be a path under the home directory");
     }
     Ok(path.to_path_buf())
+}
+
+/// Use the Machine's environment, then the directory's Doppler project.
+pub(crate) fn secret_env(name: &str, directory: &Path) -> Option<SecretString> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .or_else(|| doppler_value(name, directory))
+        .map(SecretString::new)
 }
 
 /// Doppler's value for `name` in the directory's configured project, if any.

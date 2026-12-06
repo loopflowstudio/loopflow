@@ -59,6 +59,28 @@ pub fn attributed_context(
     };
 
     if components.operate {
+        if let Some((soul, section)) =
+            crate::prompt::soul::soul_section(std::path::Path::new(&components.repo_root))
+        {
+            let builtin_source = std::path::Path::new(&components.repo_root)
+                .join("rust/loopflow-definitions/src/builtins/SOUL.md");
+            let source_path = soul
+                .source_path
+                .map(|p| p.to_string_lossy().to_string())
+                .or_else(|| {
+                    builtin_source
+                        .is_file()
+                        .then(|| builtin_source.to_string_lossy().to_string())
+                });
+            push(
+                &section,
+                Kind::OperatingInstructions,
+                soul.scope,
+                soul.label,
+                source_path,
+                "soul",
+            );
+        }
         let source_path = std::path::Path::new(&components.repo_root)
             .join("rust/loopflow-definitions/src/builtins/LOOPFLOW.md");
         push(
@@ -121,21 +143,17 @@ pub fn attributed_context(
         } else {
             document.content.clone()
         };
+        let wave = matches!(
+            document.source,
+            DocumentSource::Wave | DocumentSource::WorkBrief
+        );
         push(
             &content,
             kind,
-            if document.source == DocumentSource::Wave {
-                Scope::Wave
-            } else {
-                Scope::Repo
-            },
+            if wave { Scope::Wave } else { Scope::Repo },
             document.path.clone(),
             Some(document.path.clone()),
-            if document.source == DocumentSource::Wave {
-                "wave"
-            } else {
-                "docs"
-            },
+            if wave { "wave" } else { "docs" },
         );
     }
     for document in &components.diff_files {

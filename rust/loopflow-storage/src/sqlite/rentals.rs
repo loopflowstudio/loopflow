@@ -9,7 +9,7 @@ use crate::rental::{
 };
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 
 use super::SqliteStore;
 
@@ -291,6 +291,41 @@ impl SqliteStore {
         )
         .optional()?
         .transpose()
+    }
+
+    pub fn track_rental_repository(
+        &self,
+        rental: &RentalId,
+        repository: &RepositoryId,
+    ) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "INSERT INTO rental_repositories(rental_id,repository_id) VALUES(?1,?2) ON CONFLICT DO NOTHING",
+            params![rental.as_str(), repository.as_str()],
+        )?;
+        Ok(())
+    }
+
+    pub fn rental_repositories(&self, machine: &MachineId) -> StoreResult<Vec<RepositoryId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT repository_id FROM rental_repositories
+             WHERE rental_id=(SELECT id FROM rentals WHERE machine_id=?1)",
+        )?;
+        let rows = query.query_map([machine.as_str()], |row| row.get::<_, String>(0))?;
+        rows.map(|row| RepositoryId::parse(&row?).map_err(invalid))
+            .collect()
+    }
+
+    /// The partial admission index contains only rentals the provider can still hold.
+    pub fn open_rentals(&self) -> StoreResult<Vec<Rental>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        collect(
+            &conn,
+            &format!("SELECT {RENTAL_COLUMNS} FROM rentals WHERE state NOT IN ('ended','lost')"),
+            [],
+            map_rental,
+        )
     }
 
     /// The provider confirmed (or the inventory found) the pod.

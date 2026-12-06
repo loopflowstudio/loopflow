@@ -138,7 +138,7 @@ impl Command {
             && self
                 .args
                 .first()
-                .is_some_and(|name| matches!(name.as_str(), "pr" | "wt" | "sync" | "commit"))
+                .is_some_and(|name| matches!(name.as_str(), "wt" | "sync" | "commit"))
         {
             self.command = self.args.remove(0);
         }
@@ -165,7 +165,7 @@ impl Command {
             "install" => Some("self"),
             "usage" => Some("session"),
             "replay" => Some("history"),
-            "release" | "ci" | "tokens" => Some("repo"),
+            "ci" | "tokens" => Some("repo"),
             _ => None,
         };
         if let Some(owner) = owner {
@@ -1684,12 +1684,15 @@ mod tests {
         let pursue = compile_graph(&load_graph("pursue", tmp.path()).unwrap(), tmp.path()).unwrap();
         assert_eq!(
             edges(&pursue),
-            [("implement".to_string(), 1), ("realign".to_string(), 3)]
+            [
+                ("implement".to_string(), 1),
+                ("concept-review".to_string(), 2)
+            ]
         );
 
         // A block's last step returns to its first; nesting needs no names.
         let nested = compile(
-            "- kickoff\n- loop:\n    - loop:\n        - implement\n        - cmd: sync\n        - realign\n    - qa\n    - concept-review\n- pr-publish\n",
+            "- kickoff\n- loop:\n    - loop:\n        - implement\n        - cmd: sync\n        - realign\n    - qa\n    - concept-review\n- review-and-publish\n",
         )
         .unwrap();
         assert_eq!(
@@ -2115,7 +2118,7 @@ Design the feature.
                 assert!(!step.interactive);
                 assert!(step.returns.is_none());
                 let content = step.skill.content.as_ref().unwrap();
-                assert!(content.contains("lf wave list --json"));
+                assert!(content.contains("lf work list --named --json"));
                 assert!(content.contains("LF_GRAPH_ID"));
                 step.skill.name.as_str()
             })
@@ -2215,7 +2218,7 @@ Design the feature.
     #[test]
     fn parse_command_mapping_accepts_command_and_args() {
         let yaml = r#"
-- cmd: pr land
+- cmd: land --no-wait
 "#;
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let items = parse_graph_items(&value).unwrap();
@@ -2226,8 +2229,8 @@ Design the feature.
                 target: Target::Command(item),
                 ..
             } => {
-                assert_eq!(item.command, "pr");
-                assert_eq!(item.args, vec!["land"]);
+                assert_eq!(item.command, "land");
+                assert_eq!(item.args, vec!["--no-wait"]);
             }
             other => panic!("expected command item, got {other:?}"),
         }
@@ -2418,7 +2421,7 @@ Design the feature.
         fs::write(tmp.path().join(".lf/skills/work.md"), "Captured work").unwrap();
         fs::write(
             tmp.path().join(".lf/graphs/inner.yaml"),
-            "- interactive:\n    name: work\n    id: review\n- cmd: pr land --local\n",
+            "- interactive:\n    name: work\n    id: review\n- cmd: land --no-wait\n",
         )
         .unwrap();
         fs::write(tmp.path().join(".lf/graphs/outer.yaml"),
@@ -2452,7 +2455,7 @@ Design the feature.
         let ConcreteStep::Command(command) = &branch.paths["proceed"].steps[2] else {
             panic!("command")
         };
-        assert_eq!(command.item.argv(), ["lf", "pr", "land", "--local"]);
+        assert_eq!(command.item.argv(), ["lf", "land", "--no-wait"]);
     }
 
     #[test]
@@ -2710,7 +2713,7 @@ Design the feature.
         let items = compile_graph(&graph, tmp.path()).unwrap();
         assert_eq!(items.len(), 2);
         assert!(
-            matches!(&items[1], ConcreteStep::Command(command) if command.item.display_name() == "land --wait-and-fix")
+            matches!(&items[1], ConcreteStep::Command(command) if command.item.display_name() == "land")
         );
         assert!(load_graph("deploy", tmp.path()).is_err());
         assert!(load_graph("ship", tmp.path()).is_err());

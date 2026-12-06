@@ -3,7 +3,7 @@ use crate::git::worktree_name::WorktreeName;
 use crate::git::{
     acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch, git_stdout,
     has_commits_beyond, is_clean, rev_parse, stash_including_untracked, stash_pop, worktree_add,
-    worktree_add_inheriting, worktree_remove, worktree_remove_owned, WorktreeBranch,
+    worktree_remove, worktree_remove_owned, WorktreeBranch,
 };
 use crate::naming::git_user;
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -96,7 +97,7 @@ pub enum WorktreePruneReason {
     FinishedTask {
         task: Option<String>,
     },
-    /// No Task, no PR, and nothing has moved HEAD for this many days.
+    /// No Task or PR, and neither HEAD nor its notes changed for this many days.
     Stale {
         days: u64,
     },
@@ -138,13 +139,13 @@ pub enum WorktreeKeepReason {
     UnfinishedTaskBranch,
     /// A running process has a file or directory open inside it.
     InUse,
-    /// Changes outside `scratch/` and `.lf/`.
+    /// Changes outside `.lf/`.
     Dirty {
         files: usize,
     },
     OpenPullRequest,
     Detached,
-    /// No Task or PR evidence, and HEAD moved within the stale window.
+    /// HEAD moved or notes changed within the stale window.
     Recent {
         days: u64,
     },
@@ -204,7 +205,7 @@ pub struct WorktreePruneTarget {
     pub head: String,
     #[serde(flatten)]
     pub reason: WorktreePruneReason,
-    /// Changes outside `scratch/` and `.lf/` when listed; only `--all` removes them.
+    /// Changes outside `.lf/` when listed; only `--all` removes them.
     pub source_changes: usize,
     /// The ref recording unpushed commits or source changes, once removed.
     pub saved_ref: Option<String>,
@@ -253,7 +254,8 @@ pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
             stderr: String::from_utf8_lossy(&output.stderr).to_string(),
         });
     }
-    let common_dir = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+    let bytes = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let common_dir = PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
     if common_dir.is_absolute() {
         Ok(common_dir)
     } else {
@@ -467,40 +469,7 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
 }
 
 pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["worktree", "list", "--porcelain"])
-        .output()?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: "git worktree list --porcelain".to_string(),
-            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
-        });
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut items = Vec::new();
-    let mut current_path: Option<PathBuf> = None;
-    let mut current_branch: Option<String> = None;
-
-    for line in stdout.lines() {
-        if let Some(path) = line.strip_prefix("worktree ") {
-            if let Some(path) = current_path.take() {
-                items.push((path, current_branch.take()));
-            }
-            current_path = Some(PathBuf::from(path.trim()));
-            current_branch = None;
-        } else if let Some(branch) = line.strip_prefix("branch ") {
-            let branch = branch.trim().strip_prefix("refs/heads/").unwrap_or(branch);
-            current_branch = Some(branch.to_string());
-        } else if line.trim() == "detached" {
-            current_branch = None;
-        }
-    }
-
-    if let Some(path) = current_path.take() {
-        items.push((path, current_branch.take()));
-    }
+    let mut items = registered_worktrees(repo)?;
     // Git lists the main checkout first. The ready checkout belongs to no
     // Task, so no listing, placement or cleanup sees it.
     if let Some((main, _)) = items.first().cloned() {
@@ -509,6 +478,23 @@ pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>
     }
 
     Ok(items)
+}
+
+pub(super) fn registered_worktrees(
+    repo: &Path,
+) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
+    let stdout = git_stdout(repo, &["worktree", "list", "--porcelain", "-z"])?;
+    Ok(stdout
+        .split("\0\0")
+        .filter_map(|record| {
+            let mut fields = record.split('\0');
+            let path = fields.next()?.strip_prefix("worktree ")?;
+            let branch = fields
+                .find_map(|field| field.strip_prefix("branch "))
+                .map(|reference| reference.strip_prefix("refs/heads/").unwrap_or(reference));
+            Some((PathBuf::from(path), branch.map(str::to_owned)))
+        })
+        .collect())
 }
 
 // ---- Ready checkout ----
@@ -1203,37 +1189,25 @@ fn parse_pull_request_nodes(
         .collect()
 }
 
-/// Every origin ref of one kind (`heads` or `tags`) and its object, in one
-/// `git ls-remote`.
-fn remote_refs(repo: &Path, kind: &str) -> Result<HashMap<String, String>, RemoteFailure> {
+/// Every origin branch and its head.
+pub fn remote_heads(repo: &Path) -> Result<HashMap<String, String>, RemoteFailure> {
     let stdout = remote_stdout(
         Command::new("git")
             .arg("-C")
             .arg(repo)
             .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["ls-remote", &format!("--{kind}"), "origin"]),
+            .args(["ls-remote", "--heads", "origin"]),
         REMOTE_LIMIT,
     )?;
-    let prefix = format!("refs/{kind}/");
     Ok(stdout
         .lines()
         .filter_map(|line| {
             let (object, name) = line.split_once('\t')?;
-            Some((name.strip_prefix(&prefix)?.to_string(), object.to_string()))
+            Some((
+                name.strip_prefix("refs/heads/")?.to_string(),
+                object.to_string(),
+            ))
         })
-        .collect())
-}
-
-/// Every origin branch and its head.
-pub fn remote_heads(repo: &Path) -> Result<HashMap<String, String>, RemoteFailure> {
-    remote_refs(repo, "heads")
-}
-
-/// Every origin tag name.
-pub(crate) fn remote_tags(repo: &Path) -> Result<HashSet<String>, RemoteFailure> {
-    Ok(remote_refs(repo, "tags")?
-        .into_keys()
-        .map(|name| name.trim_end_matches("^{}").to_string())
         .collect())
 }
 
@@ -1437,7 +1411,7 @@ fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
     })
 }
 
-/// Days without HEAD moving after which a checkout no Task or PR explains is stale.
+/// Days without a commit or note edit before an unowned checkout is stale.
 const STALE_DAYS: u64 = 7;
 
 fn source_changes(path: &Path) -> Result<usize, GitError> {
@@ -1448,7 +1422,7 @@ fn source_changes(path: &Path) -> Result<usize, GitError> {
 }
 
 /// When HEAD last moved in this checkout: its reflog, else the commit date.
-fn days_since_head_moved(path: &Path) -> Result<u64, GitError> {
+fn days_since_checkout_changed(path: &Path) -> Result<u64, GitError> {
     let moved = git_stdout(
         path,
         &["log", "-g", "-1", "--date=unix", "--format=%gd", "HEAD"],
@@ -1475,10 +1449,13 @@ fn days_since_head_moved(path: &Path) -> Result<u64, GitError> {
                 })?
         }
     };
+    let note = crate::git::scratch::latest_edit(path)?
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |age| age.as_secs());
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    Ok(now.saturating_sub(moved) / (24 * 60 * 60))
+    Ok(now.saturating_sub(moved.max(note)) / (24 * 60 * 60))
 }
 
 /// Whether any remote-tracking ref already contains `commit`.
@@ -1538,7 +1515,7 @@ fn remove_worktree_target(
     }
     let saved_ref = save_unpublished(repo, target)?;
     // Only notes, Loopflow state and ignored output remain, or `--all` saved them.
-    worktree_remove_owned(repo, &target.path, true, &lease, &|_| {})?;
+    worktree_remove_owned(repo, &target.path, true, &lease)?;
     if let Some(branch) = &target.branch {
         delete_local_branch_at(repo, branch, &target.head)?;
     }
@@ -1623,7 +1600,7 @@ fn classify(
     } else if state.pull_request == Some(PullRequestState::Open) {
         Err(Keep::OpenPullRequest)
     } else {
-        match days_since_head_moved(&state.path)? {
+        match days_since_checkout_changed(&state.path)? {
             days if days >= STALE_DAYS => Ok(WorktreePruneReason::Stale { days }),
             days => Err(Keep::Recent { days }),
         }
@@ -1646,8 +1623,8 @@ fn classify(
 /// Remove checkouts no unfinished Task, running process or open work explains.
 ///
 /// A checkout is removed when its PR merged or closed, its Task finished, or,
-/// with no Task or PR, HEAD has not moved for [`STALE_DAYS`]. Changes under
-/// `scratch/` and `.lf/` never retain it; other changes do. `all` removes every
+/// with no Task or PR, its HEAD and scratch notes have been idle for
+/// [`STALE_DAYS`]. Uncommitted source changes retain it. `all` removes every
 /// checkout except the current one, the default branch, persistent checkouts,
 /// unfinished Tasks' and those a running process holds. Unpushed commits and
 /// source changes are saved under `refs/lf/pruned/` before removal.
@@ -1695,85 +1672,6 @@ pub fn prune_worktrees(
         }
     }
     Ok(report)
-}
-
-/// Create a local named worktree; the caller owns publishing its branch.
-///
-/// Source selection belongs to the caller. Wave and Project runtimes use the canonical
-/// main checkout; Task placement uses [`plan_placement`].
-pub fn create_named_worktree(
-    repo: &Path,
-    name: &str,
-    base: Option<&str>,
-    inherit_creation: &impl Fn(&mut Command),
-) -> Result<Worktree, GitError> {
-    let user = git_user(repo)?;
-    let segment = WorktreeSegment::parse(name).map_err(|error| GitError::CommandFailed {
-        command: "git worktree add".to_string(),
-        stderr: error.to_string(),
-    })?;
-    let id = WorktreeName::new(&user, segment).ok_or_else(|| GitError::CommandFailed {
-        command: "git worktree add".to_string(),
-        stderr: format!("invalid worktree author: {user}"),
-    })?;
-    let branch = id.branch();
-    let worktree_path = worktree_dir(repo, &id);
-
-    if worktree_path.exists() {
-        return Err(GitError::CommandFailed {
-            command: "git worktree add".to_string(),
-            stderr: format!("worktree path already exists: {worktree_path:?}"),
-        });
-    }
-    if list_porcelain(repo)?
-        .into_iter()
-        .filter_map(|(_, existing)| existing)
-        .any(|existing| existing == branch)
-    {
-        return Err(GitError::CommandFailed {
-            command: "git worktree add".to_string(),
-            stderr: format!("branch already checked out: {branch}"),
-        });
-    }
-
-    let remote_branch = format!("origin/{branch}");
-    if rev_parse(repo, &remote_branch).is_ok() {
-        let mode = if branch_exists(repo, &branch)? {
-            WorktreeBranch::Existing
-        } else {
-            WorktreeBranch::Track {
-                remote: &remote_branch,
-            }
-        };
-        worktree_add_inheriting(repo, &worktree_path, &branch, mode, inherit_creation)?;
-        return Ok(Worktree {
-            path: worktree_path,
-            branch,
-        });
-    }
-
-    if branch_exists(repo, &branch)? {
-        return Err(GitError::CommandFailed {
-            command: "git worktree add".to_string(),
-            stderr: format!("branch exists without worktree: {branch}"),
-        });
-    }
-
-    let default_branch = get_default_branch(repo)?;
-    let base_ref = base.unwrap_or(default_branch.as_str());
-    worktree_add_inheriting(
-        repo,
-        &worktree_path,
-        &branch,
-        WorktreeBranch::New {
-            start_point: base_ref,
-        },
-        inherit_creation,
-    )?;
-    Ok(Worktree {
-        path: worktree_path,
-        branch,
-    })
 }
 
 pub fn plan_placement(repo: &Path, segment: WorktreeSegment) -> Result<PlacementPlan, GitError> {

@@ -24,11 +24,7 @@ public struct RegistryQueryError: LocalizedError, Sendable {
     public var errorDescription: String? { message }
 }
 
-/// Runs an `lf` argv (already including the subcommand, e.g. `["wave", "list","--json"]`)
-/// and returns captured stdout. Throws on a non-zero exit or spawn failure; a
-/// non-zero exit throws `RegistryQueryError` carrying its stdout.
-/// `cwd` seeds ambient resolution for verbs that want it (`lf wave status` with no
-/// wave); machine-wide reads such as `lf wave list` ignore it.
+/// Runs an `lf` command in the given directory and returns captured stdout.
 public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?) async throws -> String
 
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
@@ -38,6 +34,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
+    case workGet(directory: String, work: String)
     case viewSelect(expression: String?)
     case taskDetail(directory: String, issue: String)
     case taskChanges(issue: String, base: String, head: String?)
@@ -78,8 +75,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     /// `lf plan list --all`: every repository's Waves and Tasks.
     public static let allPlans = ServedRead.planList(directory: "/", wave: nil, task: nil, all: true)
 
-    /// The equivalent `lf` command, `--json` included.
-    public var argv: [String] {
+    /// The equivalent `lf` command where one exists, `--json` included.
+    public var argv: [String]? {
         switch self {
         case .sessionHistoryGet(let id): return ["session", "history", "show", id]
         case .creationGet(let requestID, let task):
@@ -88,9 +85,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["desktop", "view", "list", "--json"]
         case .sessionList(_, let headless, let after, let limit, let task):
             if let limit {
-                return ["session", "list", "--json", "--page"] + (headless ? ["--headless"] : [])
-                    + ["--limit", String(limit)] + (after.map { ["--after", $0] } ?? [])
-                    + (task.map { ["--task", $0] } ?? [])
+                var argv = ["session", "list", "--json", "--page"]
+                if headless { argv.append("--headless") }
+                argv += ["--limit", String(limit)]
+                return argv + argument("--after", after) + argument("--task", task)
             }
             return ["session", "list"] + (headless ? ["--headless"] : [])
                 + (task.map { ["--task", $0] } ?? []) + ["--json", "--limit", "0"]
@@ -98,11 +96,15 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["task", "detail", issue, "--json"]
         case .taskGet(_, let issue):
             return ["task", "show", issue, "--json"]
+        case .workGet(_, let work):
+            return ["work", "get", work, "--json"]
         case .taskChanges(let issue, let base, let head):
             return ["task", "changes", issue, "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
         case .taskDiff(let issue, let path, let base, let head, let draft):
-            return ["task", "diff", issue] + (path.map { [$0] } ?? []) + ["--base", base, "--json"]
-                + (head.map { ["--head", $0] } ?? []) + (draft == nil ? [] : ["--draft"])
+            var argv = ["task", "diff", issue] + argument(nil, path)
+            argv += ["--base", base, "--json"] + argument("--head", head)
+            if draft != nil { argv.append("--draft") }
+            return argv
         case .taskFile(let issue, let path, let at):
             return ["task", "file", issue, path, "--json"] + argument("--at", at)
         case .taskFilesSymbols(let issue, let name, let path):
@@ -115,8 +117,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList:
-            return ["wave", "list", "--all", "--json"]
+        case .waveList, .wavePlan, .waveGraph:
+            return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
         case .viewSelect(let expression):
@@ -126,9 +128,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .configScope(let directory, let wave, let target):
             return ["config", "scope", "--json"] + target.arguments + (directory == nil ? ["--global"] : []) + (wave.map { ["--wave", $0] } ?? [])
         case .configSettings(_, let wave, let skill, let graph, let step):
-            return ["config", "settings", "--json"] + (wave.map { ["--wave", $0] } ?? [])
-                + (skill.map { ["--skill", $0] } ?? []) + (graph.map { ["--graph", $0] } ?? [])
-                + (step.map { ["--step", $0] } ?? [])
+            var argv = ["config", "settings", "--json"] + argument("--wave", wave)
+            argv += argument("--skill", skill) + argument("--graph", graph)
+            return argv + argument("--step", step)
         case .graphList:
             return ["graph", "list", "--json"]
         case .desktopViewGet(_, let expression):
@@ -137,10 +139,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["session", "usage", "--days", String(days)] + Self.work(wave: wave, project: project, task: task) + ["--json"]
         case .taskContext(let task):
             return ["task", "context", task, "--json"]
-        case .wavePlan(_, let wave):
-            return ["wave", "plan", wave, "--json"]
         case .taskList(_, let wave, let after):
-            return ["task", "list", "--closed", "--wave", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
+            return ["work", "list", "--closed", "--work", wave, "--json"] + (after.map { ["--after", $0] } ?? [])
         case .machineStatus(let machine): return ["machine", "status", machine, "--json"]
         case .machineList:
             return ["machine", "list", "--json"]
@@ -148,8 +148,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["session", "history", "--since", since, "--limit", String(limit)]
                 + Self.work(wave: wave, project: project, task: task) + ["--json"]
         case .planList(_, let wave, let task, let all):
-            return ["plan", "list"] + (wave.map { [$0] } ?? []) + (task.map { ["--task", $0] } ?? [])
-                + (all ? ["--all"] : []) + ["--json"]
+            var argv = ["plan", "list"] + argument(nil, wave) + argument("--task", task)
+            if all { argv.append("--all") }
+            return argv + ["--json"]
         case .memoryList(_, let args):
             return ["memory", "list", "--json"] + args.target.flags
                 + (args.local ? ["--local"] : []) + (args.retired ? ["--retired"] : [])
@@ -159,8 +160,6 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["open", url, "--link", "--json"]
         case .repoPath(let id):
             return ["--repo-id", id, "repo", "path"]
-        case .waveGraph(_, let wave):
-            return ["wave", "graph", "show", wave ?? "--no-wave", "--json"]
         case .sessionRetention:
             return ["session", "retention", "--json"]
         case .machineDoctor:
@@ -199,6 +198,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.detail", ["directory": directory, "issue": issue])
         case .taskGet(let directory, let issue):
             TaggedFields("task.get", ["directory": directory, "issue": issue])
+        case .workGet(let directory, let work):
+            TaggedFields("work.get", ["directory": directory, "work": work])
         case .taskChanges(let issue, let base, let head):
             TaggedFields("task.changes", ["issue": issue, "base": base, "head": head])
         case .taskDiff(let issue, let path, let base, let head, let draft):
@@ -287,13 +288,12 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskUpdate(directory: String, issue: String, notes: String?, rank: Int?)
     case taskClaim(directory: String, issue: String)
     case taskUnassign(directory: String, issue: String)
+    case runAdmit(RunAdmitRequest)
     /// Start the Task run. Batch accepts breakpoint defaults for this run.
     case taskRun(directory: String, issue: String, graph: String?, from: String?, agent: String?, approve: Bool, atArrival: String?, decision: String?, reason: String?)
     case taskAutoOn(directory: String, issue: String)
     /// `lf task auto off <issue>`: turns the Task's auto setting off. `taskAutoOn` turns it on.
     case taskAutoOff(directory: String, issue: String)
-    /// Answer one lost line of the directory's repository, whoever owns it.
-    case repoTrackerAnswer(directory: String, action: String, answer: LostAnswer)
     case taskPause(directory: String, issue: String)
     case taskInterrupt(directory: String, issue: String)
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
@@ -329,8 +329,8 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case desktopDashboardSlots(directory: String, id: String, revision: Int64, slots: String)
     case desktopDashboardMove(directory: String, board: String, member: String, destination: String, side: DropSide?)
 
-    /// The equivalent `lf` command, without its `--cwd`.
-    public var argv: [String] {
+    /// The equivalent `lf` command where one exists, without its `--cwd`.
+    public var argv: [String]? {
         switch self {
         case .memoryAdd(_, let target, _):
             return ["memory", "add", "--json"] + target.flags
@@ -362,6 +362,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 + (rank.map { ["--rank=\($0)"] } ?? []) + ["--json"]
         case .taskClaim(_, let issue): return ["task", "claim", issue, "--json"]
         case .taskUnassign(_, let issue): return ["task", "unassign", issue, "--json"]
+        case .runAdmit(let request):
+            var argv = request.approve ? ["--batch"] : []
+            argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
+            if let from = request.from { argv.append("--from=\(from)") }
+            return argv + ["--", request.work] + argument(nil, request.graph)
         case .taskRun(_, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             var argv = (approve ? ["--batch"] : []) + argument("--agent", agent) + ["task", "run", issue]
             if let graph { argv.append(graph) }
@@ -369,13 +374,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             return argv + argument("--decision", decision) + argument("--reason", reason) + ["--json"]
         case .taskAutoOn(_, let issue): return ["--task", issue, "task", "auto", "on", "--json"]
         case .taskAutoOff(_, let issue): return ["task", "auto", "off", issue, "--json"]
-        case .repoTrackerAnswer(_, let action, let answer):
-            return ["repo", "tracker", "answer", action, answer == .keepTheirs ? "--keep-theirs" : "--use-mine", "--json"]
         case .taskPause(_, let issue): return ["task", "pause", issue, "--json"]
         case .taskInterrupt(_, let issue): return ["task", "interrupt", issue, "--json"]
         case .taskMove(_, let issue, let wave, let machine):
-            if let machine { return ["task", "move", issue, "--machine", machine, "--json"] }
-            return ["task", "move", issue] + (wave.map { ["--wave", $0] } ?? ["--no-wave"]) + ["--json"]
+            if let machine { return ["work", "move", issue, "--machine", machine, "--json"] }
+            return ["work", "update", issue, "--parent", wave ?? "none", "--json"]
         case .taskSave(_, let issue, let path, let revision, _):
             return ["task", "save", issue, path, "--revision", revision, "--json"]
         case .sessionRename(_, let id, let name): return ["session", "rename", "--json", "--", id, name]
@@ -390,11 +393,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 repo: id == nil && task == nil && wave == nil ? directory : nil)
         case .sessionNew(_, let requestID, let id, _, let agent):
             return Self.prepared(agent, ["session", "new", id, "--request-id", requestID], repo: nil)
-        case .waveRename(_, let wave, let name): return ["wave", "rename", wave, name, "--json"]
-        case .waveRemove(_, let wave, let preview): return ["wave", "remove", wave, "--json"] + (preview ? ["--preview"] : [])
-        case .waveMachine(_, let wave, let machine): return ["--wave", wave, "set", "machine", machine, "--json"]
-        case .waveCreate(_, let wave, let objective): return ["wave", "create", wave] + argument("--objective", objective) + ["--json"]
-        case .waveSync(_, let wave): return ["wave", "sync", wave, "--json"]
+        case .waveRename, .waveRemove, .waveMachine, .waveCreate, .waveSync: return nil
         case .graphCustomize(_, let name): return ["graph", "customize", name, "--json"]
         case .desktopPortfolioSet(let change): return ["desktop", "portfolio"] + change + ["--json"]
         case .desktopDashboardQuery(_, let id, let expression, let revision):
@@ -478,13 +477,15 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.claim", ["directory": directory, "issue": issue])
         case .taskUnassign(let directory, let issue):
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
+        case .runAdmit(let request):
+            TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
+                "work": request.work, "graph": request.graph, "from": request.from, "agent": request.agent,
+                "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,
                                       "approve": approve, "at_arrival": arrival, "decision": decision, "reason": reason])
         case .taskAutoOn(let directory, let issue):
             TaggedFields("task.auto.on", ["directory": directory, "issue": issue])
-        case .repoTrackerAnswer(let directory, let action, let answer):
-            TaggedFields("repo.tracker.answer", ["directory": directory, "action": action, "answer": answer])
         case .taskAutoOff(let directory, let issue):
             TaggedFields("task.auto.off", ["directory": directory, "issue": issue, "reason": String?.none])
         case .taskPause(let directory, let issue):
@@ -639,8 +640,9 @@ public struct RegistryQuery: Sendable {
     ) {
         self.runWithInput = runWithInput
         self.serve = serve ?? { query in
-            if let input = query.input { return ReadOutput(try await runWithInput(query.argv, query.cwd, input)) }
-            let output = try await run(query.argv, query.cwd)
+            guard let argv = query.argv else { throw RegistryQueryError("This read requires a Machine server") }
+            if let input = query.input { return ReadOutput(try await runWithInput(argv, query.cwd, input)) }
+            let output = try await run(argv, query.cwd)
             // These CLI commands print bare text. Their served reads return JSON strings.
             switch query {
             case .sessionHistoryGet, .repoPath:
@@ -650,8 +652,9 @@ public struct RegistryQuery: Sendable {
             }
         }
         let write = write ?? { change in
-            if let input = change.input { return try await runWithInput(change.argv, change.cwd, input) }
-            return try await run(change.argv, change.cwd)
+            guard let argv = change.argv else { throw RegistryQueryError("This write requires a Machine server") }
+            if let input = change.input { return try await runWithInput(argv, change.cwd, input) }
+            return try await run(argv, change.cwd)
         }
         self.write = write
         self.change = change ?? { change, _ in
@@ -767,23 +770,19 @@ public struct RegistryQuery: Sendable {
         _ = try await write(.waveSync(directory: cwd, wave: wave))
     }
 
-    /// `lf wave create`: registers the Wave with its Project, commits its files on the main
-    /// checkout and, in a repository with a tracker, makes the Project there. Adding an existing
-    /// Wave changes nothing but a Project the tracker does not hold yet.
-    /// The receipt's `summary` names anything left to finish.
-    @discardableResult
+    /// Register a named area and save its objective.
     public func addWave(name: String, objective: String? = nil, cwd: String) async throws -> WaveAdded {
         let objective = objective.flatMap { $0.isEmpty ? nil : $0 }
         return try Self.decode(WaveAdded.self, from: await write(.waveCreate(directory: cwd, wave: name, objective: objective)))
     }
 
-    /// `lf wave rename`: same Wave id, Tasks and projects; its files move on main.
+    /// Rename a Wave while retaining its ID, Tasks and tracker links.
     /// The receipt's `summary` names anything left to finish.
     public func renameWave(wave: String, newName: String, cwd: String) async throws -> WaveRenamed {
         try Self.decode(WaveRenamed.self, from: await write(.waveRename(directory: cwd, wave: wave, name: newName)))
     }
 
-    /// `lf wave remove`: with `preview`, the consequences without changing anything.
+    /// Remove a Wave, or preview the consequences.
     public func removeWave(name: String, preview: Bool, cwd: String) async throws -> WaveRemoval {
         try Self.decode(WaveRemoval.self, from: await write(.waveRemove(directory: cwd, wave: name, preview: preview)))
     }
@@ -855,6 +854,17 @@ public struct RegistryQuery: Sendable {
     /// Session is the Task's saved primary.
     public func taskDetail(issue: String) async throws -> TaskDetail {
         try await serve(.taskDetail(directory: "/", issue: issue)).decode(TaskDetail.self)
+    }
+
+    /// Planning and local spend, without the Machine's Workspace or Run.
+    public func workDetail(directory: String, work: String) async throws -> WorkDetail {
+        try await serve(.workGet(directory: directory, work: work)).decode(WorkDetail.self)
+    }
+
+    /// After a lost reply, resubmit the exact request to the same Machine.
+    /// The body identifies the admission. Its answer describes the Run now.
+    public func admitRun(_ request: RunAdmitRequest) async throws -> RunAdmitResult {
+        try await Self.decode(RunAdmitResult.self, from: write(.runAdmit(request)))
     }
 
     public func sessionHistoryText(id: String) async throws -> String {
@@ -1124,6 +1134,14 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
         public let id: String
         public let identifier: String
         public let title: String
+        public let shortName: String?
+        public let parentId: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, identifier, title
+            case shortName = "short_name"
+            case parentId = "parent_id"
+        }
     }
     public let task: CreatedTask
     public let graph: String?
@@ -1136,15 +1154,14 @@ public struct TaskCreateReceipt: Codable, Sendable, Hashable {
     }
 }
 
-/// `task.create`'s answer: the receipt, plus the primary conversation's record
-/// and the Task's planning row read when answering. A repeat reads them again;
-/// the stored receipt that `creation.lookup` returns holds neither.
+/// The creation receipt and the primary conversation's record. The server
+/// also returns the planning row for immediate presentation in Desktop.
 public struct TaskCreated: Decodable, Sendable {
     public let receipt: TaskCreateReceipt
     public let session: SessionRecord?
     /// The Task's row in the Work projection's shape, so a window selects the
     /// Task before its planning subscription lists it.
-    public let row: RoadmapTask
+    public let row: RoadmapTask?
 
     enum CodingKeys: String, CodingKey {
         case session, row
@@ -1154,11 +1171,11 @@ public struct TaskCreated: Decodable, Sendable {
         receipt = try TaskCreateReceipt(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         session = try values.decode(SessionRecord?.self, forKey: .session)
-        row = try values.decode(RoadmapTask.self, forKey: .row)
+        row = try values.decodeIfPresent(RoadmapTask.self, forKey: .row)
     }
 }
 
-/// `lf wave graph show --json`: the graph a scope's new Tasks take up, resolved
+/// The graph a scope's new Tasks take up, resolved
 /// in Rust through your, the Wave's and the repository's `graph:`, then `code`.
 /// The repository scope has no Wave.
 public struct WaveGraph: Decodable, Sendable, Hashable {
@@ -1199,8 +1216,7 @@ public enum WorkMachineTarget: Sendable, Hashable {
 }
 
 /// `WaveSnapshot` (`lf/commands/waves.rs`) — every field present, Optionals
-/// explicit (no serde defaults on the wire). `lf wave list` never lists a removed
-/// Wave, so the app row carries no retirement; `lf wave show` reads one.
+/// explicit. The Wave inventory omits removed areas, which the roadmap can read.
 public struct WaveSnapshot: Decodable, Sendable, Hashable, Identifiable {
     public let id: String
     public let name: String
@@ -1295,11 +1311,11 @@ public struct WaveRoadmap: Sendable, Hashable {
         let wave = try container.decode(WaveSnapshot.self, forKey: .wave)
         self.wave = wave
         project = try container.decode(WorkReading<ProjectPlanningSnapshot?>.self, forKey: .project)
-        tasks = roadmapTasks.filter { $0.task.waveId == wave.id }
+        tasks = roadmapTasks.filter { $0.task.areaId == wave.id }
     }
 }
 
-/// `lf wave status <wave>` snapshot. Mirrors Rust `WaveDetailSnapshot` without
+/// Desktop Wave plan. Mirrors Rust `WaveDetailSnapshot` without
 /// reshaping or dropping fields, so every Wave surface starts from one reading.
 public struct WaveDetailSnapshot: Decodable, Sendable {
     public let wave: WaveSnapshot

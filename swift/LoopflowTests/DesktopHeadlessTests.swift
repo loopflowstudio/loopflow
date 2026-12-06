@@ -67,7 +67,7 @@ struct DesktopHeadlessTests {
         let roadmap = String(decoding: try Data(contentsOf: fixtures.appendingPathComponent("roadmap_snapshot.json")), as: UTF8.self)
         let model = WorkModel(query: RegistryQuery { args, cwd in
             if args == ["repo", "tracker", "--json"], cwd == "/src/loopflow" {
-                return #"{"tracker":"linear","plan":{"git":{"remote":"origin","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"hub":{"machine":"mini","unsent":0,"records":[],"error":null,"failing_since":null,"not_taken":null}},"actions":[]}"#
+                return #"{"tracker":"linear","hub":{"machine":"mini","machine_id":"home_11111111111111111111111111111111","line":"Hub mini, 1 unsent.","unsent":1,"records":["memory mem_1234"],"error":null,"failing_since":null,"not_taken":null},"actions":[]}"#
             }
             if args.first == "roadmap" { return roadmap }
             if args.first == "wave" { return "[]" }
@@ -75,43 +75,25 @@ struct DesktopHeadlessTests {
             throw RegistryQueryError("Unexpected command: \(args)")
         }, repoPath: "/src/loopflow")
         await model.refresh()
-        #expect(model.repositoryPlan.value?.plan?.hub?.machine == "mini")
+        #expect(model.repositoryPlan.value?.hub?.machine == "mini")
         let view = RoadmapView(model: model, onOpenWave: { _ in }, onOpenTask: { _, _ in })
         let planView = try view.inspect().find(RepositoryPlanView.self)
         #expect(try planView.find(text: "Tracker: linear.").string() == "Tracker: linear.")
-        #expect(try planView.find(text: "Plan: Git origin, 1 unsent.").string() == "Plan: Git origin, 1 unsent.")
-        #expect(try planView.find(text: "Hub mini.").string() == "Hub mini.")
+        #expect(try planView.find(text: "Hub mini, 1 unsent.").string() == "Hub mini, 1 unsent.")
         #expect(try planView.find(text: "memory mem_1234").string() == "memory mem_1234")
     }
 
-    @Test("Tracker sync shows queued, sent and conflicted actions, then clears confirmed work")
+    @Test("Tracker sync shows queued, sent and recently retired actions, then clears confirmed work")
     func trackerSync() throws {
         let data = try Data(contentsOf: fixtures.appendingPathComponent("tracker_sync.json"))
         let sync = try JSONDecoder().decode(TrackerSync.self, from: data)
-        let view = TrackerSyncView(sync: sync, repo: "/r")
+        let view = TrackerSyncView(sync: sync)
         for action in sync.actions {
             #expect(try view.inspect().find(text: action.text).string() == action.text)
         }
         #expect(try view.inspect().findAll(ViewType.Button.self).isEmpty)
         let confirmed = try JSONDecoder().decode(TrackerSync.self, from: Data("{\"actions\":[]}".utf8))
-        #expect(try TrackerSyncView(sync: confirmed, repo: "/r").inspect().findAll(ViewType.Text.self).isEmpty)
-    }
-
-    @Test("A lost line, a Task's or a Project's, offers Keep theirs and Use mine")
-    func trackerSyncAnswers() throws {
-        let data = try Data(contentsOf: fixtures.appendingPathComponent("tracker_sync.json"))
-        let sync = try JSONDecoder().decode(TrackerSync.self, from: data)
-        let lost = try #require(sync.actions.first { $0.phase == .conflicted })
-        var answers: [(String, String, LostAnswer)] = []
-        let view = TrackerSyncView(sync: sync, repo: "/r")
-            .environment(\.answerLost) { repo, action, answer in answers.append((repo, action.id, answer)) }
-        let buttons = try view.inspect().findAll(ViewType.Button.self)
-        #expect(buttons.count == 2 * sync.actions.filter { $0.phase == .conflicted }.count)
-        try view.inspect().find(viewWithAccessibilityIdentifier: "tracker-keep-theirs-\(lost.id)").button().tap()
-        try view.inspect().find(viewWithAccessibilityIdentifier: "tracker-use-mine-\(lost.id)").button().tap()
-        #expect(answers.map(\.0) == ["/r", "/r"])
-        #expect(answers.map(\.1) == [lost.id, lost.id])
-        #expect(answers.map(\.2) == [.keepTheirs, .useMine])
+        #expect(try TrackerSyncView(sync: confirmed).inspect().findAll(ViewType.Text.self).isEmpty)
     }
 
     @Test("A builtin Workflow offers Customize beside its breakpoints")
@@ -529,7 +511,7 @@ struct DesktopHeadlessTests {
         let tasks = try #require(root["tasks"] as? [String: Any])
         var row = try #require((tasks["items"] as? [[String: Any]])?.first)
         var planning = try #require(row["task"] as? [String: Any])
-        planning["state"] = state
+        planning["status"] = state
         planning["completed"] = state == "completed"
         row["task"] = planning
         row["runtime"] = NSNull()
@@ -662,7 +644,7 @@ struct DesktopHeadlessTests {
         planning["sync"] = ["actions": [[
             "id": "pending-title", "seq": 1, "owner_kind": "task", "owner_id": "task", "kind": "field",
             "change": "title", "subject": "task_title", "phase": "queued", "tracker": "linear",
-            "error": NSNull(), "local_value": "Saved title", "tracker_value": NSNull(),
+            "error": NSNull(), "local_value": "Saved title", "retired_at": NSNull(),
         ]]]
         items[0]["task"] = planning
         tasks["items"] = items

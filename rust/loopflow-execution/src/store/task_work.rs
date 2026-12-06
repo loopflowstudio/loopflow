@@ -5,7 +5,9 @@ use crate::task_graph::{CapturedGraph, TaskGraph, TaskGraphPosition, TaskGraphRu
 use crate::task_work::{TaskOverview, TaskWork};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::LfProcessId;
-use loopflow_storage::graph_process::{ExecutionStart, TaskCarrier};
+#[cfg(test)]
+use loopflow_storage::graph_process::ExecutionStart;
+use loopflow_storage::graph_process::TaskCarrier;
 use loopflow_storage::sqlite::task_work::SavedTaskGraphRow;
 
 /// A carrier whose OS process cannot be read stays potentially running.
@@ -176,6 +178,7 @@ mod tests {
         let graph =
             serde_json::json!({"name":"legacy","steps":[skill("note",true), skill("echo",false)]});
         let row = super::decode_row(loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
+            run_id: loopflow_model::id::RunId::new(),
             breakpoint: None,
             graph: graph.to_string(),
             step: "note".into(),
@@ -262,8 +265,9 @@ mod tests {
 /// it began, then the step after the last one it finished.
 #[derive(Debug)]
 pub struct TaskGraphRow {
+    #[cfg(test)]
     stored_graph: String,
-    converted: bool,
+    pub(crate) converted: bool,
     /// LOO-1100: where a released interactive wait resumes, as its worker.
     pub released_wait: Option<ExecutionCursor>,
     pub breakpoint: Option<BreakpointArrival>,
@@ -331,7 +335,7 @@ pub struct TaskGraphRecord {
     pub run_start: Option<ExecutionCursor>,
 }
 
-fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
+pub(crate) fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
     let mut row = TaskGraphRow {
         breakpoint: row
             .breakpoint
@@ -339,6 +343,7 @@ fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
             .map(serde_json::from_str)
             .transpose()?,
         graph: serde_json::from_str(&row.graph)?,
+        #[cfg(test)]
         stored_graph: row.graph,
         converted: false,
         released_wait: None,
@@ -406,6 +411,7 @@ pub(crate) fn place_moved_task_graph(
         by,
     )
 }
+#[cfg(any(test, feature = "test-support"))]
 pub fn take_up_task_graph(
     store: &SqliteStore,
     task: &TaskId,
@@ -413,6 +419,7 @@ pub fn take_up_task_graph(
 ) -> StoreResult<()> {
     store.take_up_task_graph(task, &serde_json::to_string(graph)?)
 }
+#[cfg(test)]
 pub fn start_task_graph_run(
     store: &SqliteStore,
     task: &TaskId,

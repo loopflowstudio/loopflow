@@ -76,6 +76,10 @@ fn add_examples(schema: &mut Value) {
 /// Recorded requests, embedded so `describe` needs no source tree. Each
 /// names its operation; a test fails when a request fixture is missing here.
 pub(super) const REQUESTS: &[&str] = &[
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/plan_sync.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rent.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_place.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_route.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_list.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_add.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/memory_edit.json"),
@@ -84,24 +88,12 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_write.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/performance_read.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/attach.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_start.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_commit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkout_sync.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configuration.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/graph_run.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_abandon.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_arm.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_checks.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_land.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_open.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_publish.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_reconcile.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_request_review.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_reviews.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_submit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_release.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
@@ -115,6 +107,8 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_pause.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_report.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_run.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_plan.json"),
@@ -126,7 +120,7 @@ pub(super) const REQUESTS: &[&str] = &[
     ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continue.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_create.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_start.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_shell_attach.json"),
@@ -136,6 +130,26 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "work_detail",
+        "work.get",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
+    ),
+    (
+        "run_admitted",
+        "run.admit",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admitted.json"),
+    ),
+    (
+        "rental_rented",
+        "rental.rent",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_rented.json"),
+    ),
+    (
+        "rental_routed",
+        "rental.route",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/rental_routed.json"),
+    ),
     (
         "memory_reading",
         "memory.list",
@@ -172,7 +186,7 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "launched",
-        "repo.release",
+        "graph.run",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/launched.json"),
     ),
     (
@@ -182,49 +196,8 @@ const RESPONSES: &[(&str, &str, &str)] = &[
     ),
     (
         "session_started",
-        "session.start",
+        "session.open",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_started.json"),
-    ),
-    (
-        "pr_abandoned",
-        "pr.abandon",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_abandoned.json"),
-    ),
-    (
-        "pr_checks_report",
-        "pr.checks",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_checks_report.json"),
-    ),
-    (
-        "pr_delivery_check",
-        "pr.reconcile",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/pr_delivery_check.json"
-        ),
-    ),
-    (
-        "pr_prepared",
-        "pr.submit",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_prepared.json"),
-    ),
-    (
-        "pr_published",
-        "pr.publish",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/pr_published.json"),
-    ),
-    (
-        "pr_review_requested",
-        "pr.request_review",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/pr_review_requested.json"
-        ),
-    ),
-    (
-        "pr_reviews_report",
-        "pr.reviews",
-        include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/pr_reviews_report.json"
-        ),
     ),
     (
         "repo_ci_report",
@@ -473,16 +446,37 @@ mod tests {
     }
 
     #[test]
+    fn a_memory_reading_requires_selected_and_hub_even_when_null() {
+        let schema = describe();
+        let read = &operations(&schema)["memory.list"]["x-result"];
+        let validator = validator(&schema, read);
+        let reading = serde_json::json!({
+            "selected": null,
+            "entries": [],
+            "hub": null,
+            "plan_error": null,
+        });
+        assert!(validator.is_valid(&reading));
+        for key in ["selected", "hub"] {
+            let mut incomplete = reading.clone();
+            incomplete.as_object_mut().unwrap().remove(key);
+            assert!(!validator.is_valid(&incomplete), "{key} is required");
+        }
+    }
+
+    #[test]
     fn a_memory_entry_requires_its_nullable_fields_and_names_its_owner() {
-        use loopflow_model::durable::MemoryOwner;
         use loopflow_storage::sqlite::work_memories::MemoryEntry;
 
         let fixtures = fixtures();
         let entries = &fixtures["memory_reading"]["result"]["entries"];
         let read: Vec<MemoryEntry> = serde_json::from_value(entries.clone()).unwrap();
-        assert!(matches!(&read[0].owner, MemoryOwner::Task(_)));
+        assert_eq!(
+            read[0].owner.as_str(),
+            "task_11111111111111111111111111111111"
+        );
         assert_eq!(read[0].owner_name, "LOO-1");
-        assert_eq!(read[1].owner, MemoryOwner::Repository);
+        assert!(read[1].owner.is_repository());
         assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
         let mut incomplete = entries[0].clone();
         incomplete.as_object_mut().unwrap().remove("retired_at");

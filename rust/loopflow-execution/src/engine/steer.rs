@@ -10,6 +10,7 @@ use crate::steer::{self, Reach};
 use crate::transport::registry::{CycleReadiness, Registry};
 use loopflow_model::durable::MachineRef;
 use loopflow_model::id::{LfSessionId, SteerId};
+pub use loopflow_model::session::SessionDelivery;
 use loopflow_storage::execution::TaskState;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::steer::{SessionSteerPage, SteerRecipient, SteerRecipients, SteerTask};
@@ -39,12 +40,6 @@ pub struct SteerReceipt {
     pub identifier: Option<String>,
     pub steer_id: SteerId,
     pub delivery: SteerDelivery,
-}
-
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct SessionDelivery {
-    pub session: LfSessionId,
-    pub sentence: String,
 }
 
 /// What the machine answering the steer can see about its readers.
@@ -268,7 +263,6 @@ impl SteerDeliveryContext<'_> {
                 terminals.and_then(|registry| registry.cycle_readiness(terminal, idle.pid).ok());
             return match readiness {
                 Some(CycleReadiness::Ready) => Delivery::Wake,
-                Some(CycleReadiness::Cycling) => Delivery::Claimed,
                 Some(CycleReadiness::Draft) => Delivery::Draft,
                 Some(CycleReadiness::Unavailable) | None => Delivery::NeedsReopen,
             };

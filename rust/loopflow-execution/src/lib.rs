@@ -52,6 +52,7 @@ pub mod steer;
 pub mod store;
 pub mod task_graph;
 pub mod task_work;
+mod terminal_frame;
 pub mod terminal_holder;
 pub mod terminal_host;
 pub mod terminal_output;
@@ -83,7 +84,7 @@ fn initialize_fixture_build() {
         provenance: build_identity::BuildProvenance::Development,
         source_root: Some(std::path::Path::new("/fixture/loopflow-execution")),
         source_revision: "fixture",
-        version: env!("CARGO_PKG_VERSION"),
+        version: "0.0.0",
         label: None,
     });
 }

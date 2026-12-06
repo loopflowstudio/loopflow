@@ -1,0 +1,64 @@
+{
+  "machine": {
+    "id": "home_00000000000000000000000000000002",
+    "label": "Laptop"
+  },
+  "observed_at": 1796507000,
+  "items": [
+    {
+      "key": "checkpoint:stop_00000000000000000000000000000001:2",
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "kind": {
+        "kind": "checkpoint",
+        "checkpoint": {
+          "stop_id": "stop_00000000000000000000000000000001",
+          "run_step_id": "step_00000000000000000000000000000001",
+          "generation": 2,
+          "question": "Land the checked head?",
+          "options": [
+            {
+              "value": "land",
+              "label": "Land"
+            },
+            {
+              "value": "hold",
+              "label": "Keep open"
+            }
+          ],
+          "page_path": ".lf/scratch/review.html",
+          "answered_at": null,
+          "answered_value": null,
+          "answered_from": null
+        }
+      },
+      "sentence": "Review is waiting for your answer."
+    },
+    {
+      "key": "landing:landing_00000000000000000000000000000001:3",
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "kind": {
+        "kind": "landing_blocked",
+        "workspace_id": "ws_00000000000000000000000000000001",
+        "landing": {
+          "id": "landing_00000000000000000000000000000001",
+          "generation": 3,
+          "state": "blocked",
+          "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sentence": "Required checks did not pass."
+        }
+      },
+      "sentence": "Required checks did not pass."
+    },
+    {
+      "key": "quota:codex-personal:five_hour",
+      "work_id": null,
+      "kind": {
+        "kind": "quota_limit",
+        "account_id": "codex-personal",
+        "limit": "five_hour",
+        "resets_at": 1796510600
+      },
+      "sentence": "Codex has no available fallback."
+    }
+  ]
+}

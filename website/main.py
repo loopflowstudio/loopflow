@@ -87,6 +87,7 @@ HOME_HTML = (
     .replace("{download_url}", INSTALL_CONTENT["download_url"])
     .replace("{install_command}", INSTALL_CONTENT["install_command"])
 )
+ARCHITECTURE_HTML = (Path(__file__).parent / "architecture.html").read_text()
 
 # Copy buttons carry the text they copy.
 COPY_SCRIPT = """
@@ -205,9 +206,13 @@ DOCS_AREAS = (
 ARCHITECTURE_AREA = DocArea(
     "Developer architecture",
     "dev/index",
-    "Follow one Skill run through the implementation, then open the subsystem you need.",
+    "Start with one Work tree, External Connections, and Session primitives, then open the subsystem you need.",
     (
-        DocPage("Architecture", "dev/index", "A developer's path through the whole system"),
+        DocPage(
+            "Architecture",
+            "dev/index",
+            "One recursive Work tree, External Connections, and durable Session primitives",
+        ),
         DocPage(
             "Execution",
             "dev/execution",
@@ -248,6 +253,12 @@ ARCHITECTURE_AREA = DocArea(
             "Data and persistence",
             "dev/data",
             "Truth owners, stores, append-only evidence, and projections",
+            parent="dev/index",
+        ),
+        DocPage(
+            "Schema rewrite inventory",
+            "dev/schema-inventory",
+            "Table owners and upgrade dependencies for the main and history stores",
             parent="dev/index",
         ),
         DocPage(
@@ -321,8 +332,8 @@ Loopflow runs locally on macOS or Linux (or over SSH / rented Daytona, Modal, Ru
 
 Key capabilities:
 - **Multi-harness + failover:** Mix Claude Code, Codex, OpenCode, Pi, and Antigravity per repo, Wave, Skill, or Graph step; configure `agents: [claude, codex]` for automatic usage-limit failover and backoff.
-- **Version-controlled workflows:** Markdown Skills (extend builtins with `extends: builtin`) and YAML Graphs with loops, `xor` branches, `write-docs`, repo-local `.lf/qa/` playbooks, one-page `ship-review`, and `deliver` (`reflect` + `lf land --wait-and-fix`).
-- **Durable Tasks & Sessions:** Isolated worktrees, stacked PRs (`lf sync <parent-ID>`), auto-merge with CI repair (`lf land --wait-and-fix`), and persistent conversations that survive terminal close, `lf install` updates, crashes, and reboots.
+- **Version-controlled workflows:** Markdown Skills (extend builtins with `extends: builtin`) and YAML Graphs with loops, `xor` branches, `write-docs`, repo-local `.lf/qa/` playbooks, one-page `ship-review`, and `deliver` (`reflect` + `lf land`).
+- **Durable Tasks & Sessions:** Isolated worktrees, stacked PRs (`lf sync <parent-ID>`), auto-merge with CI repair (`lf land`), and persistent conversations that survive terminal close, `lf install` updates, crashes, and reboots.
 - **Team-native planning:** Syncs via a Git ref on `origin` by default, or two-way with Linear or Asana; coworkers comment in Linear/Asana and review on GitHub without installing `lf`. Waves group Tasks with a shared `GOAL.md`, work memory, KRs, and defaults.
 - **Surface-agnostic + Agent API:** Loopflow Desktop (macOS + phone over Tailscale), Rex, cmux, Herdr, tmux, or any terminal. Every read supports `--json` and `--subscribe`. Install: `curl -fsSL https://loopflow.studio/install.sh | sh && lf init`.
 
@@ -335,7 +346,7 @@ Every docs page below is raw Markdown at its `.md` URL (or send `Accept: text/ma
 ## Optional
 
 - [GitHub](https://github.com/loopflowstudio/loopflow): source, releases, install.sh
-- [Release notes](https://github.com/loopflowstudio/loopflow/blob/main/RELEASE_NOTES.md): the full chronology
+- [Release notes](https://github.com/loopflowstudio/loopflow/releases): notes and downloads
 """
 
 
@@ -999,7 +1010,11 @@ def _docs_page(slug: str, title: str, architecture: bool = False):
                             cls="docs-page-header",
                         ),
                         DocsDirectory() if slug == "index" and not architecture else None,
-                        *render_markdown(body, slug),
+                        *(
+                            [NotStr(ARCHITECTURE_HTML)]
+                            if slug == "dev/index"
+                            else render_markdown(body, slug)
+                        ),
                         DocsPager(
                             slug,
                             pages=ARCHITECTURE_PAGES if architecture else DOC_PAGES,

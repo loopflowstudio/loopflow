@@ -25,9 +25,6 @@ use support::{register_task_with_pr, EnvGuard};
 fn land_options(pr_title: &str) -> LandOptions {
     LandOptions {
         strict: true,
-        local: false,
-        wait_and_fix: false,
-        worktree: None,
         commit_message: None,
         pr_title: Some(pr_title.to_string()),
         pr_body: Some("authority proof".to_string()),
@@ -167,7 +164,6 @@ fn publish_refuses_when_registry_inaccessible_before_any_push() {
     let err = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("inaccessible".to_string()),
             body: Some("authority proof".to_string()),
             agent: None,
@@ -314,7 +310,6 @@ fn publish_refuses_when_registry_schema_incompatible_before_any_push() {
     let err = create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("schema-incompatible".to_string()),
             body: Some("authority proof".to_string()),
             agent: None,
@@ -375,7 +370,6 @@ fn valid_authority_publishes_and_records_the_pr() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("valid authority".to_string()),
             body: Some("authority proof".to_string()),
             agent: None,
@@ -481,7 +475,6 @@ fn acknowledged_creation_survives_failed_read_and_retries_without_duplicate() {
         title: Some("acknowledged publication".to_string()),
         body: Some("publication preservation proof".to_string()),
         agent: None,
-        draft: false,
     };
 
     let error = create_or_update_pr(repo.path(), &options, &NullProgress).unwrap_err();
@@ -503,9 +496,6 @@ fn acknowledged_creation_survives_failed_read_and_retries_without_duplicate() {
     assert_eq!(github.number, 7);
     assert_eq!(github.url, "https://example.com/pr/7");
     assert_eq!(github.head_sha, None, "creation did not report a head");
-    // No Wave config exists in this fixture: Linear linkage must remain visibly
-    // degraded without losing the acknowledged GitHub identity.
-    assert!(acknowledged.linear_link_error.is_some());
 
     fs::remove_file(home.path().join("fail-read")).unwrap();
     let result = create_or_update_pr(repo.path(), &options, &NullProgress).unwrap();
@@ -517,7 +507,6 @@ fn acknowledged_creation_survives_failed_read_and_retries_without_duplicate() {
         retried.github().unwrap().head_sha.as_deref(),
         Some(head.as_str())
     );
-    assert!(retried.linear_link_error.is_some());
     let log = fs::read_to_string(home.path().join("gh.log")).unwrap();
     assert_eq!(
         log.lines()
@@ -584,7 +573,6 @@ fn existing_pr_identity_survives_readiness_failure() {
             title: Some("known draft".to_string()),
             body: Some("readiness preservation proof".to_string()),
             agent: None,
-            draft: false,
         },
         &NullProgress,
     )
@@ -642,7 +630,6 @@ fn ordinary_pr_publishes_when_worktree_is_not_a_task_worktree() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("ordinary non-Task PR".to_string()),
             body: Some("not a task".to_string()),
             agent: None,
@@ -682,7 +669,6 @@ fn ordinary_pr_publishes_when_no_registry_exists() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("ordinary PR no registry".to_string()),
             body: Some("not a task".to_string()),
             agent: None,

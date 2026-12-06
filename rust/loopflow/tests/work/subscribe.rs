@@ -349,7 +349,7 @@ impl Subscription {
     }
 }
 
-const PLANNING: &[&str] = &["desktop", "plan", "--all"];
+const PLANNING: &[&str] = &["plan", "list", "--all"];
 
 #[test]
 fn a_frame_is_its_answer_and_body() {
@@ -537,9 +537,9 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
     home.linear_repository();
     home.plan(1);
     // An open window keeps the repository's planning exchanged; no Task is selected.
-    let _sync = home.subscribe(&["planning", "status"]);
-    let tasks = home.subscribe(&["task", "list"]);
-    let status = home.subscribe(&["desktop", "task", "FIX-1"]);
+    let _sync = home.subscribe(&["repo", "tracker"]);
+    let tasks = home.subscribe(&["work", "list"]);
+    let status = home.subscribe(&["work", "show", "FIX-1"]);
     let listed = |body: &serde_json::Value, listed: bool| {
         body.as_array().is_some_and(|rows| {
             rows.iter().any(|row| row["task"]["identifier"] == "FIX-1") == listed
@@ -551,7 +551,7 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
         tasks.body(Duration::from_secs(10), |body| listed(body, open));
         // The tracker is unreachable: the saved decision shows with its failed delivery.
         status.body(Duration::from_secs(10), |body| {
-            body["task"]["completed_at"].is_null() != completed
+            body["task"]["ended_at"].is_null() != completed
                 && body["sync"]["actions"].as_array().is_some_and(|actions| {
                     actions
                         .iter()
@@ -559,7 +559,7 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
                 })
         });
     }
-    let reopened = home.subscribe(&["task", "list"]);
+    let reopened = home.subscribe(&["work", "list"]);
     reopened.body(Duration::from_secs(30), |body| listed(body, true));
     let task = home.store.task_by_issue("FIX-1").unwrap().unwrap();
     assert!(task.worktree.is_none());
@@ -593,36 +593,35 @@ fn an_offline_comment_reaches_the_open_task_status() {
 }
 
 #[test]
-fn changing_the_tracker_keeps_plan_carrier_status_in_an_open_watch() {
+fn changing_the_tracker_keeps_hub_status_in_an_open_watch() {
     let home = Machine::new();
-    let subscription = home.subscribe(&["planning", "status"]);
-    let repo = home.wave.repo();
+    let config_dir = home.repo().join(".lf");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    let config = config_dir.join("config.yaml");
+    let released_config = "planning: {provider: git, shared: team}\n";
+    std::fs::write(&config, released_config).unwrap();
+    let subscription = home.subscribe(&["repo", "tracker"]);
     let read = |accept: &dyn Fn(&serde_json::Value) -> bool| {
         subscription.body(Duration::from_secs(10), |body| accept(body))
     };
-    let here = read(&|body| body["plan"].is_object());
+    let here = read(&|body| body.get("hub").is_some());
     assert_eq!(here["tracker"], serde_json::Value::Null);
-    assert_eq!(here["plan"]["hub"], serde_json::Value::Null);
-    let config_dir = Path::new(repo).join(".lf");
-    std::fs::create_dir_all(&config_dir).unwrap();
-    std::fs::write(
-        config_dir.join("config.yaml"),
-        "planning: {provider: linear}\n",
-    )
-    .unwrap();
+    assert_eq!(here["hub"]["line"], "Hub this Machine.");
+    std::fs::write(&config, "planning: {provider: linear}\n").unwrap();
     let linear = read(&|body| body["tracker"] == "linear");
-    assert_eq!(linear["plan"], here["plan"]);
+    assert_eq!(linear["hub"]["machine_id"], here["hub"]["machine_id"]);
+    assert_eq!(linear["hub"]["unsent"], here["hub"]["unsent"]);
+    assert_eq!(
+        linear["hub"]["line"],
+        "Hub this Machine needs a sign-in for Linear."
+    );
     // The released `provider: git` reads as no tracker.
-    std::fs::write(
-        config_dir.join("config.yaml"),
-        "planning: {provider: git, shared: team}\n",
-    )
-    .unwrap();
+    std::fs::write(&config, released_config).unwrap();
     let released = read(&|body| body["tracker"].is_null());
-    assert_eq!(released["plan"], here["plan"]);
+    assert_eq!(released.get("hub"), here.get("hub"));
 }
 
-/// The `git` commands one `lf wave show --all --json` runs, recorded by a shim
+/// The `git` commands one `lf plan list --all --json` runs, recorded by a shim
 /// ahead of the real `git` on PATH.
 fn planning_git_commands(home: &Path) -> Vec<String> {
     let shim = tempfile::tempdir().unwrap();
@@ -645,7 +644,7 @@ fn planning_git_commands(home: &Path) -> Vec<String> {
     std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let mut search = vec![shim.path().to_path_buf()];
     search.extend(std::env::split_paths(&path));
-    let output = lf(home, &["desktop", "plan", "--all", "--json"])
+    let output = lf(home, &["plan", "list", "--all", "--json"])
         .env("PATH", std::env::join_paths(search).unwrap())
         .stderr(Stdio::piped())
         .output()
@@ -728,14 +727,18 @@ fn processes_revision(home: &Path) -> i64 {
 #[test]
 fn reads_record_no_process_and_wake_no_reader() {
     let home = Machine::new();
+    home.linear_repository();
     home.plan(1);
     let before = processes_revision(home.path());
     for args in [
         &["history", "--json"][..],
-        &["wave", "list", "--all", "--json"],
-        &["desktop", "plan", "--all", "--json"],
+        &["work", "list", "--named", "--json"],
+        &["plan", "list", "--all", "--json"],
     ] {
-        let output = lf(home.path(), args).output().unwrap();
+        let output = lf(home.path(), args)
+            .current_dir(home.repo())
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{args:?} failed");
     }
     assert_eq!(processes_revision(home.path()), before);

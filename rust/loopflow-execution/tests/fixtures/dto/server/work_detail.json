@@ -1,0 +1,64 @@
+{
+  "type": "response",
+  "id": "wg-1",
+  "result": {
+    "work": {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "parent_id": "repo_00000000000000000000000000000002",
+      "short_name": "record-run",
+      "title": "Record one Run",
+      "repository_id": null,
+      "remote_url": null
+    },
+    "lineage": [
+      {
+        "id": "repo_00000000000000000000000000000002",
+        "parent_id": null,
+        "short_name": null,
+        "title": "Studio",
+        "repository_id": "repo_00000000000000000000000000000002",
+        "remote_url": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "parent_id": "repo_00000000000000000000000000000002",
+        "short_name": "record-run",
+        "title": "Record one Run",
+        "repository_id": null,
+        "remote_url": null
+      }
+    ],
+    "brief": "Keep one recorded Run across Machines.",
+    "memory": [
+      {
+        "id": "mem_00000000000000000000000000000001",
+        "work_id": "repo_00000000000000000000000000000002",
+        "body": "Review from the exact stored head."
+      }
+    ],
+    "settings": [
+      {
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "key": "agents.implement",
+        "value": null
+      }
+    ],
+    "comments": [],
+    "spend": {
+      "machines": [
+        {
+          "kind": "live",
+          "value": {
+            "machine_id": "home_00000000000000000000000000000002",
+            "completeness": "unavailable",
+            "input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
+        }
+      ]
+    }
+  },
+  "revisions": null,
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b"
+}

@@ -1,4 +1,4 @@
-//! Lost replies and conflicts on the Linear stand-in, end to end through the
+//! Lost replies and retirements on the Linear stand-in, end to end through the
 //! queue: a save, a send whose reply is lost, and the look that confirms it.
 
 use std::path::Path;
@@ -10,16 +10,18 @@ use loopflow_storage::sqlite::tracker_actions::{
 };
 use loopflow_storage::work::task::{Task, TaskUpdate};
 
-async fn deliver(store: &Store, repo: &Path, task: &Task) {
-    let owner = ActionOwner::Task(task.id.clone());
+async fn deliver_owner(store: &Store, repo: &Path, owner: &ActionOwner) {
     crate::ops::tracker::drain::drain_repository(
         store,
         &repo.to_string_lossy(),
-        crate::ops::tracker::drain::Scope::Only(&owner),
-        crate::ops::tracker::drain::Bound::NOW,
+        crate::ops::tracker::drain::Scope::Only(owner),
     )
     .await
     .unwrap();
+}
+
+async fn deliver(store: &Store, repo: &Path, task: &Task) {
+    deliver_owner(store, repo, &ActionOwner::Task(task.id.clone())).await;
 }
 
 fn rename(store: &Store, task: &Task, title: &str) {
@@ -48,7 +50,63 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
 }
 
 #[test]
-fn a_lost_field_reply_is_found_by_one_look_and_not_sent_again() {
+fn a_successful_task_edit_adopts_linears_markdown_without_a_retirement() {
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        runtime.block_on(state.lock()).normalize_markdown = true;
+        let saved = crate::ops::task::task_edit(
+            repo,
+            &task.identifier,
+            None,
+            TaskUpdate {
+                description: Some("- One\n- Two\n".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert!(saved.sync.actions.is_empty(), "{:?}", saved.sync.actions);
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Confirmed
+        );
+        assert_eq!(
+            fixture
+                .store
+                .sqlite
+                .task(&task.id)
+                .unwrap()
+                .unwrap()
+                .description,
+            "* One\n* Two"
+        );
+    });
+}
+
+#[test]
+fn a_successful_project_edit_adopts_linears_markdown_without_a_retirement() {
+    use loopflow_model::plan::WorkValue::ProjectDescription;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        let sqlite = &fixture.store.sqlite;
+        let project = task.project_id.as_ref().unwrap();
+        let owner = ActionOwner::Project(project.clone());
+        runtime.block_on(state.lock()).normalize_markdown = true;
+        sqlite
+            .edit_project_fields(project, &[ProjectDescription(Some("- One\n".into()))])
+            .unwrap();
+        runtime.block_on(deliver_owner(&fixture.store, repo, &owner));
+
+        let actions = sqlite.tracker_actions_for(&owner).unwrap();
+        assert_eq!(actions.last().unwrap().phase, ActionPhase::Confirmed);
+        assert_eq!(
+            sqlite.project(project).unwrap().unwrap().description,
+            "* One"
+        );
+    });
+}
+
+#[test]
+fn a_lost_field_reply_confirms_before_the_newer_edit_goes_out() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         runtime.block_on(async {
             state.lock().await.field_reply_lost = true;
@@ -56,18 +114,32 @@ fn a_lost_field_reply_is_found_by_one_look_and_not_sent_again() {
             deliver(&fixture.store, repo, task).await;
             let sent = action(&fixture.store, task, ActionKind::Field);
             assert_eq!(sent.phase, ActionPhase::Sent);
+            rename(&fixture.store, task, "Renamed again");
             state.lock().await.field_reads_blocked = false;
             deliver(&fixture.store, repo, task).await;
-            assert_eq!(state.lock().await.field_writes, 1);
-            let resolved = action(&fixture.store, task, ActionKind::Field);
-            assert_eq!(resolved.phase, ActionPhase::Confirmed);
-            assert_eq!(resolved.conflict, None);
+            let provider = state.lock().await;
+            assert_eq!(provider.field_writes, 2);
+            assert_eq!(provider.issues[0]["title"], "Renamed again");
+            assert_eq!(
+                fixture
+                    .store
+                    .sqlite
+                    .tracker_action(&sent.id)
+                    .unwrap()
+                    .unwrap()
+                    .phase,
+                ActionPhase::Confirmed
+            );
+            assert_eq!(
+                action(&fixture.store, task, ActionKind::Field).phase,
+                ActionPhase::Confirmed
+            );
         });
     });
 }
 
 #[test]
-fn a_coworkers_newer_edit_wins_and_the_losing_value_stays_visible() {
+fn a_coworkers_newer_edit_retires_a_send_with_a_notice() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         runtime.block_on(async {
             state.lock().await.field_reply_lost = true;
@@ -82,9 +154,12 @@ fn a_coworkers_newer_edit_wins_and_the_losing_value_stays_visible() {
             deliver(&fixture.store, repo, task).await;
             assert_eq!(state.lock().await.field_writes, 1);
             let resolved = action(&fixture.store, task, ActionKind::Field);
-            assert_eq!(resolved.phase, ActionPhase::Conflicted);
+            assert_eq!(resolved.phase, ActionPhase::Retired);
             assert_eq!(resolved.value["value"], "Mine");
-            assert_eq!(resolved.conflict.unwrap()["value"]["value"], "Theirs");
+            assert_eq!(
+                resolved.error.as_deref(),
+                Some("the tracker kept a different value")
+            );
             let saved = fixture.store.sqlite.task(&task.id).unwrap().unwrap();
             assert_eq!(saved.title, "Theirs");
         });
@@ -156,6 +231,8 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         let store =
             Store::from_sqlite_for_test(loopflow_storage::test_fixture::open(&database).unwrap());
         let arrived_id = creation_id(arrived.as_str()).unwrap();
+        let [moving_id, moved_id, retry_id] =
+            [&moving, &moved, &retry].map(|id| creation_id(id.as_str()).unwrap());
         {
             let mut linear = runtime.block_on(state.lock());
             linear.extra_projects.extend(
@@ -164,9 +241,9 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
             );
             for (index, (id, project)) in [
                 (arrived_id.as_str(), "november"),
-                ("moving", "november"),
-                ("moved", "november"),
-                ("retry", "refunds"),
+                (moving_id.as_str(), "november"),
+                (moved_id.as_str(), "november"),
+                (retry_id.as_str(), "refunds"),
             ]
             .into_iter()
             .enumerate()
@@ -204,9 +281,9 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         for (id, project) in [
             (creation_id(queued.as_str()).unwrap(), "december"),
             (arrived_id, "november"),
-            ("moving".into(), "refunds"),
-            ("moved".into(), "november"),
-            ("retry".into(), "december"),
+            (moving_id, "refunds"),
+            (moved_id, "november"),
+            (retry_id, "december"),
         ] {
             let issue = linear
                 .issues

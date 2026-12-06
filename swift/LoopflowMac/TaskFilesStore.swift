@@ -97,7 +97,7 @@ final class TaskFilesStore {
     }
 
     static func isScratchPage(_ path: String) -> Bool {
-        path.hasPrefix("scratch/") && isRenderablePage(path) && !path.lowercased().hasSuffix(".page.html")
+        isRenderablePage(path) && !path.lowercased().hasSuffix(".page.html")
     }
 
     var openAndScratch: [String] {
@@ -119,6 +119,8 @@ final class TaskFilesStore {
             error = nil
         }
     }
+
+    static let scratchDirectory = ".lf/scratch"
 
     private(set) var scratchPaths: [String] = []
     private var latestScratchPage: String?
@@ -252,7 +254,7 @@ final class TaskFilesStore {
     @ObservationIgnored private var servedObservation: Task<Void, Never>?
     /// What the served watch last answered, so a repeat after a reconnect reads nothing.
     @ObservationIgnored private var servedRevision: String?
-    /// Last seen metadata stamps for `scratch/` pages on a peer Machine, retained across reconnects.
+    /// Last seen metadata stamps for scratch files on a peer Machine, retained across reconnects.
     @ObservationIgnored private var seenScratchStamps: [String: String]?
 
     @ObservationIgnored private var invalidation: Task<Void, Never>?
@@ -312,6 +314,7 @@ final class TaskFilesStore {
         seenScratchStamps = nil
         self.machine = machine
         self.cwd = cwd
+        forgetScratch()
         arriving = Set(documents.keys)
         if observing { observeFiles() }
         invalidate([""])
@@ -365,12 +368,13 @@ final class TaskFilesStore {
     }
 
     /// Apply a served reading. Working-tree/Git changes move `revision` and rescan
-    /// the checkout; ignored `scratch/` page writes move `scratchPages` alone so
-    /// Desktop badges Open & Scratch and reloads open scratch pages without `git diff`.
+    /// the checkout. Scratch stamps refresh the rail, open pages, and review tour.
     private func receive(_ revision: TaskFilesRevision) {
         let wasNotStarted = watchNotStarted
         watchNotStarted = revision.notStarted
-        if revision.machineID != machine {
+        let first = servedRevision == nil
+        let machineChanged = revision.machineID != machine
+        if machineChanged {
             arriving = Set(documents.keys)
             machine = revision.machineID
             seenScratchStamps = nil
@@ -381,17 +385,17 @@ final class TaskFilesStore {
             cwd = checkout
             seenScratchStamps = nil
         }
+        if (!first && machineChanged) || checkoutChanged || revision.notStarted { forgetScratch() }
         guard !revision.notStarted else {
             servedRevision = nil
             seenScratchStamps = nil
             return
         }
 
-        let first = servedRevision == nil
-        let treeChanged = checkoutChanged || (!first && revision.revision != servedRevision)
+        let treeChanged = checkoutChanged || (!first && (machineChanged || revision.revision != servedRevision))
         servedRevision = revision.revision
 
-        let incomingStamps = Dictionary(uniqueKeysWithValues: revision.scratchPages.map { ($0.path, $0.stamp) })
+        let incomingStamps = Dictionary(uniqueKeysWithValues: revision.scratchFiles.map { ($0.path, $0.stamp) })
         if wasNotStarted {
             seenScratchStamps = incomingStamps
             // The checkout appeared: read what Not started hid.
@@ -407,9 +411,11 @@ final class TaskFilesStore {
             let removed = Set(previousStamps.keys).subtracting(incomingStamps.keys)
             let changed = Set(incomingStamps.compactMap { path, stamp in previousStamps[path] != stamp ? path : nil })
             touchedScratch = removed.union(changed)
-            if !touchedScratch.isEmpty {
-                scratchPaths = Set(scratchPaths).subtracting(removed).union(changed).sorted()
-                browser.noteWrites(touchedScratch, present: changed)
+            let pages = touchedScratch.filter(Self.isScratchPage)
+            if !pages.isEmpty {
+                let present = changed.intersection(pages)
+                scratchPaths = Set(scratchPaths).subtracting(removed).union(present).sorted()
+                browser.noteWrites(pages, present: present)
             }
         }
 
@@ -418,6 +424,12 @@ final class TaskFilesStore {
         } else if !touchedScratch.isEmpty {
             schedulePeerScratchWrites(touchedScratch)
         }
+    }
+
+    private func forgetScratch() {
+        scratchGeneration += 1
+        scratchPaths = []
+        latestScratchPage = nil
     }
 
     private func schedulePeerScratchWrites(_ paths: Set<String>) {
@@ -440,6 +452,9 @@ final class TaskFilesStore {
             guard !Task.isCancelled else { return }
         }
         await rereadDocuments(matching: paths)
+        if !Task.isCancelled, page == .changes, paths.contains(diffReview.tourPath) {
+            await diffReview.refreshTour()
+        }
     }
 
     private func rereadDocuments(matching changed: Set<String>) async {
@@ -498,15 +513,23 @@ final class TaskFilesStore {
         let comparisonChanged = committed || !visible.isEmpty
         await tree.rereadDirectories(holding: tree.showIgnored ? changed : visible)
         guard !Task.isCancelled else { return }
-        let pages = changed.filter(Self.isScratchPage)
-        if changed.contains("") || visible.subtracting(pages).contains(where: { $0 == "scratch" || $0.hasPrefix("scratch/") }) {
+        let scratch = Self.scratchDirectory
+        let scratchWrites = changed.filter { $0.hasPrefix(scratch + "/") }
+        let pages = scratchWrites.filter(Self.isScratchPage)
+        if Self.touches(changed, scratch) || !scratchWrites.subtracting(pages).isEmpty {
             await refreshScratch()
         }
         if !pages.isEmpty { await reconcileScratchWrites(pages) }
         guard !Task.isCancelled else { return }
         // Re-read retained documents even when another file or terminal is visible.
         await rereadDocuments(matching: changed)
-        guard !Task.isCancelled, comparisonChanged else { return }
+        guard !Task.isCancelled else { return }
+        if !comparisonChanged {
+            if page == .changes, Self.touches(changed, diffReview.tourPath) {
+                await diffReview.refreshTour()
+            }
+            return
+        }
         await workingTree.refresh(afterWrite: true)
         if page == .changes, diffReview.reviewReading !== workingTree { await diffReview.reviewReading.refresh() }
         if !Task.isCancelled, mode == .diff { await loadDiff() }

@@ -2,10 +2,10 @@
 
 use super::{
     block_on_task, comparison_context, completion_pending, completion_refusal, file_context,
-    file_save, file_store, owning_wave, repository_for_task, resolve_task_agent,
-    task_configuration_refusal, task_error, task_event_process_refusal, task_store,
-    task_worktree_blocker, ChangedLines, TaskChangedFile, TaskChangesSnapshot, TaskCommit,
-    TaskComparison, TaskDiffSnapshot, TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
+    file_save, file_store, repository_for_task, resolve_task_agent, task_configuration_refusal,
+    task_error, task_event_process_refusal, task_store, task_worktree_blocker, ChangedLines,
+    TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison, TaskDiffSnapshot,
+    TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
 };
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -19,6 +19,7 @@ use crate::ops::task_actions::{
 use crate::store::SharedStore;
 use base64::Engine as _;
 use loopflow_model::durable::MachineId;
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{PrPhase, Task, TaskPr};
 use sha2::{Digest, Sha256};
 
@@ -50,18 +51,17 @@ pub(super) async fn snapshot_here(
     local: MachineId,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskSnapshot> {
-    let wave = owning_wave(store, &task).await?;
-    let repo = repository_for_task(store, &task)?;
-    let project = match &task.project_id {
-        Some(id) => Some(
-            store
-                .get_project(id)
-                .await
-                .map_err(task_error)?
-                .ok_or_else(|| task_error(format!("owning Project {id} is missing")))?,
-        ),
+    let id = WorkId::parse(task.id.as_str()).map_err(task_error)?;
+    let work = store.sqlite.work_by_id(&id).map_err(task_error)?;
+    let wave = match work.and_then(|work| work.area_id) {
+        Some(area) => store.sqlite.work_by_id(&area).map_err(task_error)?,
         None => None,
     };
+    let repo = repository_for_task(store, &task)?;
+    let links = store.sqlite.work_links(&id).map_err(task_error)?;
+    let project = links
+        .iter()
+        .find(|link| link.domain == "tracker" && link.kind == "project");
     let latest_event = store
         .latest_task_event(&task.id)
         .await
@@ -156,7 +156,7 @@ pub(super) async fn snapshot_here(
         let launch_refusal = if worktree_blocker.is_some() {
             None
         } else {
-            task_configuration_refusal(&task, &repo, wave.as_ref().map(|w| w.slug()))
+            task_configuration_refusal(&task, &repo)
                 .or_else(|| task_event_process_refusal(latest_event.as_ref()).map(str::to_string))
         };
         let at_end = work_set.graph.as_ref().is_some_and(|graph| {
@@ -193,7 +193,7 @@ pub(super) async fn snapshot_here(
     let agent = resolve_task_agent(
         task.worktree.as_deref().unwrap_or(&repo),
         &repo,
-        wave.as_ref().map(|w| w.slug()),
+        Some(task.id.as_str()),
     );
     let provider = agent.ok().map(|agent| agent.harness.as_str().to_owned());
     let machine_id = task.worktree.is_some().then_some(local);
@@ -216,15 +216,11 @@ pub(super) async fn snapshot_here(
         issue_id: task.tracker_id.as_ref().map(|id| id.as_str().to_string()),
         issue_identifier: task.identifier,
         task_id: task.id.to_string(),
-        external_project_id: project
-            .as_ref()
-            .and_then(|p| p.tracker_id.as_ref())
-            .map(|id| id.as_str().to_string()),
-        project: project.map(|p| p.slug),
+        external_project_id: project.map(|link| link.external_id.clone()),
+        project: project.and_then(|link| link.identifier.clone()),
         tracker_synced_at: task.tracker_synced_at,
         tracker_writeback: task.tracker_writeback,
-        wave: wave.as_ref().map(|w| w.slug().to_string()),
-        project_id: task.project_id.as_ref().map(ToString::to_string),
+        wave: wave.map(|area| area.identifier),
         repository_id: task.repository_id.to_string(),
         status,
         completion_pending,
@@ -340,7 +336,7 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
         net.contains_key(path) || file.untracked
     });
     let (scratch, scratch_truncated) = if workspace.head_commit.is_none() {
-        scratch_paths(workspace.checkout.worktree)?
+        crate::git::scratch::paths(workspace.checkout.worktree)?
     } else {
         (Vec::new(), false)
     };
@@ -981,60 +977,6 @@ fn net_changed_paths(workspace: TaskComparison<'_>) -> OpsResult<BTreeMap<String
     Ok(paths)
 }
 
-pub(super) fn scratch_paths(root: &Path) -> std::io::Result<(Vec<String>, bool)> {
-    // Bound traversal as well as returned files. Never descend into symlinks.
-    let mut pending = vec![root.join("scratch")];
-    let mut paths = Vec::new();
-    let mut visited = 0;
-    while let Some(directory) = pending.pop() {
-        match std::fs::symlink_metadata(&directory) {
-            Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => continue,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        }
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
-        };
-        for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            visited += 1;
-            if visited > 2_000 {
-                paths.sort();
-                return Ok((paths, true));
-            }
-            if entry.file_name() == ".git" {
-                continue;
-            }
-            let kind = match entry.file_type() {
-                Ok(kind) => kind,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            if kind.is_dir() {
-                pending.push(entry.path());
-            } else if kind.is_file() {
-                paths.push(
-                    entry
-                        .path()
-                        .strip_prefix(root)
-                        .expect("scratch is under worktree")
-                        .to_string_lossy()
-                        .into_owned(),
-                );
-            }
-        }
-    }
-    paths.sort();
-    Ok((paths, false))
-}
-
 fn patch_snapshot(
     workspace: TaskComparison<'_>,
     path: Option<String>,
@@ -1180,7 +1122,7 @@ pub fn git_output(worktree: &Path, args: &[&str]) -> OpsResult<String> {
     Ok(String::from_utf8_lossy(&git_output_bytes(worktree, args)?).into_owned())
 }
 
-pub(super) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
+pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
     let output = crate::observe::git(worktree, args)
         .map_err(|error| task_error(format!("failed to run git {}: {error}", args.join(" "))))?;
     if !output.status.success() {

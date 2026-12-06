@@ -4,9 +4,10 @@ use anyhow::{anyhow, Result};
 use loopflow_execution::agent::run_agent;
 use loopflow_execution::agent::AgentConfig;
 use loopflow_execution::agent::ProcessConfig;
+use loopflow_execution::config::settings::select_invocation;
 use loopflow_execution::graph::Skill;
 use loopflow_execution::harness::native_session::{launch_session, NativeOutcome};
-use loopflow_execution::harness::{LaunchKind, Mode};
+use loopflow_execution::harness::{LaunchKind, Mode, Start};
 use loopflow_execution::output::{format_context_header, format_reproducible_command, Colors};
 use loopflow_execution::process::LfProcessRuntime;
 use loopflow_execution::prompt::attribution::attributed_context;
@@ -17,6 +18,7 @@ use loopflow_execution::prompt::PromptComponents;
 use loopflow_execution::session_record::{
     AgentProcessRequest, SessionCaptureSpec, SubjectAttribution,
 };
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{debug, info, instrument, trace};
@@ -29,31 +31,44 @@ use tracing::{debug, info, instrument, trace};
 /// | None    | Some    | Run inline prompt                     |
 /// | Some    | Some    | Run skill with message as extra context |
 /// | None    | None    | Interactive chat                      |
-#[instrument(skip(cli, message), fields(skill = ?skill, has_message = message.is_some()))]
+#[instrument(skip(cli, message, launch_lock), fields(skill = ?skill, has_message = message.is_some()))]
 pub fn run(
     kind: LaunchKind,
     repo_root: &Path,
     skill: Option<&str>,
     message: Option<&str>,
     cli: &Cli,
+    launch_lock: Option<File>,
 ) -> Result<()> {
     if let Some(binding) = implicit_binding(cli)? {
-        return run_bound(kind, skill, message, cli, &binding);
+        return run_bound(kind, skill, message, cli, &binding, launch_lock);
     }
     let mut built = build_prompt(kind.mode(), repo_root, skill, message, cli)?;
     built.subjects = cli.work_subject_selector().into_iter().collect();
-    // `--wave` resolved its Wave once for this process.
-    built.work = cli.wave.as_ref().and_then(|_| {
-        let id = std::env::var(loopflow_execution::work::wave::context::WAVE_ID_ENV).ok()?;
-        Some(loopflow_execution::session::SessionWork {
-            task_id: None,
-            wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
-            source: loopflow_execution::session::WorkSource::Declared,
+    use loopflow_execution::session::{SessionWork, WorkSource};
+    built.work = if let Some(work) = cli
+        .work
+        .as_ref()
+        .filter(|work| cli.wave.as_ref() == Some(work))
+    {
+        Some(SessionWork {
+            task_id: Some(loopflow_model::durable::TaskId::from_raw(work)),
+            wave_id: None,
+            source: WorkSource::Declared,
         })
-    });
+    } else {
+        cli.wave.as_ref().and_then(|_| {
+            let id = std::env::var(loopflow_execution::work::wave::context::WAVE_ID_ENV).ok()?;
+            Some(SessionWork {
+                task_id: None,
+                wave_id: Some(loopflow_model::id::WaveId::parse(&id).ok()?),
+                source: WorkSource::Declared,
+            })
+        })
+    };
 
     print_context_header(&built, cli);
-    run_prompt(built, cli, kind)
+    run_prompt(built, cli, kind, launch_lock)
 }
 
 pub(crate) fn preview_prompt(
@@ -182,7 +197,7 @@ pub fn resume(
         ..resolved
     };
     print_context_header(&built, &turn);
-    run_prompt(built, &turn, kind)
+    run_prompt(built, &turn, kind, None)
 }
 
 #[doc(hidden)]
@@ -192,6 +207,7 @@ pub fn run_bound(
     message: Option<&str>,
     cli: &Cli,
     binding: &loopflow_execution::ops::WorkBinding,
+    launch_lock: Option<File>,
 ) -> Result<()> {
     let mut scoped;
     let binding = if let Some(scope) = operator_scope(skill, cli, &binding.cwd, Some(binding))? {
@@ -205,7 +221,7 @@ pub fn run_bound(
     };
     let built = build_bound_prompt(kind.mode(), skill, message, cli, binding)?;
     print_context_header(&built, cli);
-    run_prompt(built, cli, kind)
+    run_prompt(built, cli, kind, launch_lock)
 }
 
 /// Preview and launch enrich the same selected Work; only launch prepares a checkout.
@@ -243,8 +259,7 @@ fn build_bound_prompt(
     built.work = Some(loopflow_execution::session::SessionWork {
         task_id: match &binding.work {
             loopflow_model::durable::WorkRef::Task(id) => Some(id.clone()),
-            loopflow_model::durable::WorkRef::Wave(_)
-            | loopflow_model::durable::WorkRef::Project(_) => None,
+            _ => None,
         },
         wave_id: binding.wave_id.clone(),
         source: binding.source,
@@ -350,7 +365,9 @@ fn operator_scope(
             PrimaryScope::Repository(loopflow_execution::repository::discover(cwd)?)
         }
         (Some("wave-operate"), Some(binding)) => match &binding.work {
-            WorkRef::Wave(id) => PrimaryScope::Wave(id.clone()),
+            WorkRef::Wave(id) => {
+                PrimaryScope::Named(loopflow_model::id::WorkId::parse(id.as_str())?)
+            }
             _ => return Ok(None),
         },
         _ => return Ok(None),
@@ -466,7 +483,7 @@ fn build_prompt_at(
     )>,
     captured: bool,
 ) -> Result<PromptBuild> {
-    let _settings = loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
+    let _settings = select_invocation(cli.setting_values()?);
     let is_interactive = mode == Mode::Interactive;
     let subject = cli.task.as_deref().unwrap_or_default();
     loopflow_execution::agent_input_timing::record("prompt_begin", subject);
@@ -479,7 +496,11 @@ fn build_prompt_at(
             .flatten()
     });
     let config_start = Instant::now();
-    let config = loopflow_execution::config::load_wave_config(Some(&repo_root), wave.as_deref())?
+    let settings_work = task_input
+        .as_ref()
+        .map(|(_, seed)| seed.task.id.as_str())
+        .or(wave.as_deref());
+    let config = loopflow_execution::config::load_wave_config(Some(&repo_root), settings_work)?
         .unwrap_or_default();
     debug!(
         elapsed_ms = config_start.elapsed().as_millis(),
@@ -613,6 +634,59 @@ fn build_prompt_at(
     })
 }
 
+/// Build the same first turn used by an interactive CLI, in the Session's
+/// checkout and Work. A served launch never changes the server's cwd.
+pub(crate) fn prepare_held_first_turn(
+    store: &loopflow_execution::store::SharedStore,
+    session: &loopflow_execution::session::LfSession,
+) -> Result<(AgentConfig, String)> {
+    use loopflow_execution::ops::human_session;
+
+    let (work, named_work) =
+        loopflow_execution::runtime::block_on(human_session::launch_work(store, session))?;
+    let config = loopflow_execution::agent::resolve_session_config(
+        session,
+        serde_yaml_ng::Value::Null,
+        None,
+    )?;
+    let cli = Cli {
+        agent: Some(config.agent.to_string()),
+        wave: named_work.map(|work| work.to_string()),
+        // This Session's workspace was admitted before prompt preparation.
+        cwd: Some(session.cwd.clone()),
+        ..Cli::default()
+    };
+    let message = human_session::first_turn(session.request.as_deref());
+    let skill = session.skill.as_deref();
+    let mut built = match work.as_ref() {
+        Some(binding) => {
+            build_bound_prompt(Mode::Interactive, skill, Some(message), &cli, binding)?
+        }
+        None => build_prompt_at(
+            Mode::Interactive,
+            skill,
+            Some(message),
+            &cli,
+            session.cwd.clone(),
+            None,
+            false,
+        )?,
+    };
+    built.agent_config.cwd = Some(session.cwd.clone());
+    let spec = capture_spec(&built, "tui");
+    let capture = loopflow_execution::session_record::SessionRecorder::start_prepared(
+        &loopflow_execution::store::lf_home_dir(),
+        session.input_key()?,
+        spec,
+        &built.context,
+        Some(AgentProcessRequest::from_prepared(&built.agent_config)?),
+    )?;
+    if let Some(version) = &built.skill_version {
+        capture.record_skill_version(version);
+    }
+    Ok((built.agent_config, capture.artifact_key()))
+}
+
 fn print_context_header(built: &PromptBuild, cli: &Cli) {
     if !cli.verbose {
         return;
@@ -635,19 +709,28 @@ fn print_context_header(built: &PromptBuild, cli: &Cli) {
     );
 }
 
-fn run_prompt(built: PromptBuild, cli: &Cli, kind: LaunchKind) -> Result<()> {
+fn run_prompt(
+    built: PromptBuild,
+    cli: &Cli,
+    kind: LaunchKind,
+    launch_lock: Option<File>,
+) -> Result<()> {
     if kind.mode() == Mode::Interactive {
         info!("launching interactive vendor session");
         let runtime = begin_process_runtime(&built, "tui", None, cli.prepared_capture.as_deref())?;
-        let mut environment = built.agent_config.env.clone();
-        environment.extend(runtime.environment());
+        let config = built.agent_config;
+        let harness = config.agent.harness;
         let result = (|| {
-            let mut config = built.agent_config.clone();
-            config.env = environment.clone();
-            config.launch_lock = cli.launch_lock.clone();
             let context_file =
                 loopflow_execution::agent::write_system_prompt_file(&config, &built.log_name)?;
-            launch_session(&config, kind, context_file.as_deref(), Some(&runtime))
+            launch_session(
+                config,
+                kind,
+                Start::New,
+                context_file.as_deref(),
+                Some(&runtime),
+                launch_lock,
+            )
         })();
         if let Some(provider_session) =
             loopflow_execution::session_record::read_provider_session(&runtime.artifact_dir())
@@ -661,7 +744,6 @@ fn run_prompt(built: PromptBuild, cli: &Cli, kind: LaunchKind) -> Result<()> {
                 .map_or("failed", NativeOutcome::capture_outcome),
         )?;
         return result.and_then(|outcome| {
-            let harness = built.agent_config.agent.harness;
             let assigned = loopflow_execution::harness::launcher(harness)
                 .capabilities()
                 .thread
@@ -782,13 +864,7 @@ fn run_headless_prompt(
     }
 }
 
-fn begin_process_runtime(
-    built: &PromptBuild,
-    surface: &str,
-    resume: Option<&str>,
-    prepared_capture: Option<&str>,
-) -> Result<LfProcessRuntime> {
-    let started = Instant::now();
+fn capture_spec(built: &PromptBuild, surface: &str) -> SessionCaptureSpec {
     let cwd = built
         .agent_config
         .cwd
@@ -800,7 +876,7 @@ fn begin_process_runtime(
         .cloned()
         .map(SubjectAttribution::declared)
         .collect::<Vec<_>>();
-    let spec = SessionCaptureSpec {
+    SessionCaptureSpec {
         harness: built.agent_config.agent.harness.as_str().to_owned(),
         model: built.agent_config.agent.model.clone(),
         surface: surface.to_string(),
@@ -811,7 +887,17 @@ fn begin_process_runtime(
         subjects,
         graph: loopflow_execution::session_record::SessionGraphMembership::Independent,
         work: built.work.clone(),
-    };
+    }
+}
+
+fn begin_process_runtime(
+    built: &PromptBuild,
+    surface: &str,
+    resume: Option<&str>,
+    prepared_capture: Option<&str>,
+) -> Result<LfProcessRuntime> {
+    let started = Instant::now();
+    let spec = capture_spec(built, surface);
     let runtime = if let Some(session) = resume {
         LfProcessRuntime::continue_with_context(
             session,
@@ -1325,8 +1411,8 @@ for line in sys.stdin:
         repo.stage_all();
         repo.commit("test basis");
         let head = loopflow_execution::git::rev_parse(repo.path(), "HEAD").unwrap();
-        let runtime = repo.path().join("scratch/research-runtime-model.md");
-        let handoff = repo.path().join("scratch/research-design-handoff.md");
+        let runtime = repo.path().join(".lf/scratch/research-runtime-model.md");
+        let handoff = repo.path().join(".lf/scratch/research-design-handoff.md");
         let first = research_build(
             repo.path(),
             &runtime,
@@ -1352,7 +1438,7 @@ for line in sys.stdin:
         let admitted = |built: PromptBuild| {
             loopflow_execution::journal::with_test_ledger(ledger.clone(), || {
                 loopflow_execution::journal::with_runtime(repo.path(), &command, || {
-                    run_prompt(built, &cli, LaunchKind::Batch)
+                    run_prompt(built, &cli, LaunchKind::Batch, None)
                 })
             })
         };
@@ -1421,10 +1507,10 @@ for line in sys.stdin:
         std::env::set_var("LF_HOME", home.path());
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".lf/skills/proof.md", "inspect the complete basis");
-        repo.create_file("scratch/a-committed.md", "committed evidence bytes");
+        repo.create_file(".lf/scratch/a-committed.md", "committed evidence bytes");
         repo.stage_all();
         repo.commit("committed basis");
-        repo.create_file("scratch/z-untracked.md", "untracked evidence bytes");
+        repo.create_file(".lf/scratch/z-untracked.md", "untracked evidence bytes");
         let store =
             loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
                 .unwrap();
@@ -1546,7 +1632,7 @@ for line in sys.stdin:
     fn interactive_bound_skill_refreshes_scratch_and_keeps_saved_work_direction() {
         let repo = loopflow_test_support::TestRepo::new();
         repo.create_file(".lf/skills/proof.md", "inspect the complete basis");
-        repo.create_file("scratch/research-runtime.md", "runtime evidence bytes");
+        repo.create_file(".lf/scratch/research-runtime.md", "runtime evidence bytes");
         repo.stage_all();
         repo.commit("bound basis");
         let cli = Cli {
@@ -1565,7 +1651,7 @@ for line in sys.stdin:
         )
         .unwrap();
         repo.create_file(
-            "scratch/research-runtime.md",
+            ".lf/scratch/research-runtime.md",
             "evidence published after launch",
         );
 

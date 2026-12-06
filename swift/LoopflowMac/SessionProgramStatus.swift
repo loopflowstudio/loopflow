@@ -85,7 +85,7 @@ extension TaskRowStatus {
 extension TaskRow where Trailing == EmptyView {
     /// A Portfolio row has planning and no Session readings.
     init(task: RoadmapTask, context: String? = nil) {
-        self.init(id: task.id, title: task.task.name, identifier: task.task.identifier, link: task.reference.issueUrl,
+        self.init(id: task.id, title: task.task.title, identifier: task.task.identifier, link: task.reference.issueUrl,
                   status: TaskRowStatus(task: task), context: context)
     }
 }

@@ -183,7 +183,7 @@ fn prepare_prompt(
         })
         .map(|skill| crate::skills::invocation::SkillInvocation {
             skill: skill.clone(),
-            arguments: skill_arguments.clone(),
+            arguments: skill_arguments,
         });
     let system_prompt = crate::prompt::format_system_sections(&components).join("\n\n");
     let task_prompt = format_task_prompt(
@@ -215,7 +215,6 @@ fn prepare_prompt(
         yolo: config.yolo,
         structured_replies: structured_replies_for_context(&client_context, action_style),
         directive_relay: None,
-        launch_lock: None,
         env: [(
             crate::config::USER_NAME_ENV.to_string(),
             components.user_name.clone().unwrap_or_default(),
@@ -231,7 +230,9 @@ fn prepare_prompt(
 
 #[cfg(test)]
 mod tests {
-    use super::{prepare_process_prompt, PreparedProcessPrompt, ProcessPromptInput};
+    use super::{
+        prepare_process_prompt, preview_process_prompt, PreparedProcessPrompt, ProcessPromptInput,
+    };
     use crate::config::Config;
     use crate::graph::Skill;
     use crate::harness::Mode;
@@ -286,9 +287,13 @@ Test skill body.
         let tmp = create_repo_fixture();
         fs::write(tmp.path().join("STYLE.md"), "Provider-owned instructions.").unwrap();
         std::os::unix::fs::symlink("STYLE.md", tmp.path().join("AGENTS.md")).unwrap();
-        fs::create_dir(tmp.path().join("scratch")).unwrap();
-        fs::write(tmp.path().join("scratch/guide.md"), "A shared document.").unwrap();
-        std::os::unix::fs::symlink("scratch/guide.md", tmp.path().join("alias.md")).unwrap();
+        fs::create_dir_all(tmp.path().join(".lf/scratch")).unwrap();
+        fs::write(
+            tmp.path().join(".lf/scratch/guide.md"),
+            "A shared document.",
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(".lf/scratch/guide.md", tmp.path().join("alias.md")).unwrap();
         let prepared = prepare_process_prompt(
             &default_test_config(),
             ProcessPromptInput {
@@ -314,7 +319,7 @@ Test skill body.
             decision
                 .source_path
                 .as_deref()
-                .is_some_and(|path| path.ends_with("scratch/guide.md"))
+                .is_some_and(|path| path.ends_with(".lf/scratch/guide.md"))
                 && decision.decision == crate::trace::ContextDecisionKind::Deduplicated
         }));
         assert!(prepared
@@ -401,7 +406,7 @@ Test skill body.
     fn additions_are_identical_when_repository_request_and_skill_change() {
         let _home = crate::journal::TestLedgerGuard::new();
         let repo = create_repo_fixture();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         let prepare = |agent: &str, skill: Option<&str>, request: &str| {
             let _selection = select_agent(agent);
             prepare_process_prompt(
@@ -417,7 +422,11 @@ Test skill body.
             .unwrap()
         };
         let first = prepare("claude", None, "First request");
-        fs::write(repo.path().join("scratch/huge.md"), "BIG".repeat(70_000)).unwrap();
+        fs::write(
+            repo.path().join(".lf/scratch/huge.md"),
+            "BIG".repeat(70_000),
+        )
+        .unwrap();
         let second = prepare("codex", Some("test"), "Second request");
         assert_eq!(first.config.system_prompt, second.config.system_prompt);
         assert!(!second.config.system_prompt.contains("BIG"));
@@ -466,11 +475,11 @@ Test skill body.
         let _selection = select_agent("codex");
         let _home = crate::journal::TestLedgerGuard::new();
         let tmp = create_repo_fixture();
-        fs::create_dir_all(tmp.path().join("scratch/nested")).unwrap();
+        fs::create_dir_all(tmp.path().join(".lf/scratch/nested")).unwrap();
         let plan = "Jack Heart accepted the design on 2026-09-30. Build Unit 1 first.";
         let intent = "> $kickoff\n> ok just run kickoff here then";
-        fs::write(tmp.path().join("scratch/plan.md"), plan).unwrap();
-        fs::write(tmp.path().join("scratch/nested/intent.md"), intent).unwrap();
+        fs::write(tmp.path().join(".lf/scratch/plan.md"), plan).unwrap();
+        fs::write(tmp.path().join(".lf/scratch/nested/intent.md"), intent).unwrap();
         fs::create_dir_all(tmp.path().join(".lf/wave/product")).unwrap();
         fs::write(
             tmp.path().join(".lf/wave/product/MEMORY.md"),
@@ -501,7 +510,7 @@ Test skill body.
             .system_prompt
             .contains("<lf:skill:implement>"));
         assert!(submitted.contains(plan));
-        assert!(submitted.contains("scratch/nested/intent.md"));
+        assert!(submitted.contains(".lf/scratch/nested/intent.md"));
         assert_eq!(submitted.matches("&#36;kickoff").count(), 2);
         assert!(!submitted.contains("$kickoff"));
         assert!(!submitted.contains("<lf:skill:kickoff>"));
@@ -511,7 +520,7 @@ Test skill body.
             .iter()
             .any(|doc| doc.content == intent));
         assert_eq!(
-            fs::read_to_string(tmp.path().join("scratch/nested/intent.md")).unwrap(),
+            fs::read_to_string(tmp.path().join(".lf/scratch/nested/intent.md")).unwrap(),
             intent
         );
     }
@@ -619,8 +628,36 @@ Test skill body.
         assert!(prepared
             .config
             .system_prompt
-            .contains(loopflow_definitions::builtins::LOOPFLOW_DOC.trim()));
+            .contains(&crate::prompt::loopflow_section()));
         assert!(!prepared.config.system_prompt.contains("tmux attach -r"));
+    }
+
+    #[test]
+    fn review_page_skills_build_and_open_with_lf_page() {
+        let _home = crate::journal::TestLedgerGuard::new();
+        let repo = create_repo_fixture();
+        for name in ["explore", "concept-review", "qa", "demo", "ship-review"] {
+            let prepared = preview_process_prompt(
+                &default_test_config(),
+                ProcessPromptInput {
+                    repo_root: repo.path().to_path_buf(),
+                    skill: Some(name.into()),
+                    mode: Mode::Headless,
+                    ..ProcessPromptInput::default()
+                },
+            )
+            .unwrap();
+            let prompt = &prepared.config.task_prompt;
+            assert!(
+                prompt.contains(&format!("lf page build \".lf/scratch/{name}.page.html\"")),
+                "{name} must compile its page with lf page build"
+            );
+            assert!(
+                prompt.contains(&format!("lf page open \".lf/scratch/{name}.html\"")),
+                "{name} must open its page with lf page open"
+            );
+            assert!(!prompt.contains("<scratch>"), "{name}");
+        }
     }
 
     #[test]
@@ -727,6 +764,7 @@ Test skill body.
 
         let mut config = default_test_config();
         config.setting_layers = Some(vec![crate::config::ConfigDeclarations {
+            depth: 0,
             source: crate::config::ConfigSource::Personal,
             scope: crate::config::settings::SettingScope::Global,
             path: "personal config".into(),
@@ -911,8 +949,8 @@ Test skill body.
             "文 $reference\n".repeat(10_000),
             "data ".repeat(30_000)
         );
-        fs::create_dir(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/selected.md"), &body).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(repo.path().join(".lf/scratch/selected.md"), &body).unwrap();
         fs::write(repo.path().join("empty.txt"), "").unwrap();
         let prepared = prepare_process_prompt(
             &default_test_config(),
@@ -921,9 +959,9 @@ Test skill body.
                 skill: Some("test".into()),
                 message: Some("Live request".into()),
                 docs: vec![
-                    "scratch/selected.md".into(),
+                    ".lf/scratch/selected.md".into(),
                     "empty.txt".into(),
-                    "scratch/selected.md".into(),
+                    ".lf/scratch/selected.md".into(),
                 ],
                 ..Default::default()
             },
@@ -946,7 +984,7 @@ Test skill body.
         );
         assert!(captured.task.assets.iter().any(|asset| {
             asset.kind == crate::trace::ContextAssetKind::Document
-                && asset.source_path.as_deref() == Some("scratch/selected.md")
+                && asset.source_path.as_deref() == Some(".lf/scratch/selected.md")
         }));
     }
 
@@ -979,8 +1017,12 @@ Test skill body.
         assert!(!conversation(&prepared).contains("context.md"));
         assert!(!prepared.config.task_prompt.contains("<lf:context-budget>"));
 
-        std::fs::create_dir_all(tmp.path().join("scratch")).unwrap();
-        std::fs::write(tmp.path().join("scratch/plan.md"), "Preserve this decision").unwrap();
+        std::fs::create_dir_all(tmp.path().join(".lf/scratch")).unwrap();
+        std::fs::write(
+            tmp.path().join(".lf/scratch/plan.md"),
+            "Preserve this decision",
+        )
+        .unwrap();
         let prepared = prepare_process_prompt(&default_test_config(), input).unwrap();
         assert!(!prepared.config.task_prompt.contains("<lf:context-budget>"));
         assert!(conversation(&prepared).contains("Preserve this decision"));

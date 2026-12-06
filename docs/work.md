@@ -1,24 +1,24 @@
 # Work
 
-You've handed off a Task: `lf task create`, then `lf -b task run`. This page
+You've handed off a Task: `lf work create`, then `lf -b work run`. This page
 picks up from there: handing off several at once and stacking them, steering
 one while it runs, seeing where everything stands, sharing the plan with
-teammates, and grouping longer objectives into Waves.
+teammates, and grouping related work into named areas.
 
 ## Run Tasks in parallel
 
 ```bash
-pbpaste | lf task create                     # first line is the title, the rest its notes
-lf task run LOO-12                           # starts its Graph and returns immediately
-lf task run LOO-12 --open                    # starts its Graph and opens its conversation
-lf task run LOO-13 --stack-on LOO-12         # forks from LOO-12's branch before it lands
+pbpaste | lf work create                     # first line is the title, the rest its notes
+lf work run LOO-12                           # starts its Graph and returns immediately
+lf work run LOO-12 --open                    # starts its Graph and opens its conversation
+lf work run LOO-13 --stack-on LOO-12         # forks from LOO-12's branch before it lands
 lf capture-tasks                             # talk through an idea; the agent files the Tasks
 ```
 
 Each Task gets its own sibling worktree (`../<repo>.<task>`), its own branch,
 and at most one open pull request. Every agent working on a Task starts from
-the same shared context: the Task's title, notes, thread, checkout, `scratch/`,
-[work memory](#memory), and (when in a Wave) the Wave's goal.
+the same shared context: the Task's title, notes, thread, checkout, the scratch directory,
+[work memory](#memory), and briefs inherited from parent Work.
 
 A new Task branches from `origin/<default>` as of the
 last background fetch (its first `lf sync` catches up). Loopflow keeps one
@@ -32,14 +32,14 @@ run `lf sync LOO-12` inside an existing Task's worktree to stack it on `LOO-12`.
 on to the parent's next PR when the stacked one closes unmerged; `lf sync main`
 detaches it back onto the default branch.
 
-`lf task run`, `lf task auto on`, and `lf task checkout`
+`lf work run`, `lf work auto on`, and `lf work checkout`
 prepare the Task's primary conversation and the local server starts it in the
 background within seconds (with no background conversation cap). An in-place
-`lf -i task run` uses your current terminal instead. Pass `--open` to attach
+`lf -i work run` uses your current terminal instead. Pass `--open` to attach
 when launch returns: a direct CLI call attaches in the current terminal, while
 an agent tool call opens a sibling tab ([Workspaces](workspaces.md#choose-where-it-appears)).
 If opening fails, the Graph keeps running: fix the host issue and run
-`lf open --task LOO-12`.
+`lf open --work LOO-12`.
 
 Task conversations stay alive while the Graph runs and come back automatically
 after a kill, crash, or reboot ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
@@ -93,25 +93,25 @@ that Machine ([Steer and read a Task another Machine runs](dev/machines.md#steer
 
 `lf steer LOO-12 --json` returns the receipt: `delivery.reached` is `owner`
 (the steer is in the store of the Machine running the Task), `shared` (it is
-in Linear, Asana or the plan carrier, waiting for that Machine to sync) or
+in Linear, Asana, or the hub, waiting for that Machine to sync) or
 `here` (only this Machine has it so far); `delivery.runs_on` names the Machine
 the Task runs on, or `null`. The CLI prints `delivery.sentence`. On a busy
 Task it names the run and Task conversation and can group other Sessions by
 delivery state. Each reader still has its own ID and sentence in
 `delivery.sessions`, the run first. A future step appears only in the summary
 until it has a Session.
-Read the thread with `lf task status LOO-12 --json`.
+Read the thread with `lf work status LOO-12 --json`.
 
-`lf task claim LOO-12` takes ownership without starting a run; `lf task run`
+`lf work claim LOO-12` takes ownership without starting a run; `lf work run`
 claims and runs. To jump into the conversation directly, run
-`lf resume --task LOO-12` ([Sessions](sessions.md)).
+`lf resume --work LOO-12` ([Sessions](sessions.md)).
 
 ### Pause a Task
 
 Pause an open, started Task to keep its checkout, claim, and Graph step for later.
 
 ```text
-$ lf task pause LOO-12
+$ lf work pause LOO-12
 LOO-12 paused
 
 $ lf task status LOO-12
@@ -145,25 +145,25 @@ also clear it. A move carries the pause to the destination, including a pause
 issued while the source is pushing the checkout. A pause issued after the
 payload was sent can need a retry when the checkout arrives.
 
-Use `lf task interrupt LOO-12` to stop the current run and allow another to start.
+Use `lf work interrupt LOO-12` to stop the current run and allow another to start.
 
 ## See where everything stands
 
 ```bash
-lf wave show                                   # each Wave's plan and Tasks in shared order
-lf task status LOO-12                          # state, Graph step, PR, Sessions, and Graph runs
-lf task changes LOO-12                         # diff summary so far
-lf task wait LOO-13                            # block until done or abandoned
+lf work list                            # the repository Work tree
+lf work status LOO-12                          # state, Graph step, PR, Sessions, and Graph runs
+lf work changes LOO-12                         # diff summary so far
+lf work wait LOO-13                            # block until done or abandoned
 ```
 
-Filter the flat Task inventory:
+Filter the Work inventory:
 
 ```bash
-lf task list                                   # open Tasks in this repository
-lf task list loo-60                            # filter by identifier or title
-lf task list --wave infra --state idle
-lf task list --closed --wave infra --since 7d  # closed in the last week
-lf task list --subscribe --json                # stream a JSON line on every change
+lf work list                                   # open Tasks in this repository
+lf work list loo-60                            # filter by identifier or title
+lf work list --work platform --state idle      # includes all descendants of platform
+lf work list --closed --work platform --since 7d  # closed in the last week
+lf work list --subscribe --json                # stream a JSON line on every change
 ```
 
 An unpaused Task at a breakpoint is **Active**. It appears in **Now** and at
@@ -181,15 +181,14 @@ gets its workflow from [the Graph catalog](orchestration.md#describe-a-graph).
 Every read queries this machine's local store, so it answers instantly and
 works offline.
 
-`--subscribe --json` also works on `lf task status <id>`, `lf wave show`,
-`lf wave status`, `lf memory list`, `lf session list`, `lf session history`,
+`--subscribe --json` also works on `lf work status <id>`, `lf memory list`, `lf session list`, `lf session history`,
 `lf repo tracker`, and `lf desktop` reads. Each line is `{"answers", "unavailable", "body"}`,
 where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.
 
 A Graph that stopped or crashed stays as history; nothing resumes it. Inspect
-`lf task status LOO-12`, fix the cause, and run `lf task run LOO-12` to
+`lf work status LOO-12`, fix the cause, and run `lf work run LOO-12` to
 continue from the step it stopped on. The Task keeps its worktree, branch, and
 PR throughout.
 
@@ -199,10 +198,10 @@ Already have a dirty checkout or an active conversation? Turn it into a Task
 without losing anything:
 
 ```bash
-lf task create --worktree . --title "Finish the prototype"
+lf work create --worktree . --title "Finish the prototype"
 lf session list --json                         # find an existing Session ID
-lf task create --session SESSION --title "Finish the prototype"
-lf session bind SESSION --task LOO-12          # make SESSION this Task's primary conversation
+lf work create --session SESSION --title "Finish the prototype"
+lf session bind SESSION --work LOO-12          # make SESSION this Task's primary conversation
 ```
 
 Binding and creation change what a conversation belongs to, never where it runs.
@@ -210,7 +209,7 @@ The conversation keeps its directory, uncommitted files, provider history, and
 live terminal attachment:
 
 ```text
-$ lf session bind session_0123456789abcdef0123456789abcdef --task LOO-12
+$ lf session bind session_0123456789abcdef0123456789abcdef --work LOO-12
 Session session_0123456789abcdef0123456789abcdef belongs to LOO-12.
 Conversation stays in /src/repo.research; LOO-12's checkout is /src/repo.loo-12.
 ```
@@ -220,7 +219,7 @@ In an unowned worktree like `/src/repo.research`, `lf resume` and
 (including a shared `main` or Wave checkout), `lf resume LOO-12` opens it in
 that same directory.
 
-- Plain `lf task create` always files new top-level work, even inside an
+- Plain `lf work create` always files new top-level work, even inside an
   existing Task checkout or Session. Pass `--parent <ID>` to file a
   [child Task](#file-follow-ups-from-a-task), or `--worktree` / `--session`
   explicitly to adopt.
@@ -228,11 +227,11 @@ that same directory.
   starts the Task's conversation and Graph. When choosing a conversation from
   that checkout, creation skips Sessions already assigned to another Task.
 - An open Task with no checkout adopts an unowned linked worktree on
-  `lf task create --session` or `lf session bind`. Main and Wave checkouts stay
+  `lf work create --session` or `lf session bind`. Main and Wave checkouts stay
   shared, and done Tasks stay done without adopting a checkout.
 - When a Task already has a different checkout, `lf session bind` notes both
   paths and leaves the conversation where it is. Graph workers,
-  `lf task changes`, PR delivery, and `lf task move` still act on the Task's
+  `lf work changes`, PR delivery, and `lf work move` still act on the Task's
   checkout. Closed or headless Sessions cannot become primary.
 - In Loopflow Desktop, use **Create Task from this conversation**, **Bind to
   Task**, or **Make primary Task conversation** from the Task menu or command
@@ -243,15 +242,15 @@ that same directory.
 In LOO-12's conversation, say "file the follow-ups", or run it yourself:
 
 ```bash
-lf task create --title "Retry budget per host" --parent LOO-12  # child of LOO-12
-lf task create --title "Unrelated cleanup"                      # top-level work
-lf task update LOO-30 --parent LOO-12                           # adopt existing Task
-lf task update LOO-30 --parent none                             # clear parent
-lf task status LOO-12                                           # LOO-12 and its children
+lf work create --title "Retry budget per host" --parent LOO-12  # child of LOO-12
+lf work create --title "Unrelated cleanup"                      # top-level work
+lf work update LOO-30 --parent LOO-12                           # adopt existing Task
+lf work update LOO-30 --parent none                             # clear parent
+lf work status LOO-12                                           # LOO-12 and its children
 ```
 
 ```text
-$ lf task status LOO-12
+$ lf work status LOO-12
 LOO-12  idle
   …
   PR: #1972 merged
@@ -264,17 +263,19 @@ LOO-12  idle
 The receipt of a child names its parent:
 
 ```text
-$ lf task create --title "Retry budget per host" --parent LOO-12
+$ lf work create --title "Retry budget per host" --parent LOO-12
 Retry budget per host · LOO-14
   parent: LOO-12
 ```
 
-Passing `--parent <ID>` on `lf task create` (or `lf task update <ID> --parent
-<parent|none>`) links a child Task under its parent. Plain `lf task create`
+Passing `--parent <ID>` on `lf work create` (or `lf work update <ID> --parent
+<parent|none>`) links a child Task under its parent. Plain `lf work create`
 always files top-level work, even inside an existing Task's conversation or
-worktree. Each child is an ordinary Task with its own worktree, branch and pull
-request; on creation it joins its parent's Wave unless you pass `--wave`.
-Tasks can nest at any depth within a repository. Loopflow refuses cycles. A parent says who conducts the
+worktree. Each child is an ordinary Task with its own worktree, branch, and pull
+request; it lives under its parent Task in the Work tree, inheriting its
+parent's settings, memory, and tracker links. A Task keeps its ID, checkout, PR, Graph, Sessions, and memory
+when it acquires children. Tasks can nest at any depth within a repository.
+Loopflow refuses cycles. A parent says who conducts the
 work, a stack says which branch it starts from, and neither sets the other: add
 `--stack-on LOO-12` when a child needs LOO-12's unmerged code.
 
@@ -290,22 +291,22 @@ after ship-review. lf task status LOO-15
 ```
 
 A merge is news once Loopflow has seen it: `lf land` and auto mode see their
-own, and a PR merged by hand on GitHub shows at the next `lf pr reconcile`.
+own, and a PR merged by hand on GitHub is picked up fresh at `lf work complete`.
 
-`lf wave show` lists a child under its parent. Any open child whose parent is
-done or abandoned is listed on its own; its link stays.
+`lf work list` lists children under their parent, with an ended parent shown above its open children.
 
 ## Finish
 
 ```bash
-lf --task LOO-12 land --wait-and-fix   # merge its PR, repairing CI until it lands
-lf task complete LOO-12                # mark a leaf Task done
-lf task reopen LOO-15                  # reopen a done or abandoned Task
+lf --work LOO-12 land                  # merge its PR, repairing CI until it lands
+lf work complete LOO-12                # mark a leaf Task done (reads GitHub fresh if merged by hand)
+lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
 A Task whose Graph reaches `end` requests completion automatically (waiting
-for its PR to merge if it has one). If you land a PR outside its Graph, mark
-the Task done with `lf task complete`. See [Pull requests](ops.md#pull-requests)
+for its PR to merge if it has one). If you land or merge a PR outside its Graph,
+`lf work complete` checks the PR fresh from GitHub and marks the Task done
+(failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
 for publishing, submitting, and CI repair.
 
 A Task with open children stays open after its PR merges. It reads
@@ -315,18 +316,18 @@ with no PR whose graph reached `end` stands the same way and reads
 `Finished · 1 child open`; once nothing under it is open it reads
 `Finished; complete the Task`.
 
-Running bare `lf task complete` on a parent with open children refuses, writes
+Running bare `lf work complete` on a parent with open children refuses, writes
 nothing, and lists the open descendant tree so grandchildren are not hidden:
 
 ```text
-$ lf task complete LOO-12
+$ lf work complete LOO-12
 Error: LOO-12 has 3 open children; say what happens to them:
   LOO-14    Retry budget per host  #1980 merged
     LOO-17  Retry metrics          unstarted
   LOO-15    Log each retry         #1981 open, after ship-review
   LOO-16    Document the budget    unstarted
-  lf task complete LOO-12 --children rehome    # direct children move up to LOO-10 and stay open
-  lf task complete LOO-12 --children abandon   # merged descendants done, the rest abandoned
+  lf work complete LOO-12 --children rehome    # direct children move up to LOO-10 and stay open
+  lf work complete LOO-12 --children abandon   # merged descendants done, the rest abandoned
 ```
 
 Pass `--children rehome` to move direct open children up to the nearest open
@@ -335,7 +336,7 @@ ancestor is open, the children become top-level Tasks. Each child keeps its
 subtree. Closed children stay linked to the completed parent.
 
 ```text
-$ lf task complete LOO-12 --children rehome
+$ lf work complete LOO-12 --children rehome
 LOO-12 done
   LOO-14 moved up to LOO-10
   LOO-15 moved up to LOO-10
@@ -347,7 +348,7 @@ merged are marked `done`, and the rest (unstarted or unmerged) are `abandoned`
 (closing their PRs and deleting their branches):
 
 ```text
-$ lf task complete LOO-12 --children abandon
+$ lf work complete LOO-12 --children abandon
 LOO-12 done
   LOO-14 done: #1980 merged
     LOO-17 abandoned: no merged PR
@@ -364,10 +365,10 @@ cleanly and do not block.
 In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
-`lf task reopen` works on both done and abandoned Tasks. It restores the Task
+`lf work reopen` works on both done and abandoned Tasks. It restores the Task
 to `started` (or `unstarted` if it never ran) and turns auto off. The abandoned
 attempt's closed PR stays in the Task's history. If its checkout
-and local branch were deleted, the next `lf task run` starts a fresh checkout
+and local branch were deleted, the next `lf work run` starts a fresh checkout
 from main. Any surviving checkout or local branch keeps its work. The next
 publish opens a new PR linked to the same issue.
 
@@ -377,148 +378,152 @@ hearing about any child that is still open.
 
 ## Share the plan with your team
 
+Your plan is on every Machine you use. Name one always-on Machine as the hub
+and the others stay the same as it, through SSH. If the repository is in
+Linear or Asana, the hub is also the one Machine that talks to it, so
+coworkers see the same plan there. Until you name one, this Machine is its
+own hub (`Hub this Machine.`).
+
 ```bash
 lf repo tracker                    # how this repository's plan travels, and what's unsent
-lf task claim LOO-12               # claim ownership; previous owner's Sessions are notified
-lf task unassign LOO-12            # clear ownership; history stays intact
+lf work sync                       # ask the local server to exchange now
+lf work claim LOO-12               # claim ownership; previous owner's Sessions are notified
+lf work unassign LOO-12            # clear ownership; history stays intact
 ```
 
-### Through Git (default, zero accounts)
+### Through a hub Machine
 
-Without Linear or Asana, the plan travels with the repository. Clone it on a
-second Machine and the plan is there, with nothing to set up:
+Name an always-on Machine as your hub over SSH.
 
 ```text
-laptop$ lf task create 'plan smoke'
-plan smoke · 3e1c9a
+laptop$ lf machine add mini        # once, if mini isn't saved yet
+laptop$ lf machine hub mini        # this Machine exchanges its plan with mini
+```
+
+Task runs, chats, and Graph steps still start where they did before. The hub creates rentals.
+
+On the first exchange, mini prepares a checkout from the repository's
+`origin` under its `repo_root` (`~/src` by default) and binds it to the shared
+repository ID. Mini uses its own Git credentials. Check `lf repo tracker` on
+the laptop if the clone fails or the checkout already has a different ID.
+If the checkouts have different IDs, run `lf config repo` in the checkout
+holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
+When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
+in a rebound checkout keep their old ID and disappear from `lf work list`
+and the Desktop dashboard.
+For a repository without an origin, read the ID with `lf config repo` on the
+laptop and run `lf config repo --bind <id>` in the hub's checkout.
+
+Work, tracker links, settings, last published pull requests, comments, order,
+and [memory](#memory) created or edited on either Machine appear on the other
+through the hub. Create a named area before filing Work under it.
+
+```text
+laptop$ lf work create --name billing
+laptop$ lf work create --parent billing "Meter usage events"
+Meter usage events · 3e1c9a
+laptop$ lf memory add --work billing "Round line items before summing taxes."
+laptop$ lf work sync
+nothing unsent
 laptop$ lf repo tracker
-Plan: Git origin.
-
-mini$ lf task create 'from mini'
-from mini · 8b4d2e
-mini$ lf task list
-3e1c9a · — · plan smoke
-8b4d2e · — · from mini
-```
-
-The Task is on the remote in seconds. In a fresh clone, the first command that
-reads the plan (`lf task list`, `lf wave list`, `lf wave show`, `lf wave status`,
-`lf wave plan`, `lf plan list`, `lf plan board`, or `lf repo tracker`) reads the
-remote before it answers, even if you already ran `lf task create` there first.
-Later reads answer from this Machine's local store without fetching. If that
-first read fails or takes more than five seconds, the command still answers from
-the local store and waits a minute before trying again on a later read. A
-teammate who clones the repository sees the same plan, and their Tasks appear
-in yours: no account and no server, only push access to the repository.
-
-Every Task, Project, Wave, comment, order, and [memory entry](#memory) you
-change travels: renaming a Wave on the laptop renames it on the mini, and
-reordering the backlog reorders it for everyone. Only planning and work memory
-travel: checkouts, Sessions, Graphs and processes stay on the Machine that ran
-them. Claims follow your Git `user.email`.
-
-Every command saves on this Machine first, so nothing waits on the network.
-Each Machine pushes its plan to a ref of its own on the remote
-(`refs/loopflow/plan/<machine id>`) as part of the save, for five seconds at
-most. Its server fetches the others’ refs about every 30 seconds while it owns
-open Tasks in the repository, and once a minute while the repository has open
-Tasks or Waves here. A running Graph step
-keeps checking its repository if the server exits. `lf task sync <issue>` does
-both now. The refs stay out of
-`git branch`, `git status` and a plain clone. A repository with no remote reads
-`Plan: this Machine.` and sends nothing.
-
-When two Machines change the same field, the later change wins on every
-Machine. Nothing is marked lost and nothing asks you to choose; the earlier
-value is in its Machine's ref history. When two people claim the same Task
-before either has seen the other, the first claim holds: the other's run stops
-and its work stays in its checkout.
-
-Offline, commands still save, read what this Machine last saw, and the changes
-wait:
-
-```text
-$ lf repo tracker
-Plan: Git origin, failing since Nov 18 14:02, 3 unsent.
-  3e1c9a
-  5b20c4
-  wave billing
-  fatal: unable to access 'https://github.com/acme/product/': Could not resolve host: github.com
-```
-
-They go when the remote answers again.
-
-A Wave has one name in a repository. `lf wave create` and
-`lf task create --wave` read the plan first, so a Wave a teammate just made
-is the one you join. When two Machines each made one offline, neither
-overwrites the other, and the line says what is waiting:
-
-```text
-$ lf repo tracker
-Plan: Git origin, 3 not taken.
-  wave design from mini has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive
-```
-
-```bash
-lf wave rename design design-site     # on either Machine
-lf task sync 3e1c9a                   # on the other: each now holds both Waves, their Projects and Tasks
-```
-
-The plan is as private as the repository. Anyone who can fetch it can read the
-plan, and anyone who can push to it can change any Task.
-
-### Seconds, not a minute: a hub
-
-```bash
-lf machine add mini        # once, if mini isn't saved yet
-lf machine hub mini        # this Machine also exchanges its plan with mini, live
-```
-
-```text
-$ lf repo tracker
-Plan: Git origin.
 Hub mini.
+
+mini$ lf work list --work billing
+3e1c9a · — · Meter usage events
+mini$ lf memory list --work billing
+mem_4d8b10e7  local  billing  Round line items before summing taxes.
+mini$ lf repo tracker
+Hub this Machine.
 ```
 
-Name an always-on Machine as the hub and a change on one Machine reaches the
-others in seconds; an open list on the laptop changes when you retitle a Task
-on the mini. The hub is a faster way for the same plan to travel, not its home.
-Git keeps carrying every change, so a hub that is off costs only the speed:
+`lf work list` shows a published PR's number and state, with its URL in JSON.
+The hub carries that PR line for Tasks in the shared plan. The line stays
+visible when new work starts and changes when the Task next publishes.
+
+Planning records and work memory travel through the hub. Each Machine keeps
+its own pins, checkouts, Sessions, transcripts, prompts, Graphs, processes, and
+credentials. Claims follow your Git `user.email`. No Git refs are pushed or
+fetched for the plan.
+
+Set the hub once per Machine, not per repository; it serves every repository
+whose clone is bound to the same repository ID on both Machines. The hub's
+checkout selects Linear or Asana and the hub sends edits and reads tracker
+changes. The hub sends those changes back with the rest of the plan.
+`lf repo tracker` shows the hub's tracker queue alongside this Machine's
+unsent plan edits. The Machine server saves the hub's tracker queue before
+removing newly delivered Tasks from the unsent list. The CLI and Desktop
+show the age of the saved queue during an outage, after a failed refresh, or
+once it is a minute old. If the hub needs a tracker sign-in or its checkout
+disagrees with yours about which tracker to use, the hub line tells you what to
+run there. The hub is reached over SSH as you, and a teammate who can SSH to
+the same Machine can name it as their hub too.
+`lf machine hub` shows the current hub, any outage, and the unsent record count
+across repositories. `lf machine list` marks the hub.
+`lf machine hub --clear` makes this Machine its own hub again and keeps its
+local plan. It reports tracker edits last seen queued on the previous hub.
+
+**Local work continues while the hub is offline.** Local plan reads, saves,
+hooks, and agent launches use this Machine's SQLite store. They can use the
+plan while the hub is stopped. The Machine server exchanges on local saves,
+on change notifications from the hub, and when it reconnects. It also polls
+about every 15 seconds and backs off up to 60 seconds on errors.
+
+Run `lf work sync` to ask the local server to exchange with a remote hub now.
+A Machine that is its own hub already holds the plan. If using a
+remote hub and the local server is stopped, check `lf server status` or run
+`lf install server`.
+
+**Hub-ordered edits and first exchange.** The hub is the single sequencer for
+shared fields:
+
+- When two Machines edit the same field or memory note offline, both converge
+  to the hub's arrival order. If the hub saves an edit and its reply is lost,
+  the retry leaves any intervening edits in place.
+- When two Machines edit different fields of the same record offline (for
+  example, the title on your laptop and the description on the hub), both edits
+  survive.
+- When two people claim the same Task before seeing each other, the first claim
+  holds by the writing Machine's claim time. The other's run stops and its work
+  stays in its checkout.
+- When you name a hub on a Machine that already holds records for a bound
+  repository, the first exchange reads the hub first: for any record both hold,
+  the hub's copy stands. The joining Machine sends records the hub lacks and
+  fills in the last published PR on Tasks where the hub has yet to learn one.
+  Areas created separately at the same path use the hub's ID.
+  The joining Machine places their children and notes under that ID.
+  A Linear issue has the same Task ID on both Machines. From then on the
+  joining Machine sends only what changes locally.
+
+**Offline, unbound clones, and mismatches.** When the hub is unreachable, local
+writes and launches keep working and unsent changes wait in SQLite until the
+hub returns:
 
 ```text
 $ lf repo tracker
-Plan: Git origin.
 Hub mini, failing since Nov 18 14:02, 2 unsent.
   3e1c9a
   wave billing
   machine "mini": unreachable: … ssh: connect to host mini port 22: Operation timed out
 ```
 
-Set the hub once per Machine, not per repository; it serves every repository
-on that Machine (the full plan on repositories without Linear or Asana, and
-[work memory](#memory) on repositories connected to Linear or Asana), and needs
-its own clone of each.
-It is reached over SSH as you, and a teammate who can SSH to it can name it
-too. A hub running a different `lf` says which side to update and how
-(`ssh -- 'mini' 'lf install'`). `lf machine hub --clear` stops using it and
-loses nothing; `lf machine list` marks the hub.
+They drain automatically from the Machine server once the hub answers again.
 
-A repository with no remote can still use a hub. With no ref to tell its
-clones they are the same repository, say so once: `lf config repo` prints the
-repository id on the first Machine and `lf config repo --bind <id>` sets it in
-each other clone, the hub's included. The first plan read after binding pulls
-the plan from the hub before it answers:
+A Task rental exchanges the repository plan with the Machine that rented it.
+You can file a follow-up anywhere in the repository Work tree on the rental. The renting Machine keeps exchanging while your laptop is offline.
+Before giving the rental back, it copies Session history and drains unsent
+plan records.
 
-```text
-mini$ lf config repo --bind 6f9a2c40-…
-6f9a2c40-…
-mini$ lf task list
-3e1c9a · — · plan smoke
-```
+- **Unbound repository on the hub:** if the hub has no checkout bound to this
+  repository ID, `lf repo tracker` shows the error on the hub line with the
+  `lf config repo --bind <id>` command to run in the hub's clone, and only that
+  repository backs off.
+- **Protocol version mismatch:** if a Machine and its hub speak different plan
+  protocol versions, the exchange fails with no partial writes and names which
+  side to upgrade (`upgrade the hub` or `upgrade this Machine`).
+  Before upgrading to the Work exchange, let `lf repo tracker` reach zero
+  unsent edits, then upgrade the hub and its spokes.
 
-A Machine still running an earlier `lf` keeps reading the old
-`refs/loopflow/planning/*` and sees none of these changes until it updates. A
-`tracker: { git: … }` key from earlier versions is read as no tracker.
+A `tracker: { git: … }` key from earlier versions is read as no tracker.
 
 ### Linear or Asana (two-way sync)
 
@@ -527,10 +532,11 @@ and changes stay synchronized both ways:
 
 ```bash
 lf machine login linear                         # or: lf machine login asana
-lf wave plan connect --all --team-key LOO       # Linear: one Team per repo; Tasks become LOO-12
+lf config set --shared repo.tracker.linear.team "<linear-team-id>"
 ```
 
-For Asana, add your team to `.lf/config.yaml`:
+Select a Linear Team claimed for this repository. For Asana, add your team
+to `.lf/config.yaml`:
 
 ```yaml
 # .lf/config.yaml
@@ -541,7 +547,7 @@ tracker:
 
 | A coworker in Linear or Asana… | Loopflow… |
 |---|---|
-| Creates an issue | Adds it to `lf task list` |
+| Creates an issue | Adds it to `lf work list` |
 | Edits the title or description | Updates the Task and notifies running agents |
 | Leaves a comment | Delivers it to the Task's agents as a steer |
 | Completes, cancels, or reopens it | Updates the Task to match |
@@ -554,23 +560,13 @@ tracker:
 | Start work on the Task | Issue moves to In Progress |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
-In Linear, a Wave is one Linear Project and its Tasks are that Project's
-issues. In Asana, it is a team project.
+Link a [tracker Project](#tracker-links) to place Work there. An unlinked
+descendant inherits the nearest Project. A remote parent issue takes
+precedence over Project membership when both are present. Child Work linked
+to the same tracker as its parent can appear as a Linear sub-issue or an
+Asana subtask.
 
-```bash
-lf wave plan connect billing                       # make billing's Project in Linear
-lf wave plan connect billing 'Refunds'             # or link the Linear Project named Refunds
-lf wave plan connect billing https://linear.app/acme/project/refunds-1a2b3c4d5e6f
-```
-
-You can connect a new Wave directly to an existing Linear Project. A Linear
-Project no Wave links stays out of Loopflow.
-
-Loopflow registers Waves from an existing checkout's `.lf/wave/` files
-without editing those files. When renting a Machine for a Linear Task,
-Loopflow connects the Task's Wave to its linked Project on the rental.
-
-### Offline queue and conflict resolution
+### Offline tracker queue
 
 Every tracker edit saves locally first and joins a per-repo outbound queue,
 drained in short batches across commands so you don't burn rate limits. Offline
@@ -578,21 +574,26 @@ edits wait in the queue until you reconnect:
 
 ```text
 $ lf repo tracker
-Tracker: linear. 3 open · 1 lost.
-  LOO-412            title · queued · Offline
-  LOO-412            comment · queued · Offline
-  LOO-398            complete · sent, waiting for linear to confirm
-  LOO-377  9f2c41d0  title · conflicted · lost: "Offline rename" · linear: "Renamed in Linear"
-Answer a lost line: lf repo tracker answer <id> --keep-theirs, or --use-mine.
+Tracker: linear. 3 open · 1 recently retired.
+  LOO-412  title · queued · Offline
+  LOO-412  comment · queued · Offline
+  LOO-398  complete · sent, waiting for linear to confirm
+  LOO-377  title · retired · the tracker kept a different value
 ```
 
-- **Waiting to confirm:** sent, reply not yet observed. Loopflow reads the
-  tracker before sending more edits for that Task (at most once every 10
-  minutes; run `lf task sync LOO-398` to check now).
-- **Conflicted (lost):** a coworker edited the same field before yours arrived,
-  so the tracker's value won. Both values stay visible until you run
-  `lf repo tracker answer 9f2c41d0 --keep-theirs` or `--use-mine` (or click
-  **Keep** / **Use mine** in Desktop, or run `lf task sync LOO-377 --keep-theirs`).
+- **Queued.** The hub sends the edit even if someone changed the same field in
+  the tracker while it was queued. When the tracker accepts it, Loopflow
+  confirms the edit and adopts the tracker's canonical text (such as
+  reformatted Markdown).
+- **Waiting to confirm.** When a send's reply is unknown, the hub checks the
+  tracker (at most once every 10 minutes). If the sent value is there, the edit
+  is confirmed. If the tracker still holds the value the edit was based on,
+  the hub retries. Run `lf work sync LOO-398` to check now.
+- **Retired.** When the tracker shows a different value after an unconfirmed
+  send, its value stands. The retirement appears for one day. A newer queued
+  edit still goes out. This applies whether the hub is here or on another
+  Machine.
+
 - **Rate limited:** when Linear refuses a request with a 429, Loopflow holds
   back only what Linear limited. A limit on one mutation (Linear limits
   linking PRs more tightly than other writes) holds that mutation until
@@ -605,172 +606,135 @@ Answer a lost line: lf repo tracker answer <id> --keep-theirs, or --use-mine.
   $ lf history linear --since 1h
   COMMAND                   OPERATION                         SENT      HELD  COMPLEXITY
   lf                        LinkAttachment                       2         3          4
-  lf task create            DeliverTaskCreation                  1         0         30
+  lf work create            DeliverTaskCreation                  1         0         30
   ```
 
-In a connected repository a new Wave's Project goes to Linear with it. If that
-send fails, `lf wave status` shows `Project … (local)` and its Tasks wait in the
-queue until `lf wave create <wave>` makes it. Linking another Linear Project
-replaces the one Loopflow made while none of the Wave's Tasks is in Linear yet.
-A Task in no Wave goes to Linear right away, as a team issue.
+## Named areas
 
-`lf repo tracker` also shows the repository's Git and hub carrier status for
-[work memory](#memory) (including unsent entries or remote errors), since
-memory travels over `refs/loopflow/plan/<machine id>` even when Linear or Asana
-carries Tasks and Projects.
-
-## Waves
-
-A Wave groups related Tasks under a lasting objective (`GOAL.md`), curated
-[memory](#memory), its Project, and shared defaults. Every Task in the Wave
-starts with that context.
-
-### Goal and memory
+Every repository has a root Work. Any Work can have a name, a brief, children,
+settings, and memory. Run `lf work checkout` or `lf work run` on a named area
+to give it a checkout or Graph under the same ID.
 
 ```bash
-lf wave create billing                          # registers it and commits .lf/wave/billing/ on main
-$EDITOR .lf/wave/billing/GOAL.md                # who benefits and what improves
-lf memory add --wave billing "Round line items to minor units before summing taxes."
-lf task create --wave billing --title "Meter usage events"
+lf work create --name billing --description "Replace legacy billing with metered usage."
+lf --work billing config set graph code
+lf memory add --work billing "Round line items to minor units before summing taxes."
+lf work create --parent billing "Meter usage events"
+lf resume --work billing                     # open the area's ongoing conversation
+lf --work billing wave-operate               # review work in the billing subtree
 ```
 
-```markdown
-<!-- .lf/wave/billing/GOAL.md -->
-## Objective
+Loopflow imports existing `.lf/wave/<path>/GOAL.md` briefs,
+`config.yaml` settings, and Linear initiative links. It still reads legacy
+files during the upgrade window. The files and fallback are scheduled for
+removal together after this release. Save edits with `lf work update` and
+`lf config set --work`.
 
-Replace legacy billing with metered usage so customers pay for what they run.
+### Paths and inheritance
 
-## Process
+Give Work a flat name such as `sync` to make it an area. Open siblings have
+unique names, ignoring ASCII case. A bare name looks for a direct child of the
+current Work first, then checks each ancestor up to the repository root. From
+the repository, `sync` selects a top-level `sync` before a nested one. If no
+scope has a matching child, a bare name can select a unique match anywhere in
+the repository. A path like `platform/sync` starts at the repository. If the
+path is missing there, the current checkout's Work and its parents are also
+searched.
 
-Make mechanical changes directly; write a scratch design first when the change
-crosses storage, auth, or public APIs.
-```
-
-`GOAL.md` is ordinary Markdown in Git, reviewed in PRs. Decisions, dead ends,
-and operational facts live in [work memory](#memory). Notes saved with
-`lf memory` appear immediately across worktrees and sync to teammates without
-touching `main`. In the Wave's conversation (`lf resume --wave billing`), you
-can promote lessons from child Tasks and Waves, update stale notes, and
-retire entries that no longer apply.
-
-### Defaults per Wave
-
-```yaml
-# .lf/wave/billing/config.yaml (committed, inherited by every Task in the Wave)
-graph: code
-agent: claude
-skills:
-  implement:
-    agent: claude:opus
-context:
-  budgets:
-    memory_tokens: 20000
-```
+A printed path includes every parent. For example, `platform/sync/c537a0/deep`
+passes through the unnamed Work `c537a0`. Each segment accepts a child name or
+an ID prefix, with open names taking precedence over prefixes. A full ID
+selects that child directly. Printed paths use full IDs for ended names and
+when a shorter segment would be ambiguous. You can also select any Work by its
+ID or tracker identifier. Ambiguous name errors offer paths you can use to
+select a match.
 
 ```bash
-lf --wave billing set machine mini              # private override: your machine for this Wave
-lf --wave billing set agent codex               # private override: your agent; team's stays claude
-lf wave status billing                          # shows every effective setting and where it came from
+lf work create --name platform
+lf --work platform config set agent codex
+lf memory add --work platform "Sync transport stays independent of SSH."
+lf work create --name sync --parent platform
+lf --work platform/sync config explain agent --json
+lf memory list --work platform/sync
+lf work create "Unify Work tree" --parent platform/sync
+lf work list --work platform
 ```
 
-Wave `config.yaml` overrides `.lf/config.yaml`, and your private
-`.lf/config.local.yaml` (edited by `lf set`, shared across this clone's
-worktrees) overrides both. Use `lf unset <key>` to remove a personal override.
-See [Configuration](config.md) for the complete precedence rules.
+Settings and memory inherit through every parent up to the repository. Set an
+area's brief with `lf work update platform --description -` for piped Markdown
+or `lf work update platform --edit` to use your Git editor. The update keeps
+the Work's ID and children.
 
-### Operate a Wave
+Check out Work with `lf work checkout <address>`. Give existing Work a name
+with `lf work update <address> --name work-tree`. Clear it with `--name none`
+to free the name for a sibling. Paths through that Work then use its ID segment.
+Both edits keep the checkout, Graph, PR, and tracker links on the same Work.
+Use `lf work status <address>` or `lf work show <address>` to read the brief,
+placement, links, and any execution details.
+
+In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
+`row.task.rank_area_id` identifies the closest named Work, including the row
+itself when named. The row also carries `short_name`, the answering Machine's `pinned`
+value, and effective `links`. Each link's `work_id` identifies the Work that
+owns it.
+
+`lf work list --json` marks named backlog Work with `section: "area"`.
+Checked-out Work stays in Working. The list shows children under their parent,
+including open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
+`--work` to narrow the list. Use `--closed` to page ended Work.
+
+Use `lf work list --named` for areas, and `lf work links platform/sync` to see
+the nearest tracker link of each kind. A pin is saved in `work_pins` on this Machine. Use
+`lf work pin platform/sync`, `lf work list --pinned`, and
+`lf work unpin platform/sync` to manage it.
+
+### Tracker links
+
+A Project is an external Linear or Asana object linked to Work. Create a
+Project explicitly with `lf work create --name platform --project` or link it
+after filing the Work.
 
 ```bash
-lf --wave billing wave-operate "invoices first"   # one finite pass over its Tasks
-lf resume --wave billing                          # open the Wave's ongoing conversation
-lf wave status billing                            # the Wave's Project, Tasks and runtime state
+lf work link platform linear:project
+lf work link platform/sync linear:project "Sync delivery"
+lf work link platform/sync asana:project 1200000000000099
+lf work links platform/sync
+lf work unlink platform/sync linear:project
 ```
 
-`wave-operate` reviews every started Task you own (leaving running Graphs alone
-and continuing stopped ones), skips paused Tasks, lists unstarted backlog for
-you to pick, and leaves teammates' Tasks untouched. Run it on a schedule with your OS scheduler:
+Run link changes on the repository's plan hub using its configured tracker.
+Omit the Project selector to create one. If a create loses its reply, repeat
+`lf work link` for the same Work. Descendants inherit the nearest Project
+link, so a nested Work can link its own Project when needed. Unlinking removes
+the direct `work_links` entry in Loopflow and leaves the tracker Project intact.
 
-```bash
-# Linux crontab (or a macOS LaunchAgent when Keychain access is needed):
-# 0 9 * * *  cd ~/src/product && lf -b --wave billing wave-operate
-```
+Delta sync keeps Work under its existing parent while the remote Project
+matches the nearest linked ancestor. New issues with no Project link go to
+Linear as Team issues or to Asana in the repository's team project.
 
-On macOS, scheduled commands that need Keychain credentials belong in a
-LaunchAgent under `~/Library/LaunchAgents` rather than cron.
+Refile with `lf work update <item> --parent <destination>`. The selected Work
+keeps its checkout, Sessions, Graph, and PR.
 
-### Projects
+### End Work
 
-```text
-$ lf wave create billing ; lf wave create billing/refunds
-$ lf task create --wave billing/refunds --title "Refund a mischarged invoice"
-Refund a mischarged invoice · LOO-14
-$ lf wave status billing/refunds
-…
-  Refund a mischarged invoice   LOO-14   unstarted
-```
-
-A Wave is one Project, made with the Wave: `lf wave create billing/refunds`
-makes the Project `refunds`, and in a repository with Linear or Asana makes it
-there too before it returns. Can't reach the tracker? The command fails and
-says to run it again, which makes it. A Wave that arrived without one (from
-an upgrade) gets its tracker Project from that command or the first Task sent
-into it; `lf wave sync` and Desktop's refresh never make one. Until then `lf
-wave status` and Desktop say the Project is not in the tracker yet and name
-the command that makes it. Tasks reordered meanwhile keep that order in the
-tracker. A Task
-in a Wave is in its Project, and lists under that Wave only. A Task in no
-Wave is in no Project.
-
-The Project has a name, a summary and a status, and `lf wave status` and
-`lf wave plan billing --json` show it. It starts and ends in the tracker:
-rename it or mark it completed in Linear, and `lf wave sync` shows the same
-here. An ended Project is still the Wave's, and new Tasks still join it.
-
-In Linear, an issue in a linked Project appears under that Project's Wave on
-other Machines. A Task with no Wave goes to Linear as a Team issue with no
-Project. Other Machines syncing the Team import it as a Task with no Wave.
-Issues in unlinked Linear Projects stay out of Loopflow.
-
-`lf task move` puts a Task in the new Wave's Project. A started Task keeps its
-worktree and PR wherever it is.
-
-### Nested Waves
-
-Create `.lf/wave/infrastructure/release/GOAL.md` and address it as
-`infrastructure/release`. Agents read the parent's `GOAL.md`, then the child's
-(siblings stay out), and inherit [work memory](#memory) up through parent Waves
-to the repository.
-
-### Rename or remove a Wave
-
-```bash
-lf wave rename billing payments          # moves files on main; keeps Tasks, ID, and memory; renames its Project
-lf wave remove payments --preview        # preview what happens to Tasks, Sessions, and active memory
-lf wave remove payments                  # moves open Tasks and carries active memory to the parent Wave or repository
-lf wave remove payments --delete-backlog # delete unstarted Tasks instead; started ones always move
-```
-
-Removal retires the Wave and its children, carries active memory entries to the
-surviving parent Wave (or repository), and keeps completed history readable via
-`lf wave show payments`. Entries that arrive later from another Machine for the
-removed Wave land on that same parent; retired entries stay in history, and an
-entry already promoted elsewhere stays with its new owner. A new Wave later
-created with the same name starts with its own empty memory. You can then
-connect another Wave to the same Linear Project.
+`lf work retire platform/sync --reason "Fold into platform"` ends the Work and
+moves its open children directly under `platform`. Closed children keep their
+place in its history. Use `lf work abandon platform/sync` to leave all children
+under the ended Work. Use `lf work complete platform/sync --children rehome`
+to complete the Work and keep its children open.
 
 ## Memory
 
-Record decisions, constraints, and dead ends on any work node—a repository,
-Wave, sub-Wave, or Task—with `lf memory`:
+Record decisions, constraints, and dead ends on any Work with `lf memory`.
 
 ```bash
-lf memory add --wave billing "Round line items to minor units before summing taxes."
-lf memory add --task LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
-lf memory list --task LOO-14
+lf memory add --work billing "Round line items to minor units before summing taxes."
+lf memory add --work LOO-14 "Stripe webhook retries use the same idempotency key for 24h."
+lf memory list --work LOO-14
 ```
 
 ```text
-$ lf memory list --task LOO-14
+$ lf memory list --work LOO-14
 mem_9a1c4f02  local  LOO-14  Stripe webhook retries use the same idempotency key for 24h.
 mem_4d8b10e7  inherited  billing  Round line items to minor units before summing taxes.
 mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
@@ -783,11 +747,11 @@ any unique prefix:
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
 lf memory search "idempotency"             # search notes across the repository
 lf memory edit mem_4d8b "Round each line item before summing taxes."
-lf memory promote mem_9a1c                  # Task -> Wave billing (keeps ID and original source)
+lf memory promote mem_9a1c                  # move one level up, keeping ID and source
 lf memory promote mem_9a1c --repository     # jump straight to an ancestor scope
 lf memory retire mem_9a1c                   # stop including in default reads and launches
-lf memory list --wave billing --local       # only entries owned directly by billing
-lf memory list --wave billing --retired     # include retired entries
+lf memory list --work billing --local       # only entries owned directly by billing
+lf memory list --work billing --retired     # include retired entries
 ```
 
 `lf memory add` and `lf memory edit` also read from `--file <path>` or piped
@@ -798,12 +762,14 @@ Editing and promotion require active entries.
 
 ### Scopes and inheritance
 
-`lf memory` picks its target in order: `--task <ID>`, `--wave <name>`,
-`--repository`, the current checkout or Session owner, then the repository.
+Select a note's scope with `--work <selector>` or `--repository`. Without a flag, `lf memory` uses the current checkout, Session owner, or repository.
 
-Memory inherits up the chain:
-**Task → parent Tasks → Wave → parent Waves → repository**.
-`lf memory list` shows both local and inherited active entries, one line each,
+With no scope selected, `lf memory list` shows active notes across the
+repository. `--local` in that context shows only
+repository notes.
+
+Memory reads walk from the selected Work through each parent to the repository.
+For selected Work, `lf memory list` shows local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
 after compaction, agents receive active memory along the same chain. When the
@@ -816,14 +782,18 @@ With a scope flag, search reads the same local and inherited entries as
 
 Completing a Task leaves its memory on that Task until you promote what lasts.
 `lf memory promote <id>` moves an entry one step up the chain (or directly to an
-ancestor with `--task`, `--wave`, or `--repository`), keeping its
+ancestor with `--work` or `--repository`), keeping its
 `mem_…` ID and original source. Promoting at repository scope or to a
 non-ancestor returns an error.
 
 Open **Memory** from a Repository, Wave, or Task in Loopflow Desktop to curate
 the same notes. Use `lf memory list --subscribe --json` to watch that list from
-a terminal or another client. The JSON reading names the selected Work and each
-entry's owner, and carries the repository's carrier status. [Loopflow Desktop](surfaces.md#loopflow-desktop)
+a terminal or another client. The JSON reading identifies `selected` and each
+entry's `owner` as a Work ID string (a UUID or an existing `"repo_…"` or
+`"task_…"` ID),
+and includes the repository's delivery status in `hub`, with its Machine ID
+in `machine_id`. An unregistered repository returns an empty list with
+`selected: null` and `hub: null`. [Loopflow Desktop](surfaces.md#loopflow-desktop)
 
 ### How memory travels
 
@@ -831,51 +801,44 @@ Entries live in `~/.lf/loopflow.db`, so an entry added in one worktree appears
 immediately in sibling worktrees on the same Machine with no commit and no
 network.
 
-Across Machines, memory travels over `refs/loopflow/plan/<machine id>` on
-`origin` and any configured [hub](#seconds-not-a-minute-a-hub)—on **both**
-trackerless and Linear/Asana-connected repositories—without touching `main`,
-your working tree, or your tracker. On a Linear- or Asana-connected repository,
-the plan ref carries memory entries and Wave registrations. The tracker carries
-Projects, Tasks and comments; a Task keeps the same ID on every Machine because
-the tracker issue carries it. The Machine that creates a
-Wave publishes its ID and address, and the follower uses that same ID.
-Renaming the Wave keeps its memory attached.
+Across Machines, memory travels through your configured
+[hub](#through-a-hub-machine)—on **both** trackerless and
+Linear/Asana-connected repositories—without touching Git refs, `main`, your
+working tree, or your tracker. A Machine that is its own hub keeps its memory
+locally and serves it to Machines that select it as their hub. Renaming Work keeps its memory attached.
 
-- **Immediate visibility and sync:** saves push in the background (up to five
-  seconds on the CLI). On a fresh clone, the first `lf memory list` or
-  `lf memory search` reads the remote before answering (up to five seconds).
-  Run `lf memory sync` to exchange now. `lf task sync` and
-  `lf wave sync` exchange memory alongside tracker changes.
+- **Immediate local saves, background sync:** `lf memory` commands save to and
+  read from the local store directly without waiting on the hub. Your Machine
+  server exchanges changes in the background when either side saves them.
+  Run `lf work sync` to exchange now.
 - **Concurrent edits:** two Machines adding entries at the same time create
-  distinct rows with no merge conflict. Concurrent edits converge on one whole
-  `(title, body)` revision so one edit's title never mixes with another's body.
-  An edit arriving after a retirement still leaves the entry retired.
+  distinct rows with no conflict. Concurrent edits to the same note converge
+  to the hub's arrival order—never wall clocks—and keep the note's text
+  together as one revision. An edit arriving after a retirement still leaves
+  the entry retired.
 - **Offline writes:** adding, editing, promoting, or retiring offline saves
-  locally and queues until the remote or hub answers again. Check
+  locally and waits in SQLite until the hub answers again. Check
   `lf repo tracker` for unsent entries and errors.
-- **Entries arriving before their Work:** if another Machine writes memory for a
-  Wave or Task your local store does not have yet, the entry stays stored and
+- **Entries arriving before their Work:** if another Machine writes memory for
+  Work your local store does not have yet, the entry stays stored and
   surfaces under that Work once it arrives.
-- **Where entries go:** memory travels through the repository's Git remote and
-  configured hub and enters descendant agents' prompts. Earlier revisions can
-  remain in Git ref history and on peer Machines; retiring an entry stops future
-  inclusion without erasing history. Never write secrets into memory.
+- **Where entries go:** memory travels through your configured hub and enters
+  descendant agents' prompts. Earlier text can remain on the hub and peer
+  Machines; retiring an entry stops future inclusion without erasing history.
+  Never write secrets into memory.
 
 ## Reference
 
-**Task identifiers.** Ticket aliases (`LOO-12`, case-insensitive), full IDs, or
-unique prefixes of four or more hex digits (`abcd`, `lf-abcd`, `task_abcd`).
+**Work identifiers.** Select Work by name, path, tracker identifier, full ID, or
+a unique hex prefix of at least four digits.
 
-**Parent.** `--parent <ID>` on `lf task create` or `lf task update` names the
-parent; plain `lf task create` files top-level work, and `--parent none` on
-`lf task update` clears the parent. An unknown ID is an error naming it, and so
-is a parent that would be its own descendant. `lf task create --json`,
-`lf task status --json` and `lf task show --json` carry `parent`, the
-parent's row as `lf task list --json` prints it, or `null`, so
-`.parent.identifier` reads the same from all three. The last two also carry
-`children`, the same rows, `[]` when there are none. Each row carries
-`parent_id`, the parent's `id` or `null`, so a list can nest. A child's own
-`lf task status` prints `parent: LOO-12`.
+**Parent.** Pass `--parent <selector>` to `lf work create` or
+`lf work update`. Plain creation files under the repository root.
+`lf work update <selector> --parent none` moves Work to the root.
+Create and status JSON carry the direct tree parent in `task.parent_id`
+and its row in `parent`. The repository root has a null parent. Named Work
+carries its flat segment in `task.short_name`. Status also includes
+`children`, tracker `links`, and recorded `spend_usd`.
 
 **Graph selection.** A Task keeps the graph it took up. Before its first run:
 the one named on `lf task run LOO-12 GRAPH`, then its Wave's default, then
@@ -883,51 +846,54 @@ the one named on `lf task run LOO-12 GRAPH`, then its Wave's default, then
 demo` runs the `demo` Skill again. Starting from a named breakpoint
 puts the Task at that marker. See [Orchestration](orchestration.md#where-a-person-takes-part).
 
-**Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) is
-filed in its parent's Wave and Project, and stays there if the parent later
-moves. `lf task move LOO-12 --wave billing` (or `--no-wave`) moves a Task while
-keeping its Session, checkout, PR, and Graph. A Task keeps one worktree and one current PR at a time, with PRs over time:
+**Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) lives
+under its parent Task, inheriting its parent's settings, memory, and
+tracker links. A parent's children move with it. Use `lf work update LOO-14 --parent billing` to place Work under `billing` or `--parent none` to place it under the repository. Use `lf work move LOO-14 --machine mini` to transfer its checkout and execution to another Machine. A Task keeps one worktree and one current PR at a time, with PRs over time:
 once a PR merges on a Task that stays open (conducting children, or after
-`lf task reopen`), `lf task run <ID> --from <step>` (or `lf pr submit`) starts
+`lf work reopen`), `lf work run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.
 
-`lf task complete` updates status only on a leaf Task (or queues completion if
+`lf work complete` updates status only on a leaf Task (or queues completion if
 the leaf's PR is still open). On a parent with open children, bare
-`lf task complete` refuses and writes nothing; pass `--children rehome` to move
+`lf work complete` refuses and writes nothing; pass `--children rehome` to move
 direct open children up to the nearest open ancestor (or top level) or
 `--children abandon` to mark merged descendants `done` and abandon the rest
 (refusing without writing if any descendant it would abandon has a running
 Graph, headless run, or active turn, or if the parent's own PR is unmerged).
-`lf task complete --json` carries `children`: each affected child's row, its
+`lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf task reopen` works on both done and abandoned
+when none or when `rehomed`). `lf work reopen` works on both done and abandoned
 Tasks, restoring started Tasks to `started` (or `unstarted` if never started)
 and turning auto off; closed PRs and deleted branches are not restored.
-`lf task abandon` cancels the Task, closes its PRs, and deletes its branches,
+`lf work abandon` cancels the Task, closes its PRs, and deletes its branches,
 leaving any open children linked and open.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
-`--request-id <id>` to `lf task create` so a lost reply never creates a
+`--request-id <id>` to `lf work create` so a lost reply never creates a
 duplicate Task. Inspect `lf server receipt <id> --json` (read-only; returns
 `null` if absent), or repeat the exact command with the same ID. Creation JSON
-returns `{task, graph, session_id, milestone}` (`filed` without `--run`,
+includes `task`, `graph`, `session_id`, and `milestone` (`filed` without `--run`,
 `admitted` with `--run`, where setup finishes inside the Task's conversation;
-if setup fails, `lf resume --task <ID>` retries it). See
+if setup fails, `lf resume --work <ID>` retries it). See
 [Recover a submitted creation](server.md#recover-a-submitted-creation).
 
-**Tracker sync notes.** `lf task sync LOO-12` exchanges one Task now;
-`lf wave sync billing` reads tracker changes, then gives billing’s Project
-priority among pending saves. A save that stays queued shows in status with
-its last error when available. A linked Linear Wave also reads its Project and issues. Without a
-tracker, both commands exchange the repository’s plan through Git and its
-configured hub. `lf task sync`, `lf wave status --sync`, and `lf memory sync`
-also exchange [work memory](#memory) through Git and any configured hub on
-Linear- and Asana-connected repositories. `lf task sync` also shows what each still has unsent. If Linear updates an issue or
-Project without bumping `updatedAt`, Loopflow adopts the fresh reading and
-keeps your local edits queued. An issue moved into another Wave's Linear
-Project moves to that Wave.
+**Tracker and hub sync notes.** `lf work sync` asks the local Machine server to
+exchange the repository's plan and [work memory](#memory) with a remote hub
+now. A Machine that is its own hub already holds its plan.
+`lf work sync LOO-12` also asks the hub to exchange that Task with Linear or
+Asana. The local server exchanges plan edits before the hub checks the Task.
 
-Every flag: [`lf task`](lf-reference.md#lf-task), [`lf wave`](lf-reference.md#lf-wave), [`lf memory`](lf-reference.md#lf-memory).
+Background refreshes, including Desktop, read Linear Team changes and drain
+pending saves on each tick. Task edits, comments, completions, and moves arrive
+through the Team feed. Manual reorders catch up on a Project scan. A tracker
+event or a direct issue read confirms issue removal.
+
+A save that stays queued shows in status with its last error when available.
+`lf work sync` shows what is still unsent. If Linear updates an issue or Project
+without bumping `updatedAt`, Loopflow adopts the fresh reading and keeps your
+local edits queued.
+
+See the [command reference](lf-reference.md) for all flags.
 
 Next: [Sessions](sessions.md): persistent conversations, multi-view attach,
 and crash recovery.

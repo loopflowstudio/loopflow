@@ -20,20 +20,17 @@ pub enum Operation {
 }
 
 impl Operation {
-    pub(super) fn is_write(&self) -> bool {
-        matches!(
-            self,
-            Self::Write(_) | Self::Measured(MeasuredOperation::Write { .. })
-        )
+    pub(super) fn write(&self) -> Option<&Write> {
+        match self {
+            Self::Write(change) | Self::Measured(MeasuredOperation::Write { change }) => {
+                Some(change)
+            }
+            _ => None,
+        }
     }
 
-    /// The directory a command names, whose repository it reads or changes.
-    pub(super) fn directory(&mut self) -> Option<std::path::PathBuf> {
-        match self {
-            Self::Read(read) => read.directory_mut().cloned(),
-            Self::Write(write) => write.directory_mut().cloned(),
-            Self::Server(_) | Self::Measured(_) => None,
-        }
+    pub(super) fn is_write(&self) -> bool {
+        self.write().is_some() || matches!(self, Self::Server(ServerOperation::RentalRent { .. }))
     }
 }
 

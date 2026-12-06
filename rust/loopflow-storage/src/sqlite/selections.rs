@@ -1,5 +1,5 @@
 //! Saved selection and layout intent share one transaction and one Work snapshot.
-use super::children::{TaskIdentifiers, TASK_VISIBLE};
+use super::children::{TaskIdentifiers, NEAREST_AREA, TASK_VISIBLE};
 use super::sessions::{SessionProjection, SessionProjectionInputs};
 use super::task_work::{END, START};
 use super::{AutoState, SqliteStore};
@@ -110,7 +110,7 @@ fn work_in(
         });
     }
 
-    let mut waves = super::waves_in(conn, Some(&repo))?;
+    let mut waves = super::wave_rows_in(conn, Some(&repo), None, None, None)?;
     waves.sort_by(|a, b| (a.name(), a.id().as_str()).cmp(&(b.name(), b.id().as_str())));
     // Tasks precede the alphabetized Waves, then the repository.
     for wave in waves {
@@ -161,11 +161,12 @@ fn ordered_tasks_in(
     include: impl Fn(&SelectionTask) -> bool,
 ) -> StoreResult<Vec<SelectionTask>> {
     let mut query = conn.prepare(&format!(
-        "SELECT t.id,t.planning_rank,p.wave_id,t.planning_state,{},
+        "SELECT t.id,t.planning_rank,{},t.planning_state,{},
                 EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id=t.id AND tg.run_start IS NULL AND tg.breakpoint IS NOT NULL),
                 EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id=t.id)
-         FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+         FROM tasks t
          WHERE t.repository_id=?1 AND {TASK_VISIBLE}",
+        *NEAREST_AREA,
         super::durable::task_state_sql("t")
     ))?;
     let mut found = query.query([repository.as_str()])?;
@@ -314,10 +315,11 @@ pub fn task_selection_states(
         TaskState::Moving => SelectionState::Moving,
         TaskState::Done | TaskState::Abandoned => SelectionState::Done,
     }));
-    states.insert(match section {
-        TaskSection::Backlog => SelectionState::Backlog,
-        TaskSection::Working => SelectionState::Working,
-        TaskSection::Done | TaskSection::Abandoned => SelectionState::Done,
+    states.extend(match section {
+        TaskSection::Area => None,
+        TaskSection::Backlog => Some(SelectionState::Backlog),
+        TaskSection::Working => Some(SelectionState::Working),
+        TaskSection::Done | TaskSection::Abandoned => Some(SelectionState::Done),
     });
     states
 }

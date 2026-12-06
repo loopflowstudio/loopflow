@@ -1,8 +1,6 @@
 //! Adding, removing and renaming Waves: one lifecycle for the CLI and Desktop.
 //!
-//! The planning store changes for every checkout at once; the authored
-//! `.lf/wave/<name>/` files change on the repository's main checkout and are
-//! committed there, so later launches from any worktree read them after rebase.
+//! Named Work lives in the planning store.
 
 pub mod recovery;
 
@@ -31,7 +29,7 @@ pub enum AuthoredFiles {
     Uncommitted { reason: String },
 }
 
-/// `lf wave add --json`: the receipt Desktop and the CLI both show. `summary`
+/// Receipt for creating a Wave in Desktop. `summary`
 /// holds what is left to do after the add, one sentence per line; empty when
 /// nothing is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -44,10 +42,17 @@ pub struct WaveAdded {
     pub summary: Vec<String>,
 }
 
-/// Register a Wave, seed its authored files on the main checkout and commit
-/// them, then make its Project in the repository's tracker. Re-adding a live
-/// Wave changes nothing but a Project the tracker does not hold yet.
+/// Register a Wave and save its brief.
 pub async fn add(repo: &Path, name: &str, objective: Option<&str>) -> OpsResult<WaveAdded> {
+    add_with_tracker(repo, name, objective, false).await
+}
+
+pub async fn add_with_tracker(
+    repo: &Path,
+    name: &str,
+    objective: Option<&str>,
+    project: bool,
+) -> OpsResult<WaveAdded> {
     let store = super::planning_sync::planning_store().await?;
     let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
     let added = {
@@ -55,20 +60,13 @@ pub async fn add(repo: &Path, name: &str, objective: Option<&str>) -> OpsResult<
         add_local(&store, main.as_path(), name, objective).await?
     };
     sync_wave_project(&store, &main.to_string(), &added.id).await?;
-    super::tracker::create_wave_project(&store, &added.main_checkout, &added.id)
-        .await
-        .map_err(|error| {
-            let retry = super::tracker::make_project_command(&added.name);
-            lifecycle_error(format!(
-                "wave/{} has no tracker Project yet: {}. Run `{retry}` to make it.",
-                added.name,
-                error.to_string().trim_end_matches('.'),
-            ))
-        })?;
+    if project {
+        super::tracker::create_wave_project(&store, &added.main_checkout, &added.id).await?;
+    }
     Ok(added)
 }
 
-/// Register and commit under the caller's main-checkout lifecycle lock.
+/// Save the area and its brief under the caller's lifecycle lock.
 pub(crate) async fn add_local(
     store: &Store,
     main: &Path,
@@ -76,50 +74,25 @@ pub(crate) async fn add_local(
     objective: Option<&str>,
 ) -> OpsResult<WaveAdded> {
     let locator = crate::work::wave::discover(main, name).map_err(lifecycle_error)?;
-    let mut existing = crate::work::wave::bootstrap::find_or_register(
+    let (id, created) = crate::work::wave::bootstrap::ensure_named_wave(
         &store.sqlite,
         &main.to_string_lossy(),
-        &locator,
+        locator.slug(),
+        objective.map(str::trim).filter(|text| !text.is_empty()),
     )
     .map_err(lifecycle_error)?;
-    if existing.is_none() {
-        super::plan_carriers::look_first(store, main).await;
-        existing = store.get_wave_at(&locator).await.map_err(lifecycle_error)?;
-    }
-    if let Some(wave) = existing
-        .as_ref()
-        .filter(|_| crate::work::wave::bootstrap::names_its_wave(main, locator.slug()))
-    {
-        return Ok(WaveAdded {
-            id: wave.id().clone(),
-            name: wave.slug().to_owned(),
-            created: false,
-            main_checkout: main.to_path_buf(),
-            files: AuthoredFiles::Unchanged,
-            summary: Vec::new(),
-        });
-    }
-    let created = existing.is_none();
-    let wave = crate::work::wave::ensure_wave_row(store, main, locator.slug())
+    let wave = store
+        .get_wave(&id)
         .await
-        .map_err(lifecycle_error)?;
-    if created {
-        if let Some(objective) = objective.map(str::trim).filter(|text| !text.is_empty()) {
-            write_objective(main, wave.slug(), objective)?;
-        }
-    }
-    let files = commit_authored(
-        main,
-        &[authored_path(wave.slug())],
-        &format!("lf wave add: {}", wave.slug()),
-    );
+        .map_err(lifecycle_error)?
+        .ok_or_else(|| lifecycle_error("saved Wave is missing"))?;
     Ok(WaveAdded {
-        id: wave.id().clone(),
-        name: wave.slug().to_string(),
+        id,
+        name: wave.slug().to_owned(),
         created,
         main_checkout: main.to_path_buf(),
-        summary: uncommitted_summary(wave.slug(), &files),
-        files,
+        files: AuthoredFiles::Unchanged,
+        summary: Vec::new(),
     })
 }
 
@@ -129,41 +102,10 @@ async fn sync_wave_project(store: &Store, repo: &str, wave: &WaveId) -> OpsResul
     Ok(())
 }
 
-/// Report authored files the main checkout could not commit.
-fn uncommitted_summary(slug: &str, files: &AuthoredFiles) -> Vec<String> {
-    match files {
-        AuthoredFiles::Uncommitted { reason } => {
-            vec![format!(".lf/wave/{slug} is not committed: {reason}.")]
-        }
-        _ => Vec::new(),
-    }
-}
-
-pub fn render_added(added: &WaveAdded) -> String {
-    let headline = if added.created {
-        format!("Added Wave {}", added.name)
-    } else {
-        format!("{} already exists", added.name)
-    };
-    let headline = match &added.files {
-        AuthoredFiles::Committed { commit } => format!(
-            "{headline}; committed .lf/wave/{} on {} ({})",
-            added.name,
-            added.main_checkout.display(),
-            &commit[..commit.len().min(10)]
-        ),
-        _ => headline,
-    };
-    std::iter::once(headline)
-        .chain(added.summary.iter().cloned())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// Register the authored Wave directories of `repo`'s main checkout that the
 /// planning store does not know yet. Desktop lists only what the store knows, so
-/// this runs when a repository joins the portfolio and before `lf wave connect
-/// --all`; a directory of a removed Wave stays removed.
+/// this runs when a repository joins the portfolio or all its Waves are connected
+/// to Linear. A directory of a removed Wave stays removed.
 pub async fn register_authored(repo: &Path) -> OpsResult<()> {
     let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
     let store = super::planning_sync::planning_store().await?;
@@ -202,24 +144,7 @@ fn wave_subtree(store: &Store, root: Wave) -> OpsResult<Vec<Wave>> {
     Ok(waves)
 }
 
-pub(crate) fn authored_path(slug: &str) -> String {
-    format!(".lf/wave/{slug}")
-}
-
-/// Replace the seeded objective, leaving any GOAL.md a person already wrote.
-fn write_objective(main: &Path, slug: &str, objective: &str) -> OpsResult<()> {
-    let path = main.join(authored_path(slug)).join("GOAL.md");
-    let seeded = format!("## Objective\n\n{slug}\n");
-    if std::fs::read_to_string(&path).ok().as_deref() == Some(seeded.as_str()) {
-        std::fs::write(&path, format!("## Objective\n\n{objective}\n"))
-            .map_err(|error| lifecycle_error(format!("{}: {error}", path.display())))?;
-    }
-    Ok(())
-}
-
-/// Commit the files add/connect just wrote on main, leaving unrelated changes
-/// untouched. Removal/rename commit their retained images through `Operation`.
-/// A failed commit keeps the files and reports why.
+/// Commit the repository configuration selected by tracker connection.
 pub(crate) fn commit_authored(main: &Path, paths: &[String], message: &str) -> AuthoredFiles {
     let mut status = vec!["status", "--porcelain", "--"];
     status.extend(paths.iter().map(String::as_str));
@@ -281,8 +206,7 @@ pub struct WaveRemoval {
     pub completed_tasks: usize,
     pub sessions: usize,
     pub has_files: bool,
-    /// Files under `.lf/wave/<name>` with edits nobody committed on the main
-    /// checkout; removal deletes them with the directory, and Git keeps no copy.
+    /// Retained for clients that decoded the released removal preview.
     pub uncommitted: Vec<String>,
     /// `None` in a preview.
     pub files: Option<AuthoredFiles>,
@@ -290,20 +214,23 @@ pub struct WaveRemoval {
 }
 
 /// Retire a Wave and its child Waves. Open Tasks move to the parent Wave (or the
-/// repository); `delete_backlog` deletes the unstarted ones instead. Each step is
-/// idempotent, so re-running finishes an interrupted removal. Synchronous because
-/// the Task moves and deletes block on their own runtime.
-pub fn remove(
-    repo: &Path,
-    name: &str,
-    preview: bool,
-    delete_backlog: bool,
-) -> OpsResult<WaveRemoval> {
+/// repository). Retries finish any saved removal, including its backlog policy.
+/// Synchronous because
+/// the Task moves block on their own runtime.
+pub fn remove(repo: &Path, name: &str, preview: bool) -> OpsResult<WaveRemoval> {
     let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
     let repo_key = main.to_string();
     let main = main.as_path().to_path_buf();
     let store = crate::runtime::block_on(super::planning_sync::planning_store())?;
     let _lifecycle = recovery::lock(&main)?;
+    if !preview {
+        if let Some(wave) =
+            resolve_wave(&store, &main, name)?.filter(|wave| wave.repo() == repo_key)
+        {
+            crate::work::wave::bootstrap::import_wave(&store.sqlite, &repo_key, wave.slug())
+                .map_err(lifecycle_error)?;
+        }
+    }
     let operations = store
         .sqlite
         .wave_operations(&repo_key, "remove")
@@ -337,8 +264,6 @@ pub fn remove(
             .find(|operation| &operation.waves[0].id == wave.id())
     });
     let already_removed = wave.is_retired();
-    let owns_address =
-        resolve_wave(&store, &main, wave.slug())?.is_none_or(|current| current.id() == wave.id());
     let subtree = if let Some(operation) = saved {
         operation
             .waves
@@ -354,6 +279,12 @@ pub fn remove(
     } else {
         wave_subtree(&store, wave.clone())?
     };
+    if !preview && !already_removed && wave.repo() == repo_key {
+        for wave in &subtree {
+            crate::work::wave::bootstrap::import_wave(&store.sqlite, &repo_key, wave.slug())
+                .map_err(lifecycle_error)?;
+        }
+    }
     let parent_id = saved.map_or_else(
         || wave.parent_wave_id().cloned(),
         |operation| operation.destination.clone(),
@@ -367,7 +298,7 @@ pub fn remove(
             .map(|parent| parent.slug().to_string()),
         None => None,
     };
-    let delete_backlog = saved.map_or(delete_backlog, |operation| operation.delete_backlog);
+    let delete_backlog = saved.is_some_and(|operation| operation.delete_backlog);
     let ids: Vec<WaveId> = subtree.iter().map(|wave| wave.id().clone()).collect();
     let mut moved = Vec::new();
     let mut deleted = Vec::new();
@@ -407,8 +338,6 @@ pub fn remove(
                 .collect()
         },
     );
-    let directory = main.join(authored_path(wave.slug()));
-    let has_files = owns_address && directory.exists();
     let mut receipt = WaveRemoval {
         id: wave.id().clone(),
         name: saved.map_or_else(
@@ -423,12 +352,8 @@ pub fn remove(
         deleted,
         completed_tasks,
         sessions,
-        has_files,
-        uncommitted: if has_files {
-            uncommitted_edits(&main, &authored_path(wave.slug()))
-        } else {
-            Vec::new()
-        },
+        has_files: false,
+        uncommitted: Vec::new(),
         files: None,
         summary: Vec::new(),
     };
@@ -440,20 +365,6 @@ pub fn remove(
     let mut operation = if let Some(operation) = saved {
         operation.clone()
     } else {
-        let owners = store
-            .sqlite
-            .list_waves(Some(&repo_key))
-            .map_err(lifecycle_error)?
-            .iter()
-            .map(Identity::from)
-            .collect::<Vec<_>>();
-        let changes = if has_files {
-            recovery::prepare_files(&main, &owners, |copy| {
-                remove_authored(copy, &receipt.name, receipt.destination.as_deref())
-            })?
-        } else {
-            Vec::new()
-        };
         let operation = Operation {
             id: uuid::Uuid::new_v4().to_string(),
             repo: repo_key.clone(),
@@ -465,10 +376,7 @@ pub fn remove(
             waves: subtree.iter().map(Identity::from).collect(),
             destination: parent_id,
             delete_backlog,
-            changes,
             planning_done: false,
-            applied: false,
-            files_done: false,
         };
         recovery::save(&operation, &store)?;
         operation
@@ -500,7 +408,7 @@ pub fn remove(
     operation.planning_done = true;
     recovery::save(&operation, &store)?;
 
-    receipt.files = Some(recovery::finish_files(&mut operation, &store, &main));
+    receipt.files = Some(AuthoredFiles::Unchanged);
     receipt.summary = removal_summary(&receipt);
     Ok(receipt)
 }
@@ -514,123 +422,9 @@ fn interrupted(
 ) -> OpsError {
     lifecycle_error(format!(
         "{done} of {total} open Tasks moved or deleted; {} could not: {error}. \
-         {wave} is not removed yet; run `lf wave remove {wave}` again to continue.",
+         {wave} is not removed yet; retry Remove Wave in Desktop to continue.",
         task.identifier
     ))
-}
-
-/// Paths under `path` whose edits are not committed on `main`.
-fn uncommitted_edits(main: &Path, path: &str) -> Vec<String> {
-    crate::git::git_stdout(main, &["status", "--porcelain", "--", path])
-        .map(|status| {
-            status
-                .lines()
-                .filter_map(|line| line.get(3..))
-                .map(|path| path.trim_matches('"').to_string())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Prepare removal on the private authored copy.
-fn remove_authored(main: &Path, slug: &str, parent: Option<&str>) -> OpsResult<()> {
-    let directory = main.join(authored_path(slug));
-    if let Some(parent) = parent {
-        let parent_dir = main.join(authored_path(parent));
-        fold_config(
-            &directory.join("config.yaml"),
-            &parent_dir.join("config.yaml"),
-        )?;
-        rewrite_references(main, slug, parent)?;
-    }
-    std::fs::remove_dir_all(&directory)
-        .map_err(|error| lifecycle_error(format!("{}: {error}", directory.display())))
-}
-
-/// `root` and every directory beneath it except `skip`'s subtree, sorted.
-fn directories(root: &Path, skip: Option<&Path>) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    let mut pending = vec![root.to_path_buf()];
-    while let Some(dir) = pending.pop() {
-        if Some(dir.as_path()) == skip {
-            continue;
-        }
-        if let Ok(entries) = std::fs::read_dir(&dir) {
-            pending.extend(
-                entries
-                    .flatten()
-                    .map(|entry| entry.path())
-                    .filter(|path| path.is_dir()),
-            );
-        }
-        found.push(dir);
-    }
-    found.sort();
-    found
-}
-
-/// Copy config keys the parent lacks; never its identity or provider binding.
-fn fold_config(config: &Path, parent_config: &Path) -> OpsResult<()> {
-    use serde_yaml_ng::{Mapping, Value};
-    let read = |path: &Path| -> OpsResult<Mapping> {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Ok(serde_yaml_ng::from_str::<Option<Mapping>>(&text)
-                .map_err(|error| lifecycle_error(format!("{}: {error}", path.display())))?
-                .unwrap_or_default()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Mapping::new()),
-            Err(error) => Err(lifecycle_error(format!("{}: {error}", path.display()))),
-        }
-    };
-    let child = read(config)?;
-    let mut parent = read(parent_config)?;
-    let mut changed = false;
-    for (key, value) in child {
-        if matches!(key.as_str(), Some("id" | "linear")) || parent.contains_key(&key) {
-            continue;
-        }
-        parent.insert(key, value);
-        changed = true;
-    }
-    if changed {
-        let text = serde_yaml_ng::to_string(&Value::Mapping(parent)).map_err(lifecycle_error)?;
-        std::fs::write(parent_config, text)
-            .map_err(|error| lifecycle_error(format!("{}: {error}", parent_config.display())))?;
-    }
-    Ok(())
-}
-
-/// Every authored Wave document on main outside `slug`'s own directory.
-fn wave_documents(main: &Path, slug: &str) -> Vec<PathBuf> {
-    let root = main.join(".lf/wave");
-    directories(&root, Some(&root.join(slug)))
-        .into_iter()
-        .map(|dir| dir.join("GOAL.md"))
-        .filter(|document| document.is_file())
-        .collect()
-}
-
-fn path_reference(slug: &str) -> regex::Regex {
-    regex::Regex::new(&format!(
-        r"\.lf/wave/{}(?P<end>/|[^A-Za-z0-9_/-]|$)",
-        regex::escape(slug)
-    ))
-    .expect("escaped Wave path is a valid pattern")
-}
-
-/// Rewrite `.lf/wave/<slug>` paths in other Waves' documents to `replacement`.
-fn rewrite_references(main: &Path, slug: &str, replacement: &str) -> OpsResult<()> {
-    let pattern = path_reference(slug);
-    for document in wave_documents(main, slug) {
-        let Ok(text) = std::fs::read_to_string(&document) else {
-            continue;
-        };
-        let rewritten = pattern.replace_all(&text, format!(".lf/wave/{replacement}$end").as_str());
-        if rewritten != text {
-            std::fs::write(&document, rewritten.as_ref())
-                .map_err(|error| lifecycle_error(format!("{}: {error}", document.display())))?;
-        }
-    }
-    Ok(())
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {
@@ -641,11 +435,7 @@ fn count(n: usize, one: &str, many: &str) -> String {
 fn removal_summary(removal: &WaveRemoval) -> Vec<String> {
     let name = &removal.name;
     if removal.already_removed {
-        let mut lines = vec![format!("{name} was already removed.")];
-        if let Some(files) = &removal.files {
-            lines.extend(uncommitted_summary(name, files));
-        }
-        return lines;
+        return vec![format!("{name} was already removed.")];
     }
     let mut lines = Vec::new();
     let children = removal.waves.len() - 1;
@@ -723,45 +513,10 @@ fn removal_summary(removal: &WaveRemoval) -> Vec<String> {
         let destination = removal.destination.as_deref().unwrap_or("the repository");
         lines.push(format!("Work memory follows {destination}."));
     }
-    if removal.has_files {
-        let pending = matches!(removal.files, Some(AuthoredFiles::Uncommitted { .. }));
-        lines.push(match &removal.destination {
-            _ if removal.preview && removal.uncommitted.is_empty() => {
-                format!(".lf/wave/{name} is deleted on the main checkout; Git history keeps it.")
-            }
-            _ if removal.preview => format!(
-                ".lf/wave/{name} is deleted on the main checkout; Git history keeps its committed files."
-            ),
-            _ if pending => format!("Authored changes for .lf/wave/{name} remain pending on the main checkout."),
-            _ => format!(".lf/wave/{name} removed on the main checkout."),
-        });
-        if !removal.uncommitted.is_empty() && !pending {
-            lines.push(format!(
-                "Uncommitted edits in .lf/wave/{name} {} deleted with it: {}.",
-                if removal.preview { "are" } else { "were" },
-                removal.uncommitted.join(", ")
-            ));
-        }
-    }
-    if let Some(files) = &removal.files {
-        lines.extend(uncommitted_summary(&removal.name, files));
-    }
     lines
 }
 
-pub fn render_removed(removal: &WaveRemoval) -> String {
-    let headline = (!removal.preview && !removal.already_removed)
-        .then(|| format!("Removed Wave {}.", removal.name));
-    headline
-        .into_iter()
-        .chain(removal.summary.iter().cloned())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-// ── Rename ─────────────────────────────────────────────────────────────
-
-/// `lf wave rename --json`: the receipt Desktop and the CLI both show. `summary`
+/// Receipt for renaming a Wave in Desktop. `summary`
 /// holds what is left to do after the rename, one sentence per line; empty when
 /// nothing is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -774,8 +529,7 @@ pub struct WaveRenamed {
     pub summary: Vec<String>,
 }
 
-/// Give a Wave a new address and rename its Project. The authored directory
-/// moves on main with path references in other Waves' documents.
+/// Give a Wave a new address and rename its Project.
 pub async fn rename(
     repo: &Path,
     wave: &str,
@@ -798,6 +552,10 @@ pub async fn rename(
     let target_checkout = crate::repository::discover(target_repo.unwrap_or(&main))
         .map_err(lifecycle_error)?
         .to_string();
+    if let Some(wave) = resolve_wave(&store, &main, wave)?.filter(|wave| wave.repo() == repo_key) {
+        crate::work::wave::bootstrap::import_wave(&store.sqlite, &repo_key, wave.slug())
+            .map_err(lifecycle_error)?;
+    }
     let operations = store
         .sqlite
         .wave_operations(&repo_key, "rename")
@@ -838,7 +596,6 @@ pub async fn rename(
         let from = wave.slug().to_string();
         let source_repo = wave.repo().to_string();
         let to = target.unwrap_or_else(|| from.clone());
-        let moves = to != from || source_repo != target_checkout;
         if let Some(existing) = resolve_wave(&store, Path::new(&target_checkout), &to)? {
             if existing.id() != wave.id() {
                 return Err(lifecycle_error(format!(
@@ -846,40 +603,13 @@ pub async fn rename(
                 )));
             }
         }
-        if to != from && repo_key == target_checkout && main.join(authored_path(&to)).exists() {
-            return Err(lifecycle_error(format!(
-                ".lf/wave/{to} already exists in {}; move or delete it first",
-                main.display()
-            )));
-        }
         let subtree = wave_subtree(&store, wave.clone())?;
-        let mut owners = store
-            .sqlite
-            .list_waves(Some(&repo_key))
-            .map_err(lifecycle_error)?
-            .iter()
-            .map(Identity::from)
-            .collect::<Vec<_>>();
-        owners.extend(subtree.iter().map(|child| Identity {
-            id: child.id().clone(),
-            slug: format!("{to}{}", &child.slug()[from.len()..]),
-        }));
-        let changes = if moves && source_repo == target_checkout {
-            recovery::prepare_files(&main, &owners, |copy| {
-                let source = copy.join(authored_path(&from));
-                if source.exists() {
-                    let destination = copy.join(authored_path(&to));
-                    std::fs::create_dir_all(
-                        destination.parent().expect("Wave directory has a parent"),
-                    )?;
-                    std::fs::rename(source, destination)?;
-                }
-                rewrite_references(copy, &from, &to)?;
-                Ok(())
-            })?
-        } else {
-            Vec::new()
-        };
+        if source_repo == repo_key {
+            for wave in &subtree {
+                crate::work::wave::bootstrap::import_wave(&store.sqlite, &repo_key, wave.slug())
+                    .map_err(lifecycle_error)?;
+            }
+        }
         let operation = Operation {
             id: uuid::Uuid::new_v4().to_string(),
             repo: repo_key.clone(),
@@ -891,10 +621,7 @@ pub async fn rename(
             waves: subtree.iter().map(Identity::from).collect(),
             destination: None,
             delete_backlog: false,
-            changes,
             planning_done: false,
-            applied: false,
-            files_done: !moves,
         };
         recovery::save(&operation, &store)?;
         operation
@@ -927,32 +654,12 @@ pub async fn rename(
         recovery::save(&operation, &store)?;
         sync_wave_project(&store, &operation.target_repo, current.id()).await?;
     }
-    let files = recovery::finish_files(&mut operation, &store, &main);
-    let mut renamed = WaveRenamed {
+    Ok(WaveRenamed {
         id: operation.waves[0].id.clone(),
         from: operation.from,
         to: operation.to,
         renamed: renamed_now,
-        files,
+        files: AuthoredFiles::Unchanged,
         summary: Vec::new(),
-    };
-    renamed.summary = rename_summary(&renamed);
-    Ok(renamed)
-}
-
-/// What the rename left for a person or agent to finish.
-fn rename_summary(renamed: &WaveRenamed) -> Vec<String> {
-    uncommitted_summary(&renamed.to, &renamed.files)
-}
-
-pub fn render_renamed(renamed: &WaveRenamed) -> String {
-    let headline = if renamed.renamed {
-        format!("Renamed Wave {} → {}", renamed.from, renamed.to)
-    } else {
-        format!("{} is already {}", renamed.from, renamed.to)
-    };
-    std::iter::once(headline)
-        .chain(renamed.summary.iter().cloned())
-        .collect::<Vec<_>>()
-        .join("\n")
+    })
 }

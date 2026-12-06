@@ -13,7 +13,7 @@ the way you work and share it.
 A Skill is one job in Markdown: `design` plans, `implement` builds, `compress`
 simplifies, `qa` verifies. Chain Skills in a Graph rather than cramming
 everything into one prompt; steps pass work through Git commits and notes in
-`scratch/`.
+the scratch directory.
 
 ### Extend or replace a Skill
 
@@ -104,7 +104,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 # .lf/graphs/ship-api.yaml
 - step: {name: implement, agent: claude:opus}
 - audit                         # runs on Codex per its frontmatter
-- cmd: land --wait-and-fix
+- cmd: land
 ```
 
 - `agent:` pins the harness (and model, if named).
@@ -135,7 +135,7 @@ Mix Skills and mechanical `cmd:` steps:
 ```yaml
 # deliver (builtin)
 - reflect                     # folds your feedback from this Task into skill edits
-- cmd: land --wait-and-fix    # syncs, clears scratch, and merges when CI passes
+- cmd: land                   # syncs, arms auto-merge, and repairs CI until merged
 ```
 
 ### Loops (`loop:`)
@@ -151,11 +151,10 @@ the whole change.
     - loop:
         - cmd: sync
         - implement        # decides: another planned pass (iterate) or ready for review (advance)
-    - concept-review       # read-only: writes scratch/concept-review.html
-    - realign              # iterate until "Done when" holds and review targets pass
+    - concept-review       # reviews built area, updates plan targets, decides advance|iterate|blocked
 - compress                 # simplify what the branch touched
 - qa                       # exercise the real change end to end
-- pr-publish
+- review-and-publish
 ```
 
 Any Skill can be the deciding step of a loop: it returns `advance`, `iterate`
@@ -166,21 +165,18 @@ For work that needs several passes, `kickoff` groups it into 2–4 substantial
 end-to-end passes, aiming for no more than 5. Within a pass, `implement` keeps
 building while the next item is the same kind of work, and stops cleanly rather
 than starting another pass when context is already heavy. Before iterating, it
-collapses the finished pass in `scratch/plan.md` to one line with its commit and
+collapses the finished pass in `.lf/scratch/plan.md` to one line with its commit and
 names the next pass; if a counterexample breaks the plan, it notes what broke
 and advances so review can replan.
 
-`concept-review` simplifies: it judges the work against the common case as
-people actually use it and writes its findings in
-`scratch/concept-review.html`. A speculative failure case is a note, not a fix.
-`realign` turns the review into `## Review targets` in `scratch/plan.md`, what
-the next pass must make true for the next review to pass, and `concept-review`
-checks those first. A finding goes into the next pass only when it blocks the
-brief's "Done when", contradicts recorded direction, or shows the model wrong
-in the area; everything else goes under `## Deferred findings`, where
-`ship-review` puts it in front of a person. The outer loop advances once "Done
-when" holds and the targets are met. Outside a loop, `realign` reports what
-remains.
+`concept-review` simplifies and decides the outer loop: it judges the work
+against real use, writes `.lf/scratch/concept-review.html`, and updates
+`.lf/scratch/plan.md` directly (no separate scribe step). A speculative failure
+case is a note, not a fix. A finding goes under `## Review targets` only when it
+blocks the intended outcome, contradicts recorded direction, or shows the model
+wrong in the area; everything else goes under `## Deferred findings`, where
+`ship-review` puts it in front of a person. The outer loop advances once the
+intended outcome and all `## Review targets` hold.
 
 Aim for one diff a person can review in a sitting. Around 2,000 lines of
 non-test change is a soft ceiling.
@@ -195,7 +191,7 @@ Decision pass 3. Iterating repeats 2 steps, back to sync.
 The Skill's rule for the case takes precedence. By default, the decider
 iterates for a substantial next pass, even past five, and stops as `blocked`
 if passes fail to converge, the last pass made no progress, a failure repeats
-with nothing learned, or input is missing. `lf task status` shows the reason.
+with nothing learned, or input is missing. `lf work status` shows the reason.
 If the step succeeds and the Graph then fails, status shows the Graph error.
 
 ### Docs-first (`write-docs`) and QA playbooks (`.lf/qa/`)
@@ -252,7 +248,7 @@ lf task create "Compare two layouts for the Task list" --graph feature --run
 you talk to in the Task conversation. When it finishes, the Graph reaches a
 **breakpoint**. Open the Task from **Now** in Desktop or run
 `lf resume --task <ID>`. Its conversation links to the layouts in
-`scratch/explore.html`, recommends one and presents numbered questions.
+`.lf/scratch/explore.html`, recommends one and presents numbered questions.
 Ask why a layout was recommended and the Graph stays there. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
 that choice. To take the recommendation as written, run `lf task run <ID>`.
@@ -272,11 +268,11 @@ The builtin `feature` Graph has two such stops.
 - graph: deliver
 ```
 
-After `ship-review`, the conversation links to `scratch/ship-review.html`
+After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
 and explains what ships and what was left out. If the worker recommends
 delivery, you can still reply “Fix keyboard focus first.” The build loop
 runs again with that feedback. Open the review with
-`lf page open scratch/ship-review.html` or in Desktop Files, then use
+`lf page open .lf/scratch/ship-review.html` or in Desktop Files, then use
 `⌘↩` to send your choices to the Task. If a worker reports that it is
 blocked, the reason stays visible until you resolve it. Delivery merges the
 PR and completes the Task.
@@ -330,11 +326,11 @@ checkout leaves the Task at its saved position.
 ### Build and customize review pages
 
 Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) write
-body-only HTML fragments under `scratch/<name>.page.html` and compile them into
+body-only HTML fragments under `.lf/scratch/<name>.page.html` and compile them into
 self-contained pages with `lf page build`:
 
 ```html
-<!-- scratch/ship-review.page.html -->
+<!-- .lf/scratch/ship-review.page.html -->
 <h1>Retry budget per Task</h1>
 
 <h2>How it works</h2>
@@ -356,9 +352,9 @@ self-contained pages with `lf page build`:
 ```
 
 ```bash
-lf page build scratch/ship-review.page.html              # → scratch/ship-review.html
-lf page build scratch/ship-review.page.html --base main  # override diff base
-lf page open scratch/ship-review.html                    # open in browser or Desktop Files
+lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
+lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
+lf page open .lf/scratch/ship-review.html                    # open in browser or Desktop Files
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
@@ -407,14 +403,14 @@ Desktop, and offline.
 ### Built-in Graphs
 
 ```bash
-lf task run LOO-13 quick    # builds from the brief, runs qa, and lands when CI passes
+lf work run LOO-13 quick    # builds from the brief, runs qa, and lands when CI passes
 ```
 
 | Graph | What it does |
 |---|---|
 | `feature` | Choose a direction after `explore`, then review the built change after `ship-review` |
 | `code` | Same as `feature`, starting at `plan` (default when no Graph is configured) |
-| `quick` | loop(`sync` → `implement`) → `qa` → `land --wait-and-fix` |
+| `quick` | loop(`sync` → `implement`) → `qa` → `land` |
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
@@ -428,7 +424,7 @@ Copy any builtin to customize it for your team:
 
 ```bash
 lf graph customize feature                # writes .lf/graphs/feature.yaml
-lf --wave product set wave.graph feature  # personal override without committing
+lf --work product config set graph feature  # inherited across product
 ```
 
 ### Describe a Graph
@@ -494,9 +490,9 @@ lf task auto off LOO-12             # LOO-12: auto off
 
 - A failed step is tried again, up to three attempts, starting at that step (earlier steps stay done).
   Pre-launch failures (such as a missing harness CLI) fail immediately so you
-  can fix them and run `lf task run`.
+  can fix them and run `lf work run`.
 - If a headless OpenCode or Pi agent asks a question, the run stops and prints
-  it; answer with `lf steer LOO-12 "…"` and continue with `lf task run LOO-12`.
+  it; answer with `lf steer LOO-12 "…"` and continue with `lf work run LOO-12`.
 
 | Task state | Meaning |
 |---|---|
@@ -509,30 +505,17 @@ lf task auto off LOO-12             # LOO-12: auto off
 ## Run Tasks on pools or rented machines
 
 ```bash
-lf task run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
-lf task run LOO-12 --pool lab --rent code           # run on a free `lab` box or rent from `code`
+lf work run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
+lf work run LOO-12 --pool lab --rent code           # run on a free `lab` box or rent from `code`
 ```
 
 When the run ends, its Sessions and Graph history copy back to your machine
 before any rented box is returned. See [Machines](ops.md#machines).
 
-## Wave Goals
+## Work briefs
 
-A Wave's `.lf/wave/<name>/GOAL.md` is the operating brief for its conversation
-and Tasks:
-
-```markdown
-<!-- .lf/wave/infra/GOAL.md -->
-## Objective
-
-Keep the runtime architecture legible. Each pass: read the Wave's Tasks and
-memory, pick the next useful move, and fold what shipped into memory.
-
-## Process
-
-Make mechanical changes directly; write a scratch design first when the
-change crosses storage, auth, or public APIs.
-```
+Save an area's operating brief with `lf work update <area> --description -`
+and pipe in Markdown. The area conversation and its descendants inherit it.
 
 Next: [Troubleshooting](troubleshooting.md): what survives crashes and how to
 diagnose anything that stops.

@@ -103,7 +103,7 @@ struct WorkActivityView: View {
 
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
-                    Text("\(entry.work.kind.rawValue.capitalized), \(entry.subject)")
+                    Text(entry.subject)
                         .font(Typography.textStrong)
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
@@ -134,6 +134,8 @@ struct WorkActivityView: View {
             "All Sessions"
         case let work?:
             switch work.kind {
+            case .repository:
+                "All Sessions"
             case .wave:
                 "Wave · \(waveName(work.id))"
             case .project:
@@ -150,6 +152,8 @@ struct WorkActivityView: View {
             nil
         case let work?:
             switch work.kind {
+            case .repository:
+                nil
             case .wave:
                 model.wave(id: work.id)?.wave.goal
             case .project:

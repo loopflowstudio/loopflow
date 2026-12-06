@@ -42,13 +42,11 @@ case "${SENTINEL_MODE:-noop}" in
     while [ ! -e "$SENTINEL_RELEASE" ]; do sleep 0.05; done
     exit 7
     ;;
-  noop)
-    exit 0
-    ;;
   nested_sync)
     "$LF_TEST_BIN" sync
     ;;
 esac
+printf '%s\n' '{"type":"text","part":{"text":"Fixture finished."}}'
 SENTINEL
 chmod +x "$BIN_DIR/opencode"
 export PATH="$BIN_DIR:$PATH"
@@ -70,10 +68,8 @@ create_conflict_repo() {
   git init --bare -b main "$REMOTE" >/dev/null
   git clone "$REMOTE" "$REPO" >/dev/null
   configure_repo "$REPO"
-  mkdir -p "$REPO/scratch"
-  : >"$REPO/scratch/.gitkeep"
   printf 'base\n' >"$REPO/conflict.txt"
-  git -C "$REPO" add conflict.txt scratch/.gitkeep
+  git -C "$REPO" add .lf/config.yaml conflict.txt
   git -C "$REPO" commit -m base >/dev/null
   git -C "$REPO" push -u origin main >/dev/null
   git -C "$REPO" checkout -b feature >/dev/null
@@ -196,7 +192,7 @@ case "${1:-} ${2:-}" in
   "api graphql")
     request=null
     if [ -e "$GH_STATE.auto" ]; then request='{"enabledAt":"2026-09-30T00:00:00Z"}'; fi
-    printf '{"data":{"repository":{"pullRequest":{"id":"PR_fixture","number":7,"url":"https://example.com/pr/7","state":"OPEN","isDraft":false,"headRefName":"feature","headRefOid":"%s","mergedAt":null,"mergeCommit":null,"mergeStateStatus":"CLEAN","isMergeQueueEnabled":false,"isInMergeQueue":false,"autoMergeRequest":%s,"mergeQueueEntry":null}}}}\n' "$(git rev-parse HEAD)" "$request"
+    printf '{"data":{"repository":{"mergeCommitAllowed":true,"squashMergeAllowed":true,"rebaseMergeAllowed":true,"pullRequest":{"id":"PR_fixture","number":7,"url":"https://example.com/pr/7","state":"OPEN","isDraft":false,"headRefName":"feature","headRefOid":"%s","mergedAt":null,"mergeCommit":null,"mergeStateStatus":"CLEAN","isMergeQueueEnabled":false,"isInMergeQueue":false,"autoMergeRequest":%s,"mergeQueueEntry":null}}}}\n' "$(git rev-parse HEAD)" "$request"
     ;;
   "pr merge")
     if [[ "$*" == *--disable-auto* ]]; then rm -f "$GH_STATE.auto"; else : >"$GH_STATE.auto"; fi
@@ -214,15 +210,15 @@ export GH_LOG="$TMP_ROOT/publication.gh.log" GH_STATE="$TMP_ROOT/publication.gh.
 export OPEN_LOG="$TMP_ROOT/publication.open.log"
 export SENTINEL_MODE=noop SENTINEL_LOG="$TMP_ROOT/publication.provider.log"
 : >"$GH_LOG"; : >"$OPEN_LOG"; : >"$SENTINEL_LOG"
-(cd "$REPO" && "$LF_BIN" pr publish --title "behind branch" --body "proof" >/dev/null)
+(cd "$REPO" && "$LF_BIN" publish --title "behind branch" --body "proof" >/dev/null)
 published_head=$(git -C "$REPO" rev-parse HEAD)
 test "$(git -C "$REPO" rev-list --count "$pre_publish_head..$published_head")" = 1
 test "$(git --git-dir="$REMOTE" rev-parse refs/heads/feature)" = "$published_head"
 test ! -e "$(git -C "$REPO" rev-parse --absolute-git-dir)/loopflow/rebase-owner.json"
 test ! -s "$SENTINEL_LOG"
-(cd "$REPO" && "$LF_BIN" pr open --title "behind branch" --body "proof" >/dev/null)
+(cd "$REPO" && "$LF_BIN" publish --title "behind branch" --body "proof" >/dev/null)
 test "$(git -C "$REPO" rev-parse HEAD)" = "$published_head"
-test "$(wc -l <"$OPEN_LOG" | tr -d ' ')" = 1
+test ! -s "$OPEN_LOG"
 test ! -s "$SENTINEL_LOG"
 (cd "$REPO" && "$LF_BIN" sync >/dev/null)
 git -C "$REPO" merge-base --is-ancestor origin/main HEAD
@@ -282,7 +278,8 @@ foreign_sync_status=$?
 foreign_agent_status=$?
 set -e
 test "$foreign_sync_status" -ne 0
-grep -q 'a merge operation already exists' "$TMP_ROOT/foreign.sync.out"
+# The checkout lock or the stopped merge can refuse the competing sync.
+grep -Eq 'another checkout update owns|a merge operation already exists' "$TMP_ROOT/foreign.sync.out"
 test "$foreign_agent_status" -eq 0
 test "$(git -C "$REPO" rev-parse HEAD)" = "$owned_head"
 test -f "$(git -C "$REPO" rev-parse --absolute-git-dir)/MERGE_HEAD"
@@ -326,9 +323,9 @@ printf 'checkpoint one\n' >"$REPO/first.txt"
 git -C "$REPO" add first.txt
 git -C "$REPO" commit -m 'checkpoint: first slice' >/dev/null
 mkdir -p "$REPO/scratch"
-printf 'discard me\n' >"$REPO/scratch/working.md"
+printf 'project content\n' >"$REPO/scratch/working.md"
 git -C "$REPO" add scratch/working.md
-git -C "$REPO" commit -m 'checkpoint: working notes' >/dev/null
+git -C "$REPO" commit -m 'checkpoint: project content' >/dev/null
 git -C "$REPO" push origin feature >/dev/null
 land_push_log="$TMP_ROOT/land-recovery.push.log"
 cat >"$REMOTE/hooks/update" <<PUSH_HOOK
@@ -338,13 +335,13 @@ PUSH_HOOK
 chmod +x "$REMOTE/hooks/update"
 export SENTINEL_MODE=resolve SENTINEL_LOG="$TMP_ROOT/land-recovery.provider.log"
 : >"$SENTINEL_LOG"; : >"$land_push_log"; rm -f "$GH_STATE"
-(cd "$REPO" && "$LF_BIN" pr arm --title "one merge" --body "proof" >/dev/null)
+(cd "$REPO" && "$LF_BIN" land --no-wait --title "one merge" --body "proof" >/dev/null)
 test "$(wc -l <"$SENTINEL_LOG" | tr -d ' ')" = 1
 test "$(grep -c '^refs/heads/feature$' "$land_push_log")" = 1
 git -C "$REPO" log --format=%s origin/main..HEAD | grep -q "checkpoint: first slice"
 test -f "$REPO/first.txt"
-test ! -e "$REPO/scratch/working.md"
-test -z "$(git -C "$REPO" diff --name-only origin/main...HEAD -- scratch)"
+test "$(cat "$REPO/scratch/working.md")" = "project content"
+test "$(git -C "$REPO" diff --name-only origin/main...origin/feature -- scratch)" = "scratch/working.md"
 echo "PASS recovered arm integrated and pushed once"
 
 # Provider success without Git success fails the operation and retains both the

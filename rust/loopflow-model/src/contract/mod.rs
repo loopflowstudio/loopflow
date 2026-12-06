@@ -1,0 +1,44 @@
+//! Target client DTOs. A type may change until its first producer serves it.
+
+mod machine_state;
+mod ready;
+mod run;
+mod session;
+mod system;
+mod work;
+mod workspace;
+
+pub use machine_state::{MachineState, WorkState};
+pub use ready::{ReadyItem, ReadyItemKind, ReadyList};
+pub use run::{
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointReplyRequest, CheckpointReplyResult,
+    FlowSource, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStatus, RunStep, RunStepState,
+};
+pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
+pub use system::{
+    ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, Remote, SyncChannelStatus,
+    SyncScope, SyncStatus,
+};
+pub use work::{
+    Comment, MachineSpend, MemoryNote, Setting, SpendCompleteness, Work, WorkDetail, WorkList,
+    WorkSpend,
+};
+pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
+
+use serde::Deserialize;
+
+use crate::durable::{MachineId, MachineRef};
+
+/// Target reads require the full Machine reference. Keep the released decoder
+/// for reads of older receipts, which also accepted omitted keys.
+#[derive(Deserialize)]
+#[serde(remote = "MachineRef", deny_unknown_fields)]
+struct MachineWire {
+    #[serde(deserialize_with = "Option::deserialize")]
+    id: Option<MachineId>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    label: Option<String>,
+}
+
+#[cfg(test)]
+mod tests;

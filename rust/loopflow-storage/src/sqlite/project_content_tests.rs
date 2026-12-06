@@ -1,20 +1,111 @@
-use crate::planning_sync::PlanningChange;
-use crate::work::edit::WorkValue::{ProjectDescription, ProjectName, ProjectSummary};
 use crate::work::wave::Wave;
-use crate::StoreResult;
 use loopflow_model::durable::ProjectId;
 use loopflow_model::id::WaveId;
+use loopflow_model::plan::WorkValue::{ProjectDescription, ProjectName, ProjectSummary};
 
-use super::SqliteStore;
+#[test]
+fn the_held_project_saves_work_content_and_keeps_its_tracker_name_separate() {
+    use crate::planning_sync::TrackerKind;
+    use loopflow_model::plan::{ProjectStatus, WorkValue};
 
-impl SqliteStore {
-    fn pending_project_changes(&self, project: &ProjectId) -> StoreResult<Vec<PlanningChange>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        super::tracker_actions::queued_changes_in(
-            &conn,
-            &super::tracker_actions::ActionOwner::Project(project.clone()),
+    let home = tempfile::tempdir().unwrap();
+    let database = home.path().join("store.db");
+    let store = crate::test_fixture::open(&database).unwrap();
+    let wave = Wave::new(WaveId::new(), "product".into(), "/repo".into());
+    crate::test_fixture::wave(&store, &wave);
+    let observed = crate::planning::TrackerProject {
+        id: "1234567801234567".into(),
+        revision: None,
+        slug: "tracker-product".into(),
+        name: "Tracker Product".into(),
+        summary: "Initial outcome".into(),
+        description: Some("Initial brief".into()),
+        status: ProjectStatus::Started,
+        url: Some("https://app.asana.com/0/1234567801234567".into()),
+        team_ids: vec![],
+    };
+    crate::sqlite::linear_events::accept_linear_project_in(
+        &store,
+        wave.id(),
+        &observed,
+        17,
+        TrackerKind::Asana,
+    )
+    .unwrap();
+    let project = store.project_of_wave(wave.id()).unwrap().unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute("DELETE FROM tracker_projects WHERE id=?1", [&observed.id])
+        .unwrap();
+    store
+        .edit_project_fields(
+            &project.id,
+            &[
+                ProjectSummary("Updated outcome".into()),
+                ProjectDescription(Some("Updated brief".into())),
+                WorkValue::ProjectRank(7),
+                WorkValue::ProjectStatus(ProjectStatus::Completed),
+                ProjectName(Some("Renamed tracker Project".into())),
+            ],
         )
-    }
+        .unwrap();
+    let pending = store.pending_project_fields(&project.id).unwrap();
+    assert!(pending.iter().any(|action| {
+        action.tracker == TrackerKind::Asana && action.subject.as_deref() == Some("project_name")
+    }));
+    drop(store);
+
+    let store = crate::test_fixture::open(&database).unwrap();
+    assert_eq!(store.list_waves(Some("/repo")).unwrap()[0].id(), wave.id());
+    let conn = store.conn.lock().unwrap();
+    let content: (String, String, String, String, u32) = conn
+        .query_row(
+            "SELECT short_name,issue_title,issue_description,planning_state,planning_rank
+             FROM tasks WHERE id=?1",
+            [wave.id()],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        content,
+        (
+            "product".into(),
+            "Updated outcome".into(),
+            "Updated brief".into(),
+            "completed".into(),
+            7,
+        )
+    );
+    let link: (String, String, String, String, i64) = conn
+        .query_row(
+            "SELECT provider,external_id,external_identifier,json_extract(config_json,'$.name'),synced_at
+             FROM work_links WHERE work_id=?1 AND external_kind='project' AND unlinked_at IS NULL",
+            [wave.id()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        link,
+        (
+            "asana".into(),
+            observed.id,
+            observed.slug,
+            "Renamed tracker Project".into(),
+            17,
+        )
+    );
+    drop(conn);
+    assert_eq!(store.project_url(&project.id).unwrap(), observed.url);
 }
 
 #[test]
@@ -40,16 +131,12 @@ fn a_project_rename_keeps_the_observation_it_was_based_on() {
     store
         .edit_project_fields(&project.id, &[ProjectName(Some("Renamed".into()))])
         .unwrap();
-    let change = store
-        .pending_project_changes(&project.id)
-        .unwrap()
-        .remove(0);
+    let change = store.pending_project_fields(&project.id).unwrap().remove(0);
     assert_eq!(
-        serde_json::to_value(&change.base).unwrap(),
-        serde_json::json!({"revision":"2026-10-10T12:00:00Z", "value":{"field":"project_name","value":"Product"}})
+        change.base.as_ref().unwrap(),
+        &serde_json::json!({"revision":"2026-10-10T12:00:00Z", "value":{"field":"project_name","value":"Product"}})
     );
-    let action = store.tracker_action(&change.id).unwrap().unwrap();
-    assert!(store.attempt_tracker_action(&action).unwrap());
+    assert!(store.attempt_tracker_action(&change).unwrap());
     assert_eq!(store.project(&project.id).unwrap().unwrap().name, "Renamed");
     let retained: i64 = store
         .conn
@@ -90,10 +177,7 @@ fn project_prose_unobserved_baseline_stays_unknown_at_the_same_revision() {
             &[ProjectDescription(Some("Saved without a baseline".into()))],
         )
         .unwrap();
-    let change = store
-        .pending_project_changes(&project.id)
-        .unwrap()
-        .remove(0);
+    let change = store.pending_project_fields(&project.id).unwrap().remove(0);
     assert_eq!(change.base, None);
     observed.description = Some(String::new());
     crate::sqlite::linear_events::accept_linear_project_in(
@@ -111,14 +195,13 @@ fn project_prose_unobserved_baseline_stays_unknown_at_the_same_revision() {
         "Saved without a baseline"
     );
     let conn = store.conn.lock().unwrap();
-    let (conflict, base): (Option<String>, String) = conn
+    let base: String = conn
         .query_row(
-            "SELECT conflict_json,base_json FROM tracker_actions WHERE id=?1",
+            "SELECT base_json FROM tracker_actions WHERE id=?1",
             [&change.id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .unwrap();
-    assert!(conflict.is_none());
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&base).unwrap()["value"]["value"],
         ""
@@ -162,13 +245,10 @@ fn project_prose_partial_observation_retains_its_original_baseline_and_age() {
     store
         .edit_project_fields(&project.id, &[ProjectDescription(Some("Next save".into()))])
         .unwrap();
-    let change = store
-        .pending_project_changes(&project.id)
-        .unwrap()
-        .remove(0);
+    let change = store.pending_project_fields(&project.id).unwrap().remove(0);
     assert_eq!(
-        serde_json::to_value(&change.base).unwrap(),
-        serde_json::json!({"value":{"field":"project_description","value":"Baseline"}, "revision":"2026-10-10T12:00:00Z"})
+        change.base.as_ref().unwrap(),
+        &serde_json::json!({"value":{"field":"project_description","value":"Baseline"}, "revision":"2026-10-10T12:00:00Z"})
     );
     let prose: String = store
         .conn
@@ -198,7 +278,7 @@ fn project_prose_partial_observation_retains_its_original_baseline_and_age() {
         "Next save"
     );
     assert_eq!(
-        store.pending_project_changes(&project.id).unwrap(),
+        store.pending_project_fields(&project.id).unwrap(),
         vec![change]
     );
 }
@@ -209,7 +289,7 @@ fn project_edit_failure_rolls_back_fields_and_receipts() {
     let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
     let wave = Wave::new(WaveId::new(), "product".into(), "/repo".into());
     crate::test_fixture::wave(&store, &wave);
-    let project = loopflow_model::durable::ProjectId::new();
+    let project = ProjectId::new();
     let conn = store.conn.lock().unwrap();
     conn.execute("INSERT OR REPLACE INTO projects(id,wave_id,created_at,updated_at,project_slug,project_name,description)
         VALUES(?1,?2,1,1,'product','Original','')",rusqlite::params![project.as_str(),wave.id()]).unwrap();
@@ -232,7 +312,7 @@ fn project_edit_failure_rolls_back_fields_and_receipts() {
     let read = store.project(&project).unwrap().unwrap();
     assert_eq!(read.name, "Original");
     assert_eq!(read.summary, "");
-    assert!(store.pending_project_changes(&project).unwrap().is_empty());
+    assert!(store.pending_project_fields(&project).unwrap().is_empty());
     assert_eq!(store.revisions().unwrap(), before);
 }
 
@@ -244,7 +324,7 @@ fn unchanged_project_content_saves_nothing_with_and_without_linear_mapping() {
     for (name, mapping) in [("offline", None), ("connected", Some("linear-project"))] {
         let wave = Wave::new(WaveId::new(), name.into(), "/repo".into());
         crate::test_fixture::wave(&store, &wave);
-        let project = loopflow_model::durable::ProjectId::new();
+        let project = ProjectId::new();
         store
             .conn
             .lock()
@@ -256,7 +336,7 @@ fn unchanged_project_content_saves_nothing_with_and_without_linear_mapping() {
             )
             .unwrap();
         let before = store.revisions().unwrap();
-        let changes = store.pending_project_changes(&project).unwrap();
+        let changes = store.pending_project_fields(&project).unwrap();
         store
             .edit_project_fields(
                 &project,
@@ -264,7 +344,7 @@ fn unchanged_project_content_saves_nothing_with_and_without_linear_mapping() {
             )
             .unwrap();
         assert_eq!(store.revisions().unwrap(), before);
-        assert_eq!(store.pending_project_changes(&project).unwrap(), changes);
+        assert_eq!(store.pending_project_fields(&project).unwrap(), changes);
     }
 }
 

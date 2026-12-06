@@ -246,6 +246,7 @@ impl SqliteStore {
         wave: Option<&str>,
         project: Option<&str>,
         task: Option<&str>,
+        work: Option<&super::sessions::WorkHistoryScope>,
         mut visit: impl FnMut(MachineId, &[u8]) -> StoreResult<std::ops::ControlFlow<()>>,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -260,13 +261,22 @@ impl SqliteStore {
         } else {
             "AND ?7 IS NULL"
         };
+        let (members, repo) = match work {
+            Some(work) => {
+                let (members, repo) = work.sql_parameters()?;
+                (Some(members), repo)
+            }
+            None => (None, None),
+        };
         let sql = format!(
-            "WITH sessions AS (
+            "WITH members AS MATERIALIZED (SELECT value FROM json_each(?8)), sessions AS (
                 SELECT DISTINCT origin_machine_id, session_id AS session FROM machine_record_inputs
                 WHERE started>=?1 {task_filter}
                   AND (?2 IS NULL OR scope_wave IN
                       (SELECT id FROM wave_addresses WHERE slug=?2 OR id=?3))
                   AND (?4 IS NULL OR project_slug=?4 OR project_id=?5 OR external_project_id=?6)
+                  AND (?8 IS NULL OR coalesce(task_id,wave_id) IN members OR
+                       (task_id IS NULL AND wave_id IS NULL AND json_extract(row,'$.repo')=?9))
             )
             SELECT s.origin_machine_id, tr.row FROM sessions s CROSS JOIN machine_records tr
             WHERE tr.origin_machine_id=s.origin_machine_id AND tr.kind='transcript'
@@ -281,6 +291,8 @@ impl SqliteStore {
             project.map(|p| loopflow_model::id::canonical_prefixed(p, "proj_")),
             project.map(loopflow_model::id::canonical_uuid),
             task,
+            members,
+            repo,
         ])?;
         while let Some(row) = rows.next()? {
             let origin = MachineId::from_raw(row.get::<_, String>(0)?);
@@ -343,23 +355,38 @@ impl SqliteStore {
         &self,
         task: Option<&TaskId>,
         repository: Option<&RepositoryId>,
+        work: Option<&super::sessions::WorkHistoryScope>,
     ) -> StoreResult<Vec<CopiedSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        let (members, repo) = match work {
+            Some(work) => {
+                let (members, repo) = work.sql_parameters()?;
+                (Some(members), repo)
+            }
+            None => (None, None),
+        };
         let mut statement = conn.prepare_cached(
-            "SELECT r.origin_machine_id, r.key,
+            "WITH members AS MATERIALIZED (SELECT value FROM json_each(?3))
+             SELECT r.origin_machine_id, r.key,
                     json_extract(r.row,'$.title'), json_extract(r.row,'$.completed_at'),
                     json_extract(r.row,'$.start_failure')
              FROM machine_records r
              WHERE r.kind='session'
                AND (?1 IS NULL OR json_extract(r.row,'$.task_id')=?1)
-               AND (?2 IS NULL OR json_extract(r.row,'$.task_id')
+               AND (?3 IS NOT NULL OR ?2 IS NULL OR json_extract(r.row,'$.task_id')
                     IN (SELECT id FROM tasks WHERE repository_id=?2))
+               AND (?3 IS NULL OR
+                    COALESCE(json_extract(r.row,'$.task_id'),json_extract(r.row,'$.wave_id')) IN members OR
+                    (json_extract(r.row,'$.task_id') IS NULL AND json_extract(r.row,'$.wave_id') IS NULL
+                        AND json_extract(r.row,'$.repo')=?4))
              ORDER BY json_extract(r.row,'$.created_at') DESC, r.key",
         )?;
         let rows = statement.query_map(
             params![
                 task.map(TaskId::as_str),
-                repository.map(RepositoryId::as_str)
+                repository.map(RepositoryId::as_str),
+                members,
+                repo
             ],
             |row| {
                 let origin = MachineId::from_raw(row.get::<_, String>(0)?);
@@ -401,7 +428,7 @@ impl SqliteStore {
         captured: i64,
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
-        let task = scope.2.map(loopflow_model::id::TaskSelector::parse);
+        let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2
@@ -424,9 +451,9 @@ impl SqliteStore {
                     .1
                     .map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 scope.1.map(loopflow_model::id::canonical_uuid),
-                task.as_ref().map(|task| &task.id),
-                task.as_ref().map(|task| &task.label),
-                task.as_ref().map(|task| &task.external),
+                task.as_ref().map(|task| task.id()),
+                task.as_ref().map(|task| &task.external_identifier),
+                task.as_ref().map(|task| &task.external_id),
             ],
             |row| row.get::<_, String>(0),
         )?;

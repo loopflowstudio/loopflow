@@ -248,10 +248,10 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         return result.stdout
 
     def refresh_until(check, message: str) -> None:
-        """Desktop's planning clock: `lf wave status --sync` until `check` holds."""
+        """Refresh named Work planning until `check` holds."""
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
-            run("wave", "status", fixture["wave"], "--sync")
+            run("work", "sync", fixture["wave"])
             if check():
                 return
             time.sleep(1)
@@ -391,7 +391,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert len([c for c in server.state["comments"] if c["id"] == comment_id]) == 1
             assert not server.state["unexpected"], server.state["unexpected"]
         if not graph:
-            planning = Subscription(fixture, env, "wave", "show", "--all")
+            planning = Subscription(fixture, env, "work", "list")
             planning.frame(lambda f: "INF-126" in json.dumps(f["body"]))
             planning.close()
             task = Subscription(fixture, env, "task", "status", "INF-125")
@@ -414,7 +414,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
                     "SELECT phase FROM tracker_actions WHERE kind='comment' AND subject=?", (gap,)
                 ).fetchone() == ("confirmed",)
 
-            watch = Subscription(fixture, env, "planning", "status")
+            watch = Subscription(fixture, env, "repo", "tracker")
             watch.frame(lambda f: True)
             time.sleep(2)
             assert not delivered(), "a planning reader delivered a pending save"

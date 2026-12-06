@@ -141,11 +141,11 @@ pub fn discover(path: &[String], repo: &Path) -> Result<Vec<Entry>> {
             let summary = crate::work::wave::config::read_wave_summary(repo, &name)?;
             entries.push(Entry {
                 source: format!(".lf/wave/{name}/GOAL.md"),
-                invocation: format!("lf wave plan connect {name}"),
+                invocation: format!("lf work status {name}"),
                 name,
                 kind: "wave".to_string(),
                 description: if summary.is_empty() {
-                    "Empty goal; edit GOAL.md before planning".to_string()
+                    "No brief saved".to_string()
                 } else {
                     summary
                 },

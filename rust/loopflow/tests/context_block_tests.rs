@@ -59,8 +59,8 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
         "Inherited checkout direction",
     )
     .unwrap();
-    fs::create_dir(repo.path().join("scratch")).unwrap();
-    fs::write(repo.path().join("scratch/plan.md"), "CURRENT_SCRATCH").unwrap();
+    fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+    fs::write(repo.path().join(".lf/scratch/plan.md"), "CURRENT_SCRATCH").unwrap();
     fs::write(repo.path().join("active.md"), "Saved active skill\n").unwrap();
     let delivery = ContextDelivery {
         identity: Some(SessionIdentity {
@@ -99,7 +99,7 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
         "Fresh child memory",
     )
     .unwrap();
-    fs::write(repo.path().join("scratch/plan.md"), "FRESH_SCRATCH").unwrap();
+    fs::write(repo.path().join(".lf/scratch/plan.md"), "FRESH_SCRATCH").unwrap();
     let compact = hook(repo.path(), home.path(), "compact");
     assert!(compact.starts_with(identity), "{compact}");
     assert_eq!(hook(repo.path(), home.path(), "tool"), "");

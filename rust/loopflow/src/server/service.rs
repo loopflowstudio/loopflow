@@ -27,7 +27,7 @@ use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
 use super::peers::PeerPool;
 use super::remote::Control;
 use super::subscriptions::{Member, Subscriptions};
-use super::ticket::{Admission, Purpose, Tickets};
+use super::ticket::{Admission, Purpose, Tickets, UploadedRequest};
 use super::wire::{
     ClientIdentity, ClientMessage, ConnectedClient, Hello, Limits, Operation, Sender,
     ServerMessage, ServerOperation, SessionAttached, SessionStarted, Status, Welcome, MAX_BULK,
@@ -35,8 +35,7 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::terminal_holder::wire::Launch;
-use loopflow_execution::transport::registry::{Registry, Start as TerminalStart};
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::RepositoryId;
 
 /// How long a connection has to send its first message.
@@ -47,6 +46,9 @@ const SEND: Duration = Duration::from_secs(5);
 const BULK: Duration = Duration::from_secs(120);
 /// Answers waiting for one connection's socket.
 const QUEUE: usize = 64;
+/// Starts use the blocking pool and may themselves need it for checkout
+/// setup and provider callbacks.
+const MAX_SESSION_STARTS: usize = 4;
 /// How long the listener rests after `accept` fails, as it does out of descriptors.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
 /// How often a custom-home server checks that its home still exists and whether it is idle.
@@ -131,6 +133,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Carrier for Messages<S> {
 #[derive(Clone)]
 pub(super) struct LocalAuthority {
     pub(super) remote: mpsc::Sender<Control>,
+    plan: Option<super::plan_sync::Handle>,
     pub(super) loopback: Result<Arc<super::loopback::Handle>, String>,
 }
 
@@ -140,6 +143,7 @@ pub(super) struct Server {
     executable_sha256: String,
     pub(super) identity: Identity,
     slots: Arc<Semaphore>,
+    session_starts: Arc<Semaphore>,
     listed: Mutex<HashMap<String, ClientState>>,
     peers: Arc<PeerPool>,
     pub(super) tickets: Arc<Tickets>,
@@ -159,6 +163,7 @@ impl Server {
             terminals,
             identity: Identity::default(),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            session_starts: Arc::new(Semaphore::new(MAX_SESSION_STARTS)),
             listed: Mutex::default(),
             peers: Arc::default(),
             tickets: Arc::default(),
@@ -347,6 +352,7 @@ pub(super) async fn run() -> Result<()> {
         .open(path.with_extension("lock"))?;
     lock.try_lock_exclusive()
         .context("Loopflow server is already running")?;
+    let environment = loopflow_execution::os_process::MachineEnvironment::snapshot();
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
@@ -372,7 +378,7 @@ pub(super) async fn run() -> Result<()> {
     ));
     // Held terminals keep running in their holders whether or not this server
     // can host them; without a registry their views wait for the next server.
-    let terminals = match Registry::open(&executable_sha256) {
+    let terminals = match Registry::open(&executable_sha256, environment) {
         Ok(terminals) => Some(terminals),
         Err(error) => {
             tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
@@ -382,6 +388,13 @@ pub(super) async fn run() -> Result<()> {
     super::recovery::start(terminals.clone());
     let local_authority = LocalAuthority {
         remote: remote_control,
+        plan: match super::plan_sync::start() {
+            Ok(worker) => Some(worker),
+            Err(error) => {
+                tracing::warn!(%error, "plan synchronization worker did not start");
+                None
+            }
+        },
         loopback: loopback_handle,
     };
     let server = Server::new(instance.clone(), executable_sha256, terminals);
@@ -831,10 +844,30 @@ impl Start {
             self,
             Self::Request(
                 Operation::Server(
-                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionContinue { .. }
+                    ServerOperation::SessionAttach { .. } | ServerOperation::SessionOpen { .. }
                 ),
                 None,
                 _
+            )
+        )
+    }
+    fn uses_resident_settings(&self) -> bool {
+        matches!(
+            self,
+            Self::Request(
+                Operation::Server(
+                    ServerOperation::PlanApply(_)
+                        | ServerOperation::PlanChanges(_)
+                        | ServerOperation::PlanTracker { .. }
+                        | ServerOperation::PlanWatch { .. }
+                        | ServerOperation::PlanReplica { .. }
+                        | ServerOperation::RepoCheckout { .. }
+                        | ServerOperation::RentalRent { .. }
+                        | ServerOperation::RentalPlace { .. }
+                        | ServerOperation::RentalRoute { .. }
+                        | ServerOperation::RentalEnd { .. }
+                ),
+                ..,
             )
         )
     }
@@ -849,12 +882,14 @@ enum Origin {
     /// Another Machine's `lf`: every operation runs here and is never sent
     /// on, in this Machine's checkout of the sender's repository.
     Machine(Box<Sender>),
+    /// A peer's Machine operation uses this Machine's settings and credentials.
+    ResidentPeer,
 }
 
 /// Run a peer's read in this Machine's checkout of the sender's repository.
 pub(super) fn place_peer_read(mut read: Read, repository: &RepositoryId) -> Result<Read, Error> {
     if let Some(issue) = read.workspace_task_mut() {
-        *issue = crate::lf::commands::work_route::peer_task_id(repository, issue)
+        crate::lf::commands::work_route::require_peer_task(repository, issue)
             .map_err(unavailable)?;
     }
     if let Some(directory) = read.directory_mut() {
@@ -886,7 +921,7 @@ pub(super) async fn session<C: Carrier>(
     let writes = Arc::new(Semaphore::new(MAX_WRITES));
     let mut event_seq = 0u64;
     // Requests that arrived on a ticketed connection join this session's.
-    let (uploads, mut uploaded) = mpsc::channel::<(ClientMessage, Arc<Reservation>)>(QUEUE);
+    let (uploads, mut uploaded) = mpsc::channel::<(UploadedRequest, Arc<Reservation>)>(QUEUE);
     // Dropping the set aborts every answer still pending; admitted blocking
     // work finishes on its worker. IDs stay reserved until final delivery.
     let mut tasks: JoinSet<()> = JoinSet::new();
@@ -920,7 +955,13 @@ pub(super) async fn session<C: Carrier>(
                     },
                 }
             }
-            Some((message, reservation)) = uploaded.recv() => (message, Some(reservation)),
+            Some((message, reservation)) = uploaded.recv() => match message {
+                Ok(message) => (message, Some(reservation)),
+                Err((id, refusal)) => {
+                    send(lines, &ServerMessage::error(Some(id), refusal)).await?;
+                    continue;
+                }
+            },
             Some(frame) = queue.recv() => {
                 let Some(entry) = inflight.get(&frame.id).filter(|entry| Some(entry.task.id()) == frame.task) else { continue; };
                 let complete = frame.complete || (frame.response && entry.checkpoints.is_none());
@@ -1007,6 +1048,7 @@ pub(super) async fn session<C: Carrier>(
         }
         let origin = match (listed.machine, sender) {
             (true, Some(sender)) => Some(Origin::Machine(Box::new(sender))),
+            (true, None) if start.uses_resident_settings() => Some(Origin::ResidentPeer),
             // A held terminal is named by its Session; it needs no repository.
             (true, None) if start.names_a_terminal() => None,
             (true, None) => {
@@ -1060,60 +1102,15 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
             Start::Request(
-                Operation::Server(ServerOperation::SessionStart {
-                    session,
-                    request,
-                    argv,
-                    cwd,
-                    env,
-                    rows,
-                    cols,
-                    placement,
-                }),
-                None,
-                _,
-            ) => {
-                let start = TerminalStart {
-                    session,
-                    request,
-                    launch: Launch {
-                        argv,
-                        cwd,
-                        env,
-                        placement,
-                    },
-                    rows,
-                    cols,
-                };
-                let (request_id, outgoing, terminals, uploaded_reservation) = (
-                    id.clone(),
-                    outgoing.clone(),
-                    terminals.clone(),
-                    uploaded_reservation.take(),
-                );
-                let task = tasks.spawn(async move {
-                    let Some(reservation) =
-                        reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
-                    else {
-                        return;
-                    };
-                    let message = start_held(request_id, terminals, Ok(start)).await;
-                    let _ = outgoing.deliver(message, reservation).await;
-                });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
-            }
-            Start::Request(
-                Operation::Server(ServerOperation::SessionContinue {
+                Operation::Server(ServerOperation::SessionOpen {
                     session,
                     request,
                     rows,
                     cols,
                     task,
                     machine,
-                    agent,
+                    settings,
+                    placement,
                 }),
                 None,
                 _,
@@ -1124,43 +1121,97 @@ pub(super) async fn session<C: Carrier>(
                     terminals.clone(),
                     uploaded_reservation.take(),
                 );
+                // SSH peers enter through the same-user socket too.
+                let local_placement = local_authority.is_some() && peers.is_some();
+                let session_starts = listed.server.session_starts.clone();
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
                     else {
                         return;
                     };
-                    let message = match terminal_machine(peers.is_some(), &session, task, machine)
-                        .await
-                    {
-                        Err(refusal) => ServerMessage::error(Some(request_id), refusal),
-                        Ok(Some(machine)) => {
-                            let peers = peers.expect("only a local client's request is sent on");
-                            let operation = ServerOperation::SessionContinue {
-                                session,
-                                request: request.clone(),
-                                rows,
-                                cols,
-                                task: None,
-                                machine: None,
-                                agent,
-                            };
-                            // Repeating `request` starts nothing, so a lost pipe retries once.
-                            answered(
-                                request_id,
-                                ask_there(peers, machine, None, operation, Some(request)).await,
-                            )
-                        }
-                        Ok(None) => {
-                            let start = tokio::task::spawn_blocking(move || {
-                                continuing(session, request, rows, cols, agent)
-                            })
-                            .await
-                            .map_err(unavailable)
-                            .and_then(|start| start);
-                            start_held(request_id, terminals, start).await
+                    let id = request_id.clone();
+                    let (updates, mut progress) = tokio::sync::mpsc::channel(16);
+                    let report = move |step: String| {
+                        // Task requests can contain controls and exceed a control frame.
+                        let step: String = step
+                            .chars()
+                            .filter(|ch| !ch.is_control())
+                            .take(4096)
+                            .collect();
+                        let _ = updates.try_send(step);
+                    };
+                    let start = async {
+                        match terminal_machine(peers.is_some(), &session, task, machine).await {
+                            Err(refusal) => ServerMessage::error(Some(request_id), refusal),
+                            Ok(Some(machine)) => {
+                                let peers =
+                                    peers.expect("only a local client's request is sent on");
+                                let operation = ServerOperation::SessionOpen {
+                                    session,
+                                    request: request.clone(),
+                                    rows,
+                                    cols,
+                                    task: None,
+                                    machine: None,
+                                    settings,
+                                    placement: None,
+                                };
+                                // Repeating `request` starts nothing, so a lost pipe retries once.
+                                answered(
+                                    request_id,
+                                    ask_there_reporting(
+                                        peers,
+                                        machine,
+                                        None,
+                                        operation,
+                                        Some(request),
+                                        report,
+                                    )
+                                    .await,
+                                )
+                            }
+                            Ok(None) => {
+                                let start = super::session_runtime::Start {
+                                    session,
+                                    request,
+                                    rows,
+                                    cols,
+                                    settings,
+                                    placement: placement.filter(|_| local_placement),
+                                };
+                                start_session(request_id, terminals, session_starts, start, report)
+                                    .await
+                            }
                         }
                     };
+                    tokio::pin!(start);
+                    reservation.batch();
+                    let message = loop {
+                        tokio::select! {
+                            update = progress.recv() => {
+                                let Some(step) = update else { break start.await };
+                                let message = ServerMessage::Progress { id: id.clone(), step };
+                                if outgoing.deliver(message, reservation.clone()).await.is_err() {
+                                    return;
+                                }
+                            }
+                            answer = &mut start => break answer,
+                        }
+                    };
+                    while let Ok(step) = progress.try_recv() {
+                        let message = ServerMessage::Progress {
+                            id: id.clone(),
+                            step,
+                        };
+                        if outgoing
+                            .deliver(message, reservation.clone())
+                            .await
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
                     let _ = outgoing.deliver(message, reservation).await;
                 });
                 Inflight {
@@ -1339,10 +1390,61 @@ pub(super) async fn session<C: Carrier>(
                 send(lines, &ticket_response(id, ticket)).await?;
                 continue;
             }
+            Start::Request(Operation::Server(ServerOperation::PlanWatch { since }), None, _) => {
+                let Some(authority) = local_authority
+                    .as_ref()
+                    .filter(|_| matches!(origin, Some(Origin::ResidentPeer)))
+                else {
+                    send(
+                        lines,
+                        &error(
+                            Some(id),
+                            ErrorCode::Invalid,
+                            "Watch for plan changes over the Machine connection",
+                        ),
+                    )
+                    .await?;
+                    continue;
+                };
+                let Some(plan) = authority.plan.clone() else {
+                    send(
+                        lines,
+                        &error(
+                            Some(id),
+                            ErrorCode::Unavailable,
+                            "plan synchronization worker is unavailable",
+                        ),
+                    )
+                    .await?;
+                    continue;
+                };
+                let (request_id, outgoing) = (id.clone(), outgoing.clone());
+                let task = tasks.spawn(async move {
+                    let changed = plan.changed(since).await;
+                    // An idle watch holds a request slot but no answer budget.
+                    let Some(reservation) =
+                        reserve_answer(&outgoing, uploaded_reservation, (slot, None)).await
+                    else {
+                        return;
+                    };
+                    let message = match changed {
+                        Ok(sequence) => response(request_id, serde_json::json!(sequence)),
+                        Err(failure) => {
+                            ServerMessage::error(Some(request_id), unavailable(failure))
+                        }
+                    };
+                    let _ = outgoing.deliver(message, reservation).await;
+                });
+                Inflight {
+                    task,
+                    checkpoints: None,
+                }
+            }
             Start::Subscribe(query, select, resume) => {
                 let peer = match origin.expect("only terminal requests run without an origin") {
                     Origin::Machine(sender) => Some(sender.repository),
                     Origin::Local(_) => None,
+                    Origin::ResidentPeer => unreachable!("a resident peer sends only requests"),
                 };
                 let scope = serde_json::to_vec(&(instance.as_ref(), &peer, &query, &select))?;
                 let (member, delivery) = match subscriptions.join(&id, query, select, peer) {
@@ -1429,21 +1531,26 @@ async fn reserve_answer(
     Some(reservation)
 }
 
-/// Start a held terminal and answer `{terminal_id}`. Starting a holder can
-/// take seconds; nothing else on this connection waits on it.
-async fn start_held(
+async fn start_session(
     id: String,
     terminals: Option<Arc<Registry>>,
-    start: Result<TerminalStart, Error>,
+    session_starts: Arc<Semaphore>,
+    start: super::session_runtime::Start,
+    progress: impl Fn(String) + Send + Sync + 'static,
 ) -> ServerMessage {
     let Some(terminals) = terminals else {
         return ServerMessage::error(Some(id), no_held_terminals());
     };
-    let start = match start {
-        Ok(start) => start,
-        Err(refusal) => return ServerMessage::error(Some(id), refusal),
-    };
-    match tokio::task::spawn_blocking(move || terminals.start(start)).await {
+    let permit = session_starts
+        .acquire_owned()
+        .await
+        .expect("start admission stays open");
+    let result = loopflow_execution::journal::request::spawn_blocking(move || {
+        let _permit = permit;
+        super::session_runtime::start(&terminals, start, &progress)
+    })
+    .await;
+    match result {
         Ok(Ok(terminal_id)) => ServerMessage::Response {
             id,
             trace_id: loopflow_model::id::TraceId::default(),
@@ -1451,12 +1558,9 @@ async fn start_held(
                 .expect("a terminal ID serializes"),
             revisions: None,
         },
-        // The child may be running: the caller repeats the same request to
-        // learn which.
-        Ok(Err(failure)) => ServerMessage::error(
-            Some(id),
-            Error::new(ErrorCode::OutcomeUnknown, format!("{failure:#}")),
-        ),
+        Ok(Err(error)) => {
+            ServerMessage::error(Some(id), Error::refused(&error, ErrorCode::Unavailable))
+        }
         Err(join) => ServerMessage::error(
             Some(id),
             Error::new(ErrorCode::OutcomeUnknown, join.to_string()),
@@ -1464,112 +1568,7 @@ async fn start_held(
     }
 }
 
-/// What `session.continue` starts: `lf session resume` of exactly this
-/// Session, from its directory or its repository's main checkout, with this
-/// server's environment and its own `LF_HOME` and `LF_BIN`.
-pub(super) fn continuing(
-    session: loopflow_model::id::LfSessionId,
-    request: String,
-    rows: u16,
-    cols: u16,
-    agent: Option<String>,
-) -> Result<TerminalStart, Error> {
-    let launch = resume_launch(&session, agent, None)?;
-    Ok(TerminalStart {
-        session: Some(session),
-        request,
-        launch,
-        rows,
-        cols,
-    })
-}
-
-/// Only server-initiated recovery forwards its request ID to the child.
-/// The resume uses it to count automatic starts separately from a person's.
-pub(super) fn recovery_launch(
-    session: &loopflow_model::id::LfSessionId,
-    request: &str,
-) -> anyhow::Result<Launch> {
-    resume_launch(session, None, Some(request))
-        .map_err(|error| anyhow::anyhow!("{}", error.message))
-}
-
-fn resume_launch(
-    session: &loopflow_model::id::LfSessionId,
-    agent: Option<String>,
-    recovery_request: Option<&str>,
-) -> Result<Launch, Error> {
-    let registry = loopflow_execution::store::read_existing_registry()
-        .map_err(unavailable)?
-        .ok_or_else(|| {
-            Error::new(ErrorCode::Unavailable, "Machine registry is unavailable")
-                .with(serde_json::json!({ "resource": "machine_registry" }))
-        })?;
-    let record = registry
-        .sqlite
-        .session(session.as_str())
-        .map_err(unavailable)?
-        .ok_or_else(|| {
-            Error::new(ErrorCode::NotFound, "Session is unavailable")
-                .with(serde_json::json!({ "session": session }))
-        })?;
-    if let Some(reason) =
-        loopflow_execution::ops::human_session::run_refusal(&registry.sqlite, &record)
-            .map_err(unavailable)?
-    {
-        return Err(Error::new(ErrorCode::Conflict, reason));
-    }
-    let cwd = if record.cwd.is_dir() {
-        record.cwd
-    } else {
-        // The exact Session's resume can only relocate it after the holder
-        // starts lf in a directory that still exists.
-        loopflow_execution::ops::human_session::primary::replacement_directory(
-            &registry.sqlite,
-            &record,
-        )
-        .map_err(unavailable)?
-        .unwrap_or(record.cwd)
-    };
-    let (lf_bin, env) = held_env()?;
-    let mut argv = vec![lf_bin.to_string_lossy().into_owned()];
-    if let Some(agent) = agent {
-        argv.extend(["--agent".into(), agent]);
-    }
-    argv.extend(["session".into(), "resume".into()]);
-    if let Some(request) = recovery_request {
-        argv.extend(["--request-id".into(), request.into()]);
-    }
-    argv.extend(["--".into(), session.to_string()]);
-    Ok(Launch {
-        argv,
-        cwd,
-        env,
-        placement: None,
-    })
-}
-
-/// A held child's environment: this server's, with its own `LF_HOME` and
-/// `LF_BIN`, and that `lf`. The child, not the service's launcher, owns what
-/// it starts.
-fn held_env() -> Result<(std::path::PathBuf, Vec<(String, String)>), Error> {
-    let context = loopflow_execution::os_process::execution_context().map_err(unavailable)?;
-    let mut env: Vec<(String, String)> = std::env::vars()
-        .filter(|(name, _)| !name.starts_with("LF_"))
-        .collect();
-    env.push((
-        "LF_HOME".into(),
-        context.lf_home.to_string_lossy().into_owned(),
-    ));
-    env.push((
-        "LF_BIN".into(),
-        context.lf_bin.to_string_lossy().into_owned(),
-    ));
-    Ok((context.lf_bin, env))
-}
-
-/// The Task a shell request names. Another Machine's request names it as
-/// that repository knows it here.
+/// The Task a shell request names.
 fn shell_issue(shell: &mut ServerOperation) -> &mut String {
     match shell {
         ServerOperation::TaskShellStart { issue, .. }
@@ -1597,10 +1596,11 @@ async fn task_shell(
     let placed = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         use loopflow_execution::machine::task::{remote_task, task_on};
         Ok(match placing {
-            Origin::Machine(sender) => (
-                crate::lf::commands::work_route::peer_task_id(&sender.repository, &issue)?,
-                None,
-            ),
+            Origin::ResidentPeer => unreachable!("a resident peer does not name a shell"),
+            Origin::Machine(sender) => {
+                crate::lf::commands::work_route::require_peer_task(&sender.repository, &issue)?;
+                (issue, None)
+            }
             Origin::Local(_) => {
                 let route = match &started_on {
                     Some(machine) => task_on(&issue, machine)?,
@@ -1609,7 +1609,7 @@ async fn task_shell(
                 match route {
                     Some(route) => {
                         let peer = crate::lf::commands::read::peer_of(&route)?;
-                        (route.peer_selector, Some(peer))
+                        (route.task_id.to_string(), Some(peer))
                     }
                     None => (issue, None),
                 }
@@ -1659,9 +1659,8 @@ async fn task_shell(
                 command,
             } => {
                 let terminals = terminals.ok_or_else(no_held_terminals)?;
-                let (_, env) = held_env()?;
                 Shell::Started(served::start(
-                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command, env,
+                    &terminals, &issue, &shell_id, rows, cols, &bootstrap, &command,
                 )?)
             }
             ServerOperation::TaskShellAttach { shell_id, .. } => {
@@ -1693,7 +1692,7 @@ async fn task_shell(
 fn no_held_terminals() -> Error {
     Error::new(
         ErrorCode::Unavailable,
-        "this server hosts no held terminals; see logs/lf.log and restart it with lf server restart",
+        "this server hosts no held terminals; see logs/lf.log and restart the Machine server",
     )
     .with(serde_json::json!({ "resource": "held_terminals" }))
 }
@@ -1733,11 +1732,24 @@ async fn ask_there(
     operation: ServerOperation,
     request_id: Option<String>,
 ) -> Result<serde_json::Value, Error> {
-    tokio::task::spawn_blocking(move || peers.terminal(&machine, sender, &operation, request_id))
-        .await
-        .map_err(unavailable)?
-        .map(|answer| answer.result)
-        .map_err(unavailable)
+    ask_there_reporting(peers, machine, sender, operation, request_id, |_| {}).await
+}
+
+async fn ask_there_reporting(
+    peers: Arc<PeerPool>,
+    machine: loopflow_model::durable::Machine,
+    sender: Option<Sender>,
+    operation: ServerOperation,
+    request_id: Option<String>,
+    mut progress: impl FnMut(String) + Send + 'static,
+) -> Result<serde_json::Value, Error> {
+    tokio::task::spawn_blocking(move || {
+        peers.terminal(&machine, sender, &operation, request_id, &mut progress)
+    })
+    .await
+    .map_err(unavailable)?
+    .map(|answer| answer.result)
+    .map_err(unavailable)
 }
 
 /// The other Machine that runs `session`'s terminal, for a local client: the
@@ -1971,7 +1983,7 @@ pub(super) async fn ticketed<C: Carrier>(
             match serde_json::from_str::<ClientMessage>(&line) {
                 Ok(message @ ClientMessage::Request { .. }) => {
                     // The issuing session may have ended; its answer then has no reader.
-                    let _ = requests.send((message, reservation)).await;
+                    let _ = requests.send((Ok(message), reservation)).await;
                 }
                 Ok(_) => {
                     send(
@@ -1984,9 +1996,14 @@ pub(super) async fn ticketed<C: Carrier>(
                     )
                     .await?;
                 }
-                Err(parse) => {
-                    send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?
-                }
+                Err(parse) => match refused_plan_version(&line) {
+                    Some(refusal) => {
+                        let _ = requests.send((Err(refusal), reservation)).await;
+                    }
+                    None => {
+                        send(carrier, &error(None, ErrorCode::Invalid, parse.to_string())).await?
+                    }
+                },
             }
             Ok(None)
         }
@@ -2029,6 +2046,9 @@ async fn deliver_or_spill<C: Carrier>(
 /// build does not accept: its id and why. An unknown kind is `invalid` with
 /// `data.kind`; a known kind names the argument it refused.
 fn refused_operation(line: &str) -> Option<(String, Error)> {
+    if let Some(refusal) = refused_plan_version(line) {
+        return Some(refusal);
+    }
     let value: serde_json::Value = serde_json::from_str(line).ok()?;
     let kind_of = value.get("type")?.as_str()?;
     if !matches!(kind_of, "request" | "subscribe") {
@@ -2068,6 +2088,37 @@ fn refused_operation(line: &str) -> Option<(String, Error)> {
         ),
     };
     Some((id, refusal.with(serde_json::json!({ "kind": kind }))))
+}
+
+/// Read only the envelope after decoding fails so even an unknown record shape
+/// can get a version refusal. An upload may contain a large page of records.
+fn refused_plan_version(line: &str) -> Option<(String, Error)> {
+    use super::plan_sync::require_version;
+    use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
+
+    #[derive(serde::Deserialize)]
+    struct PlanHeader {
+        kind: String,
+        protocol_version: u32,
+    }
+    #[derive(serde::Deserialize)]
+    struct RequestHeader {
+        #[serde(rename = "type")]
+        message_type: String,
+        id: String,
+        operation: PlanHeader,
+    }
+    let request: RequestHeader = serde_json::from_str(line).ok()?;
+    if request.message_type != "request" || request.id.is_empty() || request.id.len() > 128 {
+        return None;
+    }
+    let version = request.operation.protocol_version;
+    let compatibility = match request.operation.kind.as_str() {
+        "plan.apply" | "plan.changes" => require_version(PLAN_PROTOCOL_VERSION, version),
+        "plan.replica" => require_version(version, PLAN_PROTOCOL_VERSION),
+        _ => return None,
+    };
+    compatibility.err().map(|error| (request.id, error))
 }
 
 /// Hand the connection to the owner protocol. Tokio uses bounded copy buffers;
@@ -2118,12 +2169,6 @@ async fn request(
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
     let write = operation.is_write();
-    let send_memory = matches!(&operation, Operation::Write(change) if change.changes_memory());
-    let mut operation = operation;
-    // A command run here is followed by one exchange by each plan carrier.
-    let planned = matches!(origin, Origin::Local(_))
-        .then(|| operation.directory())
-        .flatten();
     let started = Instant::now();
     let trace_id = loopflow_model::id::TraceId::default();
     let answer = match operation {
@@ -2162,12 +2207,6 @@ async fn request(
             ServerMessage::written_error(Some(id.clone()), refusal, answer.revisions)
         }
     };
-    if let Some(directory) = planned {
-        loopflow_execution::ops::plan_carriers::after_command(
-            directory,
-            send_memory && matches!(message, ServerMessage::Response { .. }),
-        );
-    }
     // A closed connection drops the answer; the effect stands.
     if let Err(failure) = outgoing.deliver(message, reservation).await {
         let _ = deliver(
@@ -2216,11 +2255,31 @@ async fn operate(
     local_authority: Option<LocalAuthority>,
     terminals: Option<Arc<Registry>>,
 ) -> Answer {
+    if request_id.is_some()
+        && matches!(
+            operation,
+            Operation::Server(
+                ServerOperation::RentalRent { .. }
+                    | ServerOperation::RentalPlace { .. }
+                    | ServerOperation::RentalRoute { .. }
+                    | ServerOperation::RentalEnd { .. }
+            )
+        )
+    {
+        return Answer::read(Err(Error::new(
+            ErrorCode::Invalid,
+            "Rentals require a null request_id",
+        )));
+    }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
-        .clone()
-        .filter(|_| operation.is_write())
-        .map(|request_id| Remembered::new(request_id, &operation));
+        .as_ref()
+        .filter(|_| {
+            operation
+                .write()
+                .is_some_and(|change| change.remembers_answer())
+        })
+        .map(|id| Remembered::new(id.clone(), &operation));
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {
@@ -2245,6 +2304,9 @@ async fn operate(
                                 peers.save(machine, sender, write, request_id)
                             })?,
                         Origin::Machine(sender) => change.run_here(&sender, steering)?,
+                        Origin::ResidentPeer => {
+                            unreachable!("a resident peer does not send command writes")
+                        }
                     })?)
                 },
             )
@@ -2329,6 +2391,9 @@ async fn served(
                 let query = match &origin {
                     Origin::Local(_) => query,
                     Origin::Machine(sender) => place_peer_read(query, &sender.repository)?,
+                    Origin::ResidentPeer => {
+                        unreachable!("a resident peer does not send command reads")
+                    }
                 };
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
@@ -2337,7 +2402,7 @@ async fn served(
                                 &|| requester.strong_count() == 0,
                                 |machine, sender, read| peers.query(machine, sender, read),
                             ),
-                            Origin::Machine(_) => {
+                            Origin::Machine(_) | Origin::ResidentPeer => {
                                 query.read_here_until(&|| requester.strong_count() == 0)
                             }
                         })
@@ -2350,8 +2415,7 @@ async fn served(
         }
         Operation::Server(
             ServerOperation::SessionAttach { .. }
-            | ServerOperation::SessionStart { .. }
-            | ServerOperation::SessionContinue { .. }
+            | ServerOperation::SessionOpen { .. }
             | ServerOperation::TaskShellStart { .. }
             | ServerOperation::TaskShellAttach { .. }
             | ServerOperation::TaskShellClose { .. }
@@ -2384,22 +2448,105 @@ async fn served(
             })
             .await
         }
-        Operation::Server(ServerOperation::PlanApply {
-            repository,
-            records,
-        }) => {
+        Operation::Server(ServerOperation::PlanSync { directory }) => {
+            let Some(authority) = local_authority.filter(|_| matches!(origin, Origin::Local(_)))
+            else {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Request plan sync on the Machine itself",
+                ));
+            };
+            let plan = authority.plan.ok_or_else(|| {
+                unavailable(anyhow::anyhow!(
+                    "plan synchronization worker is unavailable"
+                ))
+            })?;
+            plan.sync(directory).await.map_err(unavailable)?;
+            Ok(serde_json::json!({}))
+        }
+        Operation::Server(ServerOperation::PlanApply(request)) => {
+            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
-                Ok(serde_json::to_value(
-                    loopflow_execution::ops::plan_hub::apply_here(store, &repository, &records)?,
-                )?)
+                Ok(serde_json::to_value(super::plan_sync::apply_here(
+                    store, &request,
+                )?)?)
             })
             .await
         }
-        Operation::Server(ServerOperation::PlanChanges { repository, since }) => {
+        Operation::Server(ServerOperation::PlanChanges(request)) => {
+            require_plan_peer(&local_authority, &origin)?;
             with_machine_store(reservation, move |store| {
-                Ok(serde_json::to_value(
-                    loopflow_execution::ops::plan_hub::changes_here(store, &repository, since)?,
-                )?)
+                Ok(serde_json::to_value(super::plan_sync::changes_here(
+                    store, &request,
+                )?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::PlanTracker { repository }) => {
+            require_plan_peer(&local_authority, &origin)?;
+            with_machine_store(reservation, move |store| {
+                Ok(serde_json::to_value(super::plan_sync::tracker_here(
+                    store,
+                    &repository,
+                )?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::PlanWatch { .. }) => {
+            unreachable!("the session dispatches plan watches")
+        }
+        Operation::Server(ServerOperation::PlanReplica {
+            protocol_version,
+            hub,
+            action,
+        }) => {
+            require_plan_peer(&local_authority, &origin)?;
+            with_machine_store(reservation, move |store| {
+                Ok(serde_json::to_value(super::plan_sync::replica_here(
+                    store,
+                    protocol_version,
+                    &hub,
+                    action,
+                )?)?)
+            })
+            .await
+        }
+        Operation::Server(ServerOperation::RepoCheckout {
+            repository,
+            origin: url,
+        }) => {
+            if local_authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Request a checkout through the Machine connection over SSH",
+                ));
+            }
+            with_machine_store(reservation, move |store| {
+                loopflow_execution::repository::location::checkout_of(
+                    store,
+                    &repository,
+                    Some(&url),
+                )
+                .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+                Ok(serde_json::json!({}))
+            })
+            .await
+        }
+        Operation::Server(
+            operation @ (ServerOperation::RentalRent { .. }
+            | ServerOperation::RentalPlace { .. }
+            | ServerOperation::RentalRoute { .. }
+            | ServerOperation::RentalEnd { .. }),
+        ) => {
+            if local_authority.is_none() || matches!(origin, Origin::Machine(_)) {
+                return Err(Error::new(
+                    ErrorCode::Invalid,
+                    "Request a rental through the Machine connection or the local socket",
+                ));
+            }
+            let relay = matches!(origin, Origin::Local(_));
+            with_machine_store(reservation, move |store| {
+                rental_on_hub(store, relay, operation)
             })
             .await
         }
@@ -2474,6 +2621,77 @@ async fn mobile_control(
         .send(request)
         .await
         .map_err(|_| Error::new(ErrorCode::Unavailable, "mobile listener is not running"))?;
+    Ok(())
+}
+
+/// Answer a rental request when this Machine is the named hub. A request on
+/// the local socket for another hub goes on over that hub's Machine connection.
+fn rental_on_hub(
+    store: &loopflow_execution::store::sqlite::SqliteStore,
+    relay: bool,
+    operation: ServerOperation,
+) -> Result<serde_json::Value> {
+    use crate::lf::commands::rental;
+
+    let (ServerOperation::RentalRent { hub, .. }
+    | ServerOperation::RentalPlace { hub, .. }
+    | ServerOperation::RentalRoute { hub, .. }
+    | ServerOperation::RentalEnd { hub, .. }) = &operation
+    else {
+        unreachable!("only rental operations reach the hub")
+    };
+    if store.saved_local_machine()?.id != *hub {
+        anyhow::ensure!(relay, "rental request reached the wrong Machine");
+        let target = loopflow_execution::store::machines::machine_by_id(store, hub)?
+            .with_context(|| format!("rental hub {hub} is no longer registered"))?;
+        let mut connection =
+            loopflow_execution::machine::client::Connection::open_peer(&target, None)?;
+        return if matches!(operation, ServerOperation::RentalRoute { .. }) {
+            Ok(connection.query(operation)?.result)
+        } else {
+            connection.rental(operation)
+        };
+    }
+    Ok(match operation {
+        ServerOperation::RentalRent {
+            name,
+            hours,
+            max_usd,
+            ..
+        } => serde_json::to_value(rental::rent_here(store, &name, hours, max_usd)?)?,
+        ServerOperation::RentalPlace {
+            repository,
+            task,
+            name,
+            launch,
+            ..
+        } => serde_json::to_value(rental::place_here(
+            store,
+            &repository,
+            &task,
+            &name,
+            launch,
+        )?)?,
+        ServerOperation::RentalRoute {
+            machine,
+            public_key,
+            ..
+        } => serde_json::to_value(rental::route_here(store, &machine, public_key.as_deref())?)?,
+        ServerOperation::RentalEnd { label, force, .. } => {
+            rental::end_here(store, &label, force)?;
+            serde_json::json!({})
+        }
+        _ => unreachable!("only rental operations reach the hub"),
+    })
+}
+
+fn require_plan_peer(authority: &Option<LocalAuthority>, origin: &Origin) -> Result<(), Error> {
+    if authority.is_none() || !matches!(origin, Origin::ResidentPeer) {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "Exchange the plan through the Machine connection over SSH",
+        ));
+    }
     Ok(())
 }
 
@@ -2892,6 +3110,7 @@ mod tests {
             Server::fixture(),
             super::LocalAuthority {
                 remote: remote_control,
+                plan: None,
                 loopback: Ok(loopback_handle),
             },
             Arc::new(tokio::sync::Notify::new()),
@@ -3497,7 +3716,7 @@ mod tests {
     async fn no_common_revision_names_the_side_to_update_then_closes() {
         for (revision, min_revision, side) in [
             (REVISION + 1, REVISION + 1, "selected installation"),
-            (MIN_REVISION - 1, MIN_REVISION - 1, "client"),
+            (15, 10, "client"),
         ] {
             let mut client = Client::connect();
             let ServerMessage::Error {
@@ -3888,6 +4107,65 @@ mod tests {
             };
             assert_eq!(id, "next");
         });
+    }
+
+    #[tokio::test]
+    async fn a_plan_with_an_unknown_record_names_the_version_mismatch() {
+        use loopflow_model::durable::{MachineId, RepositoryId};
+        use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
+
+        let server = Server::fixture();
+        let mut client = Client::connect_to(&server);
+        assert!(matches!(
+            client.hello(REVISION, REVISION).await,
+            ServerMessage::Welcome(_)
+        ));
+        let request = serde_json::json!({
+            "type": "request",
+            "id": "plan",
+            "select": null,
+            "sender": null,
+            "request_id": null,
+            "operation": {
+                "kind": "plan.apply",
+                "protocol_version": PLAN_PROTOCOL_VERSION + 1,
+                "repository": RepositoryId::new(),
+                "sender_machine": MachineId::new(),
+                "sender_seq": 1,
+                "records": [{ "kind": "future_record", "id": "work", "fields": [] }]
+            }
+        });
+        let line = format!("{request}\n");
+        for upload in [false, true] {
+            if upload {
+                client
+                    .send(&ClientMessage::Request {
+                        select: None,
+                        id: "upload".into(),
+                        operation: Operation::Server(ServerOperation::RequestUpload {
+                            bytes: line.len(),
+                        }),
+                        sender: None,
+                        request_id: None,
+                    })
+                    .await;
+                let ticket = ticket_reply(&mut client, "upload").await;
+                let mut uploaded = Client::redeem(&server, &ticket).await;
+                uploaded.writer.write_all(line.as_bytes()).await.unwrap();
+                uploaded.ended().await;
+            } else {
+                client.writer.write_all(line.as_bytes()).await.unwrap();
+            }
+            let ServerMessage::Error {
+                id, code, message, ..
+            } = client.receive().await.unwrap()
+            else {
+                panic!("expected a version refusal");
+            };
+            assert_eq!(id.as_deref(), Some("plan"));
+            assert_eq!(code, ErrorCode::Incompatible);
+            assert!(message.contains("upgrade the hub"), "{message}");
+        }
     }
 
     #[test]
@@ -4890,68 +5168,6 @@ mod tests {
         }
     }
 
-    /// `session.continue` resumes exactly its Session in the Session's
-    /// directory; the registry starts it once per request
-    /// (`registry_tests::a_held_terminal_outlives_the_server_that_started_it`).
-    #[test]
-    fn continuing_a_session_resumes_exactly_it_and_a_missing_one_is_refused() {
-        with_empty_home(async {
-            // Only the launch request is built; no CLI is executed.
-            let binary = std::env::current_exe().unwrap();
-            let _binary = loopflow_execution::config::environment::EnvVarGuard::set(
-                "LF_BIN",
-                binary.to_str().unwrap(),
-            );
-            let store = home_store();
-            let session = store.test_session(
-                "continued",
-                &loopflow_execution::session_record::new_artifact_key(),
-            );
-            let id = session.id.clone();
-            let start = tokio::task::spawn_blocking(move || {
-                super::continuing(id, "phone-continue".into(), 40, 60, None)
-            })
-            .await
-            .unwrap()
-            .unwrap();
-            let launch = start.launch;
-            assert_eq!(std::path::Path::new(&launch.argv[0]), binary);
-            assert_eq!(
-                launch.argv[1..],
-                ["session", "resume", "--", session.id.as_str()]
-            );
-            assert_eq!(launch.cwd, session.cwd);
-            assert_eq!(start.session.as_ref(), Some(&session.id));
-            assert_eq!(
-                (start.request.as_str(), start.rows, start.cols),
-                ("phone-continue", 40, 60)
-            );
-            assert!(launch.env.iter().any(|(name, value)| name == "LF_HOME"
-                && std::path::Path::new(value) == loopflow_execution::store::lf_home_dir()));
-            assert!(launch
-                .env
-                .iter()
-                .any(|(name, value)| name == "LF_BIN" && std::path::Path::new(value) == binary));
-
-            let missing = tokio::task::spawn_blocking(|| {
-                super::continuing(
-                    loopflow_model::id::LfSessionId::from(
-                        "session_00000000000040008000000000000099",
-                    ),
-                    "phone-continue".into(),
-                    40,
-                    60,
-                    None,
-                )
-            })
-            .await
-            .unwrap()
-            .unwrap_err();
-            assert_eq!(missing.code, ErrorCode::NotFound);
-            assert_eq!(missing.message, "Session is unavailable");
-        });
-    }
-
     #[test]
     fn a_plan_watch_refreshes_and_a_task_view_resolves_its_primary_session() {
         with_empty_home(async {
@@ -5111,8 +5327,8 @@ mod tests {
                 promoted["body"]["selected"]
             );
             assert_eq!(
-                promoted["body"]["entries"][0]["owner"]["owner_kind"],
-                "repository"
+                promoted["body"]["entries"][0]["owner"],
+                task.repository_id.as_str()
             );
 
             assert_eq!(

@@ -16,9 +16,12 @@ pub fn resolve_session_config(
         .map(|id| store.get_wave(id))
         .transpose()?
         .flatten();
-    let current =
-        crate::config::load_wave_config(Some(&session.cwd), wave.as_ref().map(|wave| wave.slug()))?
-            .unwrap_or_default();
+    let work = session
+        .task_id
+        .as_ref()
+        .map(|id| id.as_str())
+        .or_else(|| wave.as_ref().map(|wave| wave.slug()));
+    let current = crate::config::load_wave_config(Some(&session.cwd), work)?.unwrap_or_default();
     let saved = if let Some(key) = session.artifact_key.as_deref() {
         match crate::session_record::resolve_manifest(&crate::store::lf_home_dir(), key) {
             Ok((_, saved)) => Some(saved),

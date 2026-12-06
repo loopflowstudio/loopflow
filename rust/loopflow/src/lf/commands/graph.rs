@@ -1,7 +1,6 @@
-use crate::lf::{Cli, Commands, PrCommand};
+use crate::lf::Cli;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use clap::Parser;
 use loopflow_execution::config::environment::EnvVarGuard;
 use loopflow_execution::engine::task::TaskRun;
 use loopflow_execution::graph::compile_graph;
@@ -238,7 +237,7 @@ enum TaskRunStopped {
     #[error("the run of {run} failed {TASK_RUN_ATTEMPTS} times with the same error; this Task run stops here: {cause}")]
     Repeated { run: String, cause: String },
     #[error(
-        "the run of {run} stopped before any agent started, and `lf task run {issue}` starts it again there: {cause}"
+        "the run of {run} stopped before any agent started, and `lf work run {issue}` starts it again there: {cause}"
     )]
     Unlaunched {
         issue: String,
@@ -246,7 +245,7 @@ enum TaskRunStopped {
         cause: String,
     },
     #[error(
-        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf task run {issue}` starts the run again at it"
+        "the run of {run} stopped after a provider refusal at {step}: {cause}; `lf work run {issue}` starts the run again at it"
     )]
     Limit {
         issue: String,
@@ -437,6 +436,54 @@ fn stopped_step(store: &SqliteStore, task: &Task) -> Result<Option<String>> {
     )
 }
 
+/// Both adapters use the same detached CLI carrier and typed answer.
+pub fn admit_task_run(
+    cli: &Cli,
+    directory: &Path,
+    issue: &str,
+    graph: Option<&str>,
+    from: Option<&str>,
+    request_id: &str,
+    json: bool,
+) -> Result<()> {
+    use loopflow_execution::{engine::launch, ops::task};
+    let request = loopflow_model::contract::RunAdmitRequest {
+        directory: directory.to_path_buf(),
+        request_id: request_id.to_owned(),
+        work: issue.to_owned(),
+        graph: graph.map(str::to_owned),
+        from: from.map(str::to_owned),
+        agent: cli.agent.clone(),
+        approve: cli.batch,
+    };
+    if !launch::expected() {
+        let super::write::WriteResult::RunAdmit(reply) =
+            super::write::Write::RunAdmit(request).run()?
+        else {
+            unreachable!("run.admit answers with a RunAdmitResult")
+        };
+        if json {
+            println!("{}", serde_json::to_string(&reply)?);
+        } else {
+            println!("{}", reply.sentence);
+        }
+        return Ok(());
+    }
+    let admission = task::admit_task_run(&request, crate::lf::navigation::command_merges)?;
+    let Some((label, cursor)) = admission.start.clone() else {
+        launch::report(Ok(&admission.answer()?));
+        return Ok(());
+    };
+    let task = admission.task.clone();
+    let mut pending = Some(admission);
+    run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
+        let admission = pending.take().expect("one first Graph registration");
+        launch::report(Ok(&admission.registered()?));
+        Ok(())
+    })?;
+    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+}
+
 /// `lf task run`: place the Task and carry its run in this process. What the
 /// run set out to do is announced once, as `task.run` returns it: printed,
 /// and reported to the launcher that started this process detached.
@@ -581,7 +628,6 @@ fn spawn_task_child(
     if let Some(cursor) = interrupt {
         command.env(graph_process::TASK_INTERRUPT_CURSOR_ENV, cursor.to_string());
     }
-    loopflow_execution::transport::configure_child(&mut command);
     let output = match log {
         Some(log) => {
             command
@@ -620,13 +666,9 @@ fn registration(
     }
 }
 
-/// Whether this run lets whoever started it go once it is under way: it runs
-/// in a held terminal or detached, and is neither `-b` nor interactive.
+/// A detached run releases its launcher once it is underway.
 pub(crate) fn lets_launcher_go(cli: &Cli) -> bool {
-    !cli.batch
-        && !cli.interactive
-        && (loopflow_execution::transport::current().is_some()
-            || loopflow_execution::os_process::detached::launched())
+    !cli.batch && !cli.interactive && loopflow_execution::os_process::detached::launched()
 }
 
 /// The child a Task run starts: this launcher's options, the Task, then `tail`.
@@ -1080,7 +1122,6 @@ impl RunningGraph<'_> {
                 &[self.cwd],
                 self.task.as_ref(),
             )?;
-            loopflow_execution::transport::configure_child(command.as_std_mut());
             let output = loopflow_execution::terminal_output::TerminalOutput::for_child(
                 command.as_std_mut(),
             )?;
@@ -1666,23 +1707,6 @@ impl SkillExecutor for &RunningGraph<'_> {
         }
         eprintln!("op: {label}");
         let argv = ops.item.argv();
-        let parsed = crate::lf::navigation::normalize_args(argv.clone())
-            .and_then(Cli::try_parse_from)
-            .ok();
-        let handoff_checkout = match parsed.and_then(|cli| cli.command) {
-            Some(Commands::Pr {
-                cmd:
-                    Some(PrCommand::Land {
-                        local: false,
-                        wait_and_fix: false,
-                        worktree,
-                        ..
-                    }),
-            }) => {
-                Some(loopflow_execution::ops::land::resolve_repos(self.cwd, worktree.as_deref())?.0)
-            }
-            _ => None,
-        };
         let args: Vec<String> = argv.into_iter().skip(1).collect();
         let (exit, process) = self
             .spawn(&label, StepKind::Operation(cursor), &args)
@@ -1691,14 +1715,6 @@ impl SkillExecutor for &RunningGraph<'_> {
             StepExit::Finished => {}
             StepExit::Held => return Ok((SkillOutcome::Waiting, None)),
             StepExit::Interrupted => return Ok((SkillOutcome::Interrupted, None)),
-        }
-        // Only a nonwaiting land hands delivery off. A recent landing in the
-        // same checkout says nothing about an unrelated command's result.
-        if let Some(checkout) = handoff_checkout {
-            if let Some(landing) = self.store.sqlite.pending_landing_at(&checkout)? {
-                eprintln!("Landing {landing} is still being watched; the Graph stops here.");
-                return Ok((SkillOutcome::Waiting, None));
-            }
         }
         Ok((SkillOutcome::Completed, process))
     }

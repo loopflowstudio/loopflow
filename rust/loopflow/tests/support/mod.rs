@@ -19,6 +19,86 @@ fn initialize_application_build() {
 #[allow(dead_code)]
 pub const CALLER: &str = "run_00000000000000000000000000000002";
 
+/// Guard the committed configuration even when another config destination is edited.
+#[allow(dead_code)] // Only the integration binary includes the config guards.
+pub fn assert_git_config_unchanged<T>(repo: &std::path::Path, run: impl FnOnce() -> T) -> T {
+    use std::fs::File;
+    use std::io::Read;
+
+    let path = repo.join(".lf/config.yaml");
+    let read = |file: &mut File| {
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let mut original = File::open(&path).expect("fixture has .lf/config.yaml");
+    let before = read(&mut original);
+    let result = run();
+    let mut current = File::open(&path).expect(".lf/config.yaml disappeared");
+    let after = read(&mut current);
+    if before != after {
+        let offset = before
+            .iter()
+            .zip(&after)
+            .position(|(old, new)| old != new)
+            .unwrap_or(before.len().min(after.len()));
+        panic!(
+            ".lf/config.yaml changed at byte {offset}: {:02x?} -> {:02x?} ({} -> {} bytes)",
+            before.get(offset),
+            after.get(offset),
+            before.len(),
+            after.len()
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let old = original.metadata().unwrap();
+        let new = current.metadata().unwrap();
+        assert_eq!(
+            (old.dev(), old.ino()),
+            (new.dev(), new.ino()),
+            ".lf/config.yaml was replaced"
+        );
+    }
+    result
+}
+
+#[allow(dead_code)] // Used by Task completion fixtures.
+pub const OPEN_GITHUB_PRS: &str = r#"#!/bin/sh
+case "$1" in
+    --version) echo 'gh fixture' ;;
+    api)
+        for endpoint do :; done
+        case "$endpoint" in
+            repos/fixture/repo/pulls/[0-9]*) number=${endpoint##*/} ;;
+            *) exit 1 ;;
+        esac
+        printf '{"number":%s,"html_url":"https://github.com/fixture/repo/pull/%s","state":"open","head":{"sha":"%s"}}\n' "$number" "$number" "$(git rev-parse HEAD)"
+        ;;
+    *) exit 1 ;;
+esac
+"#;
+
+/// Give the PR reader a GitHub origin while Git fetches from the local fixture.
+#[allow(dead_code)] // Used by Task completion fixtures.
+pub fn set_fixture_github_origin(repo: &loopflow_test_support::TestRepo) {
+    let origin = "https://github.com/fixture/repo.git";
+    let rewrite = format!("url.{}.insteadOf", repo.bare_path().display());
+    for key in [rewrite.as_str(), "remote.origin.url"] {
+        let output = std::process::Command::new("git")
+            .current_dir(repo.path())
+            .args(["config", key, origin])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git config {key}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 /// Start a command as the foreground job in a private controlling terminal.
 #[cfg(unix)]
 #[allow(dead_code)]
@@ -33,18 +113,16 @@ pub fn spawn_in_terminal(
     let mut master = -1;
     let mut slave = -1;
     // SAFETY: valid output pointers; null selects default PTY settings.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: openpty returned two independently owned descriptors.
     let master = unsafe { File::from_raw_fd(master) };
     // SAFETY: the fresh slave descriptor is owned only by this File.
@@ -207,4 +285,18 @@ pub fn first_inputs(home: &std::path::Path, launches: usize) -> String {
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+/// Send a typed request to a running fixture server without changing the process environment.
+#[allow(dead_code)]
+pub fn request_on_machine(
+    home: &std::path::Path,
+    operation: loopflow::server::wire::Operation,
+) -> anyhow::Result<serde_json::Value> {
+    let endpoint = loopflow_execution::transport::directory(home)?.join("machine.sock");
+    Ok(
+        loopflow_execution::machine::client::Connection::open_at(&endpoint)?
+            .request(operation)?
+            .result,
+    )
 }

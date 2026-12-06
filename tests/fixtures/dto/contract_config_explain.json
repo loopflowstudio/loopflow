@@ -1,0 +1,70 @@
+{
+  "key": "agents.implement",
+  "value": "codex:sol",
+  "layers": [
+    {
+      "source": {
+        "kind": "invocation"
+      },
+      "value": {
+        "kind": "inherited"
+      }
+    },
+    {
+      "source": {
+        "kind": "work_setting",
+        "work_id": "00000000-0000-4000-8000-000000000004"
+      },
+      "value": {
+        "kind": "cleared"
+      }
+    },
+    {
+      "source": {
+        "kind": "work_setting",
+        "work_id": "00000000-0000-4000-8000-000000000003"
+      },
+      "value": {
+        "kind": "inherited"
+      }
+    },
+    {
+      "source": {
+        "kind": "work_setting",
+        "work_id": "00000000-0000-4000-8000-000000000002"
+      },
+      "value": {
+        "kind": "set",
+        "value": "codex:sol"
+      }
+    },
+    {
+      "source": {
+        "kind": "repo_git_config",
+        "repository_id": "repo_00000000000000000000000000000002"
+      },
+      "value": {
+        "kind": "set",
+        "value": "claude:fable"
+      }
+    },
+    {
+      "source": {
+        "kind": "personal_global",
+        "work_id": "00000000-0000-4000-8000-000000000001"
+      },
+      "value": {
+        "kind": "inherited"
+      }
+    },
+    {
+      "source": {
+        "kind": "builtin"
+      },
+      "value": {
+        "kind": "set",
+        "value": "codex:sol"
+      }
+    }
+  ]
+}

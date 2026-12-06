@@ -9,6 +9,7 @@ use rusqlite::OptionalExtension;
 use super::migration_runner::{MigrationBuild, MigrationObservers};
 use super::sqlite::scope_defaults::TaskScope;
 use super::sqlite::task_ownership::{OwnershipFacts, Person};
+use super::sqlite::tracker_actions::{unconfirmed_for_in, ActionKind, ActionOwner, TrackerAction};
 use super::sqlite::SqliteStore;
 use super::{ProcessIdentityEvidence, StoreResult};
 use crate::planning::{LinearIssueId, LinearProjectId};
@@ -23,7 +24,6 @@ pub fn build() -> MigrationBuild<'static> {
         source_identity: "storage-fixture".into(),
         source_revision: "storage-fixture",
         version: "storage-fixture",
-        package_version: env!("CARGO_PKG_VERSION"),
     }
 }
 
@@ -67,73 +67,102 @@ pub fn repository(store: &SqliteStore, path: &str) -> RepositoryId {
     id
 }
 
-/// Register saved Wave facts without authored configuration or discovery.
-/// One exchange as a hub carries it: `local` sends what its hub has not
-/// taken, then takes in what changed there.
+/// Bind a fixture checkout to the same repository identity as its peer.
+pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
+    let conn = store.conn.lock().unwrap();
+    conn.execute(
+        "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,?2,1) ON CONFLICT(id) DO NOTHING",
+        rusqlite::params![id.as_str(), path],
+    )
+    .unwrap();
+}
+
+/// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
-    use crate::sqlite::plan_carriers::Carrier;
-    let held = local
-        .select_carrier(local_repo, Carrier::Hub, "hub")
-        .unwrap();
-    let page = local
-        .plan_records_since(local_repo, held.sent_seq, usize::MAX)
-        .unwrap();
-    // What the hub could not write stays unsent and goes again.
-    if hub
-        .apply_plan_records(hub_repo, &page.records, None, &Default::default())
-        .unwrap()
-        .is_empty()
-    {
-        local.plan_sent(local_repo, Carrier::Hub, page.seq).unwrap();
+    use crate::sqlite::plan_carriers::NotTaken;
+    let held = local.select_carrier(local_repo, "hub").unwrap();
+    let pull = |since: Option<i64>| {
+        let page = hub
+            .plan_records_since(hub_repo, since.unwrap_or(0), usize::MAX)
+            .unwrap();
+        local
+            .import_hub_records(local_repo, &page.records, page.seq, &Default::default())
+            .unwrap()
+    };
+    if !held.bootstrapped {
+        pull(held.seen_seq);
     }
-    let page = hub
-        .plan_records_since(hub_repo, held.seen_seq.unwrap_or(0), usize::MAX)
-        .unwrap();
+    let mut skipped = Vec::new();
+    let repository = local.repository_id(local_repo).unwrap().unwrap();
+    if let Some((request, _)) = local
+        .stage_plan_upload(local_repo, &repository, &held.peer, None, usize::MAX)
+        .unwrap()
+    {
+        skipped = hub
+            .receive_plan_upload(hub_repo, &request, &Default::default(), None)
+            .unwrap();
+        local
+            .acknowledge_plan_upload(
+                local_repo,
+                &request.repository,
+                &held.peer,
+                request.sender_seq,
+                &skipped,
+            )
+            .unwrap();
+    }
+    let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
+    skipped.extend(pull(seen));
     local
-        .apply_plan_records(
-            local_repo,
-            &page.records,
-            Some((Carrier::Hub, page.seq)),
-            &Default::default(),
-        )
+        .record_carrier_exchange(local_repo, Ok(NotTaken::of(&skipped).as_ref()))
         .unwrap();
 }
 
-/// Take `edits` in as another Machine's values, newer than anything here.
-pub fn arrive(
+/// Deliver a page from a fresh sender through the hub's receipt path.
+pub fn upload(
     store: &SqliteStore,
     repo: &str,
-    edits: &[crate::work::edit::WorkEdit],
-) -> StoreResult<()> {
-    use crate::sqlite::planning_write;
-    use crate::work::edit::{StampedRecord, StampedValue};
-    let at = planning_write::next_at(&store.conn.lock().unwrap())?;
-    let records: Vec<StampedRecord> = planning_write::grouped(edits)
-        .into_iter()
-        .map(|((table, id), edits)| StampedRecord {
-            table: table.to_owned(),
-            id: id.to_owned(),
-            fields: edits
-                .into_iter()
-                .map(|edit| StampedValue {
-                    value: edit.change,
-                    at,
-                    machine: "home_elsewhere".into(),
-                })
-                .collect(),
-        })
-        .collect();
-    store
-        .apply_plan_records(repo, &records, None, &Default::default())
-        .map(drop)
+    records: Vec<loopflow_model::plan::PlanRecord>,
+) -> StoreResult<Vec<loopflow_model::plan::NotTakenRecord>> {
+    store.receive_plan_upload(
+        repo,
+        &loopflow_model::plan::PlanApplyRequest {
+            protocol_version: loopflow_model::plan::PLAN_PROTOCOL_VERSION,
+            repository: store
+                .repository_id(repo)?
+                .ok_or(crate::StoreError::NotFound)?,
+            sender_machine: loopflow_model::durable::MachineId::new(),
+            sender_seq: 1,
+            records,
+        },
+        &Default::default(),
+        None,
+    )
 }
 
+/// Register saved Wave facts without authored configuration or discovery.
 pub fn wave(store: &SqliteStore, wave: &crate::work::wave::Wave) {
     repository(store, wave.repo());
     assert!(store.upsert_wave_prepared(wave, None).unwrap());
 }
 
 impl SqliteStore {
+    pub fn pending_task_fields(&self, task: &TaskId) -> StoreResult<Vec<TrackerAction>> {
+        self.pending_fields(&ActionOwner::Task(task.clone()))
+    }
+
+    pub fn pending_project_fields(&self, project: &ProjectId) -> StoreResult<Vec<TrackerAction>> {
+        self.pending_fields(&ActionOwner::Project(project.clone()))
+    }
+
+    fn pending_fields(&self, owner: &ActionOwner) -> StoreResult<Vec<TrackerAction>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(unconfirmed_for_in(&conn, owner)?
+            .into_iter()
+            .filter(|action| action.kind == ActionKind::Field)
+            .collect())
+    }
+
     pub fn seed_project(&self, wave: &WaveId) -> StoreResult<Project> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
@@ -146,17 +175,25 @@ impl SqliteStore {
     pub fn edit_project_fields(
         &self,
         project: &ProjectId,
-        values: &[crate::work::edit::WorkValue],
+        values: &[loopflow_model::plan::WorkValue],
     ) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        crate::sqlite::planning_write::local(
-            &tx,
-            &crate::work::edit::WorkEdit::for_target(project.as_str(), values),
-        )?;
-        tx.commit()?;
-        Ok(())
+        edit(self, project.as_str(), values)
     }
+}
+
+pub fn edit(
+    store: &SqliteStore,
+    target: &str,
+    values: &[loopflow_model::plan::WorkValue],
+) -> StoreResult<()> {
+    let mut conn = store.conn.lock().expect("store mutex poisoned");
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    crate::sqlite::planning_write::local(
+        &tx,
+        &crate::work::edit::WorkEdit::for_target(target, values),
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn project(store: &SqliteStore, repo: &str, name: &str) -> Project {
@@ -333,19 +370,15 @@ pub fn task() -> (tempfile::TempDir, SqliteStore, Task, TaskPr) {
     let project_id = ProjectId::new();
     let task_id = TaskId::new();
     let now = time::OffsetDateTime::now_utc();
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute(
-        "INSERT INTO waves (id, name, repo, created_at, parent_wave_id)
-             VALUES (?1, 'probe', '/repo', 1700000000, NULL)",
-        [wave_id.as_str()],
-    )
-    .unwrap();
-    drop(conn);
+    wave(
+        &store,
+        &crate::work::wave::Wave::new(wave_id.clone(), "probe".into(), "/repo".into()),
+    );
     let project = Project {
         id: project_id.clone(),
 
         summary: String::new(),
-        status: crate::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("999bdbdd-c045-41a6-8ffc-a97c4a40b0b3").unwrap()),
         slug: "probe".to_string(),
         name: "Probe".to_string(),
@@ -560,13 +593,13 @@ pub fn retirement() -> (
         let conn = store.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,
-                 workspace_slug,created_at,updated_at,planning_state,planning_completed_at)
-             VALUES(?1,?2,'PLAN-1','Plan','','plan',1,1,'completed','done')",
+                 created_at,updated_at,planning_state,planning_completed_at)
+             VALUES(?1,?2,'PLAN-1','Plan','',1,1,'completed','done')",
             rusqlite::params![task.as_str(), repo.as_str()],
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.task','task')",
+            "INSERT INTO task_checkouts(task_id,worktree,branch,workspace_slug) VALUES(?1,'/repo.task','task','plan')",
             [task.as_str()],
         )
         .unwrap();

@@ -79,7 +79,7 @@ mod operation_spellings {
     use clap::Parser;
 
     use crate::lf::{Cli, Commands, TaskCommand};
-    use loopflow_execution::engine::{checkout, graph, pr, repo, task};
+    use loopflow_execution::engine::{checkout, graph, task};
 
     #[test]
     fn every_child_spelling_parses() {
@@ -125,17 +125,6 @@ mod operation_spellings {
                 ));
                 assert!(cli.batch);
             }
-            parse(repo::spell_release(optional("minor"), optional("lf")));
-            parse(pr::spell_land(&pr::LandInput {
-                strict: populated,
-                local: populated,
-                wait_and_fix: populated,
-                worktree: optional("checkout").map(str::to_owned),
-                message: optional("Commit message").map(str::to_owned),
-                title: optional("PR title").map(str::to_owned),
-                body: optional("PR body").map(str::to_owned),
-                agent: optional("codex").map(str::to_owned),
-            }));
             parse(checkout::spell_sync(&checkout::SyncInput {
                 onto: optional("main"),
                 manual: populated,

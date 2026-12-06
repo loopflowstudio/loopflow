@@ -1,8 +1,5 @@
-//! A Wave's effective setup: what its Tasks run, where, and which logins pay,
-//! each with the layer that chose it. Shared settings come from the layered
-//! config (`~/.lf/config.yaml` → `.lf/config.yaml` → `.lf/wave/<name>/config.yaml`)
-//! under your own `lf set` values; Machine and account routes are only yours,
-//! stored on this Machine.
+//! A Wave's effective setup, including the source of each setting.
+//! Defaults follow Work ancestry and Machine overrides use local settings.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 

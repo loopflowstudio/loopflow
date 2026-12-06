@@ -132,6 +132,7 @@ fn pull(number: u64, head: &str, state: &str) -> serde_json::Value {
 #[test]
 fn deletes_finished_branches_and_retains_open_and_moved_work() {
     let repo = github_fixture();
+    let merged = commit_branch(&repo, "merged-feature");
     let closed = commit_branch(&repo, "closed-feature");
     let open = commit_branch(&repo, "open-feature");
     commit_branch(&repo, "moved-feature");
@@ -149,6 +150,10 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
     git(repo.path(), &["tag", "v1.0.0"]);
     git(repo.path(), &["push", "-q", "origin", "v1.0.0"]);
     let pulls = HashMap::from([
+        (
+            "merged-feature",
+            serde_json::json!([pull(10, &merged, "MERGED")]),
+        ),
         (
             "closed-feature",
             serde_json::json!([pull(11, &closed, "CLOSED")]),
@@ -180,7 +185,11 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
         "{stdout}"
     );
     assert!(
-        stdout.contains(&format!("would delete origin {candidate}  released v1.0.0")),
+        stdout.contains("would delete origin merged-feature  merged PR #10"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(&format!("retained origin {candidate}")),
         "{stdout}"
     );
     assert!(
@@ -192,7 +201,7 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
         "{stdout}"
     );
     assert!(
-        stdout.contains("would delete 1 remote, 0 local"),
+        stdout.contains("would delete 1 remote, 1 local"),
         "{stdout}"
     );
     assert!(origin_heads(&repo).contains(&"closed-feature".to_string()));
@@ -204,10 +213,16 @@ fn deletes_finished_branches_and_retains_open_and_moved_work() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    assert!(stdout.contains("deleted 1 remote, 0 local"), "{stdout}");
+    assert!(stdout.contains("deleted 1 remote, 1 local"), "{stdout}");
     assert_eq!(
         origin_heads(&repo),
-        vec!["closed-feature", "main", "moved-feature", "open-feature"]
+        vec![
+            "closed-feature",
+            "main",
+            "moved-feature",
+            "open-feature",
+            &candidate
+        ]
     );
     assert_eq!(
         local_heads(&repo),
@@ -544,6 +559,65 @@ fn worktree_prune_preserves_unfinished_tasks_and_unknown_inspection() {
     let run = run_lf_at_home(&repo, &gh, &["wt", "prune"], home.path());
     assert!(!run.status.success());
     assert!(path.exists());
+}
+
+#[test]
+fn worktree_prune_all_reads_released_checkout_ownership_without_migrating() {
+    let repo = github_fixture();
+    let held = repo.create_named_worktree("held");
+    let spare = repo.create_named_worktree("spare");
+    let home = tempfile::tempdir().unwrap();
+    let lf_home = home.path().join(".lf");
+    fs::create_dir(&lf_home).unwrap();
+    let database = lf_home.join("loopflow.db");
+    let conn = rusqlite::Connection::open(&database).unwrap();
+    loopflow_execution::store::migrations::apply_before_migration(&conn, "unify_work_tree");
+    conn.execute_batch(
+        "INSERT INTO repository_plans(id,repo,selected)
+         VALUES('repo_11111111111111111111111111111111','/repo',1);
+         INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state) VALUES
+            ('repo_11111111111111111111111111111111','repo_11111111111111111111111111111111',
+             'repo_11111111111111111111111111111111',1,'planned'),
+            ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','repo_11111111111111111111111111111111',
+             'work:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',1,'started');",
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO task_checkouts(task_id,worktree,branch)
+         VALUES('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',?1,'held')",
+        [held.to_str().unwrap()],
+    )
+    .unwrap();
+    let schema_version = || {
+        conn.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    let before = schema_version();
+
+    let gh = gh_stub(&HashMap::new());
+    for args in [
+        &["wt", "prune", "--all", "--dry-run"][..],
+        &["wt", "prune", "--all"][..],
+    ] {
+        let run = run_lf_at_home(&repo, &gh, args, home.path());
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&run.stdout);
+        assert!(
+            stdout.contains("Task work:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa is unfinished"),
+            "{stdout}"
+        );
+        assert!(held.exists());
+    }
+    assert!(!spare.exists());
+    assert_eq!(
+        schema_version(),
+        before,
+        "prune changed the registry schema"
+    );
 }
 
 #[test]

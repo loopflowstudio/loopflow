@@ -2,7 +2,8 @@
 
 use super::planning_write;
 
-use crate::work::edit::WorkValue as Edit;
+use crate::work::edit::WorkEdit;
+use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as Edit};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 // two upgraders. Beginning IMMEDIATE takes the write lock up front, where
 // `busy_timeout` does apply, so a second `lf` process queues instead of dying
 // with `database is locked`.
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
 use crate::execution::TaskState;
@@ -28,7 +29,7 @@ use crate::work::task::{
 };
 use crate::{PlanningState, StoreError, StoreResult};
 use loopflow_model::durable::{Author, RepositoryId};
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkSelector};
 
 use super::{SqliteStore, TaskCheckout};
 
@@ -131,16 +132,18 @@ fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreResult<()> {
         return Ok(());
     };
     conn.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id)
-         VALUES(?1,?2,?3,?4,?5) ON CONFLICT(task_id) DO UPDATE SET
+        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,parent_pr_id,workspace_slug)
+         VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(task_id) DO UPDATE SET
          worktree=excluded.worktree,branch=excluded.branch,
-         base_commit=excluded.base_commit,parent_pr_id=excluded.parent_pr_id",
+         base_commit=excluded.base_commit,parent_pr_id=excluded.parent_pr_id,
+         workspace_slug=excluded.workspace_slug",
         params![
             task.id.as_str(),
             root,
             task.branch,
             task.base_commit,
-            task.parent_pr_id.as_ref().map(TaskPrId::as_str)
+            task.parent_pr_id.as_ref().map(TaskPrId::as_str),
+            task.workspace_slug,
         ],
     )?;
     Ok(())
@@ -185,7 +188,7 @@ pub(super) fn create_task_in(
         return Err(StoreError::InvalidData("Task title cannot be empty".into()));
     }
     let (project_id, wave_id) = match (wave, &input.project_id) {
-        (Some(wave), _) => (Some(wave_project_in(conn, wave)?), Some(wave.clone())),
+        (Some(wave), _) => (held_wave_project_in(conn, wave)?, Some(wave.clone())),
         (None, Some(project)) => {
             let wave = conn
                 .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
@@ -195,18 +198,21 @@ pub(super) fn create_task_in(
         }
         (None, None) => (None, None),
     };
-    let project = project_id.as_ref().map(ProjectId::as_str);
-    let rank: u32 = conn.query_row(
-        "SELECT COALESCE(max(planning_rank)+1,0) FROM tasks WHERE repository_id=?1 AND project_id IS ?2",
-        params![input.repository_id.as_str(), project], |row| row.get(0),
-    )?;
+    let parent = input
+        .parent_task_id
+        .as_ref()
+        .map(TaskId::as_str)
+        .or_else(|| wave_id.as_ref().map(WaveId::as_str))
+        .unwrap_or(input.repository_id.as_str());
+    let parent_task_id = (parent != input.repository_id.as_str()).then(|| TaskId::from_raw(parent));
+    let rank = super::planning_order::next_rank(conn, parent)?;
     let now = OffsetDateTime::now_utc();
     let task = Task {
         id: input.id.clone(),
 
         revision: 0,
         tracker_id: None,
-        identifier: format!("lf-{}", input.id.as_str().trim_start_matches("task_")),
+        identifier: format!("lf-{}", work_hex(input.id.as_str())),
         title: input.title.clone(),
         description: input.description.clone(),
         tracker_synced_at: None,
@@ -215,7 +221,7 @@ pub(super) fn create_task_in(
         wave_id,
         repository_id: input.repository_id.clone(),
         project_id,
-        parent_task_id: input.parent_task_id.clone(),
+        parent_task_id,
         worktree: None,
         workspace_slug: String::new(),
         branch: String::new(),
@@ -269,7 +275,7 @@ fn record_task_branch_in(
         tx,
         &crate::work::edit::WorkEdit::for_target(
             task.as_str(),
-            &[crate::work::edit::WorkValue::TaskBranch(Some(
+            &[loopflow_model::plan::WorkValue::TaskBranch(Some(
                 branch.into(),
             ))],
         ),
@@ -277,7 +283,7 @@ fn record_task_branch_in(
     Ok(())
 }
 
-fn place_task_in(
+pub(super) fn place_task_in(
     conn: &Connection,
     task_id: &TaskId,
     worktree: &Path,
@@ -306,8 +312,8 @@ fn place_task_in(
     task.parent_pr_id = pr.parent_pr_id.clone();
     validate_placement_pr(&task, pr)?;
     conn.execute(
-        "UPDATE tasks SET workspace_slug=?2,updated_at=?3 WHERE id=?1",
-        params![task_id.as_str(), workspace_slug, now_unix()],
+        "UPDATE tasks SET updated_at=?2 WHERE id=?1",
+        params![task_id.as_str(), now_unix()],
     )?;
     write_task_checkout_in(conn, &task)?;
     if pr.publication.is_some() {
@@ -336,11 +342,7 @@ fn admit_in(
     admission: &super::creation::TaskAdmission,
 ) -> StoreResult<(String, crate::session::LfSession)> {
     if let Some(graph) = &admission.graph {
-        conn.execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)
-             ON CONFLICT(task_id) DO NOTHING",
-            params![task_id.as_str(), graph, super::task_work::START, now_unix()],
-        )?;
+        super::task_work::admit_run_in(conn, task_id, graph, super::task_work::START, false)?;
     }
     let graph: String = conn
         .query_row(
@@ -563,7 +565,7 @@ impl SqliteStore {
     pub fn task_completion_pending(&self, task: &TaskId) -> StoreResult<Option<(i64, String)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
-            "SELECT completion_request,COALESCE(completion_error,'Completion requested') FROM tasks WHERE id=?1 AND completion_request IS NOT NULL",
+            "SELECT request,COALESCE(error,'Completion requested') FROM task_completion_requests WHERE task_id=?1",
             [task.as_str()], |row| Ok((row.get(0)?,row.get(1)?))).optional()?)
     }
 
@@ -587,7 +589,7 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE tasks SET completion_error=?3 WHERE id=?1 AND completion_request=?2",
+            "UPDATE task_completion_requests SET error=?3 WHERE task_id=?1 AND request=?2",
             params![task.as_str(), request, error],
         )?;
         Ok(())
@@ -598,7 +600,6 @@ impl SqliteStore {
         validate_task(task)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        validate_task_project(&tx, task)?;
         let state = super::durable::task_state_in(&tx, &task.id)?;
         if state == TaskState::Done {
             return Ok(CompletionSettlement::Settled);
@@ -642,7 +643,6 @@ impl SqliteStore {
         validate_task(task)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        validate_task_project(&tx, task)?;
         match super::durable::task_state_in(&tx, &task.id)? {
             TaskState::Done => return Ok(ParentCompletion::default()),
             TaskState::Abandoned => {
@@ -678,6 +678,37 @@ impl SqliteStore {
         Ok(settled)
     }
 
+    /// End Work and lift its open children together with their own subtrees.
+    pub fn retire_work(
+        &self,
+        work: &loopflow_model::id::WorkId,
+        reason: &str,
+    ) -> StoreResult<WorkRetirement> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let task = TaskId::from_raw(work.as_str());
+        let (repo, parent): (String, Option<loopflow_model::id::WorkId>) = tx.prepare_cached(
+            "SELECT r.repo,w.parent_task_id FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+             WHERE w.id=?1 AND r.selected=1 AND w.planning_deleted_at IS NULL",
+        )?.query_row([work], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let parent = parent.ok_or_else(|| {
+            StoreError::InvalidAuthority("the repository root has no Work lifecycle".into())
+        })?;
+        let mut children = Vec::new();
+        if super::durable::abandon_task_in(&tx, &task, reason, now_unix())? {
+            clear_completion_request(&tx, &task)?;
+            for child in children_where(&tx, &task, &open_task_children_where())? {
+                place_work_child(&tx, &repo, child.id.clone(), &parent)?;
+                children.push(child.id);
+            }
+            if let Ok(wave) = loopflow_model::id::WaveId::parse(work.as_str()) {
+                super::tracker_actions::retire_wave_in(&tx, &wave)?;
+            }
+        }
+        tx.commit()?;
+        Ok(WorkRetirement { parent, children })
+    }
+
     pub fn reopen_task(
         &self,
         id: &TaskId,
@@ -691,7 +722,7 @@ impl SqliteStore {
         let (completed, abandoned, pending): (bool, bool, bool) = tx.query_row(
             "SELECT planning_state IS 'completed',
                     abandoned_at IS NOT NULL OR planning_state IS 'canceled',
-                    completion_request IS NOT NULL
+                    EXISTS(SELECT 1 FROM task_completion_requests WHERE task_id=?1)
              FROM tasks WHERE id=?1",
             [id.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -699,9 +730,10 @@ impl SqliteStore {
         super::task_pause::clear_in(&tx, id)?;
         if completed || abandoned || pending {
             tx.execute(
-                "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL,completion_request=NULL,completion_error=NULL WHERE id=?1",
+                "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL WHERE id=?1",
                 [id.as_str()],
             )?;
+            clear_completion_request(&tx, id)?;
             // Check before deleting a removed checkout so prior work still reopens as started.
             let target = if has_prior_work(&tx, id)? {
                 "started"
@@ -784,17 +816,21 @@ impl SqliteStore {
         issue: &str,
     ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        task_candidates_in(&conn, issue, None)
+        task_candidates_in(&conn, &WorkSelector::parse(issue))
     }
 
-    /// Resolve a selector sent by a peer in the shared repository.
-    pub fn repository_task_id(
+    /// Whether this repository holds the exact Task named by a peer.
+    pub fn repository_has_task(
         &self,
         repository: &RepositoryId,
-        issue: &str,
-    ) -> StoreResult<Option<TaskId>> {
+        task: &TaskId,
+    ) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        unique_task_id(issue, task_candidates_in(&conn, issue, Some(repository))?)
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2)",
+            params![task.as_str(), repository.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Resolve from one saved snapshot, retrying changed scope above SQL.
@@ -816,7 +852,7 @@ impl SqliteStore {
     pub fn task_by_branch(&self, branch: &str) -> StoreResult<Option<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        let query = format!("{TASK_COLUMNS} WHERE c.branch=?1");
+        let query = format!("{cols} WHERE c.branch=?1", cols = *TASK_COLUMNS);
         let mut statement = conn.prepare(&query)?;
         let tasks = statement
             .query_map(params![branch], |row| map_task_row(&conn, row))?
@@ -854,108 +890,118 @@ impl SqliteStore {
     pub fn list_open_tasks(&self, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        tasks_where(&conn, wave_id, &super::durable::task_open_sql("t"))
+        let open = super::durable::task_open_sql("t");
+        let scope = task_wave_scope(wave_id, "?1");
+        list_tasks_in(
+            &conn,
+            wave_id.map(WaveId::as_str),
+            &format!("{scope} AND {open} AND {TASK_VISIBLE}"),
+        )
+    }
+
+    /// The Desktop inventory includes open named Work with execution.
+    pub fn roadmap_work(&self, repository: Option<&RepositoryId>) -> StoreResult<Vec<Task>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let lifecycle = super::durable::task_open_sql("t");
+        let scope = repository.map_or("?1 IS NULL", |_| "t.repository_id=?1");
+        list_tasks_in(
+            &snapshot,
+            repository.map(RepositoryId::as_str),
+            &format!(
+                "{scope} AND t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND {lifecycle}"
+            ),
+        )
     }
 
     /// The Tasks filed from `parent`, in filing order, open or closed.
     pub fn task_children(&self, parent: &TaskId) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
-        children_where(&conn, parent, TASK_VISIBLE)
+        children_where(&conn, parent, "t.planning_deleted_at IS NULL")
     }
 
-    /// Closed Tasks of one repository (and Wave), newest first, `limit` at a
-    /// time, back to those closed at `since` (RFC 3339, UTC, whole seconds).
-    pub fn closed_tasks_page(
-        &self,
-        repository: &loopflow_model::durable::RepositoryId,
-        wave_id: Option<&WaveId>,
-        since: Option<&str>,
-        after: Option<&TaskId>,
-        limit: usize,
-    ) -> StoreResult<ClosedTaskPage> {
+    /// A page of the selected Work subtree, including named rows and traversing
+    /// ended ancestors. Execution-state filtering uses the same facts as the rows.
+    pub fn work_list(&self, repo: &str, query: &WorkListQuery<'_>) -> StoreResult<Vec<Task>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
+        let Some(root) = super::work_tree::selected(&conn, repo, query.scope)? else {
+            return Ok(Vec::new());
+        };
+        let after = query
+            .after
+            .map(|after| {
+                super::work_tree::selected(&conn, repo, Some(after))?.ok_or(StoreError::NotFound)
+            })
+            .transpose()?;
         let open = super::durable::task_open_sql("t");
-        let query = format!(
-            "{TASK_COLUMNS} WHERE t.repository_id=?1 AND (?2 IS NULL OR p.wave_id=?2)
-             AND NOT {open} AND {TASK_VISIBLE}
-             AND (?3 IS NULL OR ({TASK_CLOSED_AT},t.id) < (
-                SELECT {TASK_CLOSED_AT},t.id FROM tasks t WHERE t.id=?3))
-             AND (?5 IS NULL OR {TASK_CLOSED_AT}>=?5)
-             ORDER BY {TASK_CLOSED_AT} DESC, t.id DESC LIMIT ?4"
+        let project_filter = query
+            .project
+            .map(|_| {
+                let link = crate::work::ancestry::nearest_project_link("t.id", "NULL");
+                let area = crate::work::ancestry::nearest_area("t.id");
+                format!(
+                    "AND (EXISTS(SELECT 1 FROM work_links l WHERE l.id={link}
+                    AND (?5 IN (l.external_id,l.external_identifier)
+                         OR lower(json_extract(l.config_json,'$.name'))=lower(?5)))
+                 OR EXISTS(SELECT 1 FROM tasks w WHERE w.id={area}
+                    AND (?5 IN (w.id,w.short_name)
+                    OR EXISTS(SELECT 1 FROM projects p WHERE p.id=?5 AND p.wave_id=w.id))))"
+                )
+            })
+            .unwrap_or_else(|| "AND ?5 IS NULL".into());
+        let closed = if query.closed {
+            format!(
+                "AND NOT {open}
+             AND (?7 IS NULL OR ({TASK_CLOSED_AT},t.id) < (
+                SELECT {TASK_CLOSED_AT},t.id FROM tasks t WHERE t.id=?7))
+             AND (?8 IS NULL OR {TASK_CLOSED_AT}>=?8)
+             AND (?9 IS NULL OR {}=?9)
+             ORDER BY {TASK_CLOSED_AT} DESC,t.id DESC LIMIT ?10",
+                super::durable::task_state_sql("t"),
+            )
+        } else {
+            format!("AND {open} AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL AND ?10 IS NULL")
+        };
+        let sql = format!(
+            "{} {columns}
+             FROM subtree b CROSS JOIN tasks t ON t.id=b.id {TASK_JOINS}
+             WHERE (b.depth>0 OR ?2) AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL
+             AND (NOT ?3 OR t.short_name IS NOT NULL)
+             AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=t.id))
+             AND (?6='' OR instr(lower(t.issue_title),?6) OR instr(lower(t.issue_identifier),?6)
+                OR instr(lower(t.short_name),?6) OR instr(lower(t.id),?6))
+             {project_filter} {closed}",
+            crate::work::ancestry::subtree("?1"),
+            columns = *TASK_SELECT,
         );
-        let identifiers = TaskIdentifiers::read(&conn)?;
-        let mut statement = conn.prepare(&query)?;
-        let mut tasks = statement
-            .query_map(
-                params![
-                    repository.as_str(),
-                    wave_id.map(WaveId::as_str),
-                    after.map(TaskId::as_str),
-                    limit as i64 + 1,
-                    since
-                ],
-                |row| map_listed_task_row(&identifiers, row),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let next = (tasks.len() > limit).then(|| {
-            tasks.truncate(limit);
-            tasks
-                .last()
-                .expect("a full page has a last Task")
-                .id
-                .clone()
-        });
-        Ok(ClosedTaskPage { tasks, next })
+        let mut statement = conn.prepare_cached(&sql)?;
+        let rows = statement.query_map(
+            params![
+                root,
+                query.scope.is_some(),
+                query.named,
+                query.pinned,
+                query.project,
+                query.text.unwrap_or_default().to_lowercase(),
+                after,
+                query.since,
+                query.closed.then_some(query.state).flatten(),
+                query.closed.then_some(query.limit.saturating_add(1) as i64),
+            ],
+            |row| map_task_row(&conn, row),
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Open Tasks of one repository whose title or identifier contains `text`,
-    /// ignoring case, optionally within one Wave and one Project (its ID,
-    /// provider ID, slug or name).
-    pub fn open_tasks_matching(
-        &self,
-        repository: &loopflow_model::durable::RepositoryId,
-        text: &str,
-        wave_id: Option<&WaveId>,
-        project: Option<&str>,
-    ) -> StoreResult<Vec<Task>> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let conn = conn.savepoint()?;
-        let open = super::durable::task_open_sql("t");
-        let query = format!(
-            "{TASK_COLUMNS} WHERE t.repository_id=?1 AND {open} AND {TASK_VISIBLE}
-             AND (instr(lower(t.issue_title),?2) OR instr(lower(t.issue_identifier),?2)
-                OR instr(lower(t.id),?2))
-             AND (?3 IS NULL OR p.wave_id=?3)
-             AND (?4 IS NULL OR ?4 IN (p.id,p.external_project_id,p.project_slug)
-                OR lower(p.project_name)=lower(?4))"
-        );
-        let identifiers = TaskIdentifiers::read(&conn)?;
-        let mut statement = conn.prepare(&query)?;
-        let tasks = statement
-            .query_map(
-                params![
-                    repository.as_str(),
-                    text.to_lowercase(),
-                    wave_id.map(WaveId::as_str),
-                    project
-                ],
-                |row| map_listed_task_row(&identifiers, row),
-            )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(tasks)
-    }
-
-    /// How many Tasks of a Wave are open, in one statement.
+    /// How many Tasks in a Wave's subtree are open, in one statement.
     pub fn open_task_count(&self, wave_id: &WaveId) -> StoreResult<u32> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let open = super::durable::task_open_sql("t");
+        let scope = task_wave_scope(Some(wave_id), "?1");
         Ok(conn.query_row(
-            &format!(
-                "SELECT count(*) FROM tasks t JOIN projects p ON p.id=t.project_id
-                 WHERE p.wave_id=?1 AND {open} AND {TASK_VISIBLE}"
-            ),
+            &format!("SELECT count(*) FROM tasks t WHERE {scope} AND {open} AND {TASK_VISIBLE}"),
             [wave_id.as_str()],
             |row| row.get(0),
         )?)
@@ -1083,10 +1129,7 @@ impl SqliteStore {
                     "UPDATE task_prs SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
-                tx.execute(
-                    "UPDATE tasks SET completion_request=NULL,completion_error=NULL WHERE id=?1",
-                    [pr.task_id.as_str()],
-                )?;
+                clear_completion_request(&tx, &pr.task_id)?;
                 // A new PR respects completion; only `lf task reopen` uncompletes.
             }
         }
@@ -1096,12 +1139,13 @@ impl SqliteStore {
     }
 
     pub fn update_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
-        validate_task_pr(pr)?;
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let changed = update_task_pr(&conn, pr)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = update_task_pr(&tx, pr)?;
         if changed == 0 {
             return Err(StoreError::NotFound);
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1451,10 +1495,15 @@ impl SqliteStore {
 
     pub fn project_by_tracker_id(&self, external: &str) -> StoreResult<Option<Project>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        let handle = super::work_records::project_handle("l.work_id");
         let project = conn
             .prepare_cached(&format!(
-                "{PROJECT_COLUMNS} JOIN waves w ON w.id=p.wave_id
-                 WHERE p.external_project_id=?1 AND w.retired_at IS NULL"
+                "{PROJECT_COLUMNS} WHERE p.id=(
+                     SELECT {handle} FROM repository_plans r
+                     CROSS JOIN work_links l ON l.repo_id=r.id JOIN tasks w ON w.id=l.work_id
+                     WHERE l.external_id=?1 AND l.domain='tracker' AND l.external_kind='project'
+                       AND l.unlinked_at IS NULL AND w.abandoned_at IS NULL AND r.selected=1
+                 )"
             ))?
             .query_row(
                 [loopflow_model::id::canonical_uuid(external)],
@@ -1466,11 +1515,28 @@ impl SqliteStore {
 
     /// Tracker actions compare membership by local Project ID (even after retirement)
     /// or, for a Project never linked here, by the observed ID.
-    pub fn observed_project_id(&self, external: &str) -> StoreResult<String> {
+    pub fn observed_project_id(
+        &self,
+        repo: &str,
+        tracker: crate::planning_sync::TrackerKind,
+        external: &str,
+    ) -> StoreResult<String> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT COALESCE((SELECT id FROM projects WHERE external_project_id=?1), ?2)",
-            params![loopflow_model::id::canonical_uuid(external), external],
+        let handle = super::work_records::project_handle("l.work_id");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT COALESCE((
+                 SELECT {handle} FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+                 WHERE r.repo=?1 AND r.selected=1 AND l.provider=?2 AND l.external_id=?3
+                   AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
+             ),?4)"
+        ))?;
+        Ok(query.query_row(
+            params![
+                repo,
+                tracker.as_str(),
+                loopflow_model::id::canonical_uuid(external),
+                external
+            ],
             |row| row.get(0),
         )?)
     }
@@ -1611,7 +1677,9 @@ pub(super) fn tracker_states_in(
         .filter(|task| task.tracker_id.is_some())
         .map(|task| &task.id)
         .collect();
-    let mut statement = conn.prepare_cached(
+    let link = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let local_area = crate::work::ancestry::nearest_area("t.id");
+    let mut statement = conn.prepare_cached(&format!(
             "SELECT t.id,i.observed_at,
          COALESCE(i.needs_refresh,0) OR COALESCE(observed.archived,0)
          OR COALESCE(parent.archived,0)
@@ -1621,9 +1689,11 @@ pub(super) fn tracker_states_in(
              (NOT (?2 AND EXISTS(
                  SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.subject='task_project'
                  AND e.kind='field' AND e.phase IN ('queued','sent')))
-              AND ((pw.retired_at IS NULL AND i.project_id IS NOT p.external_project_id)
-                   OR CASE WHEN p.id IS NOT NULL AND i.team_id IS NOT NULL THEN
-                          NOT EXISTS(SELECT 1 FROM json_each(p.planning_teams) WHERE value=i.team_id)
+              AND ((area.abandoned_at IS NULL AND i.project_id IS NOT binding.external_id)
+                   OR CASE WHEN parent.id IS NOT NULL AND i.team_id IS NOT NULL THEN
+                          NOT EXISTS(SELECT 1 FROM json_each(
+                              CASE WHEN json_valid(parent.team_ids) THEN parent.team_ids END
+                          ) WHERE value=i.team_id)
                       ELSE 0 END))
              OR NOT i.project_id_observed OR i.claimed_project_id IS NOT i.project_id
              OR CASE WHEN observed.id IS NULL THEN 0
@@ -1634,16 +1704,16 @@ pub(super) fn tracker_states_in(
              END,
          t.planning_deleted_at IS NOT NULL OR COALESCE(changes.removed,0),
          changes.issue_id IS NOT NULL
-         FROM tasks t JOIN repository_plans w ON w.id=t.repository_id LEFT JOIN projects p ON p.id=t.project_id
-         LEFT JOIN waves pw ON pw.id=p.wave_id
+         FROM tasks t JOIN repository_plans w ON w.id=t.repository_id
          LEFT JOIN tracker_items i ON i.repo=w.repo AND i.tracker IN ('linear','asana') AND i.id=t.external_issue_id
-         LEFT JOIN tracker_projects parent ON parent.repo=w.repo AND parent.tracker IN ('linear','asana')
-                                     AND parent.id=p.external_project_id
+         LEFT JOIN work_links binding ON binding.id={link}
+         LEFT JOIN tasks area ON area.id=COALESCE(binding.work_id,{local_area})
+         LEFT JOIN tracker_projects parent ON (parent.repo,parent.tracker,parent.id)=(w.repo,binding.provider,binding.external_id)
          LEFT JOIN tracker_projects observed ON observed.repo=i.repo AND observed.tracker=i.tracker
                                        AND observed.id=i.project_id
          LEFT JOIN tracker_events changes ON changes.issue_id=t.external_issue_id
          WHERE t.id IN (SELECT value FROM json_each(?1))",
-    )?;
+    ))?;
     let rows = statement.query_map(params![ids, allow_pending_membership], |row| {
         Ok((
             TaskId::from_raw(row.get::<_, String>(0)?),
@@ -1711,11 +1781,13 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
                 Edit::TaskLinearId(task.tracker_id.as_ref().map(|id| id.as_str().to_owned())),
                 Edit::TaskIdentifier(task.identifier.clone()),
                 Edit::TaskTitle(Some(task.title.clone())),
-                Edit::TaskDescription(Some(task.description.clone())),
+                Edit::TaskDescription(
+                    (!task.description.is_empty()).then(|| task.description.clone()),
+                ),
                 Edit::TaskRank(task.rank),
                 Edit::TaskAssignee(task.assignee.clone()),
                 Edit::TaskDueDate(task.due_date.clone()),
-                Edit::Disposition(crate::work::edit::Disposition {
+                Edit::Disposition(loopflow_model::plan::Disposition {
                     planning_state: task.state.clone(),
                     planning_completed: i64::from(task.state.as_deref() == Some("completed")),
                     planning_completed_at: task.completed_at.clone(),
@@ -1724,9 +1796,15 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
         ),
         crate::sqlite::planning_write::WriteOrigin::Local,
     )?;
-    conn.execute("UPDATE tasks SET pm_snapshot_synced_at=?2,workspace_slug=?3,created_at=?4,updated_at=?5 WHERE id=?1",params![
-        task.id.as_str(),task.tracker_synced_at,task.workspace_slug,
-        task.created_at.unix_timestamp(),task.updated_at.unix_timestamp()])?;
+    conn.execute(
+        "UPDATE tasks SET pm_snapshot_synced_at=?2,created_at=?3,updated_at=?4 WHERE id=?1",
+        params![
+            task.id.as_str(),
+            task.tracker_synced_at,
+            task.created_at.unix_timestamp(),
+            task.updated_at.unix_timestamp()
+        ],
+    )?;
     write_task_checkout_in(conn, task)
 }
 
@@ -1782,7 +1860,8 @@ pub(super) fn task_checkout_in(
     }))
 }
 
-pub(super) const TASK_VISIBLE: &str = "t.planning_deleted_at IS NULL";
+pub(super) const TASK_VISIBLE: &str =
+    "t.planning_deleted_at IS NULL AND t.id<>t.repository_id AND t.short_name IS NULL";
 /// Present locally known Linear identity, otherwise the shortest unique local hex prefix.
 pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Option<String>> {
     let mut query = conn.prepare_cached("SELECT issue_identifier FROM tasks WHERE id=?1")?;
@@ -1792,20 +1871,29 @@ pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Optio
     let Some(identifier) = identifier else {
         return Ok(None);
     };
-    let hex = id.as_str().trim_start_matches("task_").to_ascii_lowercase();
-    if identifier != format!("lf-{hex}") {
+    let hex = work_hex(id.as_str());
+    if hex.len() < 6 || identifier != format!("lf-{hex}") {
         return Ok(Some(identifier));
     }
-    // Task IDs are canonical lowercase hex, so the six-character prefix is a
-    // primary-key range rather than a scan of every Task.
-    let mut query = conn
-        .prepare_cached("SELECT substr(id,6) FROM tasks WHERE id!=?1 AND id>=?2 AND id<?2||'~'")?;
+    // Both Work ID spellings share the same prefix space.
+    let prefix = &hex[..6];
+    let legacy = format!("task_{prefix}");
+    let mut query = conn.prepare_cached(
+        "SELECT id FROM tasks WHERE id!=?1 AND
+         ((id>=?2 AND id<?2||'~') OR (id>=?3 AND id<?3||'~'))",
+    )?;
     let others = query
-        .query_map(params![id.as_str(), format!("task_{}", &hex[..6])], |row| {
-            row.get::<_, String>(0)
+        .query_map(params![id.as_str(), prefix, legacy], |row| {
+            Ok(work_hex(&row.get::<_, String>(0)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Some(shortest_unique_prefix(&hex, &others)))
+}
+
+fn work_hex(id: &str) -> String {
+    id.trim_start_matches("task_")
+        .replace('-', "")
+        .to_ascii_lowercase()
 }
 
 /// The local hex prefix, six characters or more, that tells `hex` apart from
@@ -1834,19 +1922,17 @@ pub(super) struct TaskIdentifiers {
 impl TaskIdentifiers {
     pub(super) fn read(conn: &Connection) -> StoreResult<Self> {
         let mut statement =
-            conn.prepare_cached("SELECT lower(substr(id,6)),issue_identifier FROM tasks")?;
+            conn.prepare_cached("SELECT id,issue_identifier FROM tasks WHERE id<>repository_id")?;
         let rows = statement
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut by_prefix = HashMap::<String, Vec<String>>::new();
-        for (hex, _) in &rows {
+        for (id, _) in &rows {
+            let hex = work_hex(id);
             if hex.len() >= 6 {
-                by_prefix
-                    .entry(hex[..6].to_string())
-                    .or_default()
-                    .push(hex.clone());
+                by_prefix.entry(hex[..6].to_string()).or_default().push(hex);
             }
         }
         Ok(Self {
@@ -1857,9 +1943,9 @@ impl TaskIdentifiers {
 
     /// What `short_task_id` answers for `id`, without another statement.
     pub(super) fn short(&self, id: &TaskId) -> Option<String> {
-        let hex = id.as_str().trim_start_matches("task_").to_ascii_lowercase();
-        let identifier = self.issue_identifiers.get(&hex)?;
-        if *identifier != format!("lf-{hex}") {
+        let hex = work_hex(id.as_str());
+        let identifier = self.issue_identifiers.get(id.as_str())?;
+        if hex.len() < 6 || *identifier != format!("lf-{hex}") {
             return Some(identifier.clone());
         }
         let others: Vec<String> = self
@@ -1887,9 +1973,17 @@ pub(super) fn cached_short_task_id(
     Ok(label)
 }
 
-const TASK_COLUMNS: &str = "SELECT t.id,t.external_issue_id,
-    t.issue_title, t.issue_description,
-    p.wave_id, c.worktree, t.workspace_slug,
+pub(super) static NEAREST_AREA: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| crate::work::ancestry::nearest_released_wave("t.id"));
+
+const TASK_JOINS: &str = "LEFT JOIN tasks parent ON parent.id=t.parent_task_id
+    LEFT JOIN task_checkouts c ON c.task_id=t.id";
+static TASK_COLUMNS: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("{} FROM tasks t {TASK_JOINS}", *TASK_SELECT));
+static TASK_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!("SELECT t.id,t.external_issue_id,
+    t.issue_title, COALESCE(t.issue_description,''),
+    {}, c.worktree, COALESCE(c.workspace_slug,''),
     t.created_at, t.updated_at, t.pm_snapshot_synced_at,
     COALESCE((SELECT json_object('state','pending','operation',
         CASE json_extract(e.value_json,'$.value.planning_state') WHEN 'completed' THEN 'complete_task' WHEN 'canceled' THEN 'cancel_task' ELSE 'reopen_task' END,
@@ -1899,9 +1993,9 @@ const TASK_COLUMNS: &str = "SELECT t.id,t.external_issue_id,
         ORDER BY e.seq DESC LIMIT 1),
         json_object('state','current')),
     t.project_id, t.planning_revision, COALESCE(c.branch,''), COALESCE(c.base_commit,''), c.parent_pr_id,
-    t.planning_rank,t.planning_assignee,t.planning_due_date,t.planning_state,t.planning_completed_at,t.repository_id,t.parent_task_id
-    FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
-    LEFT JOIN task_checkouts c ON c.task_id=t.id";
+    t.planning_rank,t.planning_assignee,t.planning_due_date,t.planning_state,t.planning_completed_at,t.repository_id,
+    CASE WHEN parent.id<>t.repository_id AND parent.short_name IS NULL THEN parent.id END", *NEAREST_AREA)
+});
 pub(super) const TASK_PR_COLUMNS: &str = "SELECT
     id, task_id, sequence, slug, branch, base_commit,
     publication_requested_at, github_number, github_url,
@@ -1982,6 +2076,34 @@ fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32
     )?)
 }
 
+fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
+    let github = pr.github()?;
+    Some(PublishedPullRequest {
+        number: github.number,
+        url: github.url.clone(),
+        phase: match pr.phase() {
+            PrPhase::Abandoned => PublishedPrPhase::Abandoned,
+            PrPhase::Merged => PublishedPrPhase::Merged,
+            _ => PublishedPrPhase::Open,
+        },
+    })
+}
+
+fn write_published_pr(
+    conn: &Connection,
+    task: &TaskId,
+    pr: PublishedPullRequest,
+) -> StoreResult<()> {
+    planning_write::local(
+        conn,
+        &[WorkEdit {
+            target: task.to_string(),
+            change: Edit::TaskPullRequest(pr),
+        }],
+    )?;
+    Ok(())
+}
+
 fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
     validate_task_pr(pr)?;
     let publication = pr.publication.as_ref();
@@ -2028,6 +2150,9 @@ fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
     )?;
+    if let Some(published) = published_pr(pr) {
+        write_published_pr(conn, &pr.task_id, published)?;
+    }
     Ok(())
 }
 
@@ -2037,7 +2162,29 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
     let presentation = publication.and_then(|publication| publication.presentation.as_ref());
     let github = publication.and_then(|publication| publication.github.as_ref());
     let merge = publication.and_then(|publication| publication.merge.as_ref());
-    conn.execute(
+    // Compare with the previous local observation. Updating CI or the PR's
+    // head must not overwrite a publication state already read from the hub.
+    let publication_changed = conn
+        .prepare_cached(
+            "SELECT historical=0 AND (
+            github_number IS NOT ?2 OR github_url IS NOT ?3 OR
+            (github_number IS NOT NULL AND
+             ((merge_commit IS NOT NULL) IS NOT ?4 OR (abandoned_at IS NOT NULL) IS NOT ?5))
+         ) FROM task_prs WHERE id=?1",
+        )?
+        .query_row(
+            params![
+                pr.id.as_str(),
+                github.map(|github| github.number),
+                github.map(|github| &github.url),
+                pr.merge_commit.is_some(),
+                pr.abandoned_at.is_some(),
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let changed = conn.execute(
         "UPDATE task_prs SET
             publication_requested_at=?7,
             github_number=?8, github_url=?9, merge_commit=?10,
@@ -2076,8 +2223,13 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
             presentation.map(|copy| copy.body.as_str()),
             presentation.map(|copy| copy.head_sha.as_str()),
         ],
-    )
-    .map_err(StoreError::from)
+    )?;
+    if changed != 0 && publication_changed {
+        if let Some(published) = published_pr(pr) {
+            write_published_pr(conn, &pr.task_id, published)?;
+        }
+    }
+    Ok(changed)
 }
 
 /// Serialize a Task PR's CI observation to JSON for the `ci_observation` column,
@@ -2108,28 +2260,40 @@ pub struct TaskRepositoryScope {
 
 fn task_candidates_in(
     conn: &Connection,
-    issue: &str,
-    repository: Option<&RepositoryId>,
+    selector: &WorkSelector<'_>,
 ) -> StoreResult<Vec<(TaskId, String, Option<String>)>> {
-    let selector = loopflow_model::id::TaskSelector::parse(issue);
     let mut statement = conn.prepare_cached(
-        "SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo FROM tasks t
+        "WITH matched(id) AS (
+             SELECT id FROM tasks WHERE id=?1
+             UNION
+             SELECT id FROM tasks WHERE external_issue_id=?3
+             UNION
+             SELECT id FROM tasks WHERE issue_identifier=?4
+             UNION
+             SELECT id FROM tasks WHERE id >= 'task_'||?2 AND id < 'task_'||?2||'~'
+             UNION
+             SELECT id FROM tasks WHERE id >= ?5 AND id < ?5||'~'
+             UNION
+             -- A Task created here is sent with its own uuid as the provider id.
+             SELECT id FROM tasks WHERE id='task_'||replace(lower(?3),'-','')
+         )
+         SELECT t.id, COALESCE(t.issue_title, t.issue_identifier, t.id), w.repo
+         FROM matched m
+         CROSS JOIN tasks t ON t.id=m.id
          JOIN repository_plans w ON w.id=t.repository_id
-         WHERE (?5 IS NULL OR t.repository_id=?5)
-           AND (t.id=?1 OR t.external_issue_id=?3 OR t.issue_identifier=?4
-            OR (t.id >= 'task_'||?2 AND t.id < 'task_'||?2||'~')
-            -- A Task created here is sent with its own uuid as the provider id.
-            OR t.id='task_'||replace(lower(?3),'-',''))
+         WHERE t.id<>t.repository_id
+           AND (t.id=?1 OR t.short_name IS NULL OR t.external_issue_id IS NOT NULL
+                    OR EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id=t.id))
          ORDER BY t.id",
     )?;
     let tasks = statement
         .query_map(
             params![
-                selector.id,
+                selector.id(),
                 selector.local_prefix,
-                selector.external,
-                selector.label,
-                repository.map(RepositoryId::as_str),
+                selector.external_id,
+                selector.external_identifier,
+                selector.uuid_prefix(),
             ],
             |row| {
                 Ok((
@@ -2149,7 +2313,8 @@ pub(super) fn resolve_task_id_in(
     repositories: Option<&[String]>,
     expected: Option<&[(TaskId, String, Option<String>)]>,
 ) -> StoreResult<Option<TaskId>> {
-    let mut tasks = task_candidates_in(conn, issue, None)?;
+    let selector = WorkSelector::parse(issue);
+    let mut tasks = task_candidates_in(conn, &selector)?;
     if expected.is_some_and(|expected| tasks != expected) {
         return Err(StoreError::Stale("Task identity candidates changed".into()));
     }
@@ -2159,6 +2324,14 @@ pub(super) fn resolve_task_id_in(
                 .as_ref()
                 .is_some_and(|owner| repositories.contains(owner))
         });
+    }
+    if let Some(exact) = &selector.exact_id {
+        if let Some((id, _, _)) = tasks
+            .iter()
+            .find(|(id, _, _)| id.as_str() == exact.as_str())
+        {
+            return Ok(Some(id.clone()));
+        }
     }
     unique_task_id(issue, tasks)
 }
@@ -2184,14 +2357,14 @@ fn unique_task_id(
 }
 
 pub(super) fn task_on(conn: &Connection, task_id: &TaskId) -> StoreResult<Option<Task>> {
-    let mut query = conn.prepare_cached(&format!("{TASK_COLUMNS} WHERE t.id=?1"))?;
+    let mut query = conn.prepare_cached(&format!("{cols} WHERE t.id=?1", cols = *TASK_COLUMNS))?;
     query
         .query_row([task_id.as_str()], |row| map_task_row(conn, row))
         .optional()
         .map_err(StoreError::from)
 }
 
-fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
     conn.query_row(TASK_PR_SELECT, params![pr_id.as_str()], map_task_pr_row)
         .optional()
         .map_err(StoreError::from)
@@ -2321,7 +2494,7 @@ fn same_settle_instant(
         == right.map(time::OffsetDateTime::unix_timestamp)
 }
 
-fn invalid_column(
+pub(super) fn invalid_column(
     index: usize,
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> rusqlite::Error {
@@ -2559,7 +2732,7 @@ pub(crate) fn wave_project_in(conn: &Connection, wave: &WaveId) -> StoreResult<P
                 Edit::ProjectWave(wave.to_string()),
                 Edit::ProjectSlug(Some(name.clone())),
                 Edit::ProjectName(Some(name)),
-                Edit::ProjectStatus(crate::work::project::ProjectStatus::Started),
+                Edit::ProjectStatus(loopflow_model::plan::ProjectStatus::Started),
             ],
         ),
         planning_write::WriteOrigin::Local,
@@ -2640,7 +2813,10 @@ pub(super) fn insert_task_event_in(
 }
 
 pub(super) fn open_task_children_where() -> String {
-    format!("{} AND {TASK_VISIBLE}", super::durable::task_open_sql("t"))
+    format!(
+        "{} AND t.planning_deleted_at IS NULL",
+        super::durable::task_open_sql("t")
+    )
 }
 
 pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
@@ -2656,7 +2832,8 @@ pub(super) fn open_task_child_count(conn: &Connection, task: &TaskId) -> StoreRe
 
 fn completion_request(conn: &Connection, task: &TaskId) -> StoreResult<(Option<i64>, bool)> {
     Ok(conn.query_row(
-        "SELECT completion_request,planning_state IS 'completed' FROM tasks WHERE id=?1",
+        "SELECT r.request,t.planning_state IS 'completed' FROM tasks t
+         LEFT JOIN task_completion_requests r ON r.task_id=t.id WHERE t.id=?1",
         [task.as_str()],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
@@ -2680,7 +2857,7 @@ pub(super) fn request_completion_in(
     insert_task_event_in(conn, task, &event)?;
     let request = conn.last_insert_rowid();
     conn.execute(
-        "UPDATE tasks SET completion_request=?2,completion_error=NULL WHERE id=?1",
+        "INSERT INTO task_completion_requests(task_id,request) VALUES(?1,?2)",
         params![task.as_str(), request],
     )?;
     Ok(Some(request))
@@ -2688,7 +2865,7 @@ pub(super) fn request_completion_in(
 
 fn clear_completion_request(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     conn.execute(
-        "UPDATE tasks SET completion_request=NULL,completion_error=NULL WHERE id=?1",
+        "DELETE FROM task_completion_requests WHERE task_id=?1",
         [task.as_str()],
     )?;
     Ok(())
@@ -2714,7 +2891,8 @@ fn record_task_completion(conn: &Connection, task: &TaskId, note: Option<&str>) 
 /// The Tasks filed from `parent` that `filter` admits, in filing order.
 fn children_where(conn: &Connection, parent: &TaskId, filter: &str) -> StoreResult<Vec<Task>> {
     let mut statement = conn.prepare(&format!(
-        "{TASK_COLUMNS} WHERE t.parent_task_id=?1 AND {filter} ORDER BY t.created_at,t.rowid"
+        "{cols} WHERE t.parent_task_id=?1 AND {filter} ORDER BY t.created_at,t.rowid",
+        cols = *TASK_COLUMNS
     ))?;
     // A few rows: each reads its own identifier, not every Task's.
     let children = statement
@@ -2759,16 +2937,18 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
         return Ok(ParentCompletion::default());
     }
     let destination = rehome_destination_in(conn, parent)?;
-    let edit = Edit::TaskParent(destination.as_ref().map(|task| task.id.to_string()));
+    let parent_id = destination
+        .as_ref()
+        .map(|task| task.id.as_str())
+        .unwrap_or_else(|| open[0].repository_id.as_str());
+    let parent_id = loopflow_model::id::WorkId::parse(parent_id)
+        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let repo: String = conn
+        .prepare_cached("SELECT repo FROM repository_plans WHERE id=?1")?
+        .query_row([open[0].repository_id.as_str()], |row| row.get(0))?;
     let mut children = Vec::with_capacity(open.len());
     for child in open {
-        planning_write::local(
-            conn,
-            &crate::work::edit::WorkEdit::for_target(
-                child.id.as_str(),
-                std::slice::from_ref(&edit),
-            ),
-        )?;
+        place_work_child(conn, &repo, child.id.clone(), &parent_id)?;
         children.push(ChildCompletion {
             pr: None,
             step: None,
@@ -2783,11 +2963,34 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
     })
 }
 
+fn place_work_child(
+    conn: &Connection,
+    repo: &str,
+    child: TaskId,
+    destination: &loopflow_model::id::WorkId,
+) -> StoreResult<()> {
+    let id = loopflow_model::id::WorkId::parse(child.as_str())
+        .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+    let tracker = super::tracker_actions::owner_tracker(
+        conn,
+        &super::tracker_actions::ActionOwner::Task(child),
+    )?;
+    super::work_records::save_work(
+        conn,
+        repo,
+        &id,
+        &[loopflow_model::plan::PlanField::Parent(Some(
+            destination.clone(),
+        ))],
+        tracker,
+    )
+}
+
 /// Follow visible parents past closed Tasks, stopping where the tree ends.
 fn rehome_destination_in(conn: &Connection, parent: &TaskId) -> StoreResult<Option<Task>> {
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id, {} FROM tasks child JOIN tasks t ON t.id=child.parent_task_id
-         WHERE child.id=?1 AND {TASK_VISIBLE}",
+         WHERE child.id=?1 AND t.id<>t.repository_id AND t.planning_deleted_at IS NULL",
         super::durable::task_open_sql("t")
     ))?;
     let mut current = parent.clone();
@@ -2847,27 +3050,43 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
 }
 
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {
-    tasks_where(conn, wave_id, "1")
+    // This inventory is the area's own board, including descendants of its
+    // Tasks. The open and closed summaries span nested areas too.
+    let filter = if wave_id.is_some() {
+        let placement = crate::work::ancestry::placement_subtree("?1", "NULL");
+        format!("t.id IN ({placement} SELECT id FROM placement)")
+    } else {
+        "?1 IS NULL".into()
+    };
+    list_tasks_in(
+        conn,
+        wave_id.map(WaveId::as_str),
+        &format!("{filter} AND {TASK_VISIBLE}"),
+    )
 }
 
-fn tasks_where(
+fn task_wave_scope(wave: Option<&WaveId>, parameter: &str) -> String {
+    match wave {
+        Some(_) => {
+            let subtree = crate::work::ancestry::wave_work_subtree(parameter);
+            format!("t.id IN (SELECT id FROM ({subtree}) WHERE is_task)")
+        }
+        None => format!("{parameter} IS NULL"),
+    }
+}
+
+fn list_tasks_in(
     conn: &Connection,
-    wave_id: Option<&WaveId>,
+    scope: Option<&str>,
     condition: &str,
 ) -> StoreResult<Vec<Task>> {
-    let filter = if wave_id.is_some() {
-        "p.wave_id=?1 AND "
-    } else {
-        ""
-    };
     let query = format!(
-        "{TASK_COLUMNS} WHERE {filter}({condition}) AND {TASK_VISIBLE} ORDER BY t.updated_at DESC"
+        "{cols} WHERE ({condition}) ORDER BY t.updated_at DESC",
+        cols = *TASK_COLUMNS
     );
     let identifiers = TaskIdentifiers::read(conn)?;
     let mut statement = conn.prepare(&query)?;
-    let rows = statement.query_map(params_from_iter(wave_id.map(WaveId::as_str)), |row| {
-        map_listed_task_row(&identifiers, row)
-    })?;
+    let rows = statement.query_map([scope], |row| map_listed_task_row(&identifiers, row))?;
     rows.collect::<rusqlite::Result<_>>()
         .map_err(StoreError::from)
 }
@@ -2878,12 +3097,25 @@ const TASK_CLOSED_AT: &str = "CASE WHEN t.abandoned_at IS NOT NULL
     THEN strftime('%Y-%m-%dT%H:%M:%SZ',t.abandoned_at,'unixepoch')
     ELSE COALESCE(t.planning_completed_at,strftime('%Y-%m-%dT%H:%M:%SZ',t.updated_at,'unixepoch')) END";
 
-/// One page of closed (done or abandoned) Tasks, most recently closed first.
-#[derive(Debug, Clone)]
-pub struct ClosedTaskPage {
-    pub tasks: Vec<Task>,
-    /// The last Task of a full page; pass it as `after` for the next page.
-    pub next: Option<TaskId>,
+#[derive(Debug)]
+pub struct WorkRetirement {
+    pub parent: loopflow_model::id::WorkId,
+    pub children: Vec<TaskId>,
+}
+
+/// Filters for the Work tree and, for closed Work, its page cursor.
+#[derive(Debug, Default)]
+pub struct WorkListQuery<'a> {
+    pub scope: Option<&'a str>,
+    pub text: Option<&'a str>,
+    pub project: Option<&'a str>,
+    pub named: bool,
+    pub pinned: bool,
+    pub closed: bool,
+    pub since: Option<&'a str>,
+    pub after: Option<&'a str>,
+    pub state: Option<&'a str>,
+    pub limit: usize,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -2911,10 +3143,6 @@ impl SqliteStore {
         if task_on(&tx, &task.id)?.is_none() {
             insert_task_row(&tx, task)?;
         } else {
-            tx.execute(
-                "UPDATE tasks SET workspace_slug=?2 WHERE id=?1",
-                params![task.id.as_str(), task.workspace_slug],
-            )?;
             write_task_checkout_in(&tx, task)?;
         }
         insert_task_pr(&tx, pr)?;
@@ -2938,10 +3166,92 @@ mod local_planning_tests {
     use loopflow_model::id::WaveId;
 
     #[test]
+    fn task_list_keeps_labels_by_saved_id_not_normalized_uuid() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repository = crate::test_fixture::repository(&store, "/label-fixture");
+        let legacy = "task_639e1319b28b42a19d97ede612e870a2";
+        let work = "639e1319-b28b-42a1-9d97-ede612e870a2";
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,created_at,updated_at) VALUES
+                 (?2,?1,'ENG-1','Legacy',1,1), (?3,?1,'ENG-2','Work',1,1)",
+                params![repository.as_str(), legacy, work],
+            )
+            .unwrap();
+
+        let mut tasks: Vec<_> = store
+            .list_tasks(None)
+            .unwrap()
+            .into_iter()
+            .map(|task| (task.id.to_string(), task.identifier))
+            .collect();
+        tasks.sort();
+        assert_eq!(
+            tasks,
+            [
+                (work.into(), "ENG-2".into()),
+                (legacy.into(), "ENG-1".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_saved_work_id_wins_over_an_external_id_in_the_selected_repository() {
+        use super::TaskRepositoryScope;
+        use crate::work::task::NewTask;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let create = |repo| {
+            let repository_id = crate::test_fixture::repository(&store, repo);
+            store
+                .create_task(&NewTask {
+                    id: TaskId::new(),
+                    repository_id,
+                    project_id: None,
+                    parent_task_id: None,
+                    title: "Saved work".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap()
+        };
+        let exact = create("/repo");
+        let external = create("/other");
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET external_issue_id=?1 WHERE id=?2",
+                params![exact.id.as_str(), external.id.as_str()],
+            )
+            .unwrap();
+
+        let id = exact.id.as_str();
+        assert_eq!(
+            store.resolve_task_id(id, None).unwrap(),
+            Some(exact.id.clone())
+        );
+        let scope = TaskRepositoryScope {
+            saved: store.task_identity_candidates(id).unwrap(),
+            matching: vec!["/other".into()],
+        };
+        assert_eq!(
+            store.resolve_task_id(id, Some(&scope)).unwrap(),
+            Some(external.id)
+        );
+    }
+
+    #[test]
     fn a_wave_is_made_with_one_project_and_its_tasks_are_in_it() {
-        use crate::work::project::ProjectStatus;
         use crate::work::task::NewTask;
         use crate::work::wave::Wave;
+        use loopflow_model::plan::ProjectStatus;
         let dir = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
         let billing = Wave::new(WaveId::new(), "billing".into(), "/repo".into());
@@ -3147,7 +3457,7 @@ mod local_planning_tests {
             serde_json::json!([
                 ["create", "queued", [unknown, desired], null, null, null],
                 ["move", "sent", desired, old_remote, old_remote, null],
-                ["lost", "conflicted", desired, null, old_remote, old_remote],
+                ["lost", "retired", desired, null, old_remote, old_remote],
             ])
         );
 

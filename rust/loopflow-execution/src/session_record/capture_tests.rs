@@ -63,18 +63,16 @@ fn terminal_attachment_requires_the_original_pty() {
     let mut slave = -1;
     let mut name = [0 as libc::c_char; 1024];
     // SAFETY: all output pointers are valid; null termios/winsize use defaults.
-    assert_eq!(
-        unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                name.as_mut_ptr(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        },
-        0
-    );
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            name.as_mut_ptr(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(rc, 0);
     // SAFETY: successful openpty returns two independently owned descriptors
     // and a NUL-terminated device name in the buffer.
     let (_master, slave, tty) = unsafe {
@@ -1021,13 +1019,17 @@ fn attached_session(
     let attachment =
         attachment::claim_session_attachment(&store, "conversation", None, &first).unwrap();
     // The `sleep` stands in for the lf holding the attachment.
-    store.test_set_holder(
-        "conversation",
-        process.id(),
-        crate::process::os_process::process_started_at(process.id())
-            .unwrap()
-            .unwrap(),
-    );
+    store
+        .record_attachment_holder(
+            "conversation",
+            &attachment,
+            process.id(),
+            crate::process::os_process::process_started_at(process.id())
+                .unwrap()
+                .unwrap(),
+            false,
+        )
+        .unwrap();
     (store, attachment, process, second)
 }
 

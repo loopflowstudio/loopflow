@@ -163,6 +163,16 @@ impl Table {
             .map(|session| session.id)
     }
 
+    fn count_work_items(&self) -> i64 {
+        self.db()
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE id<>repository_id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
     fn count(&self, table: &str) -> i64 {
         self.db()
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
@@ -227,7 +237,7 @@ fn creation_adopts_only_the_selected_work() {
     assert_eq!(table.primary(&adopted), Some(research.id.clone()));
     assert_eq!(table.session(&research).cwd, root);
     assert_eq!(table.session(&newer).task_id.as_ref(), Some(&other.id));
-    assert_eq!(table.count("tasks"), 3);
+    assert_eq!(table.count_work_items(), 3);
     assert_eq!(
         std::fs::read_to_string(root.join("draft.txt")).unwrap(),
         "unsaved prototype\n"
@@ -317,7 +327,7 @@ fn a_worktree_inside_a_tasks_checkout_becomes_its_own_tasks_checkout() {
         resume(&outer_root).unwrap().0,
         Some(crate::session::PrimaryScope::Task(outer.id.clone()))
     );
-    // Its branch is its own, so `lf pr open` and `lf commit` there deliver no Task.
+    // Its branch is its own, so `lf publish` and `lf commit` there deliver no Task.
     let delivers = |cwd: &Path| match table
         .runtime
         .block_on(super::super::delivery::resolve_managed_task(cwd))
@@ -333,7 +343,7 @@ fn a_worktree_inside_a_tasks_checkout_becomes_its_own_tasks_checkout() {
     let status =
         |cwd: &Path| super::super::task_status(cwd, None, |_| false).map(|status| status.task);
     let error = status(&nested_root).unwrap_err().to_string();
-    assert!(error.contains("this checkout has no Task"), "{error}");
+    assert!(error.contains("this checkout has no Work"), "{error}");
     std::fs::create_dir_all(outer_root.join("src")).unwrap();
     assert_eq!(
         status(&outer_root.join("src")).unwrap().map(|task| task.id),
@@ -349,7 +359,7 @@ fn a_worktree_inside_a_tasks_checkout_becomes_its_own_tasks_checkout() {
         table.create("Retry", None, Some(&outer_root)).unwrap().id,
         outer.id
     );
-    assert_eq!(table.count("tasks"), 2);
+    assert_eq!(table.count_work_items(), 2);
 }
 
 #[test]
@@ -652,7 +662,7 @@ fn binding_refuses_background_and_closed_sessions() {
         assert_eq!(table.session(session).task_id, Some(task.id.clone()));
     }
     assert_eq!(table.primary(&task), None);
-    assert_eq!(table.count("tasks"), 1);
+    assert_eq!(table.count_work_items(), 1);
 }
 
 #[test]
@@ -700,7 +710,7 @@ fn binding_a_done_task_keeps_it_done() {
         if let Some(path) = &destination {
             assert!(!path.join("draft.txt").exists());
         }
-        assert_eq!(table.count("tasks"), 1);
+        assert_eq!(table.count_work_items(), 1);
     }
 }
 
@@ -712,7 +722,7 @@ fn refusals_leave_ownership_unchanged() {
     let root = table.worktree("prototype");
     git(&root, &["config", "user.email", ""]);
     assert!(table.create("Keep prototype", None, Some(&root)).is_err());
-    assert_eq!(table.count("tasks"), 0);
+    assert_eq!(table.count_work_items(), 0);
     git(&root, &["config", "user.email", "test@example.com"]);
     let created = table.create("Keep prototype", None, Some(&root)).unwrap();
     assert_eq!(
@@ -763,7 +773,7 @@ fn refusals_leave_ownership_unchanged() {
         let error = refusal(result);
         assert!(error.contains(message), "{row}: {error}");
     }
-    assert_eq!(table.count("tasks"), 2);
+    assert_eq!(table.count_work_items(), 2);
     assert_eq!(table.primary(&created), None);
     assert_eq!(table.session(&in_other).task_id, None);
     assert_eq!(table.session(&crossed).task_id.as_ref(), Some(&assigned.id));

@@ -2,7 +2,9 @@ use super::delivery::apply_merged_task_landing;
 use super::{lock_task_pr_mutation, resolve_task_create_input, task_event_process_refusal};
 use crate::durable::TaskState;
 use crate::linear::{LinearIssueId, LinearProjectId};
-use crate::ops::pr_landing::{reconcile_pr_landing, wait_with_io, LandingIo, LandingObservation};
+use crate::ops::pr_landing::{
+    reconcile_pr_landing, wait_for_landing, LandingIo, LandingObservation,
+};
 use crate::store::{SharedStore, StorageConfig};
 use crate::task_graph::tests::test_merges;
 use crate::test_linear_input::SeedLinear;
@@ -348,7 +350,7 @@ fn prepared_placement_consumes_accepted_facts_before_checkout_or_execution() {
         let mut snapshot = crate::test_linear_input::task_history_inventory();
         snapshot.items.truncate(1);
         snapshot.project.id = "999bdbdd-c045-41a6-8ffc-a97c4a40b0b3".into();
-        snapshot.project.status = loopflow_storage::work::project::ProjectStatus::Started;
+        snapshot.project.status = loopflow_model::plan::ProjectStatus::Started;
         snapshot.items[0].id = "new-issue".into();
         snapshot.items[0].completed = false;
         snapshot.items[0].completed_at = None;
@@ -786,7 +788,7 @@ async fn task_fixture_at(identifier: &str, repository: std::path::PathBuf) -> Ta
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_storage::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("999bdbdd-c045-41a6-8ffc-a97c4a40b0b3").unwrap()),
         slug: "task-recovery".to_string(),
         name: "Task recovery".to_string(),
@@ -889,8 +891,9 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             rusqlite::params![fixture.task.id.as_str(), pr.base_commit],
         )
         .unwrap();
-    std::fs::create_dir_all(repo.path().join("scratch")).unwrap();
-    std::fs::write(repo.path().join("scratch/note.md"), "local note\n").unwrap();
+    crate::git::scratch::ensure(repo.path()).unwrap();
+    repo.create_file("scratch/catalog.md", "project catalog\n");
+    std::fs::write(repo.path().join(".lf/scratch/note.md"), "local note\n").unwrap();
     let original_task = runtime
         .block_on(fixture.store.get_task(&fixture.task.id))
         .unwrap()
@@ -929,26 +932,27 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             assert_eq!(snapshot.machine_id, Some(local.clone()));
             assert_eq!(snapshot.task_id, fixture.task.id.as_str());
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
+            let compact = fixture.task.id.as_str().replace('-', "");
             for issue in [
                 "FILES-1",
                 fixture.task.id.as_str(),
-                &fixture.task.id.as_str()[5..9],
-                &fixture.task.id.as_str()[..9],
+                &compact[..4],
+                &compact[..9],
                 fixture.task.tracker_id.as_ref().unwrap().as_str(),
             ] {
-                let file = super::task_file(issue, "scratch/note.md", None, false).unwrap();
+                let file = super::task_file(issue, ".lf/scratch/note.md", None, false).unwrap();
                 assert_eq!(file.content.as_deref(), Some("local note\n"));
                 let changes = super::task_changes(issue, "parent", None).unwrap();
                 assert_eq!(changes.base_commit, pr.base_commit);
-                assert_eq!(changes.scratch, ["scratch/note.md"]);
-                let diff =
-                    super::task_diff(issue, Some("scratch/note.md"), "head", None, None).unwrap();
-                assert!(diff.patch.contains("+local note"));
+                assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
+                let diff = super::task_diff(issue, None, "head", None, None).unwrap();
+                assert!(!diff.patch.contains(".lf/scratch/note.md"));
+                assert!(diff.patch.contains("scratch/catalog.md"));
             }
-            let file = super::task_file("FILES-1", "scratch/note.md", None, false).unwrap();
+            let file = super::task_file("FILES-1", ".lf/scratch/note.md", None, false).unwrap();
             let saved = super::file_save::task_save(
                 "FILES-1",
-                "scratch/note.md",
+                ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "saved\n",
             )
@@ -981,24 +985,24 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             graphql_url: "http://127.0.0.1:1".into(),
         },
         || {
-            let file = super::task_file("FILES-1", "scratch/note.md", None, false).unwrap();
+            let file = super::task_file("FILES-1", ".lf/scratch/note.md", None, false).unwrap();
             let saved = super::task_save(
                 "FILES-1",
-                "scratch/note.md",
+                ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "no PR needed\n",
             )
             .unwrap();
             assert!(saved.published);
             assert_eq!(saved.file.content.as_deref(), Some("no PR needed\n"));
-            let directory = super::task_files("FILES-1", "scratch", None, false).unwrap();
-            assert_eq!(directory.entries[0].path, "scratch/note.md");
+            let directory = super::task_files("FILES-1", ".lf/scratch", None, false).unwrap();
+            assert_eq!(directory.entries[0].path, ".lf/scratch/note.md");
             let changes = super::task_changes("FILES-1", "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
-            assert_eq!(changes.scratch, ["scratch/note.md"]);
+            assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
             let conflict = super::task_save(
                 "FILES-1",
-                "scratch/note.md",
+                ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "stale",
             )
@@ -1285,9 +1289,10 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
     git(&["add", "."]);
     commit();
     std::fs::write(repo.path().join("cancelled.txt"), "base\n").unwrap();
-    std::fs::create_dir_all(repo.path().join("scratch/nested")).unwrap();
+    crate::git::scratch::ensure(repo.path()).unwrap();
+    std::fs::create_dir_all(repo.path().join(".lf/scratch/nested")).unwrap();
     std::fs::write(
-        repo.path().join("scratch/nested/notes.md"),
+        repo.path().join(".lf/scratch/nested/notes.md"),
         "\u{feff}notes\r\n",
     )
     .unwrap();
@@ -1312,7 +1317,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .find(|file| file.path == "new.txt")
         .unwrap();
     assert_eq!(renamed.old_path.as_deref(), Some("old.txt"));
-    assert_eq!(changes.scratch, ["scratch/nested/notes.md"]);
+    assert_eq!(changes.scratch, [".lf/scratch/nested/notes.md"]);
     let patch = super::snapshot::diff_snapshot(workspace, Some("new.txt")).unwrap();
     assert!(patch.patch.contains("rename from old.txt"));
     let head = super::resolve_file_base(repo.path(), &parent, "head").unwrap();
@@ -1339,7 +1344,9 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .any(|file| file.untracked || file.staged || file.unstaged));
     let committed_patch = super::snapshot::diff_snapshot(committed, None).unwrap();
     assert!(committed_patch.patch.contains("+committed"));
-    assert!(!committed_patch.patch.contains("scratch/nested/notes.md"));
+    assert!(!committed_patch
+        .patch
+        .contains(".lf/scratch/nested/notes.md"));
     assert_eq!(committed_patch.head_commit.as_deref(), Some(head.as_str()));
     let head_changes = super::snapshot::changes_snapshot(super::TaskComparison {
         base_commit: &head,
@@ -1351,7 +1358,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .iter()
         .any(|file| file.path == "cancelled.txt"));
     assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
-    let file = super::file_snapshot(workspace.checkout, "scratch/nested/notes.md").unwrap();
+    let file = super::file_snapshot(workspace.checkout, ".lf/scratch/nested/notes.md").unwrap();
     assert_eq!(file.content.as_deref(), Some("\u{feff}notes\r\n"));
     assert_eq!(file.revision.as_ref().unwrap().len(), 64);
     let draft = super::snapshot::draft_snapshot(workspace, "new.txt", "local draft\n").unwrap();
@@ -1400,18 +1407,19 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         assert_eq!(before.revision, after.revision);
         assert_eq!(before.content, after.content);
         assert!(after.read_only_reason.is_some());
-        std::os::unix::fs::symlink("nested", repo.path().join("scratch/alias")).unwrap();
-        let nested = super::file_snapshot(workspace.checkout, "scratch/alias/notes.md").unwrap();
+        std::os::unix::fs::symlink("nested", repo.path().join(".lf/scratch/alias")).unwrap();
+        let nested =
+            super::file_snapshot(workspace.checkout, ".lf/scratch/alias/notes.md").unwrap();
         assert_eq!(nested.content, file.content);
         assert!(nested.read_only_reason.is_some());
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("private"), "outside").unwrap();
-        std::os::unix::fs::symlink(outside.path(), repo.path().join("scratch/link")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), repo.path().join(".lf/scratch/link")).unwrap();
         assert_eq!(
-            super::snapshot::scratch_paths(repo.path()).unwrap().0,
-            ["scratch/nested/notes.md"]
+            crate::git::scratch::paths(repo.path()).unwrap().0,
+            [".lf/scratch/nested/notes.md"]
         );
-        assert!(super::file_snapshot(workspace.checkout, "scratch/link/private").is_err());
+        assert!(super::file_snapshot(workspace.checkout, ".lf/scratch/link/private").is_err());
     }
 }
 
@@ -1791,7 +1799,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
         let id = landing.id.clone();
         let observe = observe.clone();
         let repair = repair.clone();
-        async move { wait_with_io(&store, &id, LandingIo::scripted(observe, Some(repair))).await }
+        async move { wait_for_landing(&store, &id, LandingIo::scripted(observe, repair)).await }
     });
 
     assert_eq!(
@@ -1828,7 +1836,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
     let competing = reconcile_pr_landing(
         store.clone(),
         landing.clone(),
-        LandingIo::scripted(observe, Some(repair)),
+        LandingIo::scripted(observe, repair),
     )
     .await
     .unwrap();
@@ -2056,7 +2064,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
             || {
                 let repo = std::env::current_dir().unwrap();
                 let error = super::task_status(&repo, None, |_| false).unwrap_err();
-                assert!(error.to_string().contains("Task was deleted"), "{error}");
+                assert!(error.to_string().contains("Work was deleted"), "{error}");
                 let status = super::task_status(&repo, Some("HISTORY-1"), |_| false).unwrap();
                 let snapshot = status.execution.as_ref().unwrap();
                 assert_eq!(
@@ -2630,12 +2638,13 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
         "{error}"
     );
     db.execute(
-        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,?2,?3,?4)",
+        "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES(?1,?2,?3,?4,?5)",
         [
             parent.task.id.as_str(),
             &parent.task.worktree.as_ref().unwrap().display().to_string(),
             &parent.task.branch,
             &parent.task.base_commit,
+            &parent.task.workspace_slug,
         ],
     )
     .unwrap();
@@ -3431,7 +3440,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     assert!(refusal(None).contains("#101 open, running"));
     let blocked = refusal(abandon);
     assert!(
-        blocked.contains("lf task interrupt WORK-2") && blocked.contains(live.as_str()),
+        blocked.contains("lf work interrupt WORK-2") && blocked.contains(live.as_str()),
         "{blocked}"
     );
     conn.execute(

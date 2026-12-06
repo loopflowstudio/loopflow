@@ -210,7 +210,7 @@ final class WorkModel {
 
     func workspaceKey(for reference: WorkReference?, repository requestedRepository: String) -> WorkWorkspaceKey {
         let repository = workspaceRepository ?? requestedRepository
-        guard let reference else { return WorkWorkspaceKey(repository: repository, kind: .repository, id: repository) }
+        guard let reference, reference.kind != .repository else { return WorkWorkspaceKey(repository: repository, kind: .repository, id: repository) }
         if reference.kind == .task {
             let task = task(id: reference.id)?.task
             let key = WorkWorkspaceKey(repository: repository, kind: .task, id: task?.runtime?.workId ?? task?.id ?? reference.id)
@@ -309,7 +309,7 @@ final class WorkModel {
                let record = records.first(where: { record in
                    switch key.kind {
                    case .repository: record.primaryScope == "repository"
-                   case .wave: record.primaryScope == "wave" && record.waveId == key.id
+                   case .wave: record.primaryScope == "wave" && record.namedWorkId?.rawValue == key.id
                    case .task: record.taskPrimary && record.names(task: key.id)
                    }
                }) {
@@ -388,12 +388,12 @@ final class WorkModel {
         }
         for (task, key) in working {
             guard let location = task.reference.workspace?.identity else { continue }
-            registry.prefetch(key, title: task.task.name, location: location, completed: false)
+            registry.prefetch(key, title: task.task.title, location: location, completed: false)
         }
         for key in registry.restoreCandidates {
             guard let task = task(id: key.id)?.task,
                   let location = task.reference.workspace?.identity else { continue }
-            registry.prefetch(key, title: task.task.name, location: location, completed: task.isCompleted)
+            registry.prefetch(key, title: task.task.title, location: location, completed: task.isCompleted)
         }
     }
 
@@ -436,7 +436,7 @@ final class WorkModel {
             taskLinkReading = .loading
             let result = try await query.taskDestination(issue: link.issue, repo: link.repo)
             guard !Task.isCancelled, destinationGeneration == generation else { return }
-            let matches = result.tasks.items.map { task in (result.waves.first { $0.wave.id == task.task.waveId }, task) }
+            let matches = result.tasks.items.map { task in (result.waves.first { $0.wave.id == task.task.areaId }, task) }
             let unavailable = result.tasks.unavailableReason != nil
             if let expectedTaskID {
                 guard matches.allSatisfy({ $0.1.id == expectedTaskID && $0.1.task.repo.normalizedFilePath == link.repo?.normalizedFilePath }) else {
@@ -500,7 +500,7 @@ final class WorkModel {
         guard let snapshot = roadmap.current else { return nil }
         let matches = snapshot.tasks.items.filter {
             $0.task.repo.normalizedFilePath == repo && ($0.task.identifier == link.issue || $0.id == link.issue || $0.runtime?.workId == link.issue)
-        }.map { task in (snapshot.waves.first { $0.wave.id == task.task.waveId }, task) }
+        }.map { task in (snapshot.waves.first { $0.wave.id == task.task.areaId }, task) }
         return matches.count == 1 ? matches[0] : nil
     }
 
@@ -510,7 +510,7 @@ final class WorkModel {
         let key = workspaceKey(for: .task(id: task.id), repository: workspaceRepository ?? "")
         // The Task's workspace carries the opening's spinner and error, retained or not.
         let workspace = opensConversation && isLocalRepository
-            ? workspaceRegistry?.workspace(for: key, title: task.task.name, location: nil) : nil
+            ? workspaceRegistry?.workspace(for: key, title: task.task.title, location: nil) : nil
         let request = UUID()
         workspace?.conversationError = nil
         if opensConversation, isLocalRepository {
@@ -635,7 +635,7 @@ final class WorkModel {
         let record = destination.record
         store.reconcile(sessions.value ?? [])
         let key = workspaceKey(for: .task(id: destination.task.id), repository: repositoryID)
-        let target = registry.workspace(for: key, title: destination.task.task.name, location: record.workspace?.identity)
+        let target = registry.workspace(for: key, title: destination.task.task.title, location: record.workspace?.identity)
         let workspace = placeSession(record, in: target, store: store, registry: registry)
         await connectLinkedOpening(destination, store: store, workspace: workspace)
     }
@@ -659,7 +659,7 @@ final class WorkModel {
             let selectedKey = workspaceKey(for: selection, repository: repository)
             if selection?.kind == .task, record.names(task: selectedKey.id) {
                 select(selection)
-            } else if selection?.kind == .wave, record.waveId == selectedKey.id {
+            } else if selection?.kind == .wave, record.namedWorkId?.rawValue == selectedKey.id {
                 select(selection)
             } else {
                 select(projection.subject(for: record.id))
@@ -918,7 +918,7 @@ final class WorkModel {
     func openPaletteTask(_ id: String) async {
         if let task = roadmap.value?.tasks.items.first(where: { $0.id == id }),
            repoPath?.normalizedFilePath != task.task.repo.normalizedFilePath {
-            let wave = roadmap.value?.waves.first { $0.wave.id == task.task.waveId }
+            let wave = roadmap.value?.waves.first { $0.wave.id == task.task.areaId }
             openTaskDestination(wave: wave, task: task)
             return
         }
@@ -1228,7 +1228,7 @@ final class WorkModel {
             for navigation in navigationByRepo.values {
                 guard let selection = navigation.selection, selection.kind == .task else { continue }
                 if let task = roadmap.value?.tasks.items.first(where: { $0.id == selection.id || $0.runtime?.workId == selection.id }) {
-                    let wave = roadmap.value?.waves.first { $0.wave.id == task.task.waveId }
+                    let wave = roadmap.value?.waves.first { $0.wave.id == task.task.areaId }
                     // A tuple is not Equatable, so an unchanged write would still notify.
                     if navigation.selectedTaskEvidence?.task != task || navigation.selectedTaskEvidence?.wave != wave {
                         navigation.selectedTaskEvidence = (wave, task)
@@ -2026,7 +2026,7 @@ final class WorkModel {
         // Planning refresh owns that reconciliation once its evidence is complete.
     }
 
-    /// Add a Wave through `lf wave create`; the planning stream then delivers its row.
+    /// Add a Wave and let the planning stream deliver its row.
     /// The receipt's `summary` names anything left to finish.
     @discardableResult
     func addWave(name: String, objective: String? = nil, repo: String) async throws -> WaveAdded {
@@ -2035,14 +2035,14 @@ final class WorkModel {
         return added
     }
 
-    /// `lf wave rename`; the Wave keeps its id, so selection stays on it.
+    /// Rename a Wave under its existing ID so selection stays on it.
     func renameWave(id: String, newName: String, repo: String) async throws -> WaveRenamed {
         let renamed = try await query.renameWave(wave: id, newName: newName, cwd: repo)
         await refreshPlanning()
         return renamed
     }
 
-    /// `lf wave remove`; a removal refreshes planning so the row disappears.
+    /// Apply a Wave removal and refresh planning to drop its row.
     func removeWave(name: String, preview: Bool, repo: String) async throws -> WaveRemoval {
         let removal = try await query.removeWave(name: name, preview: preview, cwd: repo)
         if !preview { await refreshPlanning() }
@@ -2255,7 +2255,7 @@ final class WorkModel {
         let records = taskRecords(id: id)
         let workID = records.first.map { $0.task.runtime?.workId ?? $0.task.id } ?? id
         let candidates = records.map {
-            TaskPresentation(title: $0.task.task.name, identifier: $0.task.task.identifier, context: $0.context)
+            TaskPresentation(title: $0.task.task.title, identifier: $0.task.task.identifier, context: $0.context)
         }
         if let current = candidates.first(where: { $0.context == nil }) { return current }
         var retained = candidates.first
@@ -2695,14 +2695,18 @@ final class WorkModel {
     /// for a new Task, so its layout starts empty instead of being read. An
     /// opening failure is its workspace's `conversationError`.
     private func openCreatedTask(_ created: TaskCreated) async {
-        let row = created.row
-        let found = task(id: row.id) ?? (row.task.waveId.flatMap { taskIndex.waves[$0] }, row)
+        guard let row = created.row else {
+            let task = created.receipt.task
+            await openTaskLink(TaskLink(issue: task.identifier, repo: repoPath, conversation: true), expectedTaskID: task.id)
+            return
+        }
+        let found = task(id: row.id) ?? (row.task.areaId.flatMap { taskIndex.waves[$0] }, row)
         guard let record = created.session, let registry = workspaceRegistry, let repository = workspaceRepository else {
             openTaskDestination(wave: found.wave, task: found.task)
             return
         }
         let key = workspaceKey(for: .task(id: found.task.id), repository: repository)
-        let workspace = registry.workspace(for: key, title: found.task.task.name, location: record.workspace?.identity)
+        let workspace = registry.workspace(for: key, title: found.task.task.title, location: record.workspace?.identity)
         workspace.measurementRepository = repoPath
         if let paneLayouts { workspace.startNewLayout(layouts: paneLayouts, query: query) }
         workspace.conversationError = nil
@@ -2820,15 +2824,6 @@ final class WorkModel {
         } else {
             change(task, .unassign(task: issue), .taskUnassign(directory: directory(task), issue: issue), "unassigned")
         }
-    }
-
-    /// Answer a value a tracker kept over a local one, whoever owns the line.
-    func answerLost(repo: String, action: TrackerActionStatus, answer: LostAnswer) {
-        let name = answer == .keepTheirs ? "Keep theirs" : "Use mine"
-        pendingChanges.request(name, subject: action.id,
-                               write: .repoTrackerAnswer(directory: WaveOrigin.resolve(repo), action: action.id, answer: answer),
-                               notices: navigation.notices,
-                               answered: { [weak self] in try? await self?.confirmWorkUpdate() })
     }
 
     func moveTask(_ task: RoadmapTask, toWave wave: String?) {
@@ -3177,7 +3172,7 @@ final class WorkModel {
         let index = taskIndex
         guard let position = index.positions[id] else { return nil }
         let task = index.tasks[position]
-        return (task.task.waveId.flatMap { index.waves[$0] }, task)
+        return (task.task.areaId.flatMap { index.waves[$0] }, task)
     }
 
     func task(id: String) -> (wave: WaveRoadmap?, task: RoadmapTask)? {
@@ -3208,7 +3203,7 @@ final class WorkModel {
         }
         if let row = subscribedTaskRow.value, row.id == id || row.runtime?.workId == id,
            repoPath.map({ repoIdentity(row.task.repo) == repoIdentity($0) }) ?? true {
-            records.append((row.task.waveId.flatMap { taskIndex.waves[$0] }, row,
+            records.append((row.task.areaId.flatMap { taskIndex.waves[$0] }, row,
                             subscribedTaskRow.failure != nil ? "Last known" : nil))
         }
         if let retained = navigation.selectedTaskEvidence, retained.task.id == id || retained.task.runtime?.workId == id {
@@ -3219,12 +3214,14 @@ final class WorkModel {
 
     func waveId(for work: WorkReference) -> String? {
         switch work.kind {
+        case .repository:
+            nil
         case .wave:
             work.id
         case .project:
             waveForProject(projectId: work.id)?.wave.id
         case .task:
-            task(id: work.id)?.task.task.waveId
+            task(id: work.id)?.task.task.areaId
         }
     }
 
@@ -3255,7 +3252,7 @@ final class WorkModel {
         }
 
         switch selection.kind {
-        case .wave:
+        case .repository, .wave:
             break
         case .project:
             setSelection(.wave(id: waveId))
@@ -3323,6 +3320,8 @@ final class WorkModel {
             return WorkActivityScope(wave: nil, project: nil, task: nil)
         }
         switch selection.kind {
+        case .repository:
+            return WorkActivityScope(wave: nil, project: nil, task: nil)
         case .wave:
             let name: String
             if let wave = wave(id: selection.id)?.wave {

@@ -5,7 +5,6 @@ use loopflow_execution::process::attachment;
 #[allow(dead_code)] // Linked for its inherited provider-home scrub.
 mod support;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -133,40 +132,6 @@ async fn early_commands_exit_exactly_without_recording_initializing_or_migrating
         .unwrap(),
         schema
     );
-}
-
-#[test]
-fn empty_release_check_returns_through_process_completion() {
-    let repo = TestRepo::new();
-    let tagged = Command::new("git")
-        .args(["tag", "v0.9.0"])
-        .current_dir(repo.path())
-        .output()
-        .unwrap();
-    assert!(tagged.status.success(), "{tagged:?}");
-    let home = tempfile::tempdir().unwrap();
-    let bin = home.path().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    let gh = bin.join("gh");
-    std::fs::write(&gh, "#!/bin/sh\ncase \"$1 $2\" in '--version ') exit 0;; 'pr list') echo '[]'; exit 0;; esac\nexit 1\n").unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let database = home.path().join("loopflow.db");
-    drop(loopflow_execution::store::open_sqlite(&database).unwrap());
-    let parent = RunningParent::insert(&database);
-    let output = child(home.path(), repo.path(), &["release", "check"], &parent)
-        .env(
-            "PATH",
-            format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
-        )
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("No commits in the target area since the last tag."),
-        "{output:?}"
-    );
-    assert!(!stderr.contains("Error:"), "{output:?}");
 }
 
 #[tokio::test]

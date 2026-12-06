@@ -245,7 +245,7 @@ pub enum TitleSource {
 #[non_exhaustive]
 pub enum PrimaryScope {
     Repository(crate::address::CanonicalRepo),
-    Wave(WaveId),
+    Named(loopflow_model::id::WorkId),
     Task(TaskId),
 }
 
@@ -254,7 +254,7 @@ impl PrimaryScope {
     pub fn lock_key(&self) -> String {
         match self {
             Self::Repository(repo) => format!("primary:repository:{repo}"),
-            Self::Wave(wave) => format!("primary:wave:{wave}"),
+            Self::Named(work) => format!("primary:wave:{work}"),
             Self::Task(task) => format!("primary:task:{task}"),
         }
     }
@@ -293,8 +293,9 @@ pub enum SessionPrimary {
 pub struct SessionFilter {
     pub orphan: bool,
     pub repo: Option<String>,
+    pub work: Option<loopflow_model::id::WorkId>,
     pub task: Option<String>,
-    /// The Session's Wave, or its Task's.
+    /// This Wave and its descendants, following a Task's parent when it has one.
     pub wave: Option<WaveId>,
     pub primary: Option<SessionPrimary>,
     pub search: Option<String>,
@@ -317,6 +318,7 @@ impl Default for SessionFilter {
             on: None,
             orphan: false,
             repo: None,
+            work: None,
             task: None,
             wave: None,
             primary: None,
@@ -496,7 +498,7 @@ pub fn task_session_title(
     label: &str,
     previous: Option<&str>,
 ) -> String {
-    let hex = id.as_str().trim_start_matches("task_");
+    let hex = id.as_str().trim_start_matches("task_").replace('-', "");
     let purpose = title
         .split_whitespace()
         .filter(|word| {

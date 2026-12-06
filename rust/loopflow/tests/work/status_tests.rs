@@ -1,9 +1,8 @@
-//! `lf wave status` is an audit surface, so its contract is user-facing: the JSON it
-//! promises must be the JSON it emits, and the wave you are standing in must be
-//! the wave it reports. Drives the real binary against a seeded `LF_HOME`.
+//! Desktop Wave and roadmap reads preserve saved planning and execution evidence.
 
 use crate::test_linear_input::{InventoryFixture, SeedLinearSqlite};
-use crate::test_support::planning;
+use crate::test_support::{planning, EnvGuard};
+use loopflow::lf::commands::read::Read;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -21,6 +20,8 @@ use time::OffsetDateTime;
 
 const PREVIOUS_RELEASE_TASK_PR_FIXTURE: &str = include_str!("../fixtures/store_0_12_8_task_pr.sql");
 const PERSISTED_TASK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
+const PRD_52_ISSUE_ID: &str = "40fbeeaa-dfbc-a536-7aa7-391432ae84ff";
+const W2_127_ISSUE_ID: &str = "linear-task-w2-127";
 
 /// A machine home holding one Wave.
 fn seed(home: &Path, wave_name: &str) -> Wave {
@@ -43,7 +44,7 @@ fn test_project(wave: &Wave, slug: &str, updated_at: OffsetDateTime) -> Project 
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new(uuid::Uuid::new_v4().to_string()).expect("Linear Project id"),
         ),
@@ -102,38 +103,25 @@ fn seed_started_project(home: &Path) -> Project {
     project
 }
 
-/// `lf wave status --json` in a clean environment, optionally standing inside a wave.
-fn status_json(home: &Path, args: &[&str], ambient_wave_id: Option<&str>) -> serde_json::Value {
-    let mut command = Command::new(loopflow_test_support::lf_binary());
-    command
-        .args(["desktop", "wave"])
-        .args(args)
-        .arg("--json")
-        .env("LF_HOME", home)
-        .env_remove("LF_TRACE_ID")
-        .env_remove("LF_WAVE_ID")
-        .current_dir(home.join("repo"));
-    if let Some(id) = ambient_wave_id {
-        command.env("LF_WAVE_ID", id);
+fn status_json(home: &Path, wave: &str) -> serde_json::Value {
+    let gh = std::fs::read_to_string(home.join("bin/gh")).ok();
+    let commands = gh.as_deref().map(|script| [("gh", script)]);
+    let _env = EnvGuard::with_lf_home(commands.as_ref().map_or(&[], |commands| commands), home);
+    Read::WavePlan {
+        directory: home.join("repo"),
+        wave: wave.into(),
     }
-    prepend_test_bin(&mut command, home);
-    let output = command.output().expect("lf wave status runs");
-    assert!(
-        output.status.success(),
-        "lf wave status failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8(output.stdout).expect("utf8");
-    serde_json::from_str(stdout.trim()).unwrap_or_else(|err| panic!("not JSON: {err}\n{stdout}"))
+    .read()
+    .expect("read the Desktop Wave plan")
 }
 
-/// A roadmap Wave holding its share of the roadmap's Tasks, as `wave status`
+/// A roadmap Wave holding its share of the roadmap's Tasks, as the Desktop Wave plan
 /// shows them; the roadmap writes each Task once.
 fn roadmap_wave(roadmap: &serde_json::Value, wave: &serde_json::Value) -> serde_json::Value {
     let mut view = wave.clone();
     let mut tasks = roadmap["tasks"].clone();
     if let Some(items) = tasks["items"].as_array_mut() {
-        items.retain(|task| task["task"]["wave_id"] == wave["wave"]["id"]);
+        items.retain(|task| task["task"]["area_id"] == wave["wave"]["id"]);
     }
     view["tasks"] = tasks;
     view
@@ -142,7 +130,7 @@ fn roadmap_wave(roadmap: &serde_json::Value, wave: &serde_json::Value) -> serde_
 fn roadmap_json(home: &Path, wave: &str) -> serde_json::Value {
     let mut command = Command::new(loopflow_test_support::lf_binary());
     command
-        .args(["desktop", "plan", wave, "--json"])
+        .args(["plan", "list", wave, "--json"])
         .env("LF_HOME", home)
         .env_remove("LF_TRACE_ID")
         .env_remove("LF_WAVE_ID")
@@ -168,8 +156,6 @@ fn prepend_test_bin(command: &mut Command, home: &Path) {
 }
 
 fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture {
-    const STALE_TASK_WORK_ID: &str = "task_40fbeeaadfbca5367aa7391432ae84ff";
-
     let wave = seed(home, "product");
     let repo = home.join("repo");
     std::fs::create_dir_all(&repo).expect("repo");
@@ -181,7 +167,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(
             LinearProjectId::new("95159066-9098-4d0b-8903-01459dc7ec14")
                 .expect("current PM Project id"),
@@ -197,6 +183,11 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
     };
     store.insert_project(&current).expect("seed Project");
     start_only(home, &wave, current.tracker_id.as_ref().unwrap().as_str());
+    let issue_id = if current_task {
+        PRD_52_ISSUE_ID
+    } else {
+        W2_127_ISSUE_ID
+    };
     let stale_task = Task {
         parent_task_id: None,
         repository_id: loopflow_execution::repository::location::ensure_repository(
@@ -204,17 +195,10 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
             wave.repo(),
         )
         .unwrap(),
-        id: TaskId::parse(STALE_TASK_WORK_ID).expect("recorded Task Work id"),
+        id: TaskId::from_issue(issue_id),
 
         revision: 0,
-        tracker_id: Some(
-            LinearIssueId::new(if current_task {
-                "task-prd-52"
-            } else {
-                "linear-task-w2-127"
-            })
-            .expect("recorded PM Task id"),
-        ),
+        tracker_id: Some(LinearIssueId::new(issue_id).expect("recorded PM Task id")),
         identifier: "W2-127".to_string(),
         title: "Preserve historical architecture evidence".to_string(),
         description: "This Task outlived its retired Linear Project.".to_string(),
@@ -284,7 +268,7 @@ fn seed_stale_project_work(home: &Path, current_task: bool) -> InventoryFixture 
         },
         "items": [
             {
-                "id": "task-prd-52",
+                "id": PRD_52_ISSUE_ID,
                 "identifier": "PRD-52",
                 "url": "https://linear.app/loopflow/issue/PRD-52",
                 "name": "Expose one fleet snapshot from Wave to raw trace",
@@ -316,15 +300,15 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         .execute(
             "UPDATE tasks SET
                 project_id=(SELECT id FROM projects WHERE project_slug='auditability'),
-                external_issue_id='task-prd-52', issue_identifier='PRD-52',
+                external_issue_id=?2, issue_identifier='PRD-52',
                 issue_title='Expose one fleet snapshot from Wave to raw trace'
              WHERE id=?1",
-            [PERSISTED_TASK_ID],
+            [PERSISTED_TASK_ID, PRD_52_ISSUE_ID],
         )
         .expect("move persisted Task into the current PM Project");
     connection.execute(
         "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
-         SELECT 'pr-copy-fixture',tasks.id,1,workspace_slug,coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
+         SELECT 'pr-copy-fixture',tasks.id,1,coalesce(c.workspace_slug,''),coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
          FROM tasks LEFT JOIN task_checkouts c ON c.task_id=tasks.id WHERE tasks.id=?1",
         rusqlite::params![PERSISTED_TASK_ID, now],
     ).unwrap();
@@ -402,7 +386,7 @@ fn seed_previous_release_task_pr(home: &Path) {
 fn wave_status_and_roadmap_list_a_started_project_without_tasks() {
     let home = tempfile::tempdir().expect("tempdir");
     let project = seed_started_project(home.path());
-    let status = status_json(home.path(), &["infrastructure"], None);
+    let status = status_json(home.path(), "infrastructure");
     let roadmap = roadmap_json(home.path(), "infrastructure");
     let expected_project = serde_json::json!({
         "state": "ok",
@@ -425,20 +409,6 @@ fn wave_status_and_roadmap_list_a_started_project_without_tasks() {
     }
 }
 
-/// The reproduced break: inside a Wave agent's environment, `LF_WAVE_ID` is a wave id, and
-/// bare `lf wave status` read it as a name.
-#[test]
-fn ambient_wave_id_resolves_the_wave_it_names() {
-    let home = tempfile::tempdir().expect("tempdir");
-    let wave = seed(home.path(), "audit-b");
-
-    let status = status_json(home.path(), &[], Some(wave.id().as_str()));
-
-    assert_eq!(status["wave"]["id"], wave.id().as_str());
-    assert_eq!(status["wave"]["name"], "audit-b");
-    assert_eq!(status["history"]["state"], "ok");
-}
-
 #[test]
 fn all_roadmaps_ignore_inherited_wave_from_a_gui_launch() {
     let home = tempfile::tempdir().unwrap();
@@ -446,7 +416,7 @@ fn all_roadmaps_ignore_inherited_wave_from_a_gui_launch() {
     let second = seed(home.path(), "two");
     for ambient in [first.id().as_str(), "stale-wave-id"] {
         let output = Command::new(loopflow_test_support::lf_binary())
-            .args(["wave", "show", "--all", "--json"])
+            .args(["plan", "list", "--all", "--json"])
             .env("LF_HOME", home.path())
             .env_remove("LF_TRACE_ID")
             .env("LF_WAVE_ID", ambient)
@@ -477,23 +447,8 @@ fn wave_list_keeps_abandoned_registrations_until_they_are_removed() {
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let work = loopflow_execution::durable::WorkRef::Wave(abandoned.id().clone());
     store.abandon(&work, "accidental registration").unwrap();
-    let run = |args: &[&str]| {
-        Command::new(loopflow_test_support::lf_binary())
-            .args(args)
-            .env("LF_HOME", home.path())
-            .env_remove("LF_WAVE_ID")
-            .env_remove("LF_TRACE_ID")
-            .current_dir(home.path().join("repo"))
-            .output()
-            .unwrap()
-    };
-    let listing = run(&["wave", "list", "--all", "--json"]);
-    assert!(
-        listing.status.success(),
-        "{}",
-        String::from_utf8_lossy(&listing.stderr)
-    );
-    let rows: serde_json::Value = serde_json::from_slice(&listing.stdout).unwrap();
+    let _env = EnvGuard::with_lf_home(&[], home.path());
+    let rows = Read::WaveList.read().unwrap();
     let mut ids: Vec<&str> = rows
         .as_array()
         .unwrap()
@@ -524,7 +479,7 @@ fn a_wave_with_no_runs_reports_an_empty_reading_not_a_missing_one() {
     );
     loopflow_execution::work::wave::bootstrap::upsert_wave(&store, &wave).expect("register wave");
 
-    let status = status_json(home.path(), &["audit-c"], None);
+    let status = status_json(home.path(), "audit-c");
 
     assert_eq!(status["wave"]["status"], "ready");
     assert_eq!(status["history"]["state"], "ok");
@@ -537,7 +492,7 @@ fn orphaned_task_work_preserves_status_and_roadmap_evidence() {
     {
         let home = tempfile::tempdir().expect("tempdir");
         seed_stale_project_work(home.path(), false);
-        let status = status_json(home.path(), &["product"], None);
+        let status = status_json(home.path(), "product");
         let roadmap = roadmap_json(home.path(), "product");
         let wave = &roadmap_wave(&roadmap, &roadmap["waves"][0]);
         for view in [&status, wave] {
@@ -569,7 +524,7 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
     for payload in [None, Some("{}"), Some("not-json")] {
         let home = tempfile::tempdir().unwrap();
         seed_stale_project_work(home.path(), false);
-        let before = status_json(home.path(), &["product"], None);
+        let before = status_json(home.path(), "product");
         let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
         if let Some(payload) = payload {
             conn.execute("UPDATE tracker_projects SET team_ids=?1", [payload])
@@ -577,7 +532,7 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
         } else {
             conn.execute("DELETE FROM tracker_wave_sync", []).unwrap();
         }
-        let status = status_json(home.path(), &["product"], None);
+        let status = status_json(home.path(), "product");
         let roadmap = roadmap_json(home.path(), "product");
         for view in [&status, &roadmap_wave(&roadmap, &roadmap["waves"][0])] {
             assert_eq!(view["project"], before["project"]);
@@ -599,7 +554,7 @@ fn provider_inventory_loss_preserves_saved_planning_in_both_views() {
                     .unwrap()
                     .remove("tracker_state");
                 assert_eq!(content, previous_content);
-                if payload.is_some() && task["task"]["tracker_id"] == "task-prd-52" {
+                if payload.is_some() && task["task"]["tracker_id"] == PRD_52_ISSUE_ID {
                     assert_eq!(
                         task["task"]["tracker_state"],
                         serde_json::json!({
@@ -662,7 +617,7 @@ fn reserved_session_does_not_claim_task_in_status_and_roadmap() {
                 )
                 .unwrap();
         }
-        let status = status_json(home.path(), &["product"], None);
+        let status = status_json(home.path(), "product");
         let roadmap = roadmap_json(home.path(), "product");
         for task in [&status["tasks"]["items"][0], &roadmap["tasks"]["items"][0]] {
             assert_eq!(task["task"]["identifier"], "PRD-52");
@@ -690,7 +645,7 @@ fn persisted_merge_request_without_copy_keeps_status_and_roadmap_readable() {
             connection.execute("DELETE FROM tracker_items", []).unwrap();
         }
 
-        let status = status_json(home.path(), &["product"], None);
+        let status = status_json(home.path(), "product");
         let status_task = &status["tasks"]["items"][0];
         assert_eq!(status_task["task"]["identifier"], "PRD-52");
         assert_eq!(
@@ -716,7 +671,7 @@ fn previous_release_merge_request_migrates_into_readable_status_and_roadmap() {
     let home = tempfile::tempdir().expect("tempdir");
     seed_previous_release_task_pr(home.path());
 
-    let status = status_json(home.path(), &["product"], None);
+    let status = status_json(home.path(), "product");
     let status_task = &status["tasks"]["items"][0];
     assert_eq!(status_task["task"]["identifier"], "PRD-52");
     assert_eq!(
@@ -752,7 +707,7 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
     for identifier in ["W2-127", "PRD-52", "not-a-task"] {
         let mut command = Command::new(loopflow_test_support::lf_binary());
         command
-            .args(["desktop", "plan", "--task", identifier, "--all", "--json"])
+            .args(["plan", "list", "--task", identifier, "--all", "--json"])
             .env("LF_HOME", home.path())
             .env("LF_WAVE_ID", "must-not-narrow-exact-lookup")
             .env_remove("LF_CAPTURE_KEY")
@@ -774,11 +729,14 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
         assert_eq!(tasks[0]["task"]["identifier"], identifier);
         assert!(tasks[0]["pr"].is_null());
         if identifier == "W2-127" {
-            assert_eq!(tasks[0]["runtime"]["work_id"], PERSISTED_TASK_ID);
+            assert_eq!(
+                tasks[0]["runtime"]["work_id"],
+                TaskId::from_issue(W2_127_ISSUE_ID).as_str()
+            );
             // The seeded checkout claimed the Task; reading the roadmap leaves it owned.
             assert!(tasks[0]["runtime"]["owner"].is_object());
             assert_eq!(
-                tasks[0]["task"]["name"],
+                tasks[0]["task"]["title"],
                 "Preserve historical architecture evidence"
             );
         }
@@ -825,7 +783,7 @@ fn exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories() 
 
     for all in [true, false] {
         let mut command = Command::new(loopflow_test_support::lf_binary());
-        command.args(["desktop", "plan", "--task", "PRD-52", "--json"]);
+        command.args(["plan", "list", "--task", "PRD-52", "--json"]);
         if all {
             command.arg("--all");
         }
@@ -860,7 +818,7 @@ fn exact_task_roadmap_scopes_duplicate_identifiers_to_registered_repositories() 
             retained["tasks"]["items"][0]["task"]["tracker_id"],
             "other-task"
         );
-        assert_eq!(retained["tasks"]["items"][0]["task"]["state"], "completed");
+        assert_eq!(retained["tasks"]["items"][0]["task"]["status"], "completed");
     }
 }
 
@@ -880,7 +838,7 @@ fn ordinary_task_due_date_is_visible_before_checkout() {
     planning.snapshot.items.push(child.clone());
     planning.synced_at += 1;
     store.seed_inventory(&planning).unwrap();
-    let status = status_json(home.path(), &["product"], None);
+    let status = status_json(home.path(), "product");
     let row = status["tasks"]["items"]
         .as_array()
         .unwrap()
@@ -894,7 +852,7 @@ fn ordinary_task_due_date_is_visible_before_checkout() {
         row["task"]["due_date"], "2026-10-08",
         "current planning owns the date, not the original filing"
     );
-    assert_eq!(row["task"]["state"], "unstarted");
+    assert_eq!(row["task"]["status"], "unstarted");
     let roadmap = roadmap_json(home.path(), "product");
     let roadmap_child = roadmap["tasks"]["items"]
         .as_array()

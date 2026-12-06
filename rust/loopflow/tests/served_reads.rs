@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 
-use isolated_lf::{isolated_lf, isolated_read as read};
+use isolated_lf::{isolated_lf, isolated_read as read, Server};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -348,7 +348,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         .subscribe(
             Read::ConfigScope {
                 target: loopflow_execution::engine::config::ScopeTarget::General,
-                directory: Some(repo.path().to_owned()),
+                directory: None,
                 wave: None,
             },
             None,
@@ -608,18 +608,49 @@ fn served_session_adoption_matches_cli_without_new_execution() {
                     && line.contains(&format!("pid={}", server.child.id()))));
             answer.result
         };
-        let first = if served_first { adopt() } else { cli() };
-        let second = if served_first { cli() } else { adopt() };
-        // The answer's row stamps when it was read.
+        let (cli, mut answer) = if served_first {
+            let served = adopt();
+            (cli(), served)
+        } else {
+            let cli = cli();
+            (cli, adopt())
+        };
+        let row = answer.as_object_mut().unwrap().remove("row").unwrap();
+        assert_eq!(row["task"]["id"], answer["task"]["id"]);
+        // The served envelope retains the released evidence keys for Desktop.
+        // The CLI flattens the same evidence beside the saved Work.
+        let mut common = cli.clone();
+        let fields = common.as_object_mut().unwrap();
+        assert_eq!(fields.remove("runtime").unwrap(), row["runtime"]);
+        for (served, current) in [
+            ("state", "lifecycle"),
+            ("graph", "position"),
+            ("reason", "reason"),
+            ("next", "next"),
+            ("pr", "pr"),
+            ("runs_on", "runs_on"),
+        ] {
+            let evidence = answer["task"]
+                .as_object_mut()
+                .unwrap()
+                .remove(served)
+                .unwrap();
+            assert_eq!(evidence, fields.remove(current).unwrap(), "{current}");
+            answer["parent"]
+                .as_object_mut()
+                .unwrap()
+                .remove(served)
+                .unwrap();
+        }
         assert_eq!(
-            without_clock(without_revision(first.clone())),
-            without_clock(without_revision(second))
+            without_clock(without_revision(answer)),
+            without_clock(without_revision(common))
         );
-        let first = &first["task"];
+        let first = &cli["task"];
         assert_eq!(first["title"], "Keep the conversation");
-        assert!(first["project_id"].is_null());
+        assert_eq!(first["parent_id"], row["task"]["repo_id"]);
         assert!(
-            first["worktree"].is_null(),
+            cli["worktree"].is_null(),
             "repository conversation must not adopt the shared checkout"
         );
         let bound: Value = serde_json::from_str(&read(
@@ -633,7 +664,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         assert_eq!(bound["cwd"], session["cwd"]);
         assert_eq!(bound["agent_process_id"], session["agent_process_id"]);
         assert_eq!(bound["primary_scope"], "task");
-        assert_eq!(bound["work"]["id"], first["id"]);
+        assert_eq!(bound["work"], first["id"]);
         assert_eq!(bound["task_ids"], serde_json::json!([first["id"]]));
         let connection = rusqlite::Connection::open(&database).unwrap();
         let owner: String = connection
@@ -733,8 +764,7 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
         .unwrap();
     let mut lines = BufReader::new(socket.try_clone().unwrap()).lines();
     let mut writer = socket;
-    // `described` is false only for the line that deliberately names an
-    // operation the description lacks.
+    // `described` is false for retired operations the description omits.
     let mut write = |message: Value, described: bool| {
         if described {
             conforms(&client, &message);
@@ -794,26 +824,38 @@ fn a_client_built_from_the_description_alone_speaks_the_protocol() {
     }
     write(serde_json::json!({"type": "cancel", "id": "history"}), true);
 
-    // An operation this server lacks fails alone; the connection keeps working.
-    write(
-        serde_json::json!({"type": "request", "id": "newer", "operation": {"kind": "task.teleport"}, "select": null, "sender": null, "request_id": null}),
-        false,
-    );
-    let refused = loop {
-        let message = receive().unwrap();
-        if message["id"] == "newer" {
-            break message;
-        }
-        assert_eq!(
-            message["id"], "history",
-            "only the cancelled subscription may still speak"
+    for kind in [
+        "pr.abandon",
+        "pr.arm",
+        "pr.checks",
+        "pr.land",
+        "pr.open",
+        "pr.publish",
+        "pr.reconcile",
+        "pr.request_review",
+        "pr.reviews",
+        "pr.submit",
+        "repo.people",
+    ] {
+        assert!(["Read", "Write", "ServerOperation"]
+            .iter()
+            .flat_map(|group| schema["$defs"][*group]["oneOf"].as_array().unwrap())
+            .all(|arm| arm["properties"]["kind"]["const"] != kind));
+        write(
+            serde_json::json!({"type": "request", "id": kind, "operation": {"kind": kind}, "select": null, "sender": null, "request_id": null}),
+            false,
         );
-    };
-    assert_eq!(
-        (&refused["type"], &refused["code"]),
-        (&"error".into(), &"invalid".into())
-    );
-    assert_eq!(refused["data"]["kind"], "task.teleport");
+        let refused = loop {
+            let message = receive().unwrap();
+            if message["id"] == kind {
+                break message;
+            }
+            assert_eq!(message["id"], "history");
+        };
+        assert_eq!(refused["type"], "error");
+        assert_eq!(refused["code"], "invalid");
+        assert_eq!(refused["data"]["kind"], kind);
+    }
     write(
         serde_json::json!({"type": "request", "id": "after", "operation": {"kind": "session.history", "since": "7d", "limit": 50, "wave": null, "project": null, "task": null}, "select": null, "sender": null, "request_id": null}),
         true,
@@ -982,7 +1024,7 @@ fn screen_reads_are_compact_passive_and_match_cli() {
             .request(Operation::Read(operation.clone()))
             .unwrap()
             .result;
-        let argv = operation.argv();
+        let argv = operation.argv().unwrap();
         let printed: Value = serde_json::from_str(&read(
             &directory,
             home.path(),
@@ -1132,12 +1174,12 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     repo.stage_all();
     repo.commit("Tracked before ignore rules");
     support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
-    repo.create_file(".gitignore", "scratch/\nignored/\n");
+    repo.create_file(".gitignore", ".lf/scratch/\nignored/\n");
     repo.create_file("ignored/build", "");
-    repo.create_file("scratch/notes.md", "");
-    repo.create_file("scratch/page.HTML", "");
+    repo.create_file(".lf/scratch/notes.md", "");
+    repo.create_file(".lf/scratch/page.HTML", "");
     let stamp = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(123);
-    for name in ["scratch/notes.md", "scratch/page.HTML"] {
+    for name in [".lf/scratch/notes.md", ".lf/scratch/page.HTML"] {
         fs::File::open(repo.path().join(name))
             .unwrap()
             .set_modified(stamp)
@@ -1156,24 +1198,24 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     };
     let inventory = cli(&[]);
     assert_eq!(inventory["truncated"], false);
-    assert_eq!(inventory["latest_scratch_page"], "scratch/notes.md");
+    assert_eq!(inventory["latest_scratch_page"], ".lf/scratch/notes.md");
     assert_eq!(
         inventory["scratch"],
-        serde_json::json!(["scratch/notes.md", "scratch/page.HTML"])
+        serde_json::json!([".lf/scratch/notes.md", ".lf/scratch/page.HTML"])
     );
     let paths = inventory["paths"].as_array().unwrap();
     for path in [
         "z/nested/Reader.swift",
         "ignored/tracked",
         "linked",
-        "scratch/notes.md",
+        ".lf/scratch/notes.md",
     ] {
         assert!(paths.contains(&Value::from(path)));
     }
     for path in ["deleted", "outside", "ignored/build"] {
         assert!(!paths.contains(&Value::from(path)));
     }
-    fs::File::open(repo.path().join("scratch/page.HTML"))
+    fs::File::open(repo.path().join(".lf/scratch/page.HTML"))
         .unwrap()
         .set_modified(stamp + Duration::from_secs(1))
         .unwrap();
@@ -1183,7 +1225,7 @@ fn find_reaches_beyond_the_initial_page_on_the_checkout_machine() {
     let page = cli(&[]);
     assert_eq!(page["paths"].as_array().unwrap().len(), 2_000);
     assert_eq!(page["truncated"], true);
-    assert_eq!(page["latest_scratch_page"], "scratch/page.HTML");
+    assert_eq!(page["latest_scratch_page"], ".lf/scratch/page.HTML");
     let _server = Server::start(repo.path(), home.path());
     let found = server_read(Read::TaskFind {
         issue: "INF-123".into(),
@@ -1204,11 +1246,10 @@ fn server_operations_match_their_lf_commands() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
 
-    let home = tempfile::tempdir().unwrap();
-    // Same HOME as `read`'s children: `portfolio` scans `$HOME/src`.
+    // CLI and server print the config and store paths, including the home spelling.
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
-    // As the children resolve it: `doctor` prints the store's path.
-    std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
+    std::env::set_var("LF_HOME", home.path());
     let repo = TestRepo::new();
     repo.create_file(".lf/config.yaml", "default_agent: codex\n");
     repo.create_file("edit.txt", "before\n");
@@ -1219,7 +1260,7 @@ fn server_operations_match_their_lf_commands() {
     // Under the path Git names, as `lf` registers it: the server's owned check
     // and `lf` then carry one plan, not one per spelling of the temp directory.
     let canonical = repo.path().canonicalize().unwrap();
-    register_task_with_pr(home.path(), &canonical, "served-reads", &base);
+    let placed = register_task_with_pr(home.path(), &canonical, "served-reads", &base);
     repo.create_file("edit.txt", "working\n");
     let graph = support::record_graph(home.path(), repo.path(), "code", "implement", "succeeded");
     let task_diff = |path: Option<&str>, draft: Option<&str>| Read::TaskDiff {
@@ -1237,14 +1278,6 @@ fn server_operations_match_their_lf_commands() {
         None,
     ))
     .unwrap();
-    // The Wave's authored files, seeded and committed once by `lf`: the add
-    // compared below then changes nothing, in the app and again through `lf`.
-    read(
-        repo.path(),
-        home.path(),
-        &["wave", "add", "task-pr-tests", "--json"],
-        None,
-    );
     // Prepared, not started: a Session a bind preview can name.
     let session: Value = serde_json::from_str(&read(
         repo.path(),
@@ -1351,6 +1384,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::ViewSelect { .. }
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
+        | Read::WorkGet { .. }
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
         | Read::PlanBoard { .. }
@@ -1363,7 +1397,6 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskSymbols { .. }
         | Read::TaskFiles { .. }
         | Read::TaskFilesWatch { .. }
-        | Read::WaveList
         | Read::MachineSelf
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
@@ -1372,14 +1405,12 @@ fn server_operations_match_their_lf_commands() {
         | Read::ConfigGet { .. }
         | Read::ConfigExplain { .. }
         | Read::DesktopLayout { .. }
-        | Read::RepoPeople { .. }
         | Read::GraphList { .. }
         | Read::DesktopViewGet { .. }
         | Read::TaskRuns { .. }
         | Read::GraphRunGet { .. }
         | Read::SessionUsage { .. }
         | Read::TaskContext { .. }
-        | Read::WavePlan { .. }
         | Read::TaskList { .. }
         | Read::MachineList
         | Read::MachineStatus { .. }
@@ -1389,19 +1420,20 @@ fn server_operations_match_their_lf_commands() {
         | Read::MemoryList { .. }
         | Read::WorkResolve { .. }
         | Read::RepoPath { .. }
-        | Read::WaveGraph { .. }
         | Read::SessionRetention
         | Read::MachineDoctor
         | Read::RepoCi { .. }
         | Read::SkillList { .. }
-        | Read::PrChecks { .. }
-        | Read::PrReviews { .. }
         | Read::TaskWait { .. } => (
             [
                 plans(),
                 memory(),
                 sessions(true),
                 task_pane(),
+                Read::WorkGet {
+                    directory: repo.path().to_owned(),
+                    work: "INF-123".into(),
+                },
                 Read::TaskStatus {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),
@@ -1458,7 +1490,6 @@ fn server_operations_match_their_lf_commands() {
                     cursor: None,
                     show_ignored: false,
                 },
-                Read::WaveList,
                 Read::MachineSelf,
                 Read::DesktopPortfolio,
                 Read::ConfigSettings {
@@ -1486,9 +1517,6 @@ fn server_operations_match_their_lf_commands() {
                             repository: repo.path().to_owned(),
                         },
                     key: "agent".into(),
-                },
-                Read::RepoPeople {
-                    directory: repo.path().to_owned(),
                 },
                 Read::GraphList {
                     directory: repo.path().to_owned(),
@@ -1529,10 +1557,6 @@ fn server_operations_match_their_lf_commands() {
                 Read::TaskContext {
                     task: "INF-123".into(),
                 },
-                Read::WavePlan {
-                    directory: repo.path().to_owned(),
-                    wave: "task-pr-tests".into(),
-                },
                 Read::TaskList {
                     directory: repo.path().to_owned(),
                     wave: "task-pr-tests".into(),
@@ -1557,14 +1581,6 @@ fn server_operations_match_their_lf_commands() {
                 },
                 Read::RepoPath {
                     id: serde_json::from_value(repository["id"].clone()).unwrap(),
-                },
-                Read::WaveGraph {
-                    directory: repo.path().to_owned(),
-                    wave: Some("task-pr-tests".into()),
-                },
-                Read::WaveGraph {
-                    directory: repo.path().to_owned(),
-                    wave: None,
                 },
                 Read::SessionList {
                     directory: repo.path().to_owned(),
@@ -1617,15 +1633,10 @@ fn server_operations_match_their_lf_commands() {
                 },
             ],
         ),
+        Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
+            unreachable!("Desktop-only reads are exercised over the wire below")
+        }
     };
-    // The server checks its owned Task's plan carriers as it starts. Carry the
-    // plan by Git first, so that check finds nothing new to record mid-read.
-    read(
-        repo.path(),
-        home.path(),
-        &["wave", "status", "task-pr-tests", "--sync", "--json"],
-        None,
-    );
     let server = Server::start(repo.path(), home.path());
     let database = home.path().join("loopflow.db");
     // A server read changes no Work.
@@ -1634,8 +1645,33 @@ fn server_operations_match_their_lf_commands() {
         serve();
         assert_eq!(changes(&database), before, "{argv:?} wrote");
     };
+    let directory = repo.path().to_owned();
+    let named = "task-pr-tests".to_owned();
+    let before = changes(&database);
+    assert!(server_read(Read::WaveList)
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["name"] == named));
+    assert_eq!(
+        server_read(Read::WavePlan {
+            directory: directory.clone(),
+            wave: named.clone(),
+        })["wave"]["name"],
+        named
+    );
+    for wave in [Some(named.clone()), None] {
+        assert_eq!(
+            server_read(Read::WaveGraph {
+                directory: directory.clone(),
+                wave: wave.clone(),
+            })["wave"],
+            serde_json::json!(wave)
+        );
+    }
+    assert_eq!(changes(&database), before, "Desktop reads changed Work");
     for query in reads {
-        let owned = query.argv();
+        let owned = query.argv().unwrap();
         let argv: Vec<&str> = owned.iter().map(String::as_str).collect();
         let printed = read(repo.path(), home.path(), &argv, query.input());
         let mut served = Value::Null;
@@ -1666,7 +1702,7 @@ fn server_operations_match_their_lf_commands() {
         assert_eq!(without_clock(served), without_clock(printed), "{argv:?}");
     }
     for served in subscriptions {
-        let mut argv = served.argv();
+        let mut argv = served.argv().unwrap();
         argv.push("--subscribe".into());
         let mut frame = Value::Null;
         let words: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -1751,6 +1787,8 @@ fn server_operations_match_their_lf_commands() {
         // Starting a run or a ship starts Processes; the Task Graph launch tests
         // cover parking at a breakpoint, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
+        // The same body ID is compared across adapters in work_admission_vertical_slice.
+        | Write::RunAdmit(_)
         | Write::TaskAutoOn { .. }
         | Write::TaskSteer { .. }
         | Write::TaskReport { .. }
@@ -1774,14 +1812,11 @@ fn server_operations_match_their_lf_commands() {
         // compares their spelling.
         | Write::WavePlanConnect { .. }
         | Write::WavePlanReteam { .. }
-        // Syncing and answering exchange with the tracker; their spellings
-        // are below and planning_sync_tests answers a lost line through them.
+        // Task sync exchanges with the tracker; its spelling is below.
         | Write::TaskSync { .. }
-        | Write::TrackerAnswer { .. }
         | Write::GraphCustomize { .. }
-        // Releasing, committing, syncing and creating worktrees change the
+        // Committing, syncing and creating worktrees change the
         // repository and its remote; their spellings are compared below.
-        | Write::RepoRelease { .. }
         | Write::CheckoutCommit { .. }
         | Write::CheckoutSync { .. }
         | Write::CheckoutCreate { .. }
@@ -1792,14 +1827,6 @@ fn server_operations_match_their_lf_commands() {
 
         | Write::GraphRun { .. }
         | Write::SkillRun { .. }
-        | Write::PrPublish { .. }
-        | Write::PrOpen { .. }
-        | Write::PrSubmit { .. }
-        | Write::PrArm { .. }
-        | Write::PrLand { .. }
-        | Write::PrAbandon { .. }
-        | Write::PrReconcile { .. }
-        | Write::PrRequestReview { .. }
         | Write::DesktopPortfolioSet { .. }
         | Write::DesktopDashboardQuery { .. }
         | Write::DesktopDashboardPin { .. }
@@ -1878,15 +1905,6 @@ fn server_operations_match_their_lf_commands() {
                     directory: directory.clone(),
                     issue: unpublished.clone(),
                 },
-                Write::WaveCreate {
-                    directory: directory.clone(),
-                    wave: "task-pr-tests".into(),
-                    objective: None,
-                },
-                Write::WaveSync {
-                    directory: directory.clone(),
-                    wave: "task-pr-tests".into(),
-                },
                 Write::TaskAbandon {
                     directory: directory.clone(),
                     issue: abandoned.clone(),
@@ -1947,11 +1965,14 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
     };
-    // The same write through the server, then through `lf`: each prints the same,
-    // leaves the same Work. Requests do not manufacture Process rows or borrow
-    // the server launcher's attribution.
+    // Compare the saved Work after a served write and its CLI equivalent.
+    // Edit receipts share the Work ID. The other receipts match in full.
     let compare = |served: Write, again: &dyn Fn() -> Write, effect: &dyn Fn() -> Value| {
         let argv = spelled(&served);
+        let edit_receipt = matches!(
+            &served,
+            Write::TaskUpdate { .. } | Write::TaskMove { machine: None, .. }
+        );
         let before = processes(&database);
         let written = server_write(served);
         assert_eq!(
@@ -1967,14 +1988,18 @@ fn server_operations_match_their_lf_commands() {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let printed = read(repo.path(), home.path(), &args, again.input());
         assert_eq!(effect(), effected, "{argv:?}");
-        // The CLI prints with `--json` exactly what the server returned.
         let printed: Value = serde_json::from_str(&printed)
             .unwrap_or_else(|error| panic!("{argv:?} printed no JSON ({error}): {printed}"));
-        assert_eq!(
-            without_times(without_save_time(without_clock(written))),
-            without_times(without_save_time(without_clock(printed))),
-            "{argv:?}"
-        );
+        if edit_receipt {
+            assert!(written["id"].is_string(), "{written}");
+            assert_eq!(written["id"], printed["task"]["id"], "{argv:?}");
+        } else {
+            assert_eq!(
+                without_times(without_save_time(without_clock(written))),
+                without_times(without_save_time(without_clock(printed))),
+                "{argv:?}"
+            );
+        }
     };
     for write in writes {
         let issue = match &write {
@@ -2093,7 +2118,7 @@ fn server_operations_match_their_lf_commands() {
     }
     let stop = Write::TaskAutoOff {
         directory: directory.clone(),
-        issue: "INF-123".into(),
+        issue: placed.task.id.to_string(),
         reason: None,
     };
     let stopped = || {
@@ -2473,60 +2498,6 @@ fn without_clock(mut value: Value) -> Value {
     value
 }
 
-struct Server {
-    child: std::process::Child,
-    socket: std::path::PathBuf,
-}
-
-impl Server {
-    fn start(repo: &Path, home: &Path) -> Self {
-        use std::io::{ErrorKind, Write};
-        use std::os::unix::net::UnixStream;
-
-        let mut server = Self {
-            socket: loopflow::server::socket_path().unwrap(),
-            child: isolated_lf(repo, home, &["server", "run"]),
-        };
-        let path = &server.socket;
-        let mut socket = loop {
-            match UnixStream::connect(path) {
-                Ok(socket) => break socket,
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                    ) =>
-                {
-                    assert!(
-                        server.child.try_wait().unwrap().is_none(),
-                        "server exited before listening on {}",
-                        path.display()
-                    );
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(error) => panic!("connect to {}: {error}", path.display()),
-            }
-        };
-        // The listener binds before the server hashes its executable. Wait for the
-        // answer on this connection, including on a cold debug build.
-        socket.write_all(b"{\"type\":\"status\"}\n").unwrap();
-        let mut line = String::new();
-        BufReader::new(socket).read_line(&mut line).unwrap();
-        let answer: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(answer["type"], "status", "{answer}");
-        server
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        // The next server's readiness probe must see a newly bound socket.
-        let _ = fs::remove_file(&self.socket);
-    }
-}
-
 fn server_read(query: loopflow::lf::commands::read::Read) -> Value {
     let kind = serde_json::to_value(&query).unwrap()["kind"].clone();
     let result = loopflow_execution::machine::client::Connection::open()
@@ -2659,8 +2630,8 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             notes,
             rank,
         } => {
-            let mut args = words(&["task", "edit", issue]);
-            args.extend(notes.iter().map(|notes| format!("--notes={notes}")));
+            let mut args = words(&["work", "update", issue]);
+            args.extend(notes.iter().map(|notes| format!("--description={notes}")));
             args.extend(rank.iter().map(|rank| format!("--rank={rank}")));
             args.push("--json".into());
             (path(directory), args)
@@ -2687,36 +2658,28 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             (path(directory), spelled)
         }
-        Write::TaskSync {
-            directory,
-            issue,
-            answer,
-        } => {
-            let mut args = words(&["task", "sync", issue]);
-            match answer {
-                Some(loopflow_execution::store::planning_sync::LostAnswer::KeepTheirs) => {
-                    args.push("--keep-theirs".into())
-                }
-                Some(loopflow_execution::store::planning_sync::LostAnswer::UseMine) => {
-                    args.push("--use-mine".into())
-                }
-                None => {}
+        Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
+        Write::RunAdmit(request) => {
+            let mut spelled = Vec::new();
+            if request.approve {
+                spelled.push("--batch".to_owned());
             }
-            (path(directory), args)
-        }
-        Write::TrackerAnswer {
-            directory,
-            action,
-            answer,
-        } => {
-            let flag = match answer {
-                loopflow_execution::store::planning_sync::LostAnswer::KeepTheirs => "--keep-theirs",
-                loopflow_execution::store::planning_sync::LostAnswer::UseMine => "--use-mine",
-            };
-            (
-                path(directory),
-                words(&["repo", "tracker", "answer", action, flag, "--json"]),
-            )
+            if let Some(agent) = &request.agent {
+                spelled.extend(words(&["--agent", agent]));
+            }
+            spelled.extend(words(&[
+                "work",
+                "admit",
+                "--json",
+                "--request-id",
+                &request.request_id,
+            ]));
+            if let Some(from) = &request.from {
+                spelled.extend(words(&["--from", from]));
+            }
+            spelled.extend(words(&["--", &request.work]));
+            spelled.extend(request.graph.iter().cloned());
+            (path(&request.directory), spelled)
         }
         Write::TaskRun {
             directory,
@@ -2752,16 +2715,20 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             issue,
             wave,
             machine,
-        } => {
-            let mut spelled = words(&["task", "move", issue]);
-            match (wave, machine) {
-                (_, Some(machine)) => spelled.extend(words(&["--machine", machine])),
-                (Some(wave), _) => spelled.extend(words(&["--wave", wave])),
-                (None, _) => spelled.push("--no-wave".into()),
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
+        } => (
+            path(directory),
+            match machine {
+                Some(machine) => words(&["work", "move", issue, "--machine", machine, "--json"]),
+                None => words(&[
+                    "work",
+                    "update",
+                    issue,
+                    "--parent",
+                    wave.as_deref().unwrap_or("none"),
+                    "--json",
+                ]),
+            },
+        ),
         Write::TaskSave {
             directory,
             issue,
@@ -2901,96 +2868,17 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             ]));
             (path(directory), spelled)
         }
-        Write::WaveRename {
-            directory,
-            wave,
-            name,
-        } => (
-            path(directory),
-            words(&["wave", "rename", wave, name, "--json"]),
-        ),
-        Write::WaveRemove {
-            directory,
-            wave,
-            preview,
-        } => {
-            let mut args = words(&["wave", "remove", wave, "--json"]);
-            if *preview {
-                args.push("--preview".into());
-            }
-            (path(directory), args)
-        }
-        Write::WaveMachine {
-            directory,
-            wave,
-            machine,
-        } => (
-            path(directory),
-            words(&["--wave", wave, "set", "machine", machine, "--json"]),
-        ),
-        Write::WaveCreate {
-            directory,
-            wave,
-            objective,
-        } => {
-            let mut spelled = words(&["wave", "add", wave]);
-            if let Some(objective) = objective {
-                spelled.extend(words(&["--objective", objective]));
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::WaveSync { directory, wave } => {
-            (path(directory), words(&["wave", "sync", wave, "--json"]))
-        }
-        Write::WavePlanConnect {
-            directory,
-            wave,
-            project,
-            all,
-            team_key,
-            team_name,
-        } => {
-            let mut spelled = words(&["wave", "plan", "connect"]);
-            spelled.extend(wave.clone());
-            spelled.extend(project.clone());
-            if *all {
-                spelled.push("--all".into());
-            }
-            if let Some(key) = team_key {
-                spelled.extend(words(&["--team-key", key]));
-            }
-            if let Some(name) = team_name {
-                spelled.extend(words(&["--team-name", name]));
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::WavePlanReteam { directory, apply } => {
-            let mut spelled = words(&["wave", "plan", "reteam"]);
-            if *apply {
-                spelled.push("--apply".into());
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
+        Write::WaveRename { .. }
+        | Write::WaveRemove { .. }
+        | Write::WaveMachine { .. }
+        | Write::WaveCreate { .. }
+        | Write::WaveSync { .. }
+        | Write::WavePlanConnect { .. }
+        | Write::WavePlanReteam { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),
             words(&["graph", "customize", name, "--json"]),
         ),
-        Write::RepoRelease {
-            directory,
-            version,
-            target,
-        } => {
-            let mut spelled = words(&["repo", "release", "run"]);
-            spelled.extend(version.clone());
-            if let Some(target) = target {
-                spelled.extend(words(&["--target", target]));
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
         Write::CheckoutCommit {
             directory,
             message,
@@ -3065,166 +2953,6 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             }
             spelled.extend(words(&[noun, name]));
             spelled.extend(message.clone());
-            (path(directory), spelled)
-        }
-        Write::PrPublish {
-            directory,
-            title,
-            body,
-            agent,
-        }
-        | Write::PrOpen {
-            directory,
-            title,
-            body,
-            agent,
-        } => {
-            let verb = if matches!(write, Write::PrOpen { .. }) {
-                "open"
-            } else {
-                "publish"
-            };
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", verb]));
-            for (flag, value) in [("--title", title), ("--body", body)] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrSubmit {
-            directory,
-            strict,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", "submit"]));
-            if *strict {
-                spelled.push("--strict".into());
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrArm {
-            directory,
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", "arm"]));
-            for (flag, on) in [("--strict", strict), ("--local", local)] {
-                if *on {
-                    spelled.push(flag.into());
-                }
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrLand {
-            directory,
-            wait_and_fix,
-            strict,
-            local,
-            worktree,
-            message,
-            title,
-            body,
-            agent,
-        } => {
-            let mut spelled = Vec::new();
-            if let Some(agent) = agent {
-                spelled.extend(words(&["--agent", agent]));
-            }
-            spelled.extend(words(&["pr", "land"]));
-            for (flag, on) in [
-                ("--wait-and-fix", wait_and_fix),
-                ("--strict", strict),
-                ("--local", local),
-            ] {
-                if *on {
-                    spelled.push(flag.into());
-                }
-            }
-            for (flag, value) in [
-                ("--worktree", worktree),
-                ("--message", message),
-                ("--title", title),
-                ("--body", body),
-            ] {
-                if let Some(value) = value {
-                    spelled.extend(words(&[flag, value]));
-                }
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrAbandon {
-            directory,
-            branch,
-            force,
-        } => {
-            let mut spelled = words(&["pr", "abandon"]);
-            spelled.extend(branch.clone());
-            if *force {
-                spelled.push("--force".into());
-            }
-            spelled.push("--json".into());
-            (path(directory), spelled)
-        }
-        Write::PrReconcile { directory } => {
-            (path(directory), words(&["pr", "reconcile", "--json"]))
-        }
-        Write::PrRequestReview {
-            directory,
-            pr,
-            reviewers,
-        } => {
-            let mut spelled = words(&["pr", "request-review"]);
-            spelled.extend(pr.clone());
-            for reviewer in reviewers {
-                spelled.extend(words(&["-r", reviewer]));
-            }
-            spelled.push("--json".into());
             (path(directory), spelled)
         }
         Write::CheckoutCreate {
@@ -3435,7 +3163,7 @@ fn without_times(mut value: Value) -> Value {
 }
 
 #[test]
-fn served_wave_lifecycle_matches_cli_and_keeps_the_same_wave() {
+fn served_wave_lifecycle_keeps_the_same_work() {
     use loopflow::lf::commands::write::Write;
 
     let home = tempfile::tempdir().unwrap();
@@ -3443,55 +3171,48 @@ fn served_wave_lifecycle_matches_cli_and_keeps_the_same_wave() {
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let repo = TestRepo::new();
     let _server = Server::start(repo.path(), home.path());
-    for served in [false, true] {
-        let name = if served { "served" } else { "cli" };
-        let renamed = format!("{name}-renamed");
-        let apply = |change: Write| -> Value {
-            if served {
-                server_write(change)
-            } else {
-                let args = spelled(&change);
-                let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                serde_json::from_str(&read(repo.path(), home.path(), &args, None)).unwrap()
-            }
-        };
-        let created = apply(Write::WaveCreate {
-            directory: repo.path().into(),
-            wave: name.into(),
-            objective: Some("Keep the creation identity".into()),
-        });
-        let machine = apply(Write::WaveMachine {
-            directory: repo.path().into(),
-            wave: name.into(),
-            machine: "local".into(),
-        });
-        assert_eq!(machine["value"], "local");
-        let moved = apply(Write::WaveRename {
-            directory: repo.path().into(),
-            wave: name.into(),
-            name: renamed.clone(),
-        });
-        assert_eq!(moved["id"], created["id"]);
-        assert_eq!(moved["from"], name);
-        assert_eq!(moved["to"], renamed);
-        assert!(!repo.path().join(format!(".lf/wave/{name}")).exists());
-        let goal = repo.path().join(format!(".lf/wave/{renamed}/GOAL.md"));
-        assert!(goal.exists());
-        let preview = apply(Write::WaveRemove {
-            directory: repo.path().into(),
-            wave: renamed.clone(),
-            preview: true,
-        });
-        assert_eq!(preview["id"], moved["id"]);
-        assert!(goal.exists(), "preview must keep the Wave's files");
-        let removed = apply(Write::WaveRemove {
-            directory: repo.path().into(),
-            wave: renamed,
-            preview: false,
-        });
-        assert_eq!(removed["id"], moved["id"]);
-        assert!(!goal.exists());
-    }
+    let name = "desktop";
+    let renamed = "desktop-renamed";
+    let created = server_write(Write::WaveCreate {
+        directory: repo.path().into(),
+        wave: name.into(),
+        objective: Some("Keep the creation identity".into()),
+    });
+    let refreshed = server_write(Write::WaveSync {
+        directory: repo.path().into(),
+        wave: name.into(),
+    });
+    assert_eq!(refreshed["wave"]["id"], created["id"]);
+    let machine = server_write(Write::WaveMachine {
+        directory: repo.path().into(),
+        wave: name.into(),
+        machine: "local".into(),
+    });
+    assert_eq!(machine["value"], "local");
+    let moved = server_write(Write::WaveRename {
+        directory: repo.path().into(),
+        wave: name.into(),
+        name: renamed.into(),
+    });
+    assert_eq!(moved["id"], created["id"]);
+    assert_eq!(moved["from"], name);
+    assert_eq!(moved["to"], renamed);
+    assert!(!repo.path().join(format!(".lf/wave/{name}")).exists());
+    assert!(!repo.path().join(".lf/wave").exists());
+    let preview = server_write(Write::WaveRemove {
+        directory: repo.path().into(),
+        wave: renamed.into(),
+        preview: true,
+    });
+    assert_eq!(preview["id"], moved["id"]);
+    assert_eq!(preview["has_files"], false);
+    let removed = server_write(Write::WaveRemove {
+        directory: repo.path().into(),
+        wave: renamed.into(),
+        preview: false,
+    });
+    assert_eq!(removed["id"], moved["id"]);
+    assert!(!repo.path().join(".lf/wave").exists());
 }
 
 #[test]
@@ -3505,6 +3226,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let _env = EnvGuard::with_home(&[], Some(home.path()));
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let repo = TestRepo::new();
+    support::seed_store(home.path());
     let server = Server::start(repo.path(), home.path());
     let change = Write::TaskCreate {
         directory: repo.path().to_path_buf(),
@@ -3518,6 +3240,9 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         run: false,
     };
     let mut socket = UnixStream::connect(loopflow::server::socket_path().unwrap()).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
     writeln!(
         socket,
         "{}",
@@ -3534,25 +3259,10 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         serde_json::json!({"type":"request","id":"first","select":null,"sender":null,"request_id":null,"operation":change})
     )
     .unwrap();
-    // Deliberately do not read the answer. Admission is observed in the receipt.
-    let deadline = std::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        if let Ok(conn) = rusqlite::Connection::open(home.path().join("loopflow.db")) {
-            if conn
-                .query_row(
-                    "SELECT count(*) FROM creation_receipts WHERE request_id='lost-answer'",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap_or(0)
-                == 1
-            {
-                break;
-            }
-        }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // Wait for the server to finish, then lose the answer before any client
+    // handles it. Recovery must use the saved request, not this frame.
+    let mut discarded = Vec::new();
+    assert_ne!(reader.read_until(b'\n', &mut discarded).unwrap(), 0);
     drop(reader);
     drop(socket);
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
@@ -3602,7 +3312,9 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         }))
         .unwrap()
         .result;
-    assert_eq!(found["result"], receipt(first.clone()));
+    assert_eq!(found["result"]["task"]["id"], first["task"]["id"]);
+    assert_eq!(found["result"]["task"]["title"], first["task"]["title"]);
+    assert_eq!(found["result"]["milestone"], first["milestone"]);
     assert_eq!(found["disposition"], "complete");
     assert_eq!(found["explanation"], "Task created");
     let mut changed = change.clone();
@@ -3617,8 +3329,12 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     assert_eq!(error.code, loopflow_execution::engine::ErrorCode::Conflict);
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
-        conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
         1
     );
     // An unrelated Task graph cannot confirm this creation's interrupted launch.
@@ -3709,11 +3425,11 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         .result;
     assert_eq!(removed["disposition"], "inspect");
     assert_eq!(removed["explanation"], "The created Task was removed");
-    assert_eq!(removed["result"], receipt(first.clone()));
+    assert_eq!(removed["result"], found["result"]);
     assert!(connection.request(Operation::Write(changed)).is_err());
     assert_eq!(
         conn.query_row(
-            "SELECT count(*) FROM tasks WHERE planning_deleted_at IS NULL",
+            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL AND planning_deleted_at IS NULL",
             [],
             |row| row.get::<_, i64>(0)
         )

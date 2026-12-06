@@ -1,6 +1,6 @@
 # Sessions
 
-You've run `lf resume --task LOO-12` and landed back in a Task's conversation.
+You've run `lf resume --work LOO-12` and landed back in a Task's conversation.
 Every conversation lf starts, interactive or headless, is a Session: it keeps
 its name, its Task and its provider's native history, whichever terminal or
 agent it ran in. This page covers finding them, steering them, what keeps
@@ -13,8 +13,8 @@ lf resume                          # this checkout's ongoing conversation (Task,
 lf resume LOO-12                   # a Task's conversation, from anywhere
 lf resume <session>                # an exact Session or provider conversation ID
 lf resume LOO-12 --unfocused       # attach without assuming this terminal has focus
-lf open --task LOO-12 --tab        # attach a second view in a sibling tab
-lf open --task LOO-12 --focus      # reveal an existing view without opening a new one
+lf open --work LOO-12 --tab        # attach a second view in a sibling tab
+lf open --work LOO-12 --focus      # reveal an existing view without opening a new one
 ```
 
 A conversation can be open in multiple terminals (and Desktop) at once, and
@@ -36,6 +36,19 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Recorded in a directory that is gone (a done Task's retired checkout) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
 
+While the server prepares a work session—creating a checkout, taking over an
+unshared terminal, or starting the provider—`lf resume`, Desktop panes, and the
+phone display startup progress and any error directly from the server:
+
+```console
+$ lf resume LOO-12
+Checkout ready  1.2 s
+```
+
+If preparation fails, the same error reaches whichever surface opened the
+Session, no held terminal is left behind, and the failure is recorded on the
+Task.
+
 Need a parallel branch of the same conversation, or a fresh context window?
 
 ```bash
@@ -49,6 +62,12 @@ Task completes, its unviewed conversation closes about 15 minutes after live
 work settles (returning later continues from saved history without reopening
 the Task). Abandoning a Task stops unviewed conversations immediately.
 
+Use `lf resume --work platform/sync` for named Work. A Work with a
+checkout opens its checkout conversation. Named Work without one opens
+its own ongoing conversation on its configured Session Machine. Changing
+the name keeps that conversation. Session JSON reports the owning Work's
+ID in `work`, or `null` when no owner was recorded.
+
 ## Four kinds of launch
 
 Loopflow names every launch by two choices: interactive vs. headless, and
@@ -56,18 +75,18 @@ managed by the local server vs. bare:
 
 | Kind | Started by | Terminal & lifetime | Server involvement |
 |---|---|---|---|
-| **Work session** | `lf resume --task`, Wave/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
-| **Worker** | Headless steps of `lf task run` / `lf task auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
+| **Work session** | `lf resume --work`, interactive Graph steps, Wave/repo sessions, Desktop panes | Runs in a **holder** process; outlives windows and `lf install` | Records turns, wakes idle conversations on steers/updates |
+| **Worker** | Headless steps of `lf work run` / `lf work auto on` | Headless; runs in its own process | Records turns; keeps running if server stops |
 | **Chat** | `lf`, `lf <skill>`, `lf -i`, interactive `lf graph` | Runs directly in your terminal (`Ctrl+C`/`Ctrl+Z` go straight to the agent); ends with the terminal | Optional: reports turns and wakes on direct steers while running; works without it and reads transcript at exit |
 | **Batch** | `lf -b <skill>` | Headless child of its caller; prints output and exits | None; reads transcript at exit |
 
 A Session can change kind between launches: for example, binding a chat to a
 Task reopens it as a work session next time.
 
-Running `lf` from inside an existing Claude Code, Codex, OpenCode, or
-Antigravity conversation always starts an independent Session (never a nested
-child), inheriting your `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys without
-leaking the parent conversation's session markers.
+Starting a chat from inside an existing Claude Code, Codex, OpenCode, or
+Antigravity conversation starts an independent Session. The chat inherits shell
+settings such as `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and API keys, with parent
+Session markers removed.
 
 Direct chats (`lf`, `lf -i`) keep your pane's terminal-host variables.
 Detached runs, batches, workers and held work sessions drop them.
@@ -81,10 +100,27 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
+A work session runs in its Machine server's environment on every start,
+including recovery and idle wake. Before accepting requests, the server waits
+for your interactive login shell to report its exports, including variables set
+in `.zshrc` and tool directories added to `PATH`. If the shell fails or takes
+more than 15 seconds, the server uses its inherited environment and a repaired
+`PATH`. Restarting the Machine server picks up changes to startup files for
+future launches. Already-running providers keep their environment.
+
+Exports made only in the terminal you opened and per-checkout environment
+changes do not travel with `lf resume`. A chat runs in the shell that opens it.
+
+Command-line overrides such as `--setting codex.service_tier=fast` apply
+when the open starts a provider. `--docs`, `--clipboard` and `--diff` shape
+the first turn if that open prepares one. Joining a running terminal does
+not change it. To continue on a different harness, choose it with `-a`.
+Recovery and idle wake use the Machine's configuration again.
+
 ## Survive updates without interrupting work
 
 ```bash
-lf resume --task LOO-12            # terminal 1: agent is mid-turn
+lf resume --work LOO-12            # terminal 1: agent is mid-turn
 lf install                         # terminal 2: upgrade lf
 ```
 
@@ -111,7 +147,7 @@ run `lf resume`.
 ## Auto-recovery after a kill, crash, or reboot
 
 ```bash
-lf task status LOO-12
+lf work status LOO-12
 # Conversation: died 12:01 (exit 137) · starting again
 # Conversation: running (started again 12:01, attempt 1)
 ```
@@ -120,19 +156,14 @@ lf task status LOO-12
   logout, reboot) are restarted automatically by the server from their saved
   thread on the same provider and login. Cut-off turns are never replayed;
   pending steers arrive at the first boundary.
-- **Task runs** (`lf task run`, `lf task auto on`, and their workers) are carried
-  again as `lf task run` from the step they reached. A Task parked at a
-  breakpoint keeps its place through recovery.
+- **Task runs** (`lf work run`, `lf work auto on`, and their workers) are carried
+  again as `lf work run` from the step they reached. Interactive stops stay
+  stops, and recovery never turns auto on.
 - **Work sessions you quit** (`/exit`, `Ctrl+D`, `Ctrl+C` at the prompt) stay
-  quit until you resume them, steer the Session or its Task, or the Task
-  reaches a new breakpoint while unpaused. On arrival, Loopflow opens the primary Task
-  conversation in a held terminal with the finished step's result. Attach
-  with `lf resume --task <ID>`. Quitting after the result arrives leaves
-  the Task at that breakpoint.
-- **Paused Tasks** (`lf task pause`) keep their primary conversation open.
-  Conversation recovery and steers work as usual. A new breakpoint review
-  waits for your next turn or explicit reopen. Graph runs and worker retries
-  stay quiet until an [explicit run](work.md#pause-a-task).
+  quit until you resume them or steer the Session or its Task.
+- **Paused Tasks** (`lf work pause`) keep their primary conversation open.
+  Conversation recovery and steers work as usual. Graph runs and worker
+  retries wait for [`lf work run`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
@@ -192,7 +223,7 @@ To adopt a raw conversation into Loopflow, pass its provider ID to `lf resume`:
 lf resume 0199a213-81c0-7800…      # becomes a tracked Session you can rename, bind, and resume
 ```
 
-Filter flags combine: `--wave <name>`, `--primary [task|wave|repository]`,
+Filter flags include `--work <selector>` for a Work subtree and `--primary [task|wave|repository]`,
 `--orphan`, `--on claude[:opus]`, `--search <text>`, and `--page --json` /
 `--after <cursor>` for stable pagination.
 
@@ -218,7 +249,7 @@ call) rather than a lossy summary. The switch sticks: future `lf resume` and
 
 ```bash
 lf steer <session> "use the existing retry helper"   # one Session
-lf --wave billing steer "invoices before refunds"    # every Session on a Wave
+lf --work billing steer "invoices before refunds"    # every Session on a Wave
 lf --repo . steer "freeze merges until 3pm"          # every Session in this repo
 lf session steers <session>                          # deliveries and what's holding up pending steers
 ```
@@ -269,14 +300,15 @@ pending until delivery is recorded.
   you submit). In-TUI toggles `agy` does not save with the conversation (such
   as a `shift+tab` mode or `/model` pick) reset on a wake. If an Antigravity
   terminal was already running at the upgrade, its steers arrive after a
-  tool call or on the next turn. Reopen its Session to enable idle wake.
+  tool call or on the next turn. Quit Antigravity, then run `lf resume` to
+  enable idle wake. Attaching another viewer keeps the existing terminal.
 - **Idle chats** wake in the terminal they are open in when steered directly
   (`lf steer <session>`, or `lf steer <ID>` when the chat is a Task's primary
   conversation), on every harness, while `lf server` is running. Task updates,
   Wave steers, and repository steers wait for your next turn. Waking an
   Antigravity chat restarts `agy` in the same terminal and discards any
   unsent draft. Reopen a chat started before the upgrade to enable idle wake.
-- **Reopened work sessions** (`lf resume --task <ID>`) run steers saved while
+- **Reopened work sessions** (`lf resume --work <ID>`) run steers saved while
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
@@ -296,7 +328,7 @@ pending until delivery is recorded.
   start, once each. A recorded run end limits those lines to conversations
   that were open during the run. Claude shows the newest line in its status bar,
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf task status` only. The run settling is still
+  show steps in Desktop and `lf work status` only. The run settling is still
   the one update that wakes the conversation.
 - **Stopped interactive Sessions** start in a held terminal when steered by
   name. A Task steer starts its stopped primary conversation and
@@ -321,7 +353,7 @@ worker’s own Graph can continue its finished step this way.
 
 ```bash
 lf session rename <session> "Release notes"
-lf session bind <session> --task LOO-12              # make it the Task's primary conversation
+lf session bind <session> --work LOO-12              # make it the Task's primary conversation
 ```
 
 New Sessions take their title from the request, Skill, or Task (a name you set
@@ -363,10 +395,11 @@ See [Native authentication](subscriptions.md).
 - **Preparing a terminal.** `lf resume <session> --prepare --json` prints the
   attach command (SSH for remote Machines) without launching a provider.
 - **Headless sessions.** `lf resume` refuses headless Sessions and points you
-  to `lf resume --task <ID>`.
+  to `lf resume --work <ID>`.
 - **History.** `lf session history <session>` prints recorded turns and events,
   including starts, resumes in a new process, forks, provider switches, and
-  completions.
+  completions. `lf session history search "retry budget" --work platform/sync`
+  searches conversations on that Work and its descendants.
 
 Every flag: [`lf session`](lf-reference.md#lf-session).
 

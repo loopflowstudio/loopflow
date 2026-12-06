@@ -19,8 +19,9 @@ fn record(
     checkout: &Path,
     initial: &[String],
     bootstrap: &Option<String>,
+    shell: &str,
 ) -> Result<Option<Vec<String>>> {
-    let argv = shell_command(id, initial, bootstrap.as_deref())?;
+    let argv = shell_command(id, initial, bootstrap.as_deref(), shell)?;
     let launcher = crate::journal::current_lf_process_id();
     Ok(store
         .create_desktop_shell(id, task, &checkout.to_string_lossy(), launcher.as_ref())?
@@ -49,8 +50,7 @@ pub mod served {
     }
 
     /// Start shell `id` in the Task's checkout here, or answer the terminal
-    /// an earlier start with the same `id` began. `env` is the server's.
-    #[allow(clippy::too_many_arguments)]
+    /// an earlier start with the same `id` began.
     pub fn start(
         terminals: &Registry,
         issue: &str,
@@ -59,8 +59,8 @@ pub mod served {
         cols: u16,
         bootstrap: &Option<String>,
         command: &[String],
-        env: Vec<(String, String)>,
     ) -> Result<TerminalId, Error> {
+        let machine = crate::os_process::execution_context().map_err(refused)?;
         let store = crate::journal::process_ledger().map_err(refused)?;
         if store.desktop_shell(id).map_err(refused)?.is_none() {
             let task = crate::store::children::resolve_task_id(&store, issue, None)
@@ -76,17 +76,22 @@ pub mod served {
                         .with(json!({ "reason": "not_started", "task_id": task }))
                 })?;
             let cwd = checkout.worktree;
+            let env = terminals.machine_environment(&machine);
+            let shell = env.get("SHELL").map_or("/bin/sh", String::as_str);
             if let Some(argv) =
-                record(&store, id, &task, &cwd, command, bootstrap).map_err(refused)?
+                record(&store, id, &task, &cwd, command, bootstrap, shell).map_err(refused)?
             {
                 let terminal = terminals
                     .start(Start {
                         session: None,
                         request: format!("shell-{id}"),
                         launch: Launch {
-                            argv,
-                            cwd,
-                            env,
+                            command: crate::os_process::ProviderLaunch {
+                                argv,
+                                cwd,
+                                env,
+                                ..Default::default()
+                            },
                             placement: None,
                         },
                         rows,
@@ -155,7 +160,12 @@ struct ShellBootstrap {
     files: BTreeMap<String, String>,
 }
 
-fn shell_command(id: &str, initial: &[String], bootstrap: Option<&str>) -> Result<Vec<String>> {
+fn shell_command(
+    id: &str,
+    initial: &[String],
+    bootstrap: Option<&str>,
+    shell: &str,
+) -> Result<Vec<String>> {
     let mut script = String::new();
     let mut resources = String::new();
     if let Some(payload) = bootstrap {
@@ -183,13 +193,12 @@ fn shell_command(id: &str, initial: &[String], bootstrap: Option<&str>) -> Resul
         script = bootstrap.script;
         resources = directory.to_string_lossy().into_owned();
     }
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut argv = vec![
         "/bin/sh".into(),
         "-c".into(),
         include_str!("shells/launch.sh").into(),
         id.into(),
-        shell,
+        shell.into(),
         script,
         resources,
     ];

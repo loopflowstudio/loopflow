@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 # Stateful `gh` stand-in for .lf/qa/stacked-tasks.md: PRs live in $GH_QA_STATE, calls log to $GH_QA_STATE.log.
+# A PR's optional `checks` list ({name, status, conclusion}) answers LoopflowPrChecks; absent means one passing run.
 import json, os, subprocess, sys
 S = os.environ["GH_QA_STATE"]
 args = sys.argv[1:]
@@ -16,9 +17,11 @@ def head(b): return subprocess.run(["git", "rev-parse", "origin/" + b], capture_
 def view(pr, fields):
     out = {"number": pr["number"], "url": "https://github.com/qa/repo/pull/%d" % pr["number"], "state": pr["state"],
            "isDraft": pr["draft"], "headRefOid": head(pr["head"]), "baseRefName": pr["base"], "headRefName": pr["head"],
-           "title": pr["title"], "body": pr["body"], "mergeCommit": None, "mergedAt": None,
+           "title": pr["title"], "body": pr["body"], "mergeCommit": merged_commit(pr), "mergedAt": merged_at(pr),
            "headRepository": {"nameWithOwner": "qa/repo"}}
     return {k: out.get(k) for k in fields.split(",")} if fields else out
+def merged_commit(pr): return {"oid": pr["merge_commit"]} if pr["state"] == "MERGED" and pr.get("merge_commit") else None
+def merged_at(pr): return "2026-11-18T16:00:00Z" if pr["state"] == "MERGED" else None
 def find(sel):
     for pr in st["prs"]:
         if str(pr["number"]) == sel or pr["head"] == sel: return pr
@@ -70,8 +73,17 @@ elif sub == "api graphql" and any("LoopflowPrMerge" in a for a in args):
     print(json.dumps({"data": {"repository": {"mergeCommitAllowed": True, "squashMergeAllowed": True, "rebaseMergeAllowed": True,
         "pullRequest": {"id": "pr-%d" % pr["number"], "number": pr["number"], "url": "https://github.com/qa/repo/pull/%d" % pr["number"],
         "state": pr["state"], "isDraft": pr["draft"], "headRefName": pr["head"], "headRefOid": head(pr["head"]),
-        "mergedAt": None, "mergeCommit": None, "mergeStateStatus": "CLEAN", "isMergeQueueEnabled": False, "isInMergeQueue": False,
+        "mergedAt": merged_at(pr), "mergeCommit": merged_commit(pr), "mergeStateStatus": "CLEAN", "isMergeQueueEnabled": False, "isInMergeQueue": False,
         "autoMergeRequest": {"enabledAt": "2026-11-25T00:00:00Z"} if pr.get("auto") else None, "mergeQueueEntry": None}}}}))
+elif sub == "api graphql" and any("LoopflowPrChecks" in a for a in args):
+    pr = find([a for a in args if a.startswith("number=")][0].split("=", 1)[1])
+    h = head(pr["head"])
+    runs = [{"__typename": "CheckRun", "name": c.get("name", "ci"), "status": c.get("status", "COMPLETED"),
+             "conclusion": c.get("conclusion", "SUCCESS"), "detailsUrl": None, "startedAt": "2026-11-25T00:00:00Z",
+             "isRequired": True, "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CI"}}}}
+            for c in pr.get("checks", [{}])]
+    print(json.dumps({"head": h, "base": pr["base"], "commit": h,
+                      "contexts": {"nodes": runs, "pageInfo": {"hasNextPage": False, "endCursor": None}}}))
 elif sub == "api graphql":
     import re
     q = [a for a in args if a.startswith("query=")][0]

@@ -51,9 +51,48 @@ fn resolved_placement(
     home: &std::path::Path,
     saved: &PlacementScope,
 ) -> StoreResult<crate::config::settings::ResolvedSettings> {
+    use crate::config::settings::{work_locator, SettingScope};
+    use crate::config::{ConfigDeclarations, ConfigSource};
+
     let chain = &saved.chain;
     let mut layers = Vec::new();
-    for scope in std::iter::once(None).chain(chain.iter().rev().map(Some)) {
+    for work in &saved.work_machines {
+        let Some(machine) = &work.value else {
+            continue;
+        };
+        let mut value = serde_yaml_ng::Value::Mapping(Default::default());
+        let machine =
+            serde_yaml_ng::to_value(machine).map_err(|error| preference_error(error.into()))?;
+        crate::config::settings::insert(&mut value, &["machine"], machine);
+        layers.push(ConfigDeclarations {
+            source: ConfigSource::Personal,
+            scope: if work.depth == 1 {
+                SettingScope::Repository
+            } else {
+                SettingScope::Work
+            },
+            depth: work.depth,
+            path: work_locator(&work.id),
+            value,
+        });
+    }
+    for (depth, scope) in std::iter::once(None)
+        .chain(chain.iter().rev().map(Some))
+        .enumerate()
+    {
+        let depth = scope
+            .and_then(|scope| {
+                let id = match &scope.scope {
+                    DefaultScope::Wave(id) => id.as_str(),
+                    DefaultScope::Repository(id) => id.as_str(),
+                };
+                saved
+                    .work_machines
+                    .iter()
+                    .find(|work| work.id.as_str() == id)
+                    .map(|work| work.depth)
+            })
+            .unwrap_or(depth);
         let (path, prefix) =
             crate::config::placement::location_at(home, scope).map_err(preference_error)?;
         let document = crate::config::placement::read_at(home, scope).map_err(preference_error)?;
@@ -62,13 +101,12 @@ fn resolved_placement(
             crate::config::settings::insert(&mut value, &["machine"], machine.clone());
         }
         layers.push(crate::config::ConfigDeclarations {
-            source: crate::config::ConfigSource::Personal,
+            source: ConfigSource::Personal,
+            depth,
             scope: match scope.map(|scope| &scope.scope) {
-                Some(DefaultScope::Wave(_)) => crate::config::settings::SettingScope::Wave,
-                Some(DefaultScope::Repository(_)) => {
-                    crate::config::settings::SettingScope::Repository
-                }
-                None => crate::config::settings::SettingScope::Global,
+                Some(DefaultScope::Wave(_)) => SettingScope::Work,
+                Some(DefaultScope::Repository(_)) => SettingScope::Repository,
+                None => SettingScope::Global,
             },
             path: if prefix.is_empty() {
                 path
@@ -129,6 +167,15 @@ pub fn wave_owning_machine(
 ) -> StoreResult<(MachineId, OwningMachineSource)> {
     let saved = store.placement_scope(Some(wave), None)?;
     owning_machine(&store.home_dir()?, &saved, setting)
+}
+
+/// Your Session Machine for a named Work, using the same inherited settings as filing.
+pub fn work_session_machine(
+    store: &SqliteStore,
+    work: &loopflow_model::id::WorkId,
+) -> StoreResult<MachineId> {
+    let saved = store.work_placement_scope(work)?;
+    Ok(owning_machine(&store.home_dir()?, &saved, MachineSetting::Session)?.0)
 }
 
 /// Your Machine for a repository's Session or its Tasks with no Wave default.

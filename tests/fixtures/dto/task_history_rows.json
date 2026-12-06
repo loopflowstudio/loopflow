@@ -3,34 +3,39 @@
     "task": {
       "id": "LOO-318",
       "identifier": "LOO-318",
-      "name": "LOO-318",
       "description": "",
       "rank": 0,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-318",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -76,34 +81,39 @@
     "task": {
       "id": "LOO-315",
       "identifier": "LOO-315",
-      "name": "LOO-315",
       "description": "",
       "rank": 1,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-315",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -149,34 +159,39 @@
     "task": {
       "id": "LOO-314",
       "identifier": "LOO-314",
-      "name": "LOO-314",
       "description": "",
       "rank": 2,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-314",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -222,34 +237,39 @@
     "task": {
       "id": "LOO-313",
       "identifier": "LOO-313",
-      "name": "LOO-313",
       "description": "",
       "rank": 3,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-313",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -295,34 +315,39 @@
     "task": {
       "id": "LOO-310",
       "identifier": "LOO-310",
-      "name": "LOO-310",
       "description": "",
       "rank": 4,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-310",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -368,34 +393,39 @@
     "task": {
       "id": "LOO-308",
       "identifier": "LOO-308",
-      "name": "LOO-308",
       "description": "",
       "rank": 5,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-308",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -441,34 +471,39 @@
     "task": {
       "id": "LOO-307",
       "identifier": "LOO-307",
-      "name": "LOO-307",
       "description": "",
       "rank": 6,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-307",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {
@@ -514,34 +549,39 @@
     "task": {
       "id": "LOO-309",
       "identifier": "LOO-309",
-      "name": "LOO-309",
       "description": "",
       "rank": 7,
-      "state": "unstarted",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-309",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "condition": {
@@ -588,34 +628,39 @@
     "task": {
       "id": "LOO-316",
       "identifier": "LOO-316",
-      "name": "LOO-316",
       "description": "",
       "rank": 8,
-      "state": "unstarted",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-316",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "condition": {
@@ -662,34 +707,39 @@
     "task": {
       "id": "LOO-312",
       "identifier": "LOO-312",
-      "name": "LOO-312",
       "description": "",
       "rank": 9,
-      "state": "unstarted",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-312",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "condition": {
@@ -736,34 +786,39 @@
     "task": {
       "id": "LOO-306",
       "identifier": "LOO-306",
-      "name": "LOO-306",
       "description": "",
       "rank": 10,
-      "state": "unstarted",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "LOO-306",
+      "status": "unstarted",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "condition": {
@@ -810,34 +865,39 @@
     "task": {
       "id": "recent",
       "identifier": "recent",
-      "name": "recent",
       "description": "",
       "rank": 11,
-      "state": "completed",
-      "completed_at": "2026-10-01T12:00:00Z",
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "recent",
+      "status": "completed",
+      "ended_at": 1790856000,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is complete"
     },
     "condition": {
@@ -883,34 +943,39 @@
     "task": {
       "id": "old",
       "identifier": "old",
-      "name": "old",
       "description": "",
       "rank": 12,
-      "state": "completed",
-      "completed_at": "2026-09-12T12:00:00Z",
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "old",
+      "status": "completed",
+      "ended_at": 1789214400,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is complete"
     },
     "condition": {
@@ -956,34 +1021,39 @@
     "task": {
       "id": "unknown",
       "identifier": "unknown",
-      "name": "unknown",
       "description": "",
       "rank": 13,
-      "state": "completed",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "unknown",
+      "status": "completed",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is complete"
     },
     "condition": {
@@ -1029,34 +1099,39 @@
     "task": {
       "id": "reopened",
       "identifier": "reopened",
-      "name": "reopened",
       "description": "",
       "rank": 14,
-      "state": "unstarted",
-      "completed_at": "2026-09-01T12:00:00Z",
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "reopened",
+      "status": "unstarted",
+      "ended_at": 1788264000,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Task is ready to start"
     },
     "condition": {
@@ -1103,34 +1178,39 @@
     "task": {
       "id": "unresolved",
       "identifier": "unresolved",
-      "name": "unresolved",
       "description": "",
       "rank": 15,
-      "state": "canceled",
-      "completed_at": null,
       "assignee": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "short_name": null,
+      "pinned": false,
+      "links": [],
+      "title": "unresolved",
+      "status": "canceled",
+      "ended_at": null,
+      "end_reason": null
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": null
     },
     "runtime": null,
     "next_move": {
-      "owner": "wave",
+      "owner": "work",
       "reason": "Linear Task is canceled"
     },
     "condition": {

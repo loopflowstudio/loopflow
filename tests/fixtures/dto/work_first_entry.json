@@ -173,7 +173,7 @@
             "captured": null,
             "died": null,
             "outlook": null,
-            "reason": "No Task Graph has run; independent Sessions may still be active",
+            "reason": "No Work Graph has run. Independent Sessions may still be active.",
             "state": "idle",
             "step": null
           },
@@ -194,6 +194,7 @@
           "pr": null,
           "reference": {
             "issue_url": "https://linear.app/loopflow/issue/INF-123/prove-task-pr-transitions",
+            "pull_request": null,
             "workspace": {
               "base_commit": "c2f00286f20ae8ddf775995d21a3f7d37f70b25c",
               "branch": "work-first",
@@ -212,7 +213,7 @@
           "runtime": {
             "completion_pending": null,
             "provider": "opencode",
-            "reason": "No Task Graph has run; independent Sessions may still be active",
+            "reason": "No Work Graph has run. Independent Sessions may still be active.",
             "owner": {
               "person": "Jack Heart",
               "person_id": null,
@@ -233,24 +234,38 @@
               "state": "available"
             },
             "assignee": null,
-            "completed_at": null,
             "description": "Exercise the persisted lifecycle.",
             "due_date": null,
             "follow_up_sources": [],
             "id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
             "identifier": "INF-123",
             "tracker_id": "issue-81928071-6f48-4343-b343-29dcb93f7cc9",
-            "parent_id": null,
-            "name": "Prove Task PR transitions",
+            "parent_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
             "rank": 0,
-            "state": null,
             "sync": {
               "actions": []
             },
             "repo_id": "repo_00000000000040008000000000000001",
             "repo": "/private/tmp/.tmpRKKNhK",
-            "project_id": "proj_afa19d1ddecc466d956f0bc47eccaad9",
-            "wave_id": "d1b09180-31e8-4cee-b058-413a3fd52616"
+            "area_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
+            "rank_area_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
+            "short_name": null,
+            "pinned": false,
+            "links": [
+              {
+                "work_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
+                "domain": "tracker",
+                "provider": "linear",
+                "kind": "project",
+                "external_id": "project-7b839056-f5c3-44c7-b729-ff62bf8c43ba",
+                "identifier": "task-pr-tests",
+                "url": "https://linear.app/loopflow/project/task-pr-tests-7b839056f5c3"
+              }
+            ],
+            "title": "Prove Task PR transitions",
+            "status": null,
+            "ended_at": null,
+            "end_reason": null
           },
           "graph_name": "feature",
           "graph_source": null,
@@ -355,10 +370,7 @@
       "title": "Prove Task PR",
       "title_source": "generated",
       "wave_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
-      "work": {
-        "id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
-        "kind": "task"
-      },
+      "work": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
       "work_path": "task-pr-tests / INF-123",
       "workspace": {
         "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",
@@ -462,10 +474,7 @@
     "title": "Prove Task PR",
     "title_source": "generated",
     "wave_id": "d1b09180-31e8-4cee-b058-413a3fd52616",
-    "work": {
-      "id": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
-      "kind": "task"
-    },
+    "work": "task_ab8d3359dc7053bda4afd24ff7e7a7d7",
     "work_path": "task-pr-tests / INF-123",
     "workspace": {
       "machine_id": "home_3e605971a0c316fdfeafc7e91579940f",

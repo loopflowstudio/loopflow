@@ -16,6 +16,7 @@ use loopflow_execution::engine::steer::{
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult};
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -32,9 +33,9 @@ pub(crate) enum TaskMoveResult {
 macro_rules! writes {
     (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident); $(
         $(#[$meta:meta])*
-        $name:ident { $($(#[$field_meta:meta])* $field:ident: $input:ty),* $(,)? }
+        $name:ident $fields:tt
         => $output:ty;
-        { $($binding:tt)* } => $run:expr
+        $binding:tt => $run:expr
     ),* $(,)?) => {
         /// A typed mutation with the same defaults and effects as its CLI spelling.
         /// On the wire each write is a resource-named `kind` (`task.complete`);
@@ -46,7 +47,7 @@ macro_rules! writes {
             $(
                 $(#[$meta])*
                 #[schemars(extend("x-result" = generator.subschema_for::<$output>()))]
-                $name { $($(#[$field_meta])* $field: $input),* },
+                $name $fields,
             )*
         }
 
@@ -66,10 +67,11 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::TaskSave { issue, .. }
+                | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
-                | Self::SessionNew { task: Some(issue), .. } = &mut self
+                | Self::SessionNew { task: Some(issue), .. } = &self
                 {
-                    *issue = super::work_route::peer_task_id(&sender.repository, issue)?;
+                    super::work_route::require_peer_task(&sender.repository, issue)?;
                 }
                 self.execute(None, Some(sender), steering)
             }
@@ -81,7 +83,7 @@ macro_rules! writes {
                 let $directory = $this.directory();
                 let $task_repo = |issue: &str| loopflow_execution::ops::task::task_repository($directory, Some(issue));
                 match $this {
-                    $(Self::$name { $($binding)* } => {
+                    $(Self::$name $binding => {
                         let result: $output = $run;
                         Ok(WriteResult::$name(Box::new(result)))
                     },)*
@@ -231,6 +233,14 @@ writes! {
         )?,
     },
 
+    /// Reserve a Workspace and start a new Run, or recover this request's Run.
+    #[serde(rename = "run.admit")]
+    RunAdmit(RunAdmitRequest) => RunAdmitResult;
+    (request) => match remote {
+        Some(remote) => remote.call()?,
+        None => task::admit(request, environment)?,
+    },
+
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
     /// detached: the Graph process it started, or where the Task now waits.
     /// `approve` is `-b`: every step headless to `end`; it writes no auto.
@@ -269,35 +279,14 @@ writes! {
         None => task::auto_off(issue, reason.as_deref())?,
     },
 
-    /// `lf task sync <issue> [--keep-theirs | --use-mine]`: exchange the
-    /// Task with its tracker now, first answering every value it lost.
+    /// `lf task sync <issue>`: exchange the Task with its tracker now.
     /// Answers what the command prints.
     #[serde(rename = "task.sync")]
     TaskSync {
         directory: PathBuf,
         issue: String,
-        answer: Option<loopflow_execution::store::planning_sync::LostAnswer>,
     } => String;
-    { issue, answer, .. } => loopflow_execution::ops::task::task_sync(
-        &task_repo(issue)?,
-        issue,
-        *answer,
-    )?,
-
-    /// `lf repo tracker answer <action> --keep-theirs | --use-mine`: answer one
-    /// lost line of the directory's repository, whoever owns it. Answers the
-    /// line as it stood.
-    #[serde(rename = "repo.tracker.answer")]
-    TrackerAnswer {
-        directory: PathBuf,
-        action: String,
-        answer: loopflow_execution::store::planning_sync::LostAnswer,
-    } => loopflow_execution::store::planning_sync::TrackerActionStatus;
-    { directory, action, answer } => loopflow_execution::ops::planning_sync::answer_lost(
-        directory,
-        action,
-        *answer,
-    )?,
+    { issue, .. } => super::tracker::sync_task(&task_repo(issue)?, issue)?,
 
     /// `lf steer <issue> <message> --json`: direction for the Task's
     /// runs, whoever writes it.
@@ -486,7 +475,7 @@ writes! {
         wave: String,
         preview: bool,
     } => loopflow_execution::ops::wave_lifecycle::WaveRemoval;
-    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview, false)?,
+    { wave, preview, .. } => loopflow_execution::ops::wave_lifecycle::remove(directory, wave, *preview)?,
 
     #[serde(rename = "wave.machine")]
     WaveMachine {
@@ -517,8 +506,7 @@ writes! {
         on, agent, ..
     } => super::session::moved(on.as_deref(), agent)?,
 
-    /// `lf wave create <wave> [--objective <objective>] --json`: the Wave and
-    /// its authored files; an existing Wave is unchanged.
+    /// Register a Wave and save its objective. An existing Wave keeps its identity.
     #[serde(rename = "wave.create")]
     WaveCreate {
         directory: PathBuf,
@@ -537,16 +525,17 @@ writes! {
         ))?
     },
 
-    /// `lf wave sync <wave> --json`: the planning refresh.
+    /// Refresh the selected Wave's planning for Desktop.
     #[serde(rename = "wave.sync")]
     WaveSync { directory: PathBuf, wave: String } => Option<crate::lf::commands::waves::WaveDetailSnapshot>;
     { wave, .. } => {
-        let refreshed = super::ops::refresh_status(directory, Some(wave))?;
+        let refreshed = super::ops::refresh_status(
+            directory, Some(wave), loopflow_execution::ops::planning_sync::WaveInventory::IfStale,
+        )?;
         super::waves::desktop_status(directory, refreshed.as_deref().unwrap_or(wave))?
     },
 
-    /// `lf wave plan connect [<wave> [<project>]|--all] [--team-key <key>]
-    /// [--team-name <name>] --json`: one receipt per Wave connected.
+    /// Connect Waves to the repository's Linear Team. Returns one receipt per Wave.
     #[serde(rename = "wave.plan.connect")]
     WavePlanConnect {
         directory: PathBuf,
@@ -573,8 +562,7 @@ writes! {
         &loopflow_execution::engine::Diagnostics,
     )?,
 
-    /// `lf wave plan reteam [--apply] --json`: the moves onto the
-    /// repository's Team; a plan without `apply`.
+    /// Plan or apply the tracker moves onto the repository's Linear Team.
     #[serde(rename = "wave.plan.reteam")]
     WavePlanReteam { directory: PathBuf, apply: bool } => loopflow_execution::ops::linear::LinearReteamResult;
     { apply, .. } => {
@@ -588,18 +576,6 @@ writes! {
     { name, .. } => super::graph::Customized {
         path: loopflow_execution::graph::customize(name, &loopflow_execution::repo::working_directory_in(directory)?)?,
     },
-
-    /// `lf repo release run [<version>] [-t <target>] --json`, started
-    /// detached: the Process carrying the release.
-    #[serde(rename = "repo.release")]
-    RepoRelease {
-        directory: PathBuf,
-        version: Option<String>,
-        target: Option<String>,
-    } => loopflow_execution::engine::launch::Launched;
-    {
-        version, target, ..
-    } => loopflow_execution::engine::repo::release(directory, version.as_deref(), target.as_deref())?,
 
     /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
     #[serde(rename = "checkout.commit")]
@@ -717,190 +693,6 @@ writes! {
         agent,
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
-
-    /// `lf [--agent <agent>] pr publish [--title] [--body] --json`: push and
-    /// create or refresh the checkout's ready PR.
-    #[serde(rename = "pr.publish")]
-    PrPublish {
-        directory: PathBuf,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Published;
-    {
-        title, body, agent, ..
-    } => loopflow_execution::engine::pr::publish(
-        directory,
-        title.as_deref(),
-        body.as_deref(),
-        agent.as_deref(),
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] pr open [--title] [--body] --json`: push and
-    /// create or refresh the checkout's draft PR; served, no review surface
-    /// opens.
-    #[serde(rename = "pr.open")]
-    PrOpen {
-        directory: PathBuf,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Published;
-    {
-        title, body, agent, ..
-    } => loopflow_execution::engine::pr::open(
-        directory,
-        title.as_deref(),
-        body.as_deref(),
-        agent.as_deref(),
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] pr submit [--strict] [--worktree] [--message]
-    /// [--title] [--body] --json`: prepare the PR for a teammate's merge.
-    #[serde(rename = "pr.submit")]
-    PrSubmit {
-        directory: PathBuf,
-        strict: bool,
-        worktree: Option<String>,
-        message: Option<String>,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Prepared;
-    {
-        strict,
-        worktree,
-        message,
-        title,
-        body,
-        agent,
-        ..
-    } => loopflow_execution::engine::pr::submit(
-        directory,
-        &loopflow_execution::engine::pr::LandInput {
-            strict: *strict,
-            local: false,
-            wait_and_fix: false,
-            worktree: worktree.clone(),
-            message: message.clone(),
-            title: title.clone(),
-            body: body.clone(),
-            agent: agent.clone(),
-        },
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] pr arm [--strict] [--local] [--worktree]
-    /// [--message] [--title] [--body] --json`: arm exact-head auto-merge and
-    /// return.
-    #[serde(rename = "pr.arm")]
-    PrArm {
-        directory: PathBuf,
-        strict: bool,
-        local: bool,
-        worktree: Option<String>,
-        message: Option<String>,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::pr::Landed;
-    {
-        strict,
-        local,
-        worktree,
-        message,
-        title,
-        body,
-        agent,
-        ..
-    } => loopflow_execution::engine::pr::arm(
-        directory,
-        &loopflow_execution::engine::pr::LandInput {
-            strict: *strict,
-            local: *local,
-            wait_and_fix: false,
-            worktree: worktree.clone(),
-            message: message.clone(),
-            title: title.clone(),
-            body: body.clone(),
-            agent: agent.clone(),
-        },
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf [--agent <agent>] pr land [--wait-and-fix] [--strict] [--local]
-    /// [--worktree] [--message] [--title] [--body] --json`, started
-    /// detached: the Process carrying the landing.
-    #[serde(rename = "pr.land")]
-    PrLand {
-        directory: PathBuf,
-        wait_and_fix: bool,
-        strict: bool,
-        local: bool,
-        worktree: Option<String>,
-        message: Option<String>,
-        title: Option<String>,
-        body: Option<String>,
-        agent: Option<String>,
-    } => loopflow_execution::engine::launch::Launched;
-    {
-        wait_and_fix,
-        strict,
-        local,
-        worktree,
-        message,
-        title,
-        body,
-        agent,
-        ..
-    } => loopflow_execution::engine::pr::land(
-        directory,
-        &loopflow_execution::engine::pr::LandInput {
-            strict: *strict,
-            local: *local,
-            wait_and_fix: *wait_and_fix,
-            worktree: worktree.clone(),
-            message: message.clone(),
-            title: title.clone(),
-            body: body.clone(),
-            agent: agent.clone(),
-        },
-    )?,
-
-    /// `lf pr abandon [<branch>] [--force] --json`: close the PR and delete
-    /// its worktree and branches. Served, unpublished work is deleted only
-    /// with `force`.
-    #[serde(rename = "pr.abandon")]
-    PrAbandon {
-        directory: PathBuf,
-        branch: Option<String>,
-        force: bool,
-    } => loopflow_execution::engine::pr::Abandoned;
-    { branch, force, .. } => loopflow_execution::engine::pr::abandon(
-        directory,
-        branch.as_deref(),
-        *force,
-        &loopflow_execution::engine::Diagnostics,
-    )?,
-
-    /// `lf pr reconcile --json`: check recorded landings once and settle
-    /// verified merges.
-    #[serde(rename = "pr.reconcile")]
-    PrReconcile { directory: PathBuf } => loopflow_execution::ops::pr_landing::DeliveryCheck;
-    { .. } => loopflow_execution::engine::pr::reconcile(directory)?,
-
-    /// `lf pr request-review [<pr>] -r <reviewer>… --json`.
-    #[serde(rename = "pr.request_review")]
-    PrRequestReview {
-        directory: PathBuf,
-        pr: Option<String>,
-        reviewers: Vec<String>,
-    } => loopflow_execution::engine::pr::ReviewRequested;
-    { pr, reviewers, .. } => {
-        loopflow_execution::engine::pr::request_review(directory, pr.as_deref(), reviewers)?
-    },
 
     /// `lf desktop portfolio <change> --json`, run from `/`: which
     /// repositories the app shows.
@@ -1148,10 +940,10 @@ macro_rules! directory_of {
             | Write::TaskClaim { directory, .. }
             | Write::TaskUnassign { directory, .. }
             | Write::TaskRun { directory, .. }
+            | Write::RunAdmit(RunAdmitRequest { directory, .. })
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
-            | Write::TrackerAnswer { directory, .. }
             | Write::TaskSteer { directory, .. }
             | Write::TaskReport { directory, .. }
             | Write::TaskPause { directory, .. }
@@ -1173,20 +965,11 @@ macro_rules! directory_of {
             | Write::WavePlanConnect { directory, .. }
             | Write::WavePlanReteam { directory, .. }
             | Write::GraphCustomize { directory, .. }
-            | Write::RepoRelease { directory, .. }
             | Write::CheckoutCommit { directory, .. }
             | Write::CheckoutSync { directory, .. }
             | Write::CheckoutCreate { directory, .. }
             | Write::GraphRun { directory, .. }
             | Write::SkillRun { directory, .. }
-            | Write::PrPublish { directory, .. }
-            | Write::PrOpen { directory, .. }
-            | Write::PrSubmit { directory, .. }
-            | Write::PrArm { directory, .. }
-            | Write::PrLand { directory, .. }
-            | Write::PrAbandon { directory, .. }
-            | Write::PrReconcile { directory }
-            | Write::PrRequestReview { directory, .. }
             | Write::DesktopDashboardQuery { directory, .. }
             | Write::DesktopDashboardPin { directory, .. }
             | Write::DesktopDashboardUnpin { directory, .. }
@@ -1207,14 +990,9 @@ macro_rules! directory_of {
 }
 
 impl Write {
-    pub(crate) fn changes_memory(&self) -> bool {
-        matches!(
-            self,
-            Self::MemoryAdd { .. }
-                | Self::MemoryEdit { .. }
-                | Self::MemoryPromote { .. }
-                | Self::MemoryRetire { .. }
-        )
+    pub(crate) fn remembers_answer(&self) -> bool {
+        // Run admission recovers its IDs from a receipt and reads the Run live.
+        !matches!(self, Self::RunAdmit(_))
     }
 
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
@@ -1251,6 +1029,21 @@ impl Write {
         };
         let (route, launching) = match self {
             Self::SessionResume { .. } | Self::SessionNew { .. } => return self.remote_session(),
+            Self::RunAdmit(RunAdmitRequest {
+                work,
+                directory,
+                request_id,
+                ..
+            }) => {
+                // A local receipt identifies this Machine even if the Work
+                // has since moved; never reserve a second Run on its new owner.
+                if let Some(store) = loopflow_execution::store::read_existing_registry()? {
+                    if store.sqlite.creation_receipt(request_id)?.is_some() {
+                        return Ok(None);
+                    }
+                }
+                (remote_task(work, Some(directory))?, true)
+            }
             Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
                 (remote_task(issue, None)?, true)
             }
@@ -1267,31 +1060,26 @@ impl Write {
         let Some(route) = route else {
             return Ok(None);
         };
-        // The Task's Linear mapping resolves on the destination, whose own
-        // Task ID may differ.
-        let source = match self {
-            Self::TaskAutoOn { .. } => loopflow_execution::runtime::block_on(
-                loopflow_execution::machine::task::resolve_task_source(
-                    Some(route.task_id.as_str()),
-                    self.directory(),
-                ),
-            )?,
-            _ => None,
+        let source = if matches!(self, Self::TaskAutoOn { .. }) {
+            loopflow_execution::runtime::block_on(
+                loopflow_execution::machine::task::resolve_task_source(Some(
+                    route.task_id.as_str(),
+                )),
+            )?
+        } else {
+            None
         };
         let mut write = self.clone();
-        if let Self::TaskSave { issue, .. } = &mut write {
-            *issue = route.peer_selector;
-        } else if let Self::TaskRun { issue, .. }
+        if let Self::TaskRun { issue, .. }
+        | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
+        | Self::TaskSave { issue, .. }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
         | Self::TaskAutoOff { issue, .. }
         | Self::TaskClaim { issue, .. }
         | Self::TaskUnassign { issue, .. } = &mut write
         {
-            *issue = source
-                .as_ref()
-                .and_then(|source| source.issue_id.clone())
-                .unwrap_or_else(|| route.task_id.to_string());
+            *issue = route.task_id.to_string();
         }
         let machine = find_machine(route.machine_id.as_str())?;
         Remote::new(machine, route.repository_id, write, launching, source).map(Some)
@@ -1332,7 +1120,12 @@ impl Write {
                 )
             }
         };
-        let machine = find_machine(machine.as_str())?;
+        let machine = match route.as_ref().map(|route| &route.source) {
+            Some(loopflow_execution::durable::TaskExecutionSource::Owner) => {
+                super::work_route::owner_machine(&machine)?
+            }
+            _ => find_machine(machine.as_str())?,
+        };
         let repository = match repository.or(route.as_ref().map(|route| route.repository_id.clone())) {
             Some(repository) => repository,
             None => loopflow_execution::machine::task::current_repository(directory)?
@@ -1347,7 +1140,7 @@ impl Write {
         if let (Self::SessionResume { task, .. } | Self::SessionNew { task, .. }, Some(route)) =
             (&mut write, &route)
         {
-            *task = Some(route.peer_selector.clone());
+            *task = Some(route.task_id.to_string());
         }
         if let Self::SessionResume { wave: resumed, .. } = &mut write {
             *resumed = resumed.take().or(wave);
@@ -1436,8 +1229,9 @@ impl Write {
             _ => anyhow::bail!("not a Session preparation"),
         };
         args.extend(words.into_iter().map(str::to_owned));
-        let cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
+        let mut cli = <crate::lf::Cli as clap::Parser>::try_parse_from(&args)
             .and_then(crate::lf::Cli::checked)?;
+        super::work_route::resolve_navigation(&mut cli, self.directory())?;
         Ok((cli, args))
     }
 
@@ -1473,7 +1267,7 @@ impl Remote {
     /// `change` for `machine`'s checkout of `repository`, with what this `lf`
     /// runs with and, for a launch, the secrets `forward` names. Its files are
     /// delivered to `machine` now.
-    fn new(
+    pub(super) fn new(
         machine: loopflow_model::durable::Machine,
         repository: loopflow_model::durable::RepositoryId,
         change: Write,
@@ -1580,7 +1374,7 @@ pub(super) fn steer_task(
     sender: Option<&Sender>,
     steering: Option<SteerDeliveryContext<'_>>,
 ) -> anyhow::Result<SteerReceipt> {
-    use super::work_route::{peer_issue, TaskPeer};
+    use super::work_route::TaskPeer;
     use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
 
@@ -1627,7 +1421,7 @@ pub(super) fn steer_task(
     // Once transmitted, the owner may have saved it even if the reply is lost.
     let change = Write::TaskSteer {
         directory: repo.to_owned(),
-        issue: peer_issue(&task),
+        issue: task.id.to_string(),
         message: message.to_owned(),
     };
     let mut receipt: SteerReceipt = connection
@@ -1775,20 +1569,11 @@ mod tests {
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","message":"ship by Friday"}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
-            r#"{"kind":"repo.release","directory":"/r","version":"minor","target":null}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,
             r#"{"kind":"checkout.sync","directory":"/r","onto":null,"preview":true,"manual":false,"continue":false,"abort":false,"adopt":false}"#,
             r#"{"kind":"checkout.create","directory":"/r","name":"spike","preview":false,"persistent":false,"stack":false}"#,
             r#"{"kind":"graph.run","directory":"/r","name":"code","message":null,"agent":null}"#,
             r#"{"kind":"skill.run","directory":"/r","name":"debug","message":"the failing test","agent":"claude"}"#,
-            r#"{"kind":"pr.publish","directory":"/r","title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.open","directory":"/r","title":"Spike","body":null,"agent":"claude"}"#,
-            r#"{"kind":"pr.submit","directory":"/r","strict":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.arm","directory":"/r","strict":true,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.land","directory":"/r","wait_and_fix":true,"strict":false,"local":false,"worktree":null,"message":null,"title":null,"body":null,"agent":null}"#,
-            r#"{"kind":"pr.abandon","directory":"/r","branch":"spike","force":true}"#,
-            r#"{"kind":"pr.reconcile","directory":"/r"}"#,
-            r#"{"kind":"pr.request_review","directory":"/r","pr":null,"reviewers":["alice"]}"#,
         ] {
             let write: Write = serde_json::from_str(json).unwrap();
             assert_eq!(

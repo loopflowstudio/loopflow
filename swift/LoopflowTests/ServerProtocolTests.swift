@@ -99,12 +99,23 @@ struct ServerProtocolTests {
             return
         }
         let notes = try result.decode(WorkMemoryReading.self)
-        #expect(notes.selected == task)
+        #expect(notes.selected == WorkId("task_11111111111111111111111111111111"))
+        #expect(notes.entries.last?.owner == WorkId("repo_33333333333333333333333333333333"))
         #expect(notes.entries.map(notes.isLocal) == [true, false])
         #expect(notes.entries.map(\.ownerName) == ["LOO-1", "repository"])
         #expect(notes.entries.first?.id == id)
-        #expect(notes.plan?.git?.standing.unsent == 1)
+        #expect(notes.hub?.unsent == 1)
+        #expect(notes.hub?.machineID == "home_11111111111111111111111111111111")
         #expect(try saved.decode([String: String].self) == ["id": id])
+    }
+
+    @Test func memoryReadingRequiresHubEvenWhenNull() throws {
+        let absent = #"{"selected":null,"entries":[],"hub":null,"plan_error":null}"#
+        #expect(try JSONDecoder().decode(WorkMemoryReading.self, from: Data(absent.utf8)).hub == nil)
+        let incomplete = #"{"selected":null,"entries":[],"plan_error":null}"#
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(WorkMemoryReading.self, from: Data(incomplete.utf8))
+        }
     }
 
     @Test func helloAndWelcomeNegotiateTheRevision() throws {
@@ -220,14 +231,22 @@ struct ServerProtocolTests {
         guard case .admitted = try message("admitted") else { Issue.record("Missing admitted"); return }
     }
 
+    @Test func sessionStartupProgressUsesTheSharedFixture() throws {
+        guard case .progress(let id, let step) = try message("session_progress") else {
+            Issue.record("Missing startup progress"); return
+        }
+        #expect(id == "open-1")
+        #expect(step == "Preparing claude")
+    }
+
     @Test func mobileOperationsUseTheSharedFixtures() throws {
         let task = ServedWrite.taskCreate(directory: "/repo", requestID: "00000000-0000-4000-8000-000000000001", title: nil, request: "Fix the retry test", wave: nil, parent: nil, graph: nil, session: nil, run: true)
         #expect(try encoded(.request(id: "create-1", operation: .command(task), select: nil, requestID: nil)) == value("task_create"))
         #expect(try encoded(.request(id: "sessions-1", operation: .read(.sessionList(
             directory: "/repo", headless: false, after: nil, limit: 100, task: "task_00000000000000000000000000000001")), select: nil, requestID: nil)) == value("session_page"))
-        #expect(try encoded(.request(id: "continue-1", operation: .sessionContinue(
+        #expect(try encoded(.request(id: "open-1", operation: .sessionOpen(
             session: "session_5e55105e000040008000000000000001", request: "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
-            rows: 40, cols: 60, task: "task_00000000000000000000000000000001", agent: "claude"), select: nil, requestID: nil)) == value("session_continue"))
+            rows: 40, cols: 60, task: "task_00000000000000000000000000000001"), select: nil, requestID: nil)) == value("session_open"))
         let issue = "task_00000000000000000000000000000001"
         #expect(try encoded(.request(id: "shell-1", operation: .taskShellStart(
             issue: issue, shellID: "mobile-\(issue)", rows: 40, cols: 60), select: nil, requestID: nil)) == value("task_shell_start"))
@@ -266,6 +285,17 @@ struct ServerProtocolTests {
         let request = ServerClientMessage.request(id: "adopt-1", operation: .command(
             .taskCreate(directory: "/repo", requestID: "fixture-creation", title: "Keep the conversation", request: nil, wave: nil, parent: nil, graph: nil, session: "session_5e55105e000040008000000000000001", run: false)), select: nil, requestID: nil)
         #expect(try encoded(request) == value("task_from_session"))
+    }
+
+    @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
+        let read = ServerClientMessage.request(id: "wg-1", operation: .read(
+            .workGet(directory: "/repo", work: "record-run")), select: nil, requestID: nil)
+        let request = RunAdmitRequest(directory: "/repo", requestId: "req-1", work: "LOO-12",
+                                      graph: nil, from: nil, agent: nil, approve: false)
+        let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
+                                                select: nil, requestID: nil)
+        #expect(try encoded(read) == value("work_get"))
+        #expect(try encoded(write) == value("run_admit"))
     }
 
     @Test func taskCompletionNamesWhatHappensToOpenChildren() throws {

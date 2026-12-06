@@ -13,6 +13,8 @@ use serde_yaml_ng::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use loopflow_model::id::WorkId;
+
 use crate::config::catalog::Definition;
 use crate::config::files::{edit, Destination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
@@ -112,6 +114,13 @@ fn target_options<'a>(prefix: &[&'a str]) -> (Option<&'a str>, Option<&'a str>, 
 /// `config.explain`: how `key` resolves at the scope `destination` names.
 pub fn explain(destination: &Destination, key: &str) -> Result<Explanation> {
     let destination = destination.resolve()?;
+    explain_at(&destination, key)
+}
+
+fn explain_at(
+    destination: &crate::config::files::ResolvedDestination,
+    key: &str,
+) -> Result<Explanation> {
     let key = &crate::config::keys::typed_key(key);
     crate::config::settings::validate_scope(key, destination.source, destination.scope)?;
     let parts: Vec<_> = key.split('.').collect();
@@ -136,7 +145,7 @@ pub fn explain(destination: &Destination, key: &str) -> Result<Explanation> {
         preference.join(".")
     };
     Ok(Explanation {
-        path: destination.path,
+        path: destination.path.clone(),
         key,
         inspections,
     })
@@ -155,7 +164,12 @@ pub fn theme(value: Option<&str>) -> Result<ThemeDeclaration> {
     let address = Destination::PersonalGlobal {}.resolve()?;
     if let Some(value) = value {
         let parsed = crate::config::settings::parse_value("theme", value)?;
-        crate::config::files::edit(&address.path, &["theme"], Some(parsed), address.root())?;
+        crate::config::files::edit(
+            &address.path,
+            &["theme"],
+            Some(parsed),
+            crate::config::keys::Root::General,
+        )?;
     }
     let raw = crate::config::files::read(&address.path)?;
     let entries = edit::Setting::catalogued(&address, "theme").entries(&raw)?;
@@ -195,6 +209,231 @@ pub struct Declaration {
     pub lifecycle: crate::config::catalog::Lifecycle,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum SettingEdit<'a> {
+    Get,
+    Set(&'a str),
+    Unset,
+}
+
+pub fn select_work(repo: &Path, address: &str) -> Result<WorkId> {
+    crate::config::settings::stored_lineage(repo, Some(address), &crate::store::lf_home_dir())?
+        .pop()
+        .map(|work| work.id)
+        .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
+}
+
+fn work_address(
+    repo: &Path,
+    id: Option<&WorkId>,
+    local: bool,
+) -> Result<crate::config::files::ResolvedDestination> {
+    use crate::config::files::{self, ResolvedDestination};
+    use crate::config::settings::{work_locator, SettingScope};
+    use crate::config::ConfigSource;
+    let work = id.filter(|id| !id.as_str().starts_with("repo_"));
+    Ok(ResolvedDestination {
+        repository: Some(repo.to_owned()),
+        wave: work.map(ToString::to_string),
+        prefix: if local {
+            work.map(|id| vec!["waves".into(), id.to_string()])
+                .unwrap_or_default()
+        } else {
+            vec![]
+        },
+        source: ConfigSource::Personal,
+        scope: if work.is_some() {
+            SettingScope::Work
+        } else {
+            SettingScope::Repository
+        },
+        path: if local {
+            files::private_path(repo)?
+        } else {
+            id.map(work_locator)
+                .unwrap_or_else(|| PathBuf::from("work_settings"))
+        },
+    })
+}
+
+pub fn explain_legacy_work(
+    repo: &Path,
+    address: &str,
+    local: bool,
+    key: &str,
+) -> Result<Explanation> {
+    if let Some(work) =
+        crate::config::settings::stored_lineage(repo, Some(address), &crate::store::lf_home_dir())?
+            .last()
+    {
+        return explain_at(&work_address(repo, Some(&work.id), local)?, key);
+    }
+
+    let mut destination = work_address(repo, None, false)?;
+    destination.scope = crate::config::settings::SettingScope::Work;
+    destination.wave = Some(address.into());
+    explain_at(&destination, key)
+}
+
+/// Bootstrap only on a write. Read-only settings can still resolve files on a released checkout.
+pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
+    let main = crate::repository::discover(repo)?;
+    let home = crate::store::lf_home_dir();
+    let lineage = crate::config::settings::stored_lineage(repo, Some(address), &home)?;
+    let names: Vec<_> = lineage
+        .iter()
+        .filter_map(|work| work.short_name.as_deref())
+        .collect();
+    let name = if names.is_empty() {
+        crate::config::files::wave_name(main.as_path(), address)?
+    } else {
+        names.join("/")
+    };
+    if !crate::work::wave::config::legacy_directory(main.as_path(), &name)
+        .is_some_and(|path| path.is_dir())
+    {
+        return Ok(());
+    }
+    let store = crate::store::open_sqlite(&home.join("loopflow.db"))?;
+    crate::work::wave::bootstrap::import_wave(&store, &main.to_string(), &name)?;
+    Ok(())
+}
+
+pub fn explain_work(
+    repo: &Path,
+    address: Option<&str>,
+    local: bool,
+    key: &str,
+) -> Result<Explanation> {
+    let id = match address {
+        Some(address) => Some(select_work(repo, address)?),
+        None => crate::config::settings::stored_lineage(repo, None, &crate::store::lf_home_dir())?
+            .pop()
+            .map(|work| work.id),
+    };
+    explain_at(&work_address(repo, id.as_ref(), local)?, key)
+}
+
+pub fn work_declaration(
+    repo: &Path,
+    address: Option<&str>,
+    local: bool,
+    key: &str,
+    edit: SettingEdit<'_>,
+) -> Result<Declaration> {
+    use crate::config::{catalog, files, keys, settings};
+    use crate::store::{self, StoreError};
+
+    let home = store::lf_home_dir();
+    let mut saved = settings::stored_lineage(repo, address, &home)?.pop();
+    anyhow::ensure!(
+        address.is_none() || saved.is_some(),
+        "Work {:?} is not registered in this repository",
+        address.unwrap_or_default()
+    );
+    let destination = work_address(repo, saved.as_ref().map(|work| &work.id), local)?;
+    let (value, unset) = match edit {
+        SettingEdit::Get => (None, false),
+        SettingEdit::Set(value) => (Some(value), false),
+        SettingEdit::Unset => (None, true),
+    };
+    if local {
+        return declaration_at(destination, key, value, unset);
+    }
+
+    let spelled: Vec<_> = key.split('.').collect();
+    let tracker = keys::tracker_path(&spelled);
+    let typed = keys::typed_key(key);
+    settings::validate_scope(
+        if tracker.is_some() {
+            "planning"
+        } else {
+            &typed
+        },
+        destination.source,
+        destination.scope,
+    )?;
+    let preference = settings::preference_path(&typed)?;
+    let lifecycle = catalog::definition(&preference.join("."))
+        .expect("validated key")
+        .lifecycle;
+    let parts: Vec<_> = typed.split('.').collect();
+    let root = keys::Root::General;
+    let (key, parsed) = if let Some(fields) = tracker {
+        anyhow::ensure!(
+            catalog::tracker_field(fields),
+            "unknown tracker setting {}",
+            fields.join(".")
+        );
+        (
+            std::iter::once("repo.tracker")
+                .chain(fields.iter().copied())
+                .collect::<Vec<_>>()
+                .join("."),
+            value.map(serde_yaml_ng::from_str).transpose()?,
+        )
+    } else {
+        (
+            keys::canonical(&parts, root).join("."),
+            value
+                .map(|text| destination.parse_value(&typed, text))
+                .transpose()?,
+        )
+    };
+    let change =
+        |values: &mut std::collections::BTreeMap<String, serde_json::Value>| -> Result<Value> {
+            let mut document = serde_yaml_ng::to_value(&*values)?;
+            if value.is_some() || unset {
+                match tracker {
+                    Some(fields) => keys::edit_tracker(&mut document, fields, parsed)?,
+                    None => {
+                        files::edit_document(&mut document, &parts, parsed, root)?;
+                    }
+                }
+                *values = serde_yaml_ng::from_value(document.clone())?;
+            }
+            keys::fold(&mut document);
+            if let Some(fields) = tracker {
+                return Ok(fields
+                    .iter()
+                    .try_fold(&keys::tracker_value(&document), |value, field| {
+                        value.get(*field)
+                    })
+                    .cloned()
+                    .unwrap_or(Value::Null));
+            }
+            crate::config::normalize_context(&mut document);
+            Ok(parts
+                .iter()
+                .try_fold(&document, |value, part| value.get(*part))
+                .cloned()
+                .unwrap_or(Value::Null))
+        };
+    let (path, value) = if value.is_some() || (unset && saved.is_some()) {
+        let store = store::open_sqlite(&home.join("loopflow.db"))?;
+        let repository = crate::repository::discover(repo)?.to_string();
+        let id = match saved.take() {
+            Some(work) => work.id,
+            None => WorkId::parse(
+                crate::repository::location::ensure_repository(&store, &repository)?.as_str(),
+            )?,
+        };
+        let value = store.edit_work_settings(&repository, &id, |values| {
+            change(values).map_err(|error| StoreError::InvalidData(error.to_string()))
+        })?;
+        (settings::work_locator(&id), value)
+    } else {
+        let mut values = saved.take().map(|work| work.values).unwrap_or_default();
+        (destination.path, change(&mut values)?)
+    };
+    Ok(Declaration {
+        path,
+        key,
+        value,
+        lifecycle,
+    })
+}
+
 /// Read, set or unset a declaration at the same destination used by inspection.
 fn declaration(
     destination: &Destination,
@@ -202,7 +441,15 @@ fn declaration(
     value: Option<&str>,
     unset: bool,
 ) -> Result<Declaration> {
-    let destination = destination.resolve()?;
+    declaration_at(destination.resolve()?, key, value, unset)
+}
+
+fn declaration_at(
+    destination: crate::config::files::ResolvedDestination,
+    key: &str,
+    value: Option<&str>,
+    unset: bool,
+) -> Result<Declaration> {
     let spelled: Vec<_> = key.split('.').collect();
     if let Some(fields) = crate::config::keys::tracker_path(&spelled) {
         crate::config::settings::validate_scope("planning", destination.source, destination.scope)?;
@@ -215,12 +462,12 @@ fn declaration(
         .transpose()?;
     let mut parts: Vec<_> = destination.prefix.iter().map(String::as_str).collect();
     parts.extend(key.split('.'));
-    let root = destination.root();
+    let root = crate::config::keys::Root::General;
     let path = &destination.path;
     if parsed.is_some() || unset {
         crate::config::files::edit(path, &parts, parsed, root)?;
     }
-    let text = crate::config::files::settings_text(path, root)?;
+    let text = crate::config::files::read_text(path)?;
     let mut document = Value::Mapping(crate::config::reader::parse(&text, path));
     crate::config::keys::fold(&mut document);
     let preference = crate::config::settings::preference_path(key)?;
@@ -385,8 +632,9 @@ mod tests {
         let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
         let cache = crate::observe::Cache::shared();
         let key = "context.diff";
-        let read =
-            || cache.capture(|| super::scope(None, None, &super::ScopeTarget::General).unwrap());
+        let read = || {
+            cache.capture(|| super::scope(None, None, None, &super::ScopeTarget::General).unwrap())
+        };
         let (mut scope, mut dependencies) = read();
         for enabled in [true, false, true] {
             let file = &scope.files[0];
@@ -481,7 +729,6 @@ mod tests {
         assert_eq!(prepared.config.agent.to_string(), expected);
         assert_eq!(explained.inspections[0].settings["agent"].value, expected);
     }
-
     #[test]
     fn destinations_bind_save_explanation_and_launch_across_worktrees_and_wave_renames() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
@@ -616,18 +863,6 @@ mod tests {
             Some("different"),
             "skills.probe.agent",
             "claude:other",
-        );
-        let shared_wave = Destination::SharedWave {
-            repository: child.clone(),
-            wave: id.into(),
-        };
-        let saved = set(&shared_wave, "chrome", "false").unwrap();
-        assert_eq!(
-            saved.path,
-            child
-                .canonicalize()
-                .unwrap()
-                .join(".lf/wave/new/config.yaml")
         );
         set(
             &private,

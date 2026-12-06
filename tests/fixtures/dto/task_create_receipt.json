@@ -2,41 +2,31 @@
   {
     "task": {
       "id": "task_0123456789ab40008000000000000001",
-      "revision": 1,
       "identifier": "LOO-1",
       "title": "fix the flaky retry test",
+      "short_name": null,
+      "parent_id": "11111111-1111-4111-8111-111111111111",
       "description": "fix the flaky retry test\n\nIt fails one run in ten.",
-      "rank": 0,
-      "assignee": null,
-      "due_date": null,
-      "state": null,
-      "completed_at": null,
-      "tracker_id": null,
-      "tracker_synced_at": null,
-      "tracker_writeback": {
-        "state": "current"
+      "status": null,
+      "ended_at": null,
+      "end_reason": null,
+      "pinned": false,
+      "state": "idle",
+      "reason": "Task is ready",
+      "graph": {
+        "name": "code",
+        "step": "start"
       },
-      "wave_id": "11111111-1111-4111-8111-111111111111",
-      "repo_id": "repo_00000000000040008000000000000001",
-      "project_id": "proj_0123456789ab40008000000000000001",
-      "parent_task_id": null,
-      "worktree": null,
-      "workspace_slug": "",
-      "branch": "",
-      "base_commit": "",
-      "parent_pr_id": null,
-      "created_at": "2026-10-28T00:00:00Z",
-      "updated_at": "2026-10-28T00:00:00Z"
+      "pr": null,
+      "next": null,
+      "runs_on": null
     },
     "graph": "code",
     "session_id": "0123456789abcdef0123456789abcdef",
     "milestone": "admitted",
     "session": {
       "id": "0123456789abcdef0123456789abcdef",
-      "work": {
-        "kind": "task",
-        "id": "task_0123456789ab40008000000000000001"
-      },
+      "work": "task_0123456789ab40008000000000000001",
       "title": "fix the flaky retry test",
       "title_source": "generated",
       "detail": "session",
@@ -87,29 +77,44 @@
       "task": {
         "id": "task_0123456789ab40008000000000000001",
         "identifier": "LOO-1",
-        "name": "fix the flaky retry test",
         "description": "fix the flaky retry test\n\nIt fails one run in ten.",
         "rank": 0,
         "repo": "/src/loopflow",
         "repo_id": "repo_00000000000040008000000000000001",
-        "project_id": "proj_0123456789ab40008000000000000001",
-        "wave_id": "11111111-1111-4111-8111-111111111111",
         "assignee": null,
         "due_date": null,
-        "state": null,
-        "completed_at": null,
         "tracker_id": null,
-        "parent_id": null,
+        "parent_id": "11111111-1111-4111-8111-111111111111",
         "tracker_state": {
           "state": "available",
           "synced_at": null
         },
         "sync": {
           "actions": []
-        }
+        },
+        "area_id": "11111111-1111-4111-8111-111111111111",
+        "rank_area_id": "11111111-1111-4111-8111-111111111111",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "11111111-1111-4111-8111-111111111111",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "external-11111111-1111-4111-8111-111111111111",
+            "identifier": null,
+            "url": null
+          }
+        ],
+        "title": "fix the flaky retry test",
+        "status": null,
+        "ended_at": null,
+        "end_reason": null
       },
       "reference": {
         "issue_url": null,
+        "pull_request": null,
         "workspace": null
       },
       "lifecycle": "idle",
@@ -123,7 +128,7 @@
         "work_id": "task_0123456789ab40008000000000000001",
         "status": "idle",
         "completion_pending": null,
-        "reason": "No Task Graph has run; independent Sessions may still be active",
+        "reason": "No Work Graph has run. Independent Sessions may still be active.",
         "updated_at": "2026-10-28T00:00:00Z",
         "provider": "claude",
         "owner": {
@@ -181,36 +186,31 @@
       "runs_on": null,
       "breakpoint_arrival": null
     },
-    "parent": null
+    "parent": null,
+    "worktree": null,
+    "branch": null
   },
   {
     "task": {
       "id": "task_0123456789ab40008000000000000002",
-      "revision": 1,
       "identifier": "LOO-2",
       "title": "fails",
+      "short_name": null,
+      "parent_id": "11111111-1111-4111-8111-111111111111",
       "description": "fails",
-      "rank": 0,
-      "assignee": null,
-      "due_date": null,
-      "state": null,
-      "completed_at": null,
-      "tracker_id": null,
-      "tracker_synced_at": null,
-      "tracker_writeback": {
-        "state": "current"
+      "status": null,
+      "ended_at": null,
+      "end_reason": null,
+      "pinned": false,
+      "state": "moving",
+      "reason": "Task is ready",
+      "graph": {
+        "name": "code",
+        "step": "start"
       },
-      "wave_id": "11111111-1111-4111-8111-111111111111",
-      "repo_id": "repo_00000000000040008000000000000001",
-      "project_id": "proj_0123456789ab40008000000000000001",
-      "parent_task_id": null,
-      "worktree": null,
-      "workspace_slug": "",
-      "branch": "",
-      "base_commit": "",
-      "parent_pr_id": null,
-      "created_at": "2026-10-28T00:00:00Z",
-      "updated_at": "2026-10-28T00:00:00Z"
+      "pr": null,
+      "next": null,
+      "runs_on": null
     },
     "graph": "code",
     "session_id": null,
@@ -220,29 +220,44 @@
       "task": {
         "id": "task_0123456789ab40008000000000000002",
         "identifier": "LOO-2",
-        "name": "fails",
         "description": "fails",
         "rank": 0,
         "repo": "/src/loopflow",
         "repo_id": "repo_00000000000040008000000000000001",
-        "project_id": "proj_0123456789ab40008000000000000001",
-        "wave_id": "11111111-1111-4111-8111-111111111111",
         "assignee": null,
         "due_date": null,
-        "state": null,
-        "completed_at": null,
         "tracker_id": null,
-        "parent_id": null,
+        "parent_id": "11111111-1111-4111-8111-111111111111",
         "tracker_state": {
           "state": "available",
           "synced_at": null
         },
         "sync": {
           "actions": []
-        }
+        },
+        "area_id": "11111111-1111-4111-8111-111111111111",
+        "rank_area_id": "11111111-1111-4111-8111-111111111111",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "11111111-1111-4111-8111-111111111111",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "external-11111111-1111-4111-8111-111111111111",
+            "identifier": null,
+            "url": null
+          }
+        ],
+        "title": "fails",
+        "status": null,
+        "ended_at": null,
+        "end_reason": null
       },
       "reference": {
         "issue_url": null,
+        "pull_request": null,
         "workspace": null
       },
       "lifecycle": "moving",
@@ -314,6 +329,8 @@
       "runs_on": null,
       "breakpoint_arrival": null
     },
-    "parent": null
+    "parent": null,
+    "worktree": null,
+    "branch": null
   }
 ]

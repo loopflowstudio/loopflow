@@ -1,18 +1,5 @@
 {
   "$defs": {
-    "Abandoned": {
-      "additionalProperties": false,
-      "description": "What `pr.abandon` closed.",
-      "properties": {
-        "branch": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "branch"
-      ],
-      "type": "object"
-    },
     "Action": {
       "oneOf": [
         {
@@ -62,7 +49,7 @@
               "type": "string"
             },
             "review": {
-              "$ref": "#/$defs/Review2"
+              "$ref": "#/$defs/Review"
             }
           },
           "required": [
@@ -112,7 +99,7 @@
       "type": "string"
     },
     "ActionPhase": {
-      "description": "Where an action stands. A person sees `queued`, `sent` and `conflicted`;\n`confirmed` and `retired` actions have left the queue.",
+      "description": "Where an action stands. Recently retired sends remain visible for a day.",
       "oneOf": [
         {
           "enum": [
@@ -125,11 +112,6 @@
         {
           "const": "sent",
           "description": "Sent with no answer yet; looked for before anything else on its owner.",
-          "type": "string"
-        },
-        {
-          "const": "conflicted",
-          "description": "The tracker's value won; `conflict` holds it and `value` the local loser.",
           "type": "string"
         }
       ]
@@ -702,37 +684,6 @@
       ],
       "type": "object"
     },
-    "Checks": {
-      "additionalProperties": false,
-      "description": "`pr.checks`: the provider's check report for the branch.",
-      "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "report": {
-          "description": "The report as `gh pr checks` prints it.",
-          "type": "string"
-        },
-        "state": {
-          "$ref": "#/$defs/ChecksState"
-        }
-      },
-      "required": [
-        "branch",
-        "state",
-        "report"
-      ],
-      "type": "object"
-    },
-    "ChecksState": {
-      "description": "How the branch's checks stand.",
-      "enum": [
-        "passing",
-        "failing",
-        "pending"
-      ],
-      "type": "string"
-    },
     "ChildBodyHandoff": {
       "description": "Typed audit record for a body handoff. Work and Run identity are intentionally\nabsent: they do not change during this transition.",
       "properties": {
@@ -812,6 +763,39 @@
       "required": [
         "name",
         "url"
+      ],
+      "type": "object"
+    },
+    "CiIncident": {
+      "additionalProperties": false,
+      "properties": {
+        "failed_head_sha": {
+          "type": "string"
+        },
+        "failing_checks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "landing_generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "landing_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "identity",
+        "landing_id",
+        "landing_generation",
+        "failed_head_sha",
+        "failing_checks"
       ],
       "type": "object"
     },
@@ -1504,10 +1488,9 @@
       ]
     },
     "ClosedTaskPageSnapshot": {
-      "description": "`lf task list --closed --json`: one page of closed Tasks.",
+      "description": "A page of closed Work in closing order.",
       "properties": {
         "next": {
-          "description": "Pass as `--after` for the next page; absent on the last page.",
           "type": [
             "string",
             "null"
@@ -1533,6 +1516,60 @@
         "merge"
       ],
       "type": "string"
+    },
+    "Comment": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/TaskCommentAuthor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "id",
+        "work_id",
+        "body",
+        "author",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "CommentContent": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/TaskCommentAuthor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "body",
+        "author",
+        "created_at"
+      ],
+      "type": "object"
     },
     "Committed": {
       "additionalProperties": false,
@@ -1617,7 +1654,7 @@
           "$ref": "#/$defs/ChildOutcome"
         },
         "task": {
-          "$ref": "#/$defs/TaskRow",
+          "$ref": "#/$defs/RelatedWork",
           "description": "The child as it stands now."
         }
       },
@@ -1862,6 +1899,132 @@
       ],
       "type": "object"
     },
+    "CreationTask": {
+      "description": "The served creation receipt's released Task fields.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRowGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "next": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_id": {
+          "description": "The direct tree parent. Only the repository root has no parent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "runs_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRunsOn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "identifier",
+        "title",
+        "short_name",
+        "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
+        "state",
+        "reason",
+        "graph",
+        "pr",
+        "next",
+        "runs_on"
+      ],
+      "type": "object"
+    },
     "Customized": {
       "description": "What `lf graph customize` wrote.",
       "properties": {
@@ -2048,32 +2211,13 @@
       ],
       "type": "object"
     },
-    "DeliveryCheck": {
-      "properties": {
-        "checked_at": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "errors": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "checked_at",
-        "errors"
-      ],
-      "type": "object"
-    },
     "DesktopTaskPane": {
       "description": "The full Task reading used by Desktop and terminal Task views, plus the\nDesktop row that keeps the pane current after the Task leaves the plan.",
       "properties": {
         "children": {
           "description": "The Tasks filed from this one, in filing order.",
           "items": {
-            "$ref": "#/$defs/TaskRow"
+            "$ref": "#/$defs/RelatedWork"
           },
           "type": "array"
         },
@@ -2098,9 +2242,14 @@
           ]
         },
         "graph_processes": {
-          "description": "`lf graph show` for each of `overview`'s Graphs, in order.",
           "items": {
             "$ref": "#/$defs/GraphProcessDetail"
+          },
+          "type": "array"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WorkLink"
           },
           "type": "array"
         },
@@ -2112,8 +2261,7 @@
             {
               "type": "null"
             }
-          ],
-          "description": "Its Sessions, Graphs and Workflow; `null` for an unregistered Task."
+          ]
         },
         "ownership": {
           "anyOf": [
@@ -2128,13 +2276,13 @@
         "parent": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskRow"
+              "$ref": "#/$defs/RelatedWork"
             },
             {
               "type": "null"
             }
           ],
-          "description": "The Task this one was filed from; `null` for top-level work."
+          "description": "The tree parent; `null` for the repository root."
         },
         "plan_error": {
           "type": [
@@ -2145,16 +2293,6 @@
         "plan_stale": {
           "type": "boolean"
         },
-        "project": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Project"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "row": {
           "anyOf": [
             {
@@ -2163,6 +2301,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "spend_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
           ]
         },
         "sync": {
@@ -2178,7 +2323,7 @@
         "task": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Task"
+              "$ref": "#/$defs/TaskRow"
             },
             {
               "type": "null"
@@ -2190,9 +2335,8 @@
         }
       },
       "required": [
-        "sync",
         "task",
-        "project",
+        "sync",
         "tracker_state",
         "plan_error",
         "plan_stale",
@@ -2201,6 +2345,8 @@
         "overview",
         "graph_processes",
         "comments",
+        "links",
+        "spend_usd",
         "row",
         "parent",
         "children"
@@ -2714,63 +2860,6 @@
       ],
       "type": "object"
     },
-    "GitCarrier": {
-      "description": "Git's line: `Plan: Git origin, failing since Nov 18 14:02, 3 unsent.`",
-      "properties": {
-        "error": {
-          "description": "Why the last exchange failed, while it still fails.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "failing_since": {
-          "description": "When the carrier stopped working (Unix seconds), while it still does not.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "not_taken": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/NotTaken"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "What the carrier's last read brought that this Machine could not\nwrite, and reads again at each exchange. `null` when it took\neverything."
-        },
-        "records": {
-          "description": "The first of them in change order: a Task's identifier, `wave <name>`,\n`project <name>` or `comment <id>`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "remote": {
-          "description": "The remote's name.",
-          "type": "string"
-        },
-        "unsent": {
-          "description": "How many records changed here the carrier has not taken.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "remote",
-        "unsent",
-        "records",
-        "error",
-        "failing_since",
-        "not_taken"
-      ],
-      "type": "object"
-    },
     "GithubObservation": {
       "description": "The last attempt to refresh one persisted GitHub PR. This metadata lives on\n`TaskPr` beside the cached PR fields: it bounds repeated reads across `lf`\nprocesses without making GitHub the source of truth.",
       "properties": {
@@ -2889,28 +2978,6 @@
           "type": "object"
         }
       ]
-    },
-    "GithubPerson": {
-      "properties": {
-        "avatar_url": {
-          "type": "string"
-        },
-        "login": {
-          "type": "string"
-        },
-        "name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "login",
-        "name",
-        "avatar_url"
-      ],
-      "type": "object"
     },
     "GithubPr": {
       "properties": {
@@ -3312,9 +3379,13 @@
           "$ref": "#/$defs/GraphProcessSummaryState"
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "updated_at": {
@@ -3490,6 +3561,57 @@
       ],
       "type": "string"
     },
+    "Hardware": {
+      "additionalProperties": false,
+      "description": "What an on-demand rents and a rental was granted.",
+      "properties": {
+        "disk_gb": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gpu": {
+          "description": "One GPU, by its `--gpu` name; absent from hardware stored without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "memory_gb": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "modal_sizing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModalSizing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent on historical rentals, which had no explicit limits."
+        },
+        "spot": {
+          "description": "Interruptible capacity (AWS spot, RunPod interruptible pods), bid at\nthe admitted price; the provider may end it before its deadline.",
+          "type": "boolean"
+        },
+        "vcpus": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vcpus",
+        "memory_gb",
+        "disk_gb",
+        "gpu",
+        "spot"
+      ],
+      "type": "object"
+    },
     "HarnessRetention": {
       "properties": {
         "facts": {
@@ -3530,7 +3652,7 @@
     "HeldTask": {
       "properties": {
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "identifier": {
           "type": "string"
@@ -3602,22 +3724,30 @@
       "description": "The hub's line: `Hub mini, failing since Nov 18 14:02, 2 unsent.`",
       "properties": {
         "error": {
-          "description": "Why the last exchange failed, while it still fails.",
+          "description": "The current exchange error or tracker sign-in command.",
           "type": [
             "string",
             "null"
           ]
         },
         "failing_since": {
-          "description": "When the carrier stopped working (Unix seconds), while it still does not.",
+          "description": "Unix time when the current series of failures began.",
           "format": "int64",
           "type": [
             "integer",
             "null"
           ]
         },
+        "line": {
+          "description": "Delivery status as displayed by the CLI and Desktop.",
+          "type": "string"
+        },
         "machine": {
           "description": "The hub's name.",
+          "type": "string"
+        },
+        "machine_id": {
+          "description": "The hub Machine's identity.",
           "type": "string"
         },
         "not_taken": {
@@ -3629,17 +3759,17 @@
               "type": "null"
             }
           ],
-          "description": "What the carrier's last read brought that this Machine could not\nwrite, and reads again at each exchange. `null` when it took\neverything."
+          "description": "Records refused on either Machine during the last completed exchange."
         },
         "records": {
-          "description": "The first of them in change order: a Task's identifier, `wave <name>`,\n`project <name>` or `comment <id>`.",
+          "description": "The first pending records, by display name.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "unsent": {
-          "description": "How many records changed here the carrier has not taken.",
+          "description": "Number of local records awaiting delivery to the hub.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -3647,6 +3777,8 @@
       },
       "required": [
         "machine",
+        "machine_id",
+        "line",
         "unsent",
         "records",
         "error",
@@ -3727,29 +3859,33 @@
       ],
       "type": "string"
     },
-    "Landed": {
+    "Landing": {
       "additionalProperties": false,
-      "description": "What `pr.arm` or `lf pr land` reached.",
       "properties": {
-        "merged": {
-          "description": "The PR is merged, by this land or before it.",
-          "type": "boolean"
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PR armed or merged; null when it had already merged or `local`."
+        "id": {
+          "type": "string"
+        },
+        "requested_head_sha": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/PrLandingState"
         }
       },
       "required": [
-        "pr",
-        "merged"
+        "id",
+        "generation",
+        "state",
+        "requested_head_sha",
+        "sentence"
       ],
       "type": "object"
     },
@@ -3765,7 +3901,7 @@
           "type": "string"
         },
         "operation": {
-          "description": "The operation that `lf` carries: `checkout.sync`, `pr.land`,\n`repo.release`, `graph.run`, `skill.run`.",
+          "description": "The operation that `lf` carries: `checkout.sync`, `pr.land`,\n`graph.run`, `skill.run`.",
           "type": "string"
         },
         "run": {
@@ -4047,6 +4183,31 @@
         }
       ]
     },
+    "LinkBinding": {
+      "additionalProperties": false,
+      "description": "Provider identity is immutable. Relinking retires the old link and\ncreates another record with its own ID.",
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "external_kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain",
+        "provider",
+        "external_kind",
+        "external_id"
+      ],
+      "type": "object"
+    },
     "ListArgs": {
       "additionalProperties": false,
       "properties": {
@@ -4123,21 +4284,6 @@
       ],
       "type": "string"
     },
-    "LostAnswer": {
-      "description": "How a person answers a value the tracker won: `lf task sync --keep-theirs`\nor `--use-mine`, and Desktop's two buttons on the line.",
-      "oneOf": [
-        {
-          "const": "keep_theirs",
-          "description": "The tracker's value stands; the line closes.",
-          "type": "string"
-        },
-        {
-          "const": "use_mine",
-          "description": "Save the losing value again, which sends it.",
-          "type": "string"
-        }
-      ]
-    },
     "Machine": {
       "properties": {
         "created_at": {
@@ -4206,7 +4352,7 @@
           "type": "array"
         },
         "hub": {
-          "description": "This Machine exchanges its plan with it (`lf machine hub`).",
+          "description": "This Machine's hub (`lf machine hub`).",
           "type": "boolean"
         },
         "id": {
@@ -4280,6 +4426,48 @@
           "type": "string"
         }
       ]
+    },
+    "MachineSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/SpendCompleteness"
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "machine_id",
+        "completeness",
+        "cost_usd",
+        "input_tokens",
+        "output_tokens"
+      ],
+      "type": "object"
     },
     "MachineStatus": {
       "properties": {
@@ -4428,10 +4616,10 @@
           "type": "string"
         },
         "owner": {
-          "$ref": "#/$defs/MemoryOwner"
+          "$ref": "#/$defs/WorkId"
         },
         "owner_name": {
-          "description": "`repository`, the Wave's address or the Task's identifier.",
+          "description": "The owner’s Work address.",
           "type": "string"
         },
         "retired_at": {
@@ -4461,73 +4649,46 @@
       ],
       "type": "object"
     },
-    "MemoryOwner": {
-      "oneOf": [
-        {
-          "properties": {
-            "owner_kind": {
-              "const": "repository",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind"
-          ],
-          "type": "object"
+    "MemoryNote": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
         },
-        {
-          "properties": {
-            "owner_id": {
-              "$ref": "#/$defs/WaveId"
-            },
-            "owner_kind": {
-              "const": "wave",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind",
-            "owner_id"
-          ],
-          "type": "object"
+        "id": {
+          "type": "string"
         },
-        {
-          "properties": {
-            "owner_id": {
-              "type": "string"
-            },
-            "owner_kind": {
-              "const": "task",
-              "type": "string"
-            }
-          },
-          "required": [
-            "owner_kind",
-            "owner_id"
-          ],
-          "type": "object"
+        "work_id": {
+          "$ref": "#/$defs/WorkId",
+          "description": "The ancestor that owns the note (or this Work itself)."
         }
-      ]
+      },
+      "required": [
+        "id",
+        "work_id",
+        "body"
+      ],
+      "type": "object"
     },
     "MemoryReading": {
       "properties": {
         "entries": {
-          "description": "Notes whose Wave or Task has not reached this Machine stay out until it does.",
+          "description": "Notes whose owning Work has not reached this Machine stay out until it does.",
           "items": {
             "$ref": "#/$defs/MemoryEntry"
           },
           "type": "array"
         },
-        "plan": {
+        "hub": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PlanCarriers"
+              "$ref": "#/$defs/HubCarrier"
             },
             {
               "type": "null"
             }
           ],
-          "description": "The repository's Git and hub delivery status, if a store exists."
+          "description": "The repository's hub delivery status, or `null` if unregistered or unreadable."
         },
         "plan_error": {
           "description": "Why the carrier status could not be read while the notes are available.",
@@ -4537,14 +4698,21 @@
           ]
         },
         "selected": {
-          "$ref": "#/$defs/MemoryOwner",
-          "description": "The selected Work as it resolves here. Its own notes come first; the\nrest are inherited from its ancestors."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The selected Work, or null when listing across the repository.\nIts own notes come first, followed by notes from its ancestors."
         }
       },
       "required": [
         "selected",
         "entries",
-        "plan",
+        "hub",
         "plan_error"
       ],
       "type": "object"
@@ -4559,6 +4727,14 @@
         "id"
       ],
       "type": "object"
+    },
+    "ModalSizing": {
+      "description": "Explicit request and limit pairs for a Modal sandbox.",
+      "enum": [
+        "burst",
+        "reserved"
+      ],
+      "type": "string"
     },
     "MoveReport": {
       "properties": {
@@ -4626,14 +4802,14 @@
     "NextMoveOwner": {
       "enum": [
         "user",
-        "wave",
-        "task",
+        "work",
         "ci",
         "external"
       ],
       "type": "string"
     },
     "NotTaken": {
+      "description": "Records refused during an exchange, with the first refusal's reason.",
       "properties": {
         "count": {
           "description": "How many records.",
@@ -4642,12 +4818,32 @@
           "type": "integer"
         },
         "reason": {
-          "description": "Why the first was not, and what to do about it when something can be\ndone: `wave design from mini has the name of a Wave here; …`.",
+          "description": "Why the first was not, and what to do about it when something can be\ndone.",
           "type": "string"
         }
       },
       "required": [
         "count",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "NotTakenRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanRecordKind"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
         "reason"
       ],
       "type": "object"
@@ -5049,7 +5245,7 @@
               "type": "string"
             },
             "review": {
-              "$ref": "#/$defs/Review2"
+              "$ref": "#/$defs/Review"
             }
           },
           "required": [
@@ -5147,18 +5343,58 @@
       ],
       "type": "string"
     },
-    "PlanApplied": {
+    "PlanApplyRequest": {
       "additionalProperties": false,
-      "description": "What `plan.apply` answers.",
+      "properties": {
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/$defs/PlanRecord"
+          },
+          "type": "array"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "sender_machine": {
+          "type": "string"
+        },
+        "sender_seq": {
+          "description": "The sender's sequence for this page. A retry keeps the same sequence and records.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "protocol_version",
+        "repository",
+        "sender_machine",
+        "sender_seq",
+        "records"
+      ],
+      "type": "object"
+    },
+    "PlanApplyResponse": {
+      "additionalProperties": false,
       "properties": {
         "not_taken": {
-          "description": "How many of the records could not be written here (a Wave whose name\na Wave here holds, and what hangs from it). The sender keeps them\nunsent and sends them again.",
-          "format": "uint",
+          "items": {
+            "$ref": "#/$defs/NotTakenRecord"
+          },
+          "type": "array"
+        },
+        "protocol_version": {
+          "format": "uint32",
           "minimum": 0,
           "type": "integer"
         }
       },
       "required": [
+        "protocol_version",
         "not_taken"
       ],
       "type": "object"
@@ -5227,64 +5463,778 @@
       ],
       "type": "object"
     },
-    "PlanCarriers": {
-      "description": "How Loopflow's records reach other Machines.",
-      "properties": {
-        "git": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GitCarrier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The repository's remote; `null` without one."
-        },
-        "hub": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/HubCarrier"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Machine `lf machine hub` names; `null` without one."
-        }
-      },
-      "required": [
-        "git",
-        "hub"
-      ],
-      "type": "object"
-    },
-    "PlanChanges": {
+    "PlanChangesResponse": {
       "additionalProperties": false,
-      "description": "What `plan.changes` answers.",
       "properties": {
         "more": {
-          "description": "More changes follow `seq`; read again from it.",
           "type": "boolean"
+        },
+        "protocol_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "records": {
           "items": {
-            "$ref": "#/$defs/Untyped"
+            "$ref": "#/$defs/PlanRecord"
           },
           "type": "array"
         },
         "seq": {
-          "description": "The watermark to read from next.",
           "format": "int64",
           "type": "integer"
         }
       },
       "required": [
+        "protocol_version",
         "records",
         "seq",
         "more"
       ],
       "type": "object"
+    },
+    "PlanField": {
+      "oneOf": [
+        {
+          "properties": {
+            "field": {
+              "const": "parent_id",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "short_name",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "title",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "description",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "rank",
+              "type": "string"
+            },
+            "value": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "assignee",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "due_date",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "deleted_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "branch",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "status",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "ended_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "end_reason",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "superseded_by_id",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "pull_request",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/PublishedPullRequest"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "settings",
+              "type": "string"
+            },
+            "value": {
+              "additionalProperties": true,
+              "type": "object"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "work_id",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "binding",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/LinkBinding"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "external_identifier",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "external_url",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "external_scope_id",
+              "type": "string"
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "config_json",
+              "type": "string"
+            },
+            "value": {
+              "additionalProperties": true,
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "unlinked_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_owner",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_text",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_retired_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_source",
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "memory_created_at",
+              "type": "string"
+            },
+            "value": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "comment_task",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "comment_content",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/CommentContent"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlanRecord": {
+      "additionalProperties": false,
+      "description": "A record the hub orders as a set of changed fields.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/PlanField"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/PlanRecordKind"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "PlanRecordKind": {
+      "enum": [
+        "work",
+        "work_link",
+        "work_memory",
+        "comment"
+      ],
+      "type": "string"
+    },
+    "PlanReplicaAction": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "cursor",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "import",
+              "type": "string"
+            },
+            "page": {
+              "$ref": "#/$defs/PlanChangesResponse"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "page"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "stage",
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "acknowledge",
+              "type": "string"
+            },
+            "receipt": {
+              "$ref": "#/$defs/PlanApplyResponse"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "sequence": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "sequence",
+            "receipt"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlanReplicaAnswer": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bootstrapped": {
+              "type": "boolean"
+            },
+            "kind": {
+              "const": "cursor",
+              "type": "string"
+            },
+            "since": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "since",
+            "bootstrapped"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "imported",
+              "type": "string"
+            },
+            "not_taken": {
+              "items": {
+                "$ref": "#/$defs/NotTakenRecord"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "not_taken"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "staged",
+              "type": "string"
+            },
+            "upload": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlanApplyRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "upload"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "acknowledged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "PlanningState": {
       "description": "Availability of retained planning facts, independent of execution permission.",
@@ -5463,62 +6413,15 @@
       ],
       "type": "object"
     },
-    "PrInfo": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "type": "string"
-        },
-        "head_sha": {
-          "description": "The PR's current head commit (`headRefOid`), when GitHub reports one.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "merge_commit": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "merge_state": {
-          "description": "GitHub's mergeability classification, when observed.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "merged_at": {
-          "description": "GitHub's authoritative merge instant from the PR response.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "number": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "state": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "url",
-        "number",
-        "state",
-        "branch",
-        "merge_commit",
-        "merged_at",
-        "head_sha",
-        "merge_state"
+    "PrLandingState": {
+      "enum": [
+        "watching",
+        "repairing",
+        "merged",
+        "closed",
+        "blocked"
       ],
-      "type": "object"
+      "type": "string"
     },
     "PrMergeMode": {
       "enum": [
@@ -5876,88 +6779,6 @@
       ],
       "type": "object"
     },
-    "Prepared": {
-      "additionalProperties": false,
-      "description": "What `pr.submit` prepared.",
-      "properties": {
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PR prepared; null when `local` kept everything on this Machine."
-        }
-      },
-      "required": [
-        "pr"
-      ],
-      "type": "object"
-    },
-    "Project": {
-      "properties": {
-        "created_at": {
-          "type": "string"
-        },
-        "description": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        },
-        "slug": {
-          "type": "string"
-        },
-        "status": {
-          "$ref": "#/$defs/ProjectStatus"
-        },
-        "summary": {
-          "type": "string"
-        },
-        "tracker_id": {
-          "description": "The record’s ID in the repository's tracker.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "tracker_synced_at": {
-          "description": "Time of the last successful tracker refresh.",
-          "format": "int64",
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "updated_at": {
-          "type": "string"
-        },
-        "wave_id": {
-          "$ref": "#/$defs/WaveId",
-          "description": "Current ownership. Wave name and checkout are resolved from this id."
-        }
-      },
-      "required": [
-        "id",
-        "summary",
-        "slug",
-        "name",
-        "description",
-        "status",
-        "tracker_id",
-        "tracker_synced_at",
-        "wave_id",
-        "created_at",
-        "updated_at"
-      ],
-      "type": "object"
-    },
     "ProjectStatus": {
       "description": "Shared Project status, independent of a provider’s display label.",
       "enum": [
@@ -6020,6 +6841,15 @@
       ],
       "type": "object"
     },
+    "Provider": {
+      "enum": [
+        "daytona",
+        "modal",
+        "runpod",
+        "aws"
+      ],
+      "type": "string"
+    },
     "ProviderHistory": {
       "description": "An exact native turn, or an older provider observation with unknown native\nidentity. References identify evidence; they confer no process/settlement API.",
       "properties": {
@@ -6057,9 +6887,13 @@
           ]
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "usage": {
@@ -6205,33 +7039,74 @@
       ],
       "type": "object"
     },
-    "Published": {
+    "PublishedPrPhase": {
+      "enum": [
+        "open",
+        "merged",
+        "abandoned"
+      ],
+      "type": "string"
+    },
+    "PublishedPullRequest": {
       "additionalProperties": false,
-      "description": "What `pr.publish` or `pr.open` left on the provider.",
+      "description": "The Task's current published pull request.",
       "properties": {
-        "created": {
-          "description": "The PR was created now; false when an existing one was refreshed.",
-          "type": "boolean"
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/PrInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The PR as the provider reports it afterwards, when it does."
+        "phase": {
+          "$ref": "#/$defs/PublishedPrPhase"
         },
         "url": {
           "type": "string"
         }
       },
       "required": [
+        "number",
         "url",
-        "created",
-        "pr"
+        "phase"
+      ],
+      "type": "object"
+    },
+    "PullRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "head_sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "number": {
+          "description": "A reservation has an ID before GitHub assigns either of these.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "$ref": "#/$defs/PrPhase"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "phase",
+        "number",
+        "url",
+        "head_sha"
       ],
       "type": "object"
     },
@@ -6527,6 +7402,96 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf --cwd <directory> work get <work> --json`: saved planning and local spend.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "work.get",
+              "work": "record-run"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "work.get",
+              "type": "string"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "work"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkDetail"
+          },
+          "x-result-example": {
+            "brief": "Keep one recorded Run across Machines.",
+            "comments": [],
+            "lineage": [
+              {
+                "id": "repo_00000000000000000000000000000002",
+                "parent_id": null,
+                "remote_url": null,
+                "repository_id": "repo_00000000000000000000000000000002",
+                "short_name": null,
+                "title": "Studio"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "parent_id": "repo_00000000000000000000000000000002",
+                "remote_url": null,
+                "repository_id": null,
+                "short_name": "record-run",
+                "title": "Record one Run"
+              }
+            ],
+            "memory": [
+              {
+                "body": "Review from the exact stored head.",
+                "id": "mem_00000000000000000000000000000001",
+                "work_id": "repo_00000000000000000000000000000002"
+              }
+            ],
+            "settings": [
+              {
+                "key": "agents.implement",
+                "value": null,
+                "work_id": "00000000-0000-4000-8000-000000000004"
+              }
+            ],
+            "spend": {
+              "machines": [
+                {
+                  "kind": "live",
+                  "value": {
+                    "completeness": "unavailable",
+                    "cost_usd": null,
+                    "input_tokens": null,
+                    "machine_id": "home_00000000000000000000000000000002",
+                    "output_tokens": null
+                  }
+                }
+              ]
+            },
+            "work": {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "parent_id": "repo_00000000000000000000000000000002",
+              "remote_url": null,
+              "repository_id": null,
+              "short_name": "record-run",
+              "title": "Record one Run"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf --cwd <directory> task status <issue> --json`: one Task's status\nand its planning.",
           "properties": {
             "directory": {
@@ -6817,7 +7782,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave list --all`: every Wave on this Machine that is not removed.",
+          "description": "The Machine-wide Desktop Wave inventory, excluding removed areas.",
           "properties": {
             "kind": {
               "const": "wave.list",
@@ -7053,30 +8018,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> repo people`: who owns the repository's Tasks.",
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.people",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory"
-          ],
-          "type": "object",
-          "x-result": {
-            "items": {
-              "$ref": "#/$defs/RepoPerson"
-            },
-            "type": "array"
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf --cwd <directory> graph list`: every Graph a Task there can take up.",
           "properties": {
             "directory": {
@@ -7257,7 +8198,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> wave plan <wave>`: one Wave's Project and\nTasks, after syncing its repository with the tracker.",
+          "description": "One Wave's saved planning and execution evidence for Desktop.",
           "properties": {
             "directory": {
               "type": "string"
@@ -7519,10 +8460,7 @@
                 "body": "Keep the receipt.",
                 "created_at": 1794000000,
                 "id": "mem_11111111111111111111111111111111",
-                "owner": {
-                  "owner_id": "task_11111111111111111111111111111111",
-                  "owner_kind": "task"
-                },
+                "owner": "task_11111111111111111111111111111111",
                 "owner_name": "LOO-1",
                 "retired_at": null,
                 "source": "server",
@@ -7532,33 +8470,27 @@
                 "body": "Scope\n\nRead the saved context.",
                 "created_at": 1794000000,
                 "id": "mem_22222222222222222222222222222222",
-                "owner": {
-                  "owner_kind": "repository"
-                },
+                "owner": "repo_33333333333333333333333333333333",
                 "owner_name": "repository",
                 "retired_at": null,
                 "source": "server",
                 "updated_at": 1794000000
               }
             ],
-            "plan": {
-              "git": {
-                "error": null,
-                "failing_since": null,
-                "not_taken": null,
-                "records": [
-                  "memory mem_11111111111111111111111111111111"
-                ],
-                "remote": "origin",
-                "unsent": 1
-              },
-              "hub": null
+            "hub": {
+              "error": null,
+              "failing_since": null,
+              "line": "Hub mini, 1 unsent.",
+              "machine": "mini",
+              "machine_id": "home_11111111111111111111111111111111",
+              "not_taken": null,
+              "records": [
+                "memory mem_11111111111111111111111111111111"
+              ],
+              "unsent": 1
             },
             "plan_error": null,
-            "selected": {
-              "owner_id": "task_11111111111111111111111111111111",
-              "owner_kind": "task"
-            }
+            "selected": "task_11111111111111111111111111111111"
           }
         },
         {
@@ -7584,7 +8516,7 @@
           "type": "object",
           "x-result": {
             "items": {
-              "$ref": "#/$defs/WorkLink"
+              "$ref": "#/$defs/WorkLink2"
             },
             "type": "array"
           }
@@ -7612,7 +8544,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> wave graph show <wave>|--no-wave`: the graph a\nnew Task there would take up.",
+          "description": "The graph a new Task in the selected Wave or repository would take up.",
           "properties": {
             "directory": {
               "type": "string"
@@ -7849,103 +8781,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> pr checks [--required] --json`: the branch's\ncheck report as the provider prints it, with its state.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.checks",
-              "required": true
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.checks",
-              "type": "string"
-            },
-            "required": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "required"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Checks"
-          },
-          "x-result-example": {
-            "branch": "jack/loo-593-decide-the-desktop",
-            "report": "build\tpending\t0\thttps://github.com/jack-heart/loopflow/actions/runs/1\n",
-            "state": "pending"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf --cwd <directory> pr reviews [<pr>] --json`: requested reviews\nand review submissions, each with the commit it reviewed.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.reviews",
-              "pr": null
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.reviews",
-              "type": "string"
-            },
-            "pr": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "pr"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Reviews"
-          },
-          "x-result-example": {
-            "decision": "REVIEW_REQUIRED",
-            "draft": false,
-            "head": "81524350d4",
-            "number": 1813,
-            "requested": [
-              {
-                "login": "alice",
-                "name": null
-              }
-            ],
-            "reviews": [
-              {
-                "author": {
-                  "login": "maya"
-                },
-                "body": "Keep the API small",
-                "commit": {
-                  "oid": "9036fb7839"
-                },
-                "state": "COMMENTED"
-              }
-            ],
-            "url": "https://github.com/jack-heart/loopflow/pull/1813"
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "`lf task wait <issue> --until <until> --timeout 0s --json`: the Task now\nand whether it reached `until`. Wake, it reads on each change and\nends after the reading that reached it.",
           "properties": {
             "issue": {
@@ -8058,6 +8893,210 @@
       ],
       "type": "string"
     },
+    "RelatedWork": {
+      "description": "Saved Work with execution evidence when the read includes it.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "lifecycle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when execution on the owning Machine was not observed."
+        },
+        "next": {
+          "description": "The command that moves it on; `null` while it moves by itself, runs on\nanother Machine or is closed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parent_id": {
+          "description": "The direct tree parent. Only the repository root has no parent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRowGraph"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pr": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its published pull request."
+        },
+        "reason": {
+          "description": "Why it is in that state, or what it waits on.",
+          "type": "string"
+        },
+        "runs_on": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskRunsOn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Machine that runs it when another Machine than this one owns it;\n`null` when this Machine owns it or nobody does."
+        },
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "identifier",
+        "title",
+        "short_name",
+        "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
+        "lifecycle",
+        "reason",
+        "position",
+        "pr",
+        "next",
+        "runs_on"
+      ],
+      "type": "object"
+    },
+    "Remote": {
+      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineSpend"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineSpend"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "$ref": "#/$defs/MachineRef"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "machine",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RemovalTask": {
       "properties": {
         "id": {
@@ -8081,23 +9120,133 @@
       ],
       "type": "object"
     },
-    "RepoPerson": {
-      "description": "A Task owner: their claim's email and name, and who they are on GitHub.",
+    "Rental": {
+      "description": "Uptime at the recorded hourly rate. Only an explicitly limited sandbox\nhas a compute ceiling; older Modal sandboxes could exceed the request.",
+      "oneOf": [
+        {
+          "properties": {
+            "cost_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cost_usd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "ceiling_estimate_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "ceiling_estimate_usd"
+          ],
+          "type": "object"
+        }
+      ],
       "properties": {
-        "email": {
+        "by_hand": {
+          "description": "Lasts until its deadline, its cap or an explicit end; otherwise it ends\nwhen its work drains.",
+          "type": "boolean"
+        },
+        "cap_usd": {
+          "$ref": "#/$defs/Usd"
+        },
+        "created_at": {
           "type": "string"
         },
-        "github": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GithubPerson"
-            },
-            {
-              "type": "null"
-            }
+        "deadline": {
+          "type": "string"
+        },
+        "ended_at": {
+          "type": [
+            "string",
+            "null"
           ]
         },
-        "name": {
+        "hardware": {
+          "$ref": "#/$defs/Hardware"
+        },
+        "id": {
+          "type": "string"
+        },
+        "machine_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ondemand": {
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/Provider"
+        },
+        "provider_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider_name": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RentalState"
+        },
+        "usd_per_hour": {
+          "$ref": "#/$defs/Usd"
+        }
+      },
+      "required": [
+        "id",
+        "ondemand",
+        "provider",
+        "provider_name",
+        "provider_id",
+        "machine_id",
+        "by_hand",
+        "hardware",
+        "usd_per_hour",
+        "cap_usd",
+        "deadline",
+        "state",
+        "created_at",
+        "ended_at"
+      ],
+      "type": "object"
+    },
+    "RentalLaunch": {
+      "properties": {
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "graph": {
           "type": [
             "string",
             "null"
@@ -8105,11 +9254,103 @@
         }
       },
       "required": [
-        "email",
-        "name",
-        "github"
+        "graph",
+        "from",
+        "agent"
       ],
       "type": "object"
+    },
+    "RentalPlaced": {
+      "properties": {
+        "label": {
+          "description": "The rental's Machine label on the hub.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "RentalRented": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "rental": {
+          "$ref": "#/$defs/Rental"
+        }
+      },
+      "required": [
+        "label",
+        "rental"
+      ],
+      "type": "object"
+    },
+    "RentalRoute": {
+      "properties": {
+        "endpoint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "host_keys": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "$ref": "#/$defs/Machine"
+        }
+      },
+      "required": [
+        "machine",
+        "host_keys",
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "RentalState": {
+      "oneOf": [
+        {
+          "enum": [
+            "ended"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "requested",
+          "description": "Written before the create; no reply yet.",
+          "type": "string"
+        },
+        {
+          "const": "unconfirmed",
+          "description": "The create's reply was lost; the provider name finds it.",
+          "type": "string"
+        },
+        {
+          "const": "booting",
+          "description": "The provider confirmed the sandbox; not reachable yet.",
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "Added as a Machine.",
+          "type": "string"
+        },
+        {
+          "const": "ending",
+          "description": "Giving back has begun.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "Never found under its name after the create's deadline.",
+          "type": "string"
+        }
+      ]
     },
     "Report": {
       "properties": {
@@ -8277,43 +9518,6 @@
     },
     "Review": {
       "properties": {
-        "author": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReviewAuthor"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "body": {
-          "type": "string"
-        },
-        "commit": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReviewCommit"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "state": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "author",
-        "state",
-        "body",
-        "commit"
-      ],
-      "type": "object"
-    },
-    "Review2": {
-      "properties": {
         "changes": {
           "items": {
             "$ref": "#/$defs/FilePreview"
@@ -8334,125 +9538,6 @@
       ],
       "type": "object"
     },
-    "ReviewAuthor": {
-      "properties": {
-        "login": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "login"
-      ],
-      "type": "object"
-    },
-    "ReviewCommit": {
-      "properties": {
-        "oid": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "oid"
-      ],
-      "type": "object"
-    },
-    "ReviewRequest": {
-      "description": "One requested reviewer: a person's `login` or a team's `name`.",
-      "properties": {
-        "login": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "login",
-        "name"
-      ],
-      "type": "object"
-    },
-    "ReviewRequested": {
-      "additionalProperties": false,
-      "description": "What `pr.request_review` asked for.",
-      "properties": {
-        "pr": {
-          "description": "The PR named, or null for the current branch's.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "reviewers": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "pr",
-        "reviewers"
-      ],
-      "type": "object"
-    },
-    "Reviews": {
-      "description": "What `pr.reviews` answers, decoded from `gh pr view` and named as this API\nnames things. A review keeps the commit it reviewed, so an old approval\nnever reads as one of the current head.",
-      "properties": {
-        "decision": {
-          "description": "The provider's decision, such as `APPROVED`; empty or null when it reports none.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "draft": {
-          "type": "boolean"
-        },
-        "head": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "number": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "requested": {
-          "items": {
-            "$ref": "#/$defs/ReviewRequest"
-          },
-          "type": "array"
-        },
-        "reviews": {
-          "items": {
-            "$ref": "#/$defs/Review"
-          },
-          "type": "array"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "url",
-        "head",
-        "draft",
-        "decision",
-        "requested",
-        "reviews"
-      ],
-      "type": "object"
-    },
     "Revisions": {
       "additionalProperties": {
         "format": "int64",
@@ -8462,7 +9547,7 @@
       "type": "object"
     },
     "RoadmapSnapshot": {
-      "description": "`lf wave show` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
+      "description": "`lf plan list` — every Wave's plan joined to durable Work and local delivery\nevidence, bucketed by planning section.",
       "properties": {
         "generated_at": {
           "description": "RFC3339 time this read was taken.",
@@ -8516,7 +9601,7 @@
           ]
         },
         "graph_name": {
-          "description": "The graph the Task took up, else the one its first `lf task run` takes up.",
+          "description": "The graph the Task took up, else the one its first `lf work run` takes up.",
           "type": [
             "string",
             "null"
@@ -8639,6 +9724,39 @@
       ],
       "type": "object"
     },
+    "RunAdmitResult": {
+      "additionalProperties": false,
+      "description": "Admission identity with the current reading of its Run, not a replayed snapshot.",
+      "properties": {
+        "request_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "workspace": {
+          "$ref": "#/$defs/Workspace"
+        }
+      },
+      "required": [
+        "request_id",
+        "work_id",
+        "workspace",
+        "run_id",
+        "state",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "RunDied": {
       "description": "A Task run's carrier died while the run was at a step.",
       "properties": {
@@ -8659,6 +9777,16 @@
         "at"
       ],
       "type": "object"
+    },
+    "RunState": {
+      "enum": [
+        "running",
+        "waiting",
+        "ended",
+        "failed",
+        "interrupted"
+      ],
+      "type": "string"
     },
     "Schema": {
       "type": [
@@ -8832,7 +9960,7 @@
               "type": "null"
             }
           ],
-          "description": "A shipped Task's branch and Linear mapping, which resolve here."
+          "description": "A Task's ID and the branch and commit pushed from its checkout."
         }
       },
       "required": [
@@ -9317,6 +10445,28 @@
         },
         {
           "additionalProperties": false,
+          "description": "A startup update before the final response or error for this request.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "step": {
+              "type": "string"
+            },
+            "type": {
+              "const": "progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "step"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The answer to `attach`: the connection now speaks the viewer protocol\nwith this held terminal, and nothing more arrives from the server.",
           "properties": {
             "terminal_id": {
@@ -9563,139 +10713,21 @@
         },
         {
           "additionalProperties": false,
-          "description": "Start the Session's agent in this build's holder and answer\n`{terminal_id}`. `env` is the caller's whole environment; the server's\nis not used. Repeating `request` answers the terminal it started.\nThis is the only operation here that creates a process.",
+          "description": "Open an existing Session in a held terminal. Repeating `request`\nanswers the terminal it started. The provider runs in its Machine's\nenvironment.",
           "examples": [
             {
-              "argv": [
-                "/usr/local/bin/lf",
-                "session",
-                "resume",
-                "session_5e55105e000040008000000000000001"
-              ],
-              "cols": 80,
-              "cwd": "/Users/me/src/app",
-              "env": [
-                [
-                  "PATH",
-                  "/usr/bin:/bin"
-                ],
-                [
-                  "HOME",
-                  "/Users/me"
-                ]
-              ],
-              "kind": "session.start",
-              "placement": "desktop-shell",
-              "request": "0b9c1f0e-6d1c-4a43-9f0e-2f6c8f0f5a11",
-              "rows": 24,
-              "session": "session_5e55105e000040008000000000000001"
-            }
-          ],
-          "properties": {
-            "argv": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "cols": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "cwd": {
-              "type": "string"
-            },
-            "env": {
-              "items": {
-                "maxItems": 2,
-                "minItems": 2,
-                "prefixItems": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "string"
-                  }
-                ],
-                "type": "array"
-              },
-              "type": "array"
-            },
-            "kind": {
-              "const": "session.start",
-              "type": "string"
-            },
-            "placement": {
-              "description": "The Desktop pane (`LF_TERMINAL_ID`) the caller's own terminal was\nvalidated as; the held child continues it on its PTY. Null outside\na pane.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "request": {
-              "type": "string"
-            },
-            "rows": {
-              "format": "uint16",
-              "maximum": 65535,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "session": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LfSessionId"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "session",
-            "request",
-            "argv",
-            "cwd",
-            "env",
-            "rows",
-            "cols",
-            "placement"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/SessionStarted"
-          },
-          "x-result-example": {
-            "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "Continue an existing Session in a held terminal: `lf session resume`\nof exactly `session`, in its directory, with the server's environment.\nAnswers `{terminal_id}`; repeating `request` answers the terminal it\nstarted. For a client with no environment of its own to send. A\nSession another Machine runs continues there.",
-          "examples": [
-            {
-              "agent": "claude",
               "cols": 60,
-              "kind": "session.continue",
+              "kind": "session.open",
               "machine": null,
+              "placement": null,
               "request": "3f2a7c1e-9b4d-4e8a-a1c6-5d0e7f9b2c34",
               "rows": 40,
               "session": "session_5e55105e000040008000000000000001",
+              "settings": null,
               "task": "task_00000000000000000000000000000001"
             }
           ],
           "properties": {
-            "agent": {
-              "description": "The caller's `--agent` (`harness[:model]`): the Session continues on\nit, importing its history when the harness differs. Null keeps the\nSession's own.",
-              "type": [
-                "string",
-                "null"
-              ]
-            },
             "cols": {
               "format": "uint16",
               "maximum": 65535,
@@ -9703,11 +10735,18 @@
               "type": "integer"
             },
             "kind": {
-              "const": "session.continue",
+              "const": "session.open",
               "type": "string"
             },
             "machine": {
               "description": "For a Session with no Task here, the Machine that runs it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "placement": {
+              "description": "The local terminal's validated Desktop pane, when present.",
               "type": [
                 "string",
                 "null"
@@ -9725,6 +10764,13 @@
             "session": {
               "$ref": "#/$defs/LfSessionId"
             },
+            "settings": {
+              "description": "Command-line settings as YAML, applied only to a provider start\ncaused by this open. Null supplies no overrides.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "task": {
               "description": "The Session's Task: the server attaches wherever the Task runs.",
               "type": [
@@ -9741,11 +10787,15 @@
             "cols",
             "task",
             "machine",
-            "agent"
+            "settings",
+            "placement"
           ],
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/SessionStarted"
+          },
+          "x-result-example": {
+            "terminal_id": "3f2a1b0c-5d4e-4f6a-8b7c-9d0e1f2a3b4c"
           }
         },
         {
@@ -10211,17 +11261,122 @@
         },
         {
           "additionalProperties": false,
-          "description": "The hub's side of a plan exchange: take in another Machine's stamped\nrecords of `repository`'s plan, in one transaction. Each field is\nwritten only when its stamp is newer than the one held here, so\nrepeating it changes nothing.",
+          "description": "Exchange the repository plan now. Null wakes the worker after hub setup.\nSame-user local socket only. Answers {}.",
+          "examples": [
+            {
+              "directory": "/Users/test/code/loopflow",
+              "kind": "plan.sync"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "plan.sync",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Apply changed fields in the hub’s order.",
           "properties": {
             "kind": {
               "const": "plan.apply",
               "type": "string"
             },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "records": {
               "items": {
-                "$ref": "#/$defs/Untyped"
+                "$ref": "#/$defs/PlanRecord"
               },
               "type": "array"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "sender_machine": {
+              "type": "string"
+            },
+            "sender_seq": {
+              "description": "The sender's sequence for this page. A retry keeps the same sequence and records.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "repository",
+            "sender_machine",
+            "sender_seq",
+            "records"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanApplyResponse"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Read complete hub records changed since a cursor. Null reads from the start.",
+          "properties": {
+            "kind": {
+              "const": "plan.changes",
+              "type": "string"
+            },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "since": {
+              "description": "The last hub sequence applied here. Null starts at the beginning.",
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "repository",
+            "since"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanChangesResponse"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "The hub's saved tracker queue for a repository. Machine servers read it\nafter exchanging plan records.",
+          "properties": {
+            "kind": {
+              "const": "plan.tracker",
+              "type": "string"
             },
             "repository": {
               "type": "string"
@@ -10229,23 +11384,19 @@
           },
           "required": [
             "kind",
-            "repository",
-            "records"
+            "repository"
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/PlanApplied"
+            "$ref": "#/$defs/TrackerReading"
           }
         },
         {
           "additionalProperties": false,
-          "description": "Each Wave, Project, Task and comment of `repository`'s plan here that\nchanged after the watermark `since`, whole, every field with its stamp;\nnull reads the whole plan.",
+          "description": "Wait for the Machine's plan to change since the previous watch answer.\nNull reads the current sequence. The sequence is only a wake signal.",
           "properties": {
             "kind": {
-              "const": "plan.changes",
-              "type": "string"
-            },
-            "repository": {
+              "const": "plan.watch",
               "type": "string"
             },
             "since": {
@@ -10258,12 +11409,289 @@
           },
           "required": [
             "kind",
-            "repository",
             "since"
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/PlanChanges"
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exchange with a rental over the SSH connection opened by the hub.",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/PlanReplicaAction"
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "plan.replica",
+              "type": "string"
+            },
+            "protocol_version": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "protocol_version",
+            "hub",
+            "action"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/PlanReplicaAnswer"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Prepare the receiving Machine's checkout for this repository. Same-user\nMachine connections over the local socket only. Answers {}.",
+          "properties": {
+            "kind": {
+              "const": "repo.checkout",
+              "type": "string"
+            },
+            "origin": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository",
+            "origin"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rent from a template on the selected hub. Uses the hub's provider account\nand returns the rental receipt without its SSH destination. Send a null\nrequest_id because this operation cannot be replayed.",
+          "examples": [
+            {
+              "hours": 2.0,
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.rent",
+              "max_usd": "0.25",
+              "name": "code"
+            }
+          ],
+          "properties": {
+            "hours": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.rent",
+              "type": "string"
+            },
+            "max_usd": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Usd"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "name",
+            "hours",
+            "max_usd"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RentalRented"
+          },
+          "x-result-example": {
+            "label": "code-1",
+            "rental": {
+              "by_hand": true,
+              "cap_usd": "0.25",
+              "cost_usd": null,
+              "created_at": "2026-12-02T16:00:00Z",
+              "deadline": "2026-12-02T17:00:00Z",
+              "ended_at": null,
+              "hardware": {
+                "disk_gb": 10,
+                "gpu": null,
+                "memory_gb": 8,
+                "spot": false,
+                "vcpus": 4
+              },
+              "id": "rent_11111111111111111111111111111111",
+              "machine_id": "home_22222222222222222222222222222222",
+              "ondemand": "code",
+              "provider": "daytona",
+              "provider_id": "sandbox-1",
+              "provider_name": "lf-rent_11111111111111111111111111111111",
+              "state": "running",
+              "usd_per_hour": "0.25"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rent from a template on the selected hub and hand it a Task from the\nhub's checkout of `repository`. The hub signs the rental in with its own\nlogins, prepares the checkout, and drains the placement before answering.\nSend a null request_id because this operation cannot be replayed.",
+          "examples": [
+            {
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.place",
+              "launch": {
+                "agent": "claude",
+                "from": "implement",
+                "graph": "feature"
+              },
+              "name": "code",
+              "repository": "repo_11111111111111111111111111111111",
+              "task": "task_11111111111111111111111111111111"
+            }
+          ],
+          "properties": {
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.place",
+              "type": "string"
+            },
+            "launch": {
+              "$ref": "#/$defs/RentalLaunch"
+            },
+            "name": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "task": {
+              "$ref": "#/$defs/TaskId"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "repository",
+            "task",
+            "name",
+            "launch"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RentalPlaced"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Authorize the caller's public key for a live rental and hand back the\nroute and its trusted host keys. Uses a same-user Machine connection.",
+          "examples": [
+            {
+              "hub": "home_11111111111111111111111111111111",
+              "kind": "rental.route",
+              "machine": "home_22222222222222222222222222222222",
+              "public_key": "ssh-ed25519 fixture-laptop-key"
+            }
+          ],
+          "properties": {
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.route",
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
+            },
+            "public_key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "machine",
+            "public_key"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RentalRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "endpoint": null,
+            "host_keys": [
+              "ssh-ed25519 fixture-host-key"
+            ],
+            "machine": {
+              "created_at": "2026-12-02T16:00:00Z",
+              "id": "home_22222222222222222222222222222222",
+              "label": "code-1",
+              "observed_at": "2026-12-02T16:00:00Z",
+              "route": "ssh://lf@rental.example:2222"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Give a rental back from the hub that holds it, after a final plan\nexchange and history copy. Send a null request_id.",
+          "properties": {
+            "force": {
+              "type": "boolean"
+            },
+            "hub": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "rental.end",
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "hub",
+            "label",
+            "force"
+          ],
+          "type": "object",
+          "x-result": {
+            "additionalProperties": false,
+            "type": "object"
           }
         },
         {
@@ -10670,9 +12098,13 @@
           "type": "string"
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "task_identifier": {
@@ -11046,7 +12478,7 @@
         },
         "task_ids": {
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/TaskId"
           },
           "type": "array"
         },
@@ -11096,7 +12528,7 @@
         "work": {
           "anyOf": [
             {
-              "$ref": "#/$defs/WorkRef"
+              "$ref": "#/$defs/WorkId"
             },
             {
               "type": "null"
@@ -11157,7 +12589,7 @@
     },
     "SessionStarted": {
       "additionalProperties": false,
-      "description": "What `session.start` answers.",
+      "description": "The terminal opened by `session.open` or `task.shell.start`.",
       "properties": {
         "terminal_id": {
           "$ref": "#/$defs/TerminalId"
@@ -11437,9 +12869,13 @@
           "type": "string"
         },
         "task_id": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "unavailable": {
@@ -11457,6 +12893,26 @@
         "worktree",
         "task_id",
         "unavailable"
+      ],
+      "type": "object"
+    },
+    "Setting": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "description": "A null entry is a clearing tombstone at this node, not an absent entry."
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "key",
+        "value"
       ],
       "type": "object"
     },
@@ -11499,7 +12955,7 @@
       "enum": [
         "global",
         "repository",
-        "wave"
+        "work"
       ],
       "type": "string"
     },
@@ -11755,6 +13211,14 @@
         "over_budget"
       ],
       "type": "object"
+    },
+    "SpendCompleteness": {
+      "enum": [
+        "complete",
+        "partial",
+        "unavailable"
+      ],
+      "type": "string"
     },
     "SplitAxis": {
       "description": "`vertical` places children side by side; `horizontal` stacks them.",
@@ -12227,7 +13691,7 @@
               "type": "string"
             },
             "task_id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             },
             "url": {
               "type": "string"
@@ -12265,7 +13729,7 @@
               "$ref": "#/$defs/Steer"
             },
             "task_id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             }
           },
           "required": [
@@ -12290,7 +13754,7 @@
               "$ref": "#/$defs/GraphStepProcess"
             },
             "task_id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             }
           },
           "required": [
@@ -12448,7 +13912,6 @@
     "SyncClass": {
       "enum": [
         "stale_empty",
-        "scratch_only",
         "clean_authored",
         "protected"
       ],
@@ -12483,9 +13946,6 @@
           "description": "The commit the plan classified; the sync refuses if HEAD moved since.",
           "type": "string"
         },
-        "scratch_stashed": {
-          "type": "boolean"
-        },
         "strategy": {
           "$ref": "#/$defs/SyncStrategy"
         },
@@ -12503,8 +13963,7 @@
         "class",
         "strategy",
         "unique_commits",
-        "changed_files",
-        "scratch_stashed"
+        "changed_files"
       ],
       "type": "object"
     },
@@ -12634,7 +14093,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "identifier": {
           "type": "string"
@@ -12646,11 +14105,15 @@
           ]
         },
         "parent_task_id": {
-          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from."
         },
         "project_id": {
           "type": [
@@ -13108,7 +14571,7 @@
           ]
         },
         "id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "identifier": {
           "type": "string"
@@ -13120,11 +14583,15 @@
           ]
         },
         "parent_task_id": {
-          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The Task this one was filed from; its children are the Tasks naming it.\nNot the stack: `parent_pr_id` says which branch it starts from."
         },
         "project_id": {
           "type": [
@@ -13304,6 +14771,12 @@
     "TaskCreated": {
       "description": "`task.create`'s answer: its receipt, the primary conversation's record, the\nTask's parent and its row in the Work projection's shape, read when answering, so a\nclient selects the Task and opens the conversation before its planning\nsubscription lists it. The stored receipt holds neither.",
       "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "graph": {
           "type": [
             "string",
@@ -13316,13 +14789,12 @@
         "parent": {
           "anyOf": [
             {
-              "$ref": "#/$defs/TaskRow"
+              "$ref": "#/$defs/CreationTask"
             },
             {
               "type": "null"
             }
-          ],
-          "description": "The Task this one was filed from; `null` for top-level work."
+          ]
         },
         "row": {
           "$ref": "#/$defs/RoadmapTask"
@@ -13348,7 +14820,13 @@
           ]
         },
         "task": {
-          "$ref": "#/$defs/Task"
+          "$ref": "#/$defs/CreationTask"
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -13357,8 +14835,10 @@
         "session_id",
         "milestone",
         "session",
-        "row",
-        "parent"
+        "parent",
+        "worktree",
+        "branch",
+        "row"
       ],
       "type": "object"
     },
@@ -13585,7 +15065,7 @@
           "$ref": "#/$defs/TaskEventKind"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         }
       },
       "required": [
@@ -14115,7 +15595,7 @@
               "type": "null"
             }
           ],
-          "description": "Where the run's carrier (`lf task run`) died before the run stopped;\n`null` for a run that runs, stopped on its own, or never started."
+          "description": "Where the run's carrier (`lf work run`) died before the run stopped;\n`null` for a run that runs, stopped on its own, or never started."
         },
         "outlook": {
           "anyOf": [
@@ -14341,7 +15821,7 @@
       "type": "string"
     },
     "TaskFilesRevision": {
-      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_pages` tracks ignored `scratch/`\nMarkdown/HTML writes independently so remote readers skip `git diff`.",
+      "description": "A Task's file invalidation on this Machine. `checkout` and `revision` are\nnull until the Task has a checkout here; `revision` moves only on working-tree\nor Git metadata changes, while `scratch_files` tracks scratch pages and the tour independently.",
       "properties": {
         "checkout": {
           "type": [
@@ -14364,14 +15844,14 @@
             "null"
           ]
         },
-        "scratch_pages": {
+        "scratch_files": {
           "items": {
-            "$ref": "#/$defs/TaskScratchPage"
+            "$ref": "#/$defs/TaskScratchFile"
           },
           "type": "array"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         }
       },
       "required": [
@@ -14380,7 +15860,7 @@
         "machine_label",
         "checkout",
         "revision",
-        "scratch_pages"
+        "scratch_files"
       ],
       "type": "object"
     },
@@ -14504,7 +15984,7 @@
           "type": "object"
         },
         {
-          "description": "`lf task run` (`lf_process_id`) carries the Task on from `step`, and\nruns `at`. `running` is read from that Process: a run that ended\nwithout arriving stopped, and the next `lf task run` starts it again\nat `at`; the steps before it stay done.",
+          "description": "`lf task run` (`lf_process_id`) carries the Task on from `step`, and\nruns `at`. `running` is read from that Process: a run that ended\nwithout arriving stopped, and the next `lf work run` starts it again\nat `at`; the steps before it stay done.",
           "properties": {
             "at": {
               "type": "string"
@@ -14596,6 +16076,9 @@
         "truncated"
       ],
       "type": "object"
+    },
+    "TaskId": {
+      "type": "string"
     },
     "TaskOverview": {
       "description": "Workspace facts without the Task's full history.",
@@ -14727,7 +16210,7 @@
           ]
         },
         "order": {
-          "description": "Where the entry sorts in the Task's log on every Machine, from its\nwriter's plan clock. Absent with Linear or Asana, whose comment order\ndecides, and from entries written before claims were first-wins.",
+          "description": "Where the entry sorts in the Task's log on every Machine, past every\nentry its writer had seen. Absent with Linear or Asana, whose comment order\ndecides, and from entries written before claims were first-wins.",
           "format": "int64",
           "type": [
             "integer",
@@ -14762,7 +16245,7 @@
           ]
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "writer_machine_id": {
           "description": "Absent from entries lf before `task_machine_local` wrote, which name no writer.",
@@ -14993,7 +16476,7 @@
           "type": "string"
         },
         "task_id": {
-          "type": "string"
+          "$ref": "#/$defs/TaskId"
         },
         "updated_at": {
           "maxItems": 9,
@@ -15076,12 +16559,22 @@
       "type": "object"
     },
     "TaskReferenceSnapshot": {
-      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`lf wave show`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
+      "description": "Stable references for one Task, shared verbatim by `lf wave status` and\n`lf plan list`. The issue URL is cached PM evidence. Workspace evidence comes\nfrom the durable Task and outlives its execution and final PR.",
       "properties": {
         "issue_url": {
           "type": [
             "string",
             "null"
+          ]
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublishedPullRequest"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "workspace": {
@@ -15097,21 +16590,31 @@
       },
       "required": [
         "issue_url",
+        "pull_request",
         "workspace"
       ],
       "type": "object"
     },
     "TaskRow": {
-      "description": "One Task. Wire type; no defaults.",
+      "description": "Saved Work with execution evidence when the read includes it.",
       "properties": {
-        "graph": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRowGraph"
-            },
-            {
-              "type": "null"
-            }
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
           ]
         },
         "id": {
@@ -15120,88 +16623,46 @@
         "identifier": {
           "type": "string"
         },
-        "next": {
-          "description": "The command that moves it on; `null` while it moves by itself, runs on\nanother Machine or is closed.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "parent_id": {
-          "description": "The `id` of the Task this one was filed from; `null` for top-level work.",
+          "description": "The direct tree parent. Only the repository root has no parent.",
           "type": [
             "string",
             "null"
           ]
         },
-        "pr": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRowPr"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Its published pull request."
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
         },
-        "project": {
-          "description": "Its Project's name; `null` outside any Project.",
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
           "type": [
             "string",
             "null"
           ]
         },
-        "reason": {
-          "description": "Why it is in that state, or what it waits on.",
-          "type": "string"
-        },
-        "runs_on": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskRunsOn"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The Machine that runs it when another Machine than this one owns it;\n`null` when this Machine owns it or nobody does."
-        },
-        "state": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/TaskState"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "`null` when live execution is on another Machine and was not read."
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "title": {
           "type": "string"
-        },
-        "wave": {
-          "description": "Its Wave's name; `null` outside any Wave.",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
         "id",
         "identifier",
         "title",
-        "wave",
-        "project",
+        "short_name",
         "parent_id",
-        "state",
-        "reason",
-        "graph",
-        "pr",
-        "next",
-        "runs_on"
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned"
       ],
       "type": "object"
     },
@@ -15221,27 +16682,6 @@
       "required": [
         "name",
         "step"
-      ],
-      "type": "object"
-    },
-    "TaskRowPr": {
-      "properties": {
-        "number": {
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "phase": {
-          "$ref": "#/$defs/PrPhase"
-        },
-        "url": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "number",
-        "url",
-        "phase"
       ],
       "type": "object"
     },
@@ -15424,8 +16864,8 @@
       ],
       "type": "object"
     },
-    "TaskScratchPage": {
-      "description": "One eligible Markdown or HTML page under `scratch/` with a metadata stamp\nderived from modification time and byte length.",
+    "TaskScratchFile": {
+      "description": "A scratch page or the review tour with a metadata stamp\nderived from modification time and byte length.",
       "properties": {
         "path": {
           "type": "string"
@@ -15448,6 +16888,11 @@
             "done",
             "abandoned"
           ],
+          "type": "string"
+        },
+        {
+          "const": "area",
+          "description": "Named Work shown as a parent on the Work list.",
           "type": "string"
         },
         {
@@ -15590,12 +17035,6 @@
             "null"
           ]
         },
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "provider": {
           "type": [
             "string",
@@ -15676,7 +17115,6 @@
         "tracker_synced_at",
         "tracker_writeback",
         "wave",
-        "project_id",
         "repo_id",
         "status",
         "completion_pending",
@@ -15762,25 +17200,43 @@
       ]
     },
     "TaskSummary": {
+      "description": "Saved Work with execution evidence when the read includes it.",
       "properties": {
+        "area_id": {
+          "description": "Placement in the released Desktop sidebar.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "assignee": {
           "type": [
             "string",
             "null"
           ]
         },
-        "completed_at": {
+        "description": {
           "type": [
             "string",
             "null"
           ]
         },
-        "description": {
-          "type": "string"
-        },
         "due_date": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "end_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -15790,26 +17246,34 @@
         "identifier": {
           "type": "string"
         },
-        "name": {
-          "type": "string"
+        "links": {
+          "items": {
+            "$ref": "#/$defs/WorkLink"
+          },
+          "type": "array"
         },
         "parent_id": {
-          "description": "The stable ID of the Task this one was filed from.",
+          "description": "The direct tree parent. Only the repository root has no parent.",
           "type": [
             "string",
             "null"
           ]
         },
-        "project_id": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "pinned": {
+          "description": "Sidebar preference on the answering Machine.",
+          "type": "boolean"
         },
         "rank": {
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "rank_area_id": {
+          "description": "Nearest named Work for local board ordering.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "repo": {
           "type": "string"
@@ -15817,7 +17281,15 @@
         "repo_id": {
           "type": "string"
         },
-        "state": {
+        "short_name": {
+          "description": "The flat name segment, when this Work has one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "The saved planning status, independent of execution state.",
           "type": [
             "string",
             "null"
@@ -15825,6 +17297,9 @@
         },
         "sync": {
           "$ref": "#/$defs/TrackerSync"
+        },
+        "title": {
+          "type": "string"
         },
         "tracker_id": {
           "type": [
@@ -15834,30 +17309,28 @@
         },
         "tracker_state": {
           "$ref": "#/$defs/TrackerState"
-        },
-        "wave_id": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
+        "id",
+        "identifier",
+        "title",
+        "short_name",
+        "parent_id",
+        "description",
+        "status",
+        "ended_at",
+        "end_reason",
+        "pinned",
         "repo_id",
         "repo",
-        "project_id",
-        "wave_id",
+        "area_id",
+        "rank_area_id",
+        "links",
         "tracker_state",
         "sync",
-        "id",
         "tracker_id",
-        "parent_id",
-        "identifier",
-        "name",
-        "description",
         "rank",
-        "state",
-        "completed_at",
         "due_date",
         "assignee"
       ],
@@ -16060,7 +17533,7 @@
           "type": "string"
         },
         "error": {
-          "description": "Why the last request did not confirm it.",
+          "description": "Why the last request did not confirm it or why the send retired.",
           "type": [
             "string",
             "null"
@@ -16073,7 +17546,7 @@
           "$ref": "#/$defs/ActionKind"
         },
         "local_value": {
-          "description": "The value saved here; when conflicted, the one that lost."
+          "description": "The value saved here."
         },
         "owner_id": {
           "type": "string"
@@ -16083,7 +17556,15 @@
         },
         "phase": {
           "$ref": "#/$defs/ActionPhase",
-          "description": "`queued`, `sent` (reply unknown) or `conflicted` (the tracker's value won)."
+          "description": "An open action or a recently retired send."
+        },
+        "retired_at": {
+          "description": "A retired send is shown for 24 hours after this time.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "seq": {
           "description": "Send order across the repository; none for Git, which keeps no queue.",
@@ -16102,9 +17583,6 @@
         },
         "tracker": {
           "$ref": "#/$defs/TrackerKind"
-        },
-        "tracker_value": {
-          "description": "The tracker's winning value, when conflicted."
         }
       },
       "required": [
@@ -16119,7 +17597,7 @@
         "tracker",
         "error",
         "local_value",
-        "tracker_value"
+        "retired_at"
       ],
       "type": "object"
     },
@@ -16130,6 +17608,36 @@
         "asana"
       ],
       "type": "string"
+    },
+    "TrackerReading": {
+      "description": "The hub's tracker configuration and queue, read without contacting the tracker.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/TrackerActionStatus"
+          },
+          "type": "array"
+        },
+        "needs_sign_in": {
+          "type": "boolean"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackerKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tracker",
+        "actions",
+        "needs_sign_in"
+      ],
+      "type": "object"
     },
     "TrackerState": {
       "description": "The tracker's last known state for a Task and when it was synced.",
@@ -16152,25 +17660,25 @@
       "type": "object"
     },
     "TrackerStatus": {
-      "description": "The tracker, Git and hub delivery status, and every open and lost tracker action.",
+      "description": "Tracker actions and hub delivery status for this repository.",
       "properties": {
         "actions": {
-          "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, and each value it kept over a local one (lost: `conflicted`)\nuntil it is answered.",
+          "description": "What the tracker has yet to confirm (open: `queued`, `sent`), in send\norder, followed by recent retirements.",
           "items": {
             "$ref": "#/$defs/TrackerActionStatus"
           },
           "type": "array"
         },
-        "plan": {
+        "hub": {
           "anyOf": [
             {
-              "$ref": "#/$defs/PlanCarriers"
+              "$ref": "#/$defs/HubCarrier"
             },
             {
               "type": "null"
             }
           ],
-          "description": "How Loopflow's records travel; `null` when there is no store."
+          "description": "The repository's hub delivery status, or `null` without a Machine registry."
         },
         "tracker": {
           "description": "`linear` or `asana`; `null` when the plan is in Loopflow's store.",
@@ -16182,13 +17690,13 @@
       },
       "required": [
         "tracker",
-        "plan",
+        "hub",
         "actions"
       ],
       "type": "object"
     },
     "TrackerSync": {
-      "description": "A Task's or Project's slice of `lf repo tracker`'s actions: what its tracker\nhas yet to confirm (open), and each value the tracker won (lost) until it\nis answered.\nRead-only; these rows never confer execution authority.",
+      "description": "A Task's or Project's open actions and recent retirements.",
       "properties": {
         "actions": {
           "items": {
@@ -16247,6 +17755,10 @@
     },
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
+    },
+    "Usd": {
+      "description": "US dollars in millionths, so prices like $0.03 per vCPU-hour stay exact.",
+      "type": "string"
     },
     "ViewContent": {
       "properties": {
@@ -16464,7 +17976,7 @@
       "type": "object"
     },
     "WaveAdded": {
-      "description": "`lf wave add --json`: the receipt Desktop and the CLI both show. `summary`\nholds what is left to do after the add, one sentence per line; empty when\nnothing is.",
+      "description": "Receipt for creating a Wave in Desktop. `summary`\nholds what is left to do after the add, one sentence per line; empty when\nnothing is.",
       "properties": {
         "created": {
           "type": "boolean"
@@ -16499,7 +18011,7 @@
       "type": "object"
     },
     "WaveDetailSnapshot": {
-      "description": "`lf wave status <wave>` and `lf wave plan <wave>`: current planning,\nTask conditions and Session history. Wire type; no defaults.",
+      "description": "Desktop Wave plan with current planning,\nTask conditions and Session history. Wire type; no defaults.",
       "properties": {
         "history": {
           "$ref": "#/$defs/Evidence3",
@@ -16627,7 +18139,7 @@
           "type": "array"
         },
         "uncommitted": {
-          "description": "Files under `.lf/wave/<name>` with edits nobody committed on the main\ncheckout; removal deletes them with the directory, and Git keeps no copy.",
+          "description": "Retained for clients that decoded the released removal preview.",
           "items": {
             "type": "string"
           },
@@ -16660,7 +18172,7 @@
       "type": "object"
     },
     "WaveRenamed": {
-      "description": "`lf wave rename --json`: the receipt Desktop and the CLI both show. `summary`\nholds what is left to do after the rename, one sentence per line; empty when\nnothing is.",
+      "description": "Receipt for renaming a Wave in Desktop. `summary`\nholds what is left to do after the rename, one sentence per line; empty when\nnothing is.",
       "properties": {
         "files": {
           "$ref": "#/$defs/AuthoredFiles"
@@ -16757,7 +18269,7 @@
       "type": "object"
     },
     "WaveSnapshot": {
-      "description": "One wave's registry snapshot — the `lf wave list` row and the `wave` field of\n`lf wave status`. Wire type consumed by Loopflow: every field is required or\nexplicitly Optional, no serde defaults.",
+      "description": "One entry in Desktop's Wave inventory and plan. Every wire field is required or\nexplicitly Optional, no serde defaults.",
       "properties": {
         "active_tasks": {
           "description": "Non-terminal Tasks owned by this Wave.",
@@ -16904,6 +18416,56 @@
       ],
       "type": "object"
     },
+    "Work": {
+      "additionalProperties": false,
+      "description": "Planning only. A Workspace or Run can make a node a Task in a client\nwithout changing the node itself.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remote_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "description": "A Repository node carries both repository identity and its selected remote.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "short_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "short_name",
+        "title",
+        "repository_id",
+        "remote_url"
+      ],
+      "type": "object"
+    },
     "WorkActivityEntry": {
       "properties": {
         "fact": {
@@ -16916,14 +18478,14 @@
           "type": "string"
         },
         "subject": {
-          "description": "Current display label: Wave name, Project slug, or Task identifier.",
+          "description": "Current Work address.",
           "type": "string"
         },
         "summary": {
           "type": "string"
         },
         "work": {
-          "$ref": "#/$defs/WorkRef"
+          "$ref": "#/$defs/WorkId"
         }
       },
       "required": [
@@ -17093,7 +18655,100 @@
         }
       ]
     },
+    "WorkDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "brief": {
+          "type": "string"
+        },
+        "comments": {
+          "items": {
+            "$ref": "#/$defs/Comment"
+          },
+          "type": "array"
+        },
+        "lineage": {
+          "description": "From the root through `work`, inclusive.",
+          "items": {
+            "$ref": "#/$defs/Work"
+          },
+          "type": "array"
+        },
+        "memory": {
+          "items": {
+            "$ref": "#/$defs/MemoryNote"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "items": {
+            "$ref": "#/$defs/Setting"
+          },
+          "type": "array"
+        },
+        "spend": {
+          "$ref": "#/$defs/WorkSpend"
+        },
+        "work": {
+          "$ref": "#/$defs/Work"
+        }
+      },
+      "required": [
+        "work",
+        "lineage",
+        "brief",
+        "memory",
+        "settings",
+        "comments",
+        "spend"
+      ],
+      "type": "object"
+    },
+    "WorkId": {
+      "type": "string"
+    },
     "WorkLink": {
+      "properties": {
+        "domain": {
+          "type": "string"
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "domain",
+        "provider",
+        "kind",
+        "external_id",
+        "identifier",
+        "url"
+      ],
+      "type": "object"
+    },
+    "WorkLink2": {
       "description": "A readable, activatable Work link. Printing one opens nothing.",
       "properties": {
         "conversation": {
@@ -17200,8 +18855,27 @@
       "type": "object"
     },
     "WorkRef": {
+      "description": "The portable identity of a repository, Wave, Project or Task.",
       "oneOf": [
         {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "$ref": "#/$defs/WaveId"
@@ -17218,6 +18892,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "properties": {
             "id": {
               "type": "string"
@@ -17234,9 +18909,10 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "properties": {
             "id": {
-              "type": "string"
+              "$ref": "#/$defs/TaskId"
             },
             "kind": {
               "const": "task",
@@ -17259,6 +18935,21 @@
         "bound"
       ],
       "type": "string"
+    },
+    "WorkSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/Remote"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "type": "object"
     },
     "WorkStatus": {
       "enum": [
@@ -17395,6 +19086,112 @@
         "shipping"
       ],
       "type": "string"
+    },
+    "Workspace": {
+      "additionalProperties": false,
+      "description": "Machine-owned Git slot. A stack points at Work and a branch, never at a\nWorkspace ID on another Machine.",
+      "properties": {
+        "base_commit": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "ci_incident": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CiIncident"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "landing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Landing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "primary_run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository_id": {
+          "type": "string"
+        },
+        "stack_parent_branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stack_parent_work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "work_id",
+        "repository_id",
+        "path",
+        "branch",
+        "base_commit",
+        "stack_parent_work_id",
+        "stack_parent_branch",
+        "pull_request",
+        "landing",
+        "ci_incident",
+        "primary_run_id",
+        "ended_at"
+      ],
+      "type": "object"
     },
     "Write": {
       "description": "A typed mutation with the same defaults and effects as its CLI spelling.\nOn the wire each write is a resource-named `kind` (`task.complete`);\n`desktop.*` writes are Desktop's own arrangement state.",
@@ -17828,6 +19625,114 @@
         },
         {
           "additionalProperties": false,
+          "description": "Reserve a Workspace and start a new Run, or recover this request's Run.",
+          "examples": [
+            {
+              "agent": null,
+              "approve": false,
+              "directory": "/repo",
+              "from": null,
+              "graph": null,
+              "kind": "run.admit",
+              "request_id": "req-1",
+              "work": "LOO-12"
+            }
+          ],
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "approve": {
+              "type": "boolean"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "graph": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "run.admit",
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "request_id",
+            "work",
+            "graph",
+            "from",
+            "agent",
+            "approve"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RunAdmitResult"
+          },
+          "x-result-example": {
+            "request_id": "req-1",
+            "run_id": "run_00000000000000000000000000000001",
+            "sentence": "Waiting for review.",
+            "state": "waiting",
+            "work_id": "00000000-0000-4000-8000-000000000004",
+            "workspace": {
+              "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "branch": "record-run",
+              "ci_incident": {
+                "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "failing_checks": [
+                  "contract fixtures"
+                ],
+                "identity": "checks-42",
+                "landing_generation": 3,
+                "landing_id": "landing_00000000000000000000000000000001"
+              },
+              "ended_at": null,
+              "id": "ws_00000000000000000000000000000001",
+              "landing": {
+                "generation": 3,
+                "id": "landing_00000000000000000000000000000001",
+                "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "sentence": "Required checks did not pass.",
+                "state": "blocked"
+              },
+              "path": "/checkout/studio-record-run",
+              "primary_run_id": "run_00000000000000000000000000000001",
+              "pull_request": {
+                "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "id": "pr_00000000000000000000000000000001",
+                "number": 42,
+                "phase": "open",
+                "url": "https://example.com/studio/pull/42"
+              },
+              "repository_id": "repo_00000000000000000000000000000002",
+              "stack_parent_branch": "delivery",
+              "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+              "work_id": "00000000-0000-4000-8000-000000000004"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started\ndetached: the Graph process it started, or where the Task now waits.\n`approve` is `-b`: every step headless to `end`; it writes no auto.",
           "examples": [
             {
@@ -18020,18 +19925,8 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf task sync <issue> [--keep-theirs | --use-mine]`: exchange the\nTask with its tracker now, first answering every value it lost.\nAnswers what the command prints.",
+          "description": "`lf task sync <issue>`: exchange the Task with its tracker now.\nAnswers what the command prints.",
           "properties": {
-            "answer": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/LostAnswer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "directory": {
               "type": "string"
             },
@@ -18046,41 +19941,11 @@
           "required": [
             "kind",
             "directory",
-            "issue",
-            "answer"
+            "issue"
           ],
           "type": "object",
           "x-result": {
             "type": "string"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf repo tracker answer <action> --keep-theirs | --use-mine`: answer one\nlost line of the directory's repository, whoever owns it. Answers the\nline as it stood.",
-          "properties": {
-            "action": {
-              "type": "string"
-            },
-            "answer": {
-              "$ref": "#/$defs/LostAnswer"
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.tracker.answer",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "action",
-            "answer"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/TrackerActionStatus"
           }
         },
         {
@@ -18445,10 +20310,7 @@
             "transition": null,
             "turn": null,
             "wave_id": "00000000-0000-0000-0000-000000000001",
-            "work": {
-              "id": "task_00000000000000000000000000000001",
-              "kind": "task"
-            },
+            "work": "task_00000000000000000000000000000001",
             "work_path": "product / LOO-291",
             "workspace": {
               "machine_id": "home_00000000000000000000000000000001",
@@ -18783,7 +20645,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave create <wave> [--objective <objective>] --json`: the Wave and\nits authored files; an existing Wave is unchanged.",
+          "description": "Register a Wave and save its objective. An existing Wave keeps its identity.",
           "properties": {
             "directory": {
               "type": "string"
@@ -18815,7 +20677,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave sync <wave> --json`: the planning refresh.",
+          "description": "Refresh the selected Wave's planning for Desktop.",
           "properties": {
             "directory": {
               "type": "string"
@@ -18847,7 +20709,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave plan connect [<wave> [<project>]|--all] [--team-key <key>]\n[--team-name <name>] --json`: one receipt per Wave connected.",
+          "description": "Connect Waves to the repository's Linear Team. Returns one receipt per Wave.",
           "examples": [
             {
               "all": false,
@@ -18928,7 +20790,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf wave plan reteam [--apply] --json`: the moves onto the\nrepository's Team; a plan without `apply`.",
+          "description": "Plan or apply the tracker moves onto the repository's Linear Team.",
           "examples": [
             {
               "apply": false,
@@ -19012,55 +20874,6 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/Customized"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf repo release run [<version>] [-t <target>] --json`, started\ndetached: the Process carrying the release.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "repo.release",
-              "target": null,
-              "version": "minor"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "repo.release",
-              "type": "string"
-            },
-            "target": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "version": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "version",
-            "target"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Launched"
-          },
-          "x-result-example": {
-            "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
-            "log": "/Users/maya/.lf/logs/graph-repository-release-85c31c1e-850c-4821-878d-55527b6dba46.log",
-            "operation": "repo.release",
-            "run": "release minor (the default target)"
           }
         },
         {
@@ -19199,7 +21012,6 @@
               "class": "clean_authored",
               "fork_base": null,
               "head": "4567def4567def4567def4567def4567def45678",
-              "scratch_stashed": false,
               "strategy": "merge_target",
               "unique_commits": 3
             },
@@ -19306,6 +21118,12 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/Launched"
+          },
+          "x-result-example": {
+            "lf_process_id": "85c31c1e-850c-4821-878d-55527b6dba46",
+            "log": "/Users/maya/.lf/logs/graph-code-85c31c1e-850c-4821-878d-55527b6dba46.log",
+            "operation": "graph.run",
+            "run": "graph code"
           }
         },
         {
@@ -19354,492 +21172,6 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/Launched"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr publish [--title] [--body] --json`: push and\ncreate or refresh the checkout's ready PR.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.publish",
-              "title": "Serve the pr namespace"
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.publish",
-              "type": "string"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Published"
-          },
-          "x-result-example": {
-            "created": false,
-            "pr": {
-              "branch": "jack/loo-593-decide-the-desktop",
-              "head_sha": "81524350d4",
-              "merge_commit": null,
-              "merge_state": "CLEAN",
-              "merged_at": null,
-              "number": 1813,
-              "state": "OPEN",
-              "url": "https://github.com/jack-heart/loopflow/pull/1813"
-            },
-            "url": "https://github.com/jack-heart/loopflow/pull/1813"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr open [--title] [--body] --json`: push and\ncreate or refresh the checkout's draft PR; served, no review surface\nopens.",
-          "examples": [
-            {
-              "agent": "claude",
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.open",
-              "title": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.open",
-              "type": "string"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Published"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr submit [--strict] [--worktree] [--message]\n[--title] [--body] --json`: prepare the PR for a teammate's merge.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.submit",
-              "message": null,
-              "strict": false,
-              "title": null,
-              "worktree": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.submit",
-              "type": "string"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "strict": {
-              "type": "boolean"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "worktree": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "strict",
-            "worktree",
-            "message",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Prepared"
-          },
-          "x-result-example": {
-            "pr": {
-              "branch": "jack/loo-593-decide-the-desktop",
-              "head_sha": "81524350d4",
-              "merge_commit": null,
-              "merge_state": null,
-              "merged_at": null,
-              "number": 1813,
-              "state": "OPEN",
-              "url": "https://github.com/jack-heart/loopflow/pull/1813"
-            }
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr arm [--strict] [--local] [--worktree]\n[--message] [--title] [--body] --json`: arm exact-head auto-merge and\nreturn.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.arm",
-              "local": false,
-              "message": null,
-              "strict": true,
-              "title": null,
-              "worktree": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.arm",
-              "type": "string"
-            },
-            "local": {
-              "type": "boolean"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "strict": {
-              "type": "boolean"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "worktree": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "strict",
-            "local",
-            "worktree",
-            "message",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Landed"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf [--agent <agent>] pr land [--wait-and-fix] [--strict] [--local]\n[--worktree] [--message] [--title] [--body] --json`, started\ndetached: the Process carrying the landing.",
-          "examples": [
-            {
-              "agent": null,
-              "body": null,
-              "directory": "/repo",
-              "kind": "pr.land",
-              "local": false,
-              "message": null,
-              "strict": false,
-              "title": "Serve the pr namespace",
-              "wait_and_fix": true,
-              "worktree": null
-            }
-          ],
-          "properties": {
-            "agent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "body": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.land",
-              "type": "string"
-            },
-            "local": {
-              "type": "boolean"
-            },
-            "message": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "strict": {
-              "type": "boolean"
-            },
-            "title": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "wait_and_fix": {
-              "type": "boolean"
-            },
-            "worktree": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "wait_and_fix",
-            "strict",
-            "local",
-            "worktree",
-            "message",
-            "title",
-            "body",
-            "agent"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Launched"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf pr abandon [<branch>] [--force] --json`: close the PR and delete\nits worktree and branches. Served, unpublished work is deleted only\nwith `force`.",
-          "examples": [
-            {
-              "branch": "spike",
-              "directory": "/repo",
-              "force": true,
-              "kind": "pr.abandon"
-            }
-          ],
-          "properties": {
-            "branch": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "directory": {
-              "type": "string"
-            },
-            "force": {
-              "type": "boolean"
-            },
-            "kind": {
-              "const": "pr.abandon",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "branch",
-            "force"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/Abandoned"
-          },
-          "x-result-example": {
-            "branch": "spike"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf pr reconcile --json`: check recorded landings once and settle\nverified merges.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.reconcile"
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.reconcile",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "directory"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/DeliveryCheck"
-          },
-          "x-result-example": {
-            "checked_at": 1794009600,
-            "errors": []
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "`lf pr request-review [<pr>] -r <reviewer>… --json`.",
-          "examples": [
-            {
-              "directory": "/repo",
-              "kind": "pr.request_review",
-              "pr": "1813",
-              "reviewers": [
-                "alice",
-                "org/platform"
-              ]
-            }
-          ],
-          "properties": {
-            "directory": {
-              "type": "string"
-            },
-            "kind": {
-              "const": "pr.request_review",
-              "type": "string"
-            },
-            "pr": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "reviewers": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "required": [
-            "kind",
-            "directory",
-            "pr",
-            "reviewers"
-          ],
-          "type": "object",
-          "x-result": {
-            "$ref": "#/$defs/ReviewRequested"
-          },
-          "x-result-example": {
-            "pr": "1813",
-            "reviewers": [
-              "alice",
-              "org/platform"
-            ]
           }
         },
         {
@@ -20339,8 +21671,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 10,
-  "x-revision": 11,
+  "x-min-revision": 17,
+  "x-revision": 17,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

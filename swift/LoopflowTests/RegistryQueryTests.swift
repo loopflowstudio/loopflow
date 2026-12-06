@@ -1,5 +1,4 @@
-// RegistryQuery decodes the `lf wave list/status/roadmap/usage --json` wire snapshots. The
-// runner is injected, so these exercise parsing without spawning `lf`.
+// Exercise registry decoding through injected requests and CLI calls.
 
 import Foundation
 import Testing
@@ -116,13 +115,10 @@ struct RegistryQueryTests {
         }
         let move = ServedWrite.taskMove(directory: "/r", issue: "FIX-1", wave: nil, machine: nil)
         #expect(try object(move) == object(#"{"kind":"task.move","directory":"/r","issue":"FIX-1","wave":null,"machine":null}"#))
-        #expect(move.argv == ["task", "move", "FIX-1", "--no-wave", "--json"])
+        #expect(move.argv == ["work", "update", "FIX-1", "--parent", "none", "--json"])
         #expect(move.cwd == "/r")
         let off = ServedWrite.taskAutoOff(directory: "/r", issue: "FIX-1")
         #expect(try object(off) == object(#"{"kind":"task.auto.off","directory":"/r","issue":"FIX-1","reason":null}"#))
-        let keep = ServedWrite.repoTrackerAnswer(directory: "/r", action: "a1", answer: .keepTheirs)
-        #expect(try object(keep) == object(#"{"kind":"repo.tracker.answer","directory":"/r","action":"a1","answer":"keep_theirs"}"#))
-        #expect(keep.argv == ["repo", "tracker", "answer", "a1", "--keep-theirs", "--json"])
         #expect(off.argv == ["task", "auto", "off", "FIX-1", "--json"])
         let save = ServedWrite.taskSave(directory: "/", issue: "FIX-1", path: "a.txt", revision: "r", content: "text")
         #expect(try object(save) == object(
@@ -200,7 +196,7 @@ struct RegistryQueryTests {
         #expect(final.next == nil)
     }
 
-    @Test("lf wave list can be decoded once for every repo")
+    @Test("One Wave inventory can be decoded for every repository")
     func allWavesDecode() async throws {
         let json = """
         [
@@ -239,18 +235,18 @@ struct RegistryQueryTests {
         ]
         """
         let counter = CallCounter()
-        let query = RegistryQuery { args, _ in
+        let query = RegistryQuery(serve: { read in
             await counter.increment()
-            #expect(args == ["wave", "list", "--all", "--json"])
-            return json
-        }
+            #expect(read == .waveList)
+            return ReadOutput(json)
+        }) { _, _ in throw RegistryQueryError("Expected a Wave inventory request") }
 
         let waves = try await query.allWaves()
         #expect(await counter.value == 1)
         #expect(waves.map(\.id) == ["goals", "other"])
     }
 
-    @Test("lf wave status maps the work hierarchy onto the wave")
+    @Test("The Wave plan maps the Work hierarchy onto the Wave")
     func statusMapsWork() async throws {
         let json = """
 {
@@ -332,18 +328,18 @@ struct RegistryQueryTests {
         "task": {
           "repo_id": "repo_00000000000040008000000000000001",
           "repo": "/tmp/repo-a",
-          "project_id": "project-1",
-          "wave_id": "goals",
+          "area_id": "goals",
           "id": "issue-1",
           "identifier": "INF-123",
           "name": "Wire it",
           "description": "",
           "rank": 1,
-          "state": "unstarted", "completed_at": null, "due_date": null, "tracker_state": {"state": "available", "synced_at": null}, "tracker_id": null, "parent_id": null, "sync": {"actions": []},
+          "state": "unstarted", "completed_at": null, "due_date": null, "tracker_state": {"state": "available", "synced_at": null}, "tracker_id": null, "parent_id": "goals", "short_name": null, "pinned": false, "links": [], "sync": {"actions": []},
           "assignee": null
         },
         "reference": {
           "issue_url": "https://linear.app/loopflow/issue/INF-123/wire-it",
+          "pull_request": null,
           "workspace": {
             "slug": "wire-it",
             "branch": "jack/inf-123", "base_commit": "fixture-base",
@@ -391,10 +387,10 @@ struct RegistryQueryTests {
   }
 }
 """
-        let query = RegistryQuery { args, _ in
-            #expect(args == ["wave", "plan", "goals", "--json"])
-            return json
-        }
+        let query = RegistryQuery(serve: { read in
+            #expect(read == .wavePlan(directory: "/", wave: "goals"))
+            return ReadOutput(json)
+        }) { _, _ in throw RegistryQueryError("Expected a Wave plan request") }
 
         let result = try await query.status(wave: "goals", cwd: nil)
         #expect(result.wave.id == "goals")
@@ -413,7 +409,7 @@ struct RegistryQueryTests {
         #expect(result.workMap.tasks.items[0].actions.recommended == .run)
     }
 
-    @Test("lf wave show is one optionally scoped machine query")
+    @Test("The roadmap is one optionally scoped Machine query")
     func roadmapUsesOneMachineQuery() async throws {
         let query = RegistryQuery { args, cwd in
             #expect(args == ["plan", "list", "product", "--json"])
@@ -496,7 +492,10 @@ struct RegistryQueryTests {
           }
         }
         """
-        let query = RegistryQuery { _, _ in json }
+        let query = RegistryQuery(serve: { read in
+            #expect(read == .wavePlan(directory: "/", wave: "goals"))
+            return ReadOutput(json)
+        }) { _, _ in throw RegistryQueryError("Expected a Wave plan request") }
 
         let result = try await query.status(wave: "goals", cwd: nil)
         #expect(result.history.unavailableReason == "Session history unavailable: disk is gone")
@@ -579,7 +578,7 @@ struct RegistryQueryTests {
 
     @Test("Activity requires Session and input identity instead of unrelated process fallbacks")
     func invocationActivityIsNotSessionHistory() async throws {
-        let json = #"{"truncated":false,"items":[{"id":"event","recorded_at":1784606300,"summary":"Input completed","work":{"kind":"task","id":"task-1"},"subject":"LOO-1","fact":{"kind":"input_completion_recorded","graph_lf_process_id":"invocation-1","trace_id":"trace-1","lf_process_id":"process-1","status":"ok"}}]}"#
+        let json = #"{"truncated":false,"items":[{"id":"event","recorded_at":1784606300,"summary":"Input completed","work":"task_11111111111111111111111111111111","subject":"LOO-1","fact":{"kind":"input_completion_recorded","graph_lf_process_id":"invocation-1","trace_id":"trace-1","lf_process_id":"process-1","status":"ok"}}]}"#
         let query = RegistryQuery { _, _ in json }
         await #expect(throws: (any Error).self) { try await query.workActivity() }
     }
@@ -669,11 +668,16 @@ struct RegistryQueryTests {
         #expect(report.checks[0].status == "ok")
     }
 
-    @Test("a failed lf query surfaces as an error")
+    @Test("A failed Wave inventory request surfaces its error")
     func failedQueryThrows() async {
-        let query = RegistryQuery { _, _ in throw RegistryQueryError("lf exploded") }
-        await #expect(throws: RegistryQueryError.self) {
+        let query = RegistryQuery(serve: { read in
+            #expect(read == .waveList)
+            throw RegistryQueryError("Wave inventory unavailable")
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+        await #expect {
             _ = try await query.allWaves()
+        } throws: { error in
+            error.localizedDescription == "Wave inventory unavailable"
         }
     }
 }
@@ -709,5 +713,26 @@ private actor CallCounter {
 
     func increment() {
         count += 1
+    }
+}
+
+extension RegistryQuery {
+    /// Supply the typed Wave inventory in fixtures whose other queries use a CLI runner.
+    init(
+        waveInventory: @escaping @Sendable () async throws -> String,
+        subscribeWork: (@Sendable () async throws -> WorkObservation)? = nil,
+        run: @escaping RegistryRunner
+    ) {
+        self.init(serve: { read in
+            if read == .waveList { return ReadOutput(try await waveInventory()) }
+            guard let argv = read.argv else { throw RegistryQueryError("Unexpected read: \(read)") }
+            let response = try await run(argv, read.cwd)
+            switch read {
+            case .repoPath, .sessionHistoryGet:
+                return ReadOutput(String(decoding: try JSONEncoder().encode(response), as: UTF8.self))
+            default:
+                return ReadOutput(response)
+            }
+        }, subscribeWork: subscribeWork, run: run)
     }
 }

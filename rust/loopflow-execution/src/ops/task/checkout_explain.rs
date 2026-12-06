@@ -145,7 +145,7 @@ async fn read_checkout(
             stack_on: options.stack_on.clone(),
         });
         if !present {
-            match super::validate_checkout_restoration(&task, &repo) {
+            match crate::ops::workspace::validate_checkout_restoration(&task, &repo) {
                 Ok(()) => {}
                 Err(super::OpsError::Message(reason)) => report.impediments.push(reason),
                 Err(error) => return Err(error.into()),
@@ -154,7 +154,9 @@ async fn read_checkout(
                 report.unavailable.push("Recorded branch is absent locally; restoration must fetch before deciding whether its history can be recovered. No fetch was performed".into());
             }
         }
-        report.unavailable.push("Checkout finalization may record CheckoutReady and clear inherited scratch for an untouched stacked PR; it has not run".into());
+        report
+            .unavailable
+            .push("Checkout finalization has yet to run. It may record CheckoutReady.".into());
         if let Some(parent) = options.stack_on.as_deref() {
             match super::select_stack_parent(store, &task, parent).await {
                 Ok(parent) => {

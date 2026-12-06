@@ -98,7 +98,6 @@ struct WavesView: View {
         .background(palette.background)
         .overlay(alignment: .bottom) { NoticeView(center: model.navigation.notices).zIndex(ZIndex.toast) }
         .modifier(CreationNotices(notices: model.navigation.notices))
-        .answeringLostLines(model)
         .task { await model.keepWorkCurrent() }
         .task { await model.keepPlanningCurrent() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -569,10 +568,8 @@ struct WavesView: View {
     }
 }
 
-/// The one New Wave form: a name, an optional objective, and a repository picker
-/// when there is more than one to choose from. Adds the Wave through
-/// `lf wave create`. An add with leftovers (its files uncommitted on main) keeps
-/// the form's place showing the receipt's lines; a clean add closes it.
+/// A name, an optional objective, and a repository picker when there is more
+/// than one repository. The form displays any receipt that needs attention.
 struct CreateWaveSheet: View {
     let repos: [PortfolioRepo]
     let initialRepoPath: String?

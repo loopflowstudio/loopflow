@@ -17,16 +17,15 @@ impl SqliteStore {
     pub fn require_task_launch(&self, task: &TaskId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
-        super::task_pause::require_unpaused_in(&conn, task)?;
-        require_task_ready(&conn, task)
+        require_task_launch_in(&conn, task)
     }
 
-    /// A person may run ready work once any pause has finished stopping it.
-    pub fn require_task_run(&self, task_id: &TaskId) -> StoreResult<()> {
+    /// An explicit run can take up a settled hold.
+    pub fn require_task_run(&self, task: &TaskId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
-        super::task_pause::require_settled_in(&conn, task_id)?;
-        require_task_ready(&conn, task_id)
+        super::task_pause::require_settled_in(&conn, task)?;
+        require_task_ready_in(&conn, task)
     }
 
     pub fn task_issue_identifier(&self, external_issue_id: &str) -> StoreResult<Option<String>> {
@@ -113,7 +112,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let now = now_unix();
-        let (table, id) = work_table(work);
+        let (table, id) = work_table(work)?;
         if let WorkRef::Task(task_id) = work {
             let retained: Option<(i64, Option<String>)> = tx.query_row(
                 "SELECT abandoned_at,abandon_reason FROM tasks WHERE id=?1 AND abandoned_at IS NOT NULL",
@@ -310,12 +309,6 @@ pub(super) fn map_machine_by_id(
         .optional()?)
 }
 
-fn require_task_ready(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
-    let task = super::children::task_on(conn, task_id)?.ok_or(StoreError::NotFound)?;
-    super::children::require_task_planning(conn, &task)?;
-    require_ready_work(conn, &WorkRef::Task(task_id.clone()))
-}
-
 /// Completion and abandonment are durable. An open Task's state follows
 /// what it is doing: its Task run's carrier still has an OS process, or a
 /// Graph run in its work has not ended. The auto setting says whether a run passes
@@ -325,7 +318,7 @@ fn require_task_ready(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
 pub(crate) fn task_state_sql(t: &str) -> String {
     format!(
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
-         WHEN {t}.planning_state='completed' THEN 'done' \
+         WHEN {done} THEN 'done' \
          WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'idle' \
          WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
@@ -335,13 +328,22 @@ pub(crate) fn task_state_sql(t: &str) -> String {
          WHEN NOT EXISTS(SELECT 1 FROM task_checkouts c WHERE c.task_id={t}.id) \
              AND NOT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
          ELSE 'idle' END",
+        done = ended_as_done(t),
         open_graphs = super::task_work::task_open_graph_pairs(&format!("{t}.id")),
     )
 }
 
 /// SQL: Task row `t` is neither done nor abandoned.
 pub(crate) fn task_open_sql(t: &str) -> String {
-    format!("({t}.abandoned_at IS NULL AND {t}.planning_state IS NOT 'completed')")
+    format!("({t}.abandoned_at IS NULL AND NOT ({}))", ended_as_done(t))
+}
+
+// A Project's tracker status can finish independently of its named Work.
+fn ended_as_done(t: &str) -> String {
+    format!(
+        "{t}.planning_state IS 'completed' AND ({t}.short_name IS NULL
+         OR {t}.external_issue_id IS NOT NULL OR {t}.planning_completed_at IS NOT NULL)"
+    )
 }
 
 /// Abandon an open Task at `at`. `false` when it is already done or abandoned.
@@ -361,6 +363,14 @@ pub(super) fn abandon_task_in(
     if abandoned {
         super::task_pause::clear_in(conn, task)?;
         super::task_state::decide_in(conn, task, "canceled")?;
+        super::plan_carriers::record_change(
+            conn,
+            "tasks",
+            task.as_str(),
+            &["end_reason"],
+            super::planning_write::WriteOrigin::Local,
+            false,
+        )?;
         super::task_summaries::write_in(conn, task, super::task_summaries::TaskEnd::Abandoned)?;
     }
     Ok(abandoned)
@@ -380,7 +390,7 @@ pub(crate) fn work_status_in(conn: &Connection, work: &WorkRef) -> StoreResult<W
     if let WorkRef::Task(task) = work {
         return Ok(task_state_in(conn, task)?.work_status());
     }
-    let (table, id) = work_table(work);
+    let (table, id) = work_table(work)?;
     let state: String = conn.query_row(
         &format!("SELECT work_state FROM {table} WHERE id=?1"),
         [id],
@@ -397,6 +407,17 @@ pub(crate) fn work_status_in(conn: &Connection, work: &WorkRef) -> StoreResult<W
     }
 }
 
+pub(super) fn require_task_launch_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
+    super::task_pause::require_unpaused_in(conn, task_id)?;
+    require_task_ready_in(conn, task_id)
+}
+
+fn require_task_ready_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
+    let task = super::children::task_on(conn, task_id)?.ok_or(StoreError::NotFound)?;
+    super::children::require_task_planning(conn, &task)?;
+    require_ready_work(conn, &WorkRef::Task(task_id.clone()))
+}
+
 pub(super) fn require_ready_work(conn: &Connection, work: &WorkRef) -> StoreResult<()> {
     match work_status_in(conn, work)? {
         WorkStatus::Ready => Ok(()),
@@ -408,21 +429,25 @@ pub(super) fn require_ready_work(conn: &Connection, work: &WorkRef) -> StoreResu
     }
 }
 
-fn work_table(work: &WorkRef) -> (&'static str, &str) {
-    match work {
+fn work_table(work: &WorkRef) -> StoreResult<(&'static str, &str)> {
+    Ok(match work {
+        WorkRef::Repository(_) => {
+            return Err(StoreError::InvalidAuthority(
+                "A repository has no Work lifecycle".into(),
+            ))
+        }
         WorkRef::Wave(id) => ("waves", id.as_str()),
         WorkRef::Project(id) => ("projects", id.as_str()),
         WorkRef::Task(id) => ("tasks", id.as_str()),
-    }
+    })
 }
 
 pub(super) fn task_wave_in(conn: &Connection, task: &TaskId) -> StoreResult<Option<WaveId>> {
     let wave: Option<String> = conn
-        .query_row(
-            "SELECT p.wave_id FROM tasks t LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?1",
-            [task.as_str()],
-            |row| row.get(0),
-        )
+        .prepare_cached(
+            "SELECT COALESCE(wave_id,legacy_wave_id) FROM work_released_waves WHERE work_id=?1",
+        )?
+        .query_row([task.as_str()], |row| row.get(0))
         .optional()?
         .ok_or_else(|| invalid_durable(format!("Task {task} does not exist")))?;
     wave.map(|wave| WaveId::parse(&wave).map_err(invalid_durable))
@@ -457,19 +482,20 @@ pub(crate) fn work_for_child_in(conn: &Connection, target: &ChildRef) -> StoreRe
 #[cfg(test)]
 mod durable_store_tests {
     use crate::test_fixture::{
-        conversation, store_with_task, unpublished_conversation, unregistered_task,
+        conversation, store_with_task, unpublished_conversation, unregistered_task, wave,
     };
 
     use std::sync::{Arc, Barrier};
     use std::thread;
 
-    use super::super::sessions::reserve_session_in;
+    use super::super::sessions::{reserve_session_in, session_in};
     use loopflow_model::durable::TaskId;
 
     use crate::session::WorkSource;
     use loopflow_model::id::WaveId;
 
     use crate::work::task::TaskEventKind;
+    use crate::work::wave::Wave;
 
     #[test]
     fn task_events_reject_missing_tasks_without_returning_a_previous_event() {
@@ -584,22 +610,21 @@ mod durable_store_tests {
     }
 
     #[test]
-    fn session_reservation_serializes_with_project_ancestry_changes() {
+    fn session_reservation_serializes_with_work_reparenting() {
         let (dir, store, task_id) = store_with_task();
         let task = store.task(&task_id).unwrap().unwrap();
         let other_wave = WaveId::new();
+        wave(
+            &store,
+            &Wave::new(other_wave.clone(), "other".into(), "/repo".into()),
+        );
         let mut conn = store.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO waves(id,name,repo,created_at) VALUES(?1,'other','/repo',1)",
-            [other_wave.as_str()],
-        )
-        .unwrap();
         let tx = conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .unwrap();
         let barrier = Arc::new(Barrier::new(2));
         let writer_barrier = barrier.clone();
-        let project_id = task.project_id.unwrap();
+        let work = task_id.clone();
         let destination = other_wave.clone();
         let db = dir.path().join("loopflow.db");
         let writer = thread::spawn(move || {
@@ -609,8 +634,8 @@ mod durable_store_tests {
             conn.execute_batch("PRAGMA foreign_keys=ON").unwrap();
             writer_barrier.wait();
             conn.execute(
-                "UPDATE projects SET wave_id=?1 WHERE id=?2",
-                rusqlite::params![destination.as_str(), project_id.as_str()],
+                "UPDATE tasks SET parent_task_id=?1 WHERE id=?2",
+                rusqlite::params![destination.as_str(), work.as_str()],
             )
         });
         barrier.wait();
@@ -619,17 +644,15 @@ mod durable_store_tests {
         let saved = reserve_session_in(&tx, input, None).unwrap();
         tx.commit().unwrap();
         assert_eq!(writer.join().unwrap().unwrap(), 1);
-        let (run_wave, project_wave): (String, String) = conn
-            .query_row(
-                "SELECT r.wave_id,p.wave_id FROM agent_sessions r JOIN tasks t ON t.id=r.task_id
-             JOIN projects p ON p.id=t.project_id WHERE r.id=?1",
-                [saved.id.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap();
         assert_eq!(saved.wave_id, task.wave_id);
-        assert_eq!(run_wave, other_wave.as_str());
-        assert_eq!(run_wave, project_wave);
+        let moved = session_in(&conn, &saved.id).unwrap().unwrap();
+        assert_eq!(
+            moved,
+            crate::session::LfSession {
+                wave_id: Some(other_wave),
+                ..saved
+            }
+        );
     }
 
     #[test]

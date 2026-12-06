@@ -7,31 +7,7 @@ use time::OffsetDateTime;
 use crate::planning::{LinearBindingError, LinearProjectId};
 pub use loopflow_model::durable::ProjectId;
 use loopflow_model::id::WaveId;
-
-/// Shared Project status, independent of a provider’s display label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum ProjectStatus {
-    Backlog,
-    Planned,
-    Started,
-    Paused,
-    Completed,
-    Canceled,
-}
-
-impl ProjectStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Backlog => "backlog",
-            Self::Planned => "planned",
-            Self::Started => "started",
-            Self::Paused => "paused",
-            Self::Completed => "completed",
-            Self::Canceled => "canceled",
-        }
-    }
-}
+use loopflow_model::plan::ProjectStatus;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Project {

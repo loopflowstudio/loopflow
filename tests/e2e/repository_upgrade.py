@@ -112,8 +112,9 @@ def main() -> None:
         again = json.loads(invoke(entry, "open", link, "--link", "--json", cwd=cwd))
         assert again[0]["url"] == link
     resumed = json.loads(invoke(entry, "resume", "--prepare", "--task", task["id"], "--json"))
-    for field in ["id", "workspace", "work", "provider", "title", "cwd"]:
-        assert resumed[field] == session[field]
+    for field in ["id", "workspace", "provider", "title", "cwd"]:
+        assert resumed[field] == session[field], field
+    assert resumed["work"] == session["work"]["id"] == task["id"]
     assert unpublished.read_text() == "retained edit\n"
     with sqlite3.connect(home / ".lf/loopflow.db") as db:
         after = dict(

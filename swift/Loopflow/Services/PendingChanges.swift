@@ -422,7 +422,8 @@ public final class PendingChanges {
                 tasks[index].runtime?.owner = nil
                 tasks[index].section = .backlog
             case .move(_, let target):
-                tasks[index].task.waveId = target
+                tasks[index].task.area = target.map(WorkId.init)
+                tasks[index].task.parentId = target ?? tasks[index].task.repositoryId
                 if let wave, wave != target { tasks.remove(at: index) }
             case .auto(_, let on):
                 if on { tasks[index].selectionStates.insert(.auto) } else { tasks[index].selectionStates.remove(.auto) }

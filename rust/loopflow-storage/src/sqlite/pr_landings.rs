@@ -80,48 +80,24 @@ const LANDING_COLUMNS: &str = "
     supervisor_process_id, supervisor_heartbeat_at,
     blocked_reason, created_at, updated_at";
 
+pub(super) fn task_landing_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    number: u32,
+) -> StoreResult<Option<PrLanding>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {LANDING_COLUMNS} FROM pr_landings
+                  WHERE task_id=?1 AND pr_number=?2 ORDER BY updated_at DESC, id DESC LIMIT 1"
+            ),
+            params![task.as_str(), number],
+            map_landing,
+        )
+        .optional()?)
+}
+
 impl super::SqliteStore {
-    /// A landing of `worktree` that still awaits its merge.
-    pub fn pending_landing_at(&self, worktree: &std::path::Path) -> StoreResult<Option<String>> {
-        let worktree = std::fs::canonicalize(worktree).unwrap_or_else(|_| worktree.to_path_buf());
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
-            .query_row(
-                "SELECT id FROM pr_landings WHERE worktree=?1
-                 AND state NOT IN ('merged','closed') ORDER BY updated_at DESC LIMIT 1",
-                rusqlite::params![worktree.to_string_lossy()],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
-    /// The Task's newest landing that still awaits its merge.
-    pub fn pending_task_landing(&self, task: &TaskId) -> StoreResult<Option<PrLanding>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
-            .query_row(
-                &format!(
-                    "SELECT {LANDING_COLUMNS} FROM pr_landings WHERE task_id=?1
-                     AND state NOT IN ('merged','closed') ORDER BY updated_at DESC LIMIT 1"
-                ),
-                [task.as_str()],
-                map_landing,
-            )
-            .optional()?)
-    }
-
-    pub fn pending_pr_landings(&self, repo: &str) -> StoreResult<Vec<PrLanding>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare(&format!(
-            "SELECT {LANDING_COLUMNS} FROM pr_landings
-             WHERE repo=?1 AND state NOT IN ('merged', 'closed') ORDER BY created_at, id"
-        ))?;
-        let rows = statement
-            .query_map([repo], map_landing)?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(rows)
-    }
-
     pub fn release_pr_landing(&self, landing: &PrLanding) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
@@ -334,27 +310,6 @@ impl super::SqliteStore {
         Ok(Some(claimed))
     }
 
-    pub fn heartbeat_pr_landing(
-        &self,
-        landing_id: &PrLandingId,
-        expected_generation: u64,
-        now: OffsetDateTime,
-    ) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.execute(
-            "UPDATE pr_landings
-             SET supervisor_heartbeat_at=?3, updated_at=?3
-             WHERE id=?1 AND generation=?2
-               AND state IN ('watching', 'repairing', 'blocked')
-               AND supervisor_process_id IS NOT NULL",
-            params![
-                landing_id.as_str(),
-                expected_generation as i64,
-                timestamp(now)
-            ],
-        )? == 1)
-    }
-
     pub fn update_pr_landing(&self, landing: &PrLanding) -> StoreResult<bool> {
         landing
             .validate()
@@ -549,9 +504,6 @@ mod tests {
             assert_eq!(resumed.branch, candidate.branch);
         }
         assert!(!store.update_pr_landing(&old).unwrap());
-        assert!(!store
-            .heartbeat_pr_landing(&old.id, old.generation, now)
-            .unwrap());
         let generation = retries[0].generation;
         assert!(store
             .claim_pr_landing(

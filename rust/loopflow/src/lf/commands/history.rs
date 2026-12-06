@@ -12,15 +12,11 @@ pub struct HistoryFeed {
     /// Maximum rows after Work filters (1-200)
     #[arg(long, default_value_t = 50)]
     pub limit: usize,
-    /// Scope to one Wave by name
-    #[arg(long)]
-    pub wave: Option<String>,
-    /// Scope to one Project by slug
-    #[arg(long)]
+    /// Include this Work and its descendants
+    #[arg(long, aliases = ["wave", "task"], conflicts_with_all = ["project", "id"])]
+    pub work: Option<String>,
+    #[arg(long, hide = true, conflicts_with = "id")]
     pub project: Option<String>,
-    /// Scope to one Task by Linear identifier
-    #[arg(long)]
-    pub task: Option<String>,
     /// Emit the typed activity snapshot as JSON
     #[arg(long)]
     pub json: bool,
@@ -35,7 +31,7 @@ pub struct HistoryFeed {
 #[derive(Debug, clap::Args)]
 pub struct UsageArgs {
     /// All recorded turn usage for one local or copied Session, with its origin
-    #[arg(long, conflicts_with_all = ["days","weekly","binds","parent","wave","project","task","context"])]
+    #[arg(long, conflicts_with_all = ["days","weekly","binds","parent","work","project","context"])]
     pub session: Option<String>,
     /// Emit Session usage evidence as JSON
     #[arg(long)]
@@ -47,20 +43,16 @@ pub struct UsageArgs {
     #[arg(long, conflicts_with_all = ["days", "parent"])]
     pub weekly: bool,
     /// Compare Task and Wave usage under prospective and post-hoc bind attribution
-    #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "wave", "project", "task"])]
+    #[arg(long, conflicts_with_all = ["days", "parent", "weekly", "context", "work", "project"])]
     pub binds: bool,
     /// Inputs issued by this Session or retained capture
-    #[arg(long, conflicts_with_all = ["wave", "project", "task"])]
+    #[arg(long, conflicts_with_all = ["work", "project"])]
     pub parent: Option<String>,
-    /// Limit to Session inputs attributed to one Wave
-    #[arg(long)]
-    pub wave: Option<String>,
-    /// Limit to Session inputs attributed to one Project
-    #[arg(long)]
+    /// Include this Work and its descendants
+    #[arg(long, aliases = ["wave", "task"], conflicts_with = "project")]
+    pub work: Option<String>,
+    #[arg(long, hide = true)]
     pub project: Option<String>,
-    /// Limit to Session inputs attributed to one Task
-    #[arg(long)]
-    pub task: Option<String>,
     /// Break each step's submitted input down by source, flagged against budgets
     #[arg(long)]
     pub context: bool,
@@ -95,15 +87,12 @@ pub enum HistoryCommand {
         /// Relative window (7d, 24h, 30m) or RFC3339 start
         #[arg(long, default_value = "7d")]
         since: String,
-        /// Scope to one Wave by name
-        #[arg(long)]
-        wave: Option<String>,
-        /// Scope to one Project by slug
-        #[arg(long)]
+        /// Search Sessions on this Work and its descendants
+        #[arg(long, aliases = ["wave", "task"], conflicts_with = "project")]
+        work: Option<String>,
+        /// Scope to a linked Project by slug
+        #[arg(long, hide = true)]
         project: Option<String>,
-        /// Scope to one Task by Linear identifier
-        #[arg(long)]
-        task: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: usize,
         #[arg(long)]
@@ -158,6 +147,7 @@ fn export(since: &str, after: Option<&str>) -> anyhow::Result<()> {
         &loopflow_execution::store::lf_home_dir(),
         since.unix_timestamp(),
         after.map(serde_json::from_str).transpose()?,
+        std::env::var_os(loopflow_execution::machine_records::CHECKOUT_SCRATCH_ENV).is_some(),
         &mut out,
     )?;
     std::io::Write::flush(&mut out)?;
@@ -165,52 +155,30 @@ fn export(since: &str, after: Option<&str>) -> anyhow::Result<()> {
 }
 
 /// `lf session usage`.
-pub fn usage(args: &UsageArgs) -> anyhow::Result<()> {
-    match args {
-        UsageArgs {
-            session: Some(session),
-            json,
-            ..
-        } => super::usage::session(session, *json),
-        UsageArgs {
-            json, binds: true, ..
-        } => super::bind_attribution::run(*json),
-        UsageArgs {
-            json,
-            weekly: true,
-            wave,
-            project,
-            task,
-            ..
-        } => super::context_cost::run(
-            *json,
-            super::WorkFilter {
-                wave: wave.as_deref(),
-                project: project.as_deref(),
-                task: task.as_deref(),
-            },
-        ),
-        UsageArgs {
-            json,
-            days,
-            parent,
-            wave,
-            project,
-            task,
-            session: None,
-            weekly: false,
-            binds: false,
-            context,
-        } => super::usage::run(
-            *context,
-            *json,
-            *days,
-            wave.as_deref(),
-            project.as_deref(),
-            task.as_deref(),
-            parent.as_deref(),
-        ),
+pub fn usage(args: &UsageArgs, work: Option<&str>) -> anyhow::Result<()> {
+    let work = args.work.as_deref().or(work);
+    let filter = super::WorkFilter {
+        work,
+        current_repository: args.parent.is_none(),
+        project: args.project.as_deref(),
+        ..Default::default()
+    };
+    if let Some(session) = &args.session {
+        return super::usage::session(session, args.json);
     }
+    if args.binds {
+        return super::bind_attribution::run(args.json);
+    }
+    if args.weekly {
+        return super::context_cost::run(args.json, filter);
+    }
+    super::usage::run(
+        args.context,
+        args.json,
+        args.days,
+        filter,
+        args.parent.as_deref(),
+    )
 }
 
 pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
@@ -221,18 +189,18 @@ pub fn run(command: &HistoryCommand) -> anyhow::Result<()> {
         HistoryCommand::Search {
             text,
             since,
-            wave,
+            work,
             project,
-            task,
             limit,
             json,
         } => super::history_transcript::search(
             text,
             since,
             super::WorkFilter {
-                wave: wave.as_deref(),
+                work: work.as_deref(),
                 project: project.as_deref(),
-                task: task.as_deref(),
+                current_repository: work.is_some(),
+                ..Default::default()
             },
             *limit,
             *json,

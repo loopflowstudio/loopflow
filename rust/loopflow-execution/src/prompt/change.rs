@@ -1,7 +1,6 @@
 //! A change as an agent is shown it: every changed file, the command that
 //! reads one file's patch, and the whole patch when it is small.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use crate::error::GitError;
@@ -51,8 +50,6 @@ pub struct ChangedFile {
     pub renamed_from: Option<String>,
     /// Added and deleted lines; `None` for a binary file.
     pub lines: Option<(u64, u64)>,
-    /// A note added under `scratch/` on this branch, cleared when it lands.
-    pub working_note: bool,
     /// Not in Git yet, so it has no patch: the file itself is the change.
     pub untracked: bool,
 }
@@ -75,18 +72,8 @@ impl Change {
         let range_arg = range.git_arg();
         let numstat = git_stdout(repo, &["diff", "--numstat", "-z", &range_arg])?;
         let mut files = parse_numstat(&numstat);
-        match &range {
-            ChangeRange::Staged => {}
-            ChangeRange::Since(base) => {
-                let merge_base = crate::git::merge_base(repo, "HEAD", base)?;
-                let notes: HashSet<String> = crate::git::scratch::added(repo, &merge_base, "HEAD")?
-                    .into_iter()
-                    .collect();
-                for file in &mut files {
-                    file.working_note = notes.contains(&file.path);
-                }
-            }
-            ChangeRange::Uncommitted => files.extend(untracked_files(repo)?),
+        if range == ChangeRange::Uncommitted {
+            files.extend(untracked_files(repo)?);
         }
         let patch = git_stdout(repo, &["diff", &range_arg])?;
         let patch_bytes = patch.len();
@@ -140,9 +127,6 @@ impl Change {
             if file.untracked {
                 section.push_str(" (untracked, no patch: read the file)");
             }
-            if file.working_note {
-                section.push_str(" (working note, cleared when this lands)");
-            }
             section.push('\n');
         }
 
@@ -188,7 +172,6 @@ fn untracked_files(repo: &Path) -> Result<Vec<ChangedFile>, GitError> {
             lines: std::fs::read_to_string(repo.join(path))
                 .ok()
                 .map(|text| (text.lines().count() as u64, 0)),
-            working_note: false,
             untracked: true,
         })
         .collect())
@@ -216,7 +199,6 @@ fn parse_numstat(numstat: &str) -> Vec<ChangedFile> {
             path: path.to_owned(),
             renamed_from,
             lines: added.parse().ok().zip(deleted.parse().ok()),
-            working_note: false,
             untracked: false,
         });
     }
@@ -335,10 +317,10 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_change_marks_the_notes_it_added_under_scratch() {
+    fn a_branch_change_lists_ordinary_scratch_files_as_source() {
         let repo = TestRepo::new();
         repo.create_branch("feature");
-        repo.create_file("scratch/plan.md", "why the retry exists\n");
+        repo.create_file("scratch/catalog.md", "retry catalog\n");
         repo.create_file("src/retry.rs", "fn retry() {}\n");
         repo.stage_all();
         repo.commit("add a retry");
@@ -355,10 +337,7 @@ mod tests {
             "{section}"
         );
         assert!(section.contains("  git diff origin/main...HEAD -- '<path>'\n"));
-        assert!(
-            section.contains("scratch/plan.md (working note, cleared when this lands)\n"),
-            "{section}"
-        );
+        assert!(section.contains("scratch/catalog.md\n"), "{section}");
         assert!(section.contains("  +1  -0   src/retry.rs\n"), "{section}");
         assert!(!section.contains("uncommitted.txt"));
 

@@ -104,7 +104,7 @@ def _block(tag: str) -> re.Pattern[str]:
     return re.compile(rf"^<{tag}(?: [^>\n]*)?>\n.*?^</{tag}>\n?", re.M | re.S)
 
 
-_SCRATCH_FILE = re.compile(r'^<lf:file path="(scratch/[^"]+)">\n(.*?)^</lf:file>\n?', re.M | re.S)
+_SCRATCH_FILE = re.compile(r'^<lf:file path="([^"]+)">\n(.*?)^</lf:file>\n?', re.M | re.S)
 
 
 def _record(captures: Path, capture: str) -> Path:
@@ -318,9 +318,14 @@ def _trim_memory(prompt: str, _manifest: dict[str, Any]) -> str:
 
 def _own_scratch_only(prompt: str, manifest: dict[str, Any]) -> str:
     worktree = str(manifest.get("worktree") or "")
-    return _SCRATCH_FILE.sub(
-        lambda match: match.group() if _own_scratch(match.group(1), worktree) else "", prompt
-    )
+
+    def retain_own(block: re.Match[str]) -> str:
+        return _SCRATCH_FILE.sub(
+            lambda match: match.group() if _own_scratch(match.group(1), worktree) else "",
+            block.group(),
+        )
+
+    return _block("lf:scratch").sub(retain_own, prompt)
 
 
 ARMS: dict[str, Callable[[str, dict[str, Any]], str]] = {
@@ -378,12 +383,24 @@ def _stage(
     _git(checkout, "remote", "remove", "origin")
     _git(checkout, "checkout", "--quiet", "--detach", commit)
     key = _request_key(source)
-    for path, body in _SCRATCH_FILE.findall(source[key]["task_prompt"]):
-        target = checkout / path
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(body)
-    _git(checkout, "add", "--all", "--force", "scratch")
+    root = checkout.resolve()
+    restored = []
+    for block in _block("lf:scratch").finditer(source[key]["task_prompt"]):
+        for path, body in _SCRATCH_FILE.findall(block.group()):
+            relative = Path(path)
+            target = root / relative
+            if (
+                relative.is_absolute()
+                or any(part.lower() in {"..", ".git"} for part in relative.parts)
+                or target != target.resolve()
+            ):
+                raise ValueError(f"invalid scratch path for replay: {path}")
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(body)
+                restored.append(path)
+    if restored:
+        _git(checkout, "--literal-pathspecs", "add", "--force", "--", *restored)
     _git(
         checkout, "-c", "user.name=replay", "-c", "user.email=replay@localhost",
         "commit", "--quiet", "--allow-empty", "--message", "replay start",

@@ -14,8 +14,13 @@
     .portable-docs .docs-outline,
     .portable-docs .docs-md-link,
     .portable-docs .docs-pager,
+    .portable-docs .arch-filter-bar,
     .portable-docs > footer {
         display: none;
+    }
+
+    .portable-docs .arch-boundary-row[hidden] {
+        display: grid;
     }
 
     .portable-docs .docs-hero {

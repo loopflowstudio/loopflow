@@ -14,6 +14,11 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
+Server protocol revision 16 carries Work IDs as strings in Session, memory,
+and activity readings. Planning rows carry direct Work parents and effective
+tracker links. Update the app, CLI, and Machines you connect to
+together so they can negotiate the same revision.
+
 ## Pick the right command
 
 | You want to… | Use |
@@ -73,7 +78,7 @@ to a different repo).
   while stopping the previous provider. Use **Inspect** to check its receipt;
   recovery never repeats the stop.
 
-CLI scripts get the same guarantee with `lf task create --request-id <id>` and
+CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 `lf server receipt <id> --json`.
 
 ## Updates and disabled background access
@@ -120,7 +125,7 @@ lf server diagnostics --json
 Beside the private Unix socket, `lf server` listens on a loopback-only TCP port
 (`127.0.0.1`, the same port each start when it is free) with a 32-byte random
 token held only in memory. Running
-`lf page open scratch/ship-review.html` outside Desktop asks the server over
+`lf page open .lf/scratch/ship-review.html` outside Desktop asks the server over
 the local Unix socket for a capability URL
 (`http://127.0.0.1:<port>/<token>/f/<path>`) and opens it in your browser so
 `⌘↩` and action buttons speak directly to `lf server` over WebSocket.

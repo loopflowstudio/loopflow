@@ -269,7 +269,6 @@
       "body": {
         "sync": null,
         "task": null,
-        "project": null,
         "plan_error": null,
         "plan_stale": false,
         "execution": null,
@@ -293,7 +292,9 @@
         "tracker_state": {
           "state": "available",
           "synced_at": null
-        }
+        },
+        "links": [],
+        "spend_usd": null
       },
       "work": null,
       "read_at": {
@@ -310,27 +311,19 @@
       "unavailable": null,
       "body": {
         "tracker": null,
-        "plan": {
-          "git": {
-            "remote": "origin",
-            "unsent": 0,
-            "records": [],
-            "error": null,
-            "failing_since": null,
-            "not_taken": {
-              "count": 3,
-              "reason": "wave design from mini has the name of a Wave here; `lf wave rename design <new name>` on either Machine lets both arrive"
-            }
-          },
-          "hub": {
-            "machine": "mini",
-            "unsent": 1,
-            "records": [
-              "3e1c9a07"
-            ],
-            "error": "ssh: mini: Operation timed out",
-            "failing_since": 1763474520,
-            "not_taken": null
+        "hub": {
+          "machine": "mini",
+          "machine_id": "home_11111111111111111111111111111111",
+          "line": "Hub mini, failing since Nov 18 06:02, 1 unsent, 3 not taken.",
+          "unsent": 1,
+          "records": [
+            "3e1c9a07"
+          ],
+          "error": "ssh: mini: Operation timed out",
+          "failing_since": 1763474520,
+          "not_taken": {
+            "count": 3,
+            "reason": "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository"
           }
         },
         "actions": []

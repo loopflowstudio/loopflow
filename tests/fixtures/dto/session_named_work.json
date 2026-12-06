@@ -1,0 +1,43 @@
+{
+  "id": "session_d91cf473e115441e8a579a1f30f043ef",
+  "work": "task_1407a53897ee4efa8cc2fb6d374dcdf6",
+  "title": "platform/sync",
+  "title_source": "generated",
+  "detail": "",
+  "provider": null,
+  "account": null,
+  "model": null,
+  "cwd": "/src/loopflow.wave-task_1407a53897ee4efa8cc2fb6d374dcdf6",
+  "state": "unknown",
+  "open_argv": [
+    "lf",
+    "session",
+    "resume",
+    "session_d91cf473e115441e8a579a1f30f043ef"
+  ],
+  "wave_id": null,
+  "task_ids": [],
+  "terminal_ids": [],
+  "work_path": "platform/sync",
+  "action": {
+    "label": "Open here",
+    "help": "Open this Session in a terminal"
+  },
+  "graph_membership": {
+    "kind": "independent"
+  },
+  "workspace": null,
+  "interactive": true,
+  "primary_scope": "wave",
+  "availability": null,
+  "program_status": null,
+  "agent_process_id": null,
+  "preview": null,
+  "transition": null,
+  "turn": null,
+  "raw": false,
+  "ended": null,
+  "start": null,
+  "outlook": null,
+  "status_line": null
+}

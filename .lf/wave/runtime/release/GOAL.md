@@ -1,14 +1,3 @@
-## Objective
+# Release
 
-Deliver new and updated Loopflow to the public at regular intervals, with
-accessible guidance, without bugs, through a smart and recoverable rollout.
-
-## Plan
-
-Keep release-focused Tasks and KRs in Release's Linear plan. Infrastructure's
-objective includes verified releases; Release owns the work and its evidence.
-
-## Cron
-
-- `release-run` -> attempt one patch release after telemetry. No merged changes is
-  a green no-op; an incomplete tagged release resumes from its hosted build.
+Cut signed, verified Loopflow candidates and promote them from `main` via [GitHub Actions](../../../../release/README.md).

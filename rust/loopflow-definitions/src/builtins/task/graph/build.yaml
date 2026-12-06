@@ -1,11 +1,10 @@
-description: Build the plan pass by pass, review the whole change, then simplify and try it.
+description: Build the plan pass by pass, review built concepts, then simplify and try it.
 steps:
 - loop:
     - loop:
         - cmd: sync
         - implement         # decides: another planned pass, or ready for review
-    - concept-review        # read-only: writes scratch/concept-review.html
-    - realign               # iterate until "Done when" holds and review targets pass
+    - concept-review        # reviews built area, updates plan targets, decides advance|iterate|blocked
 - compress
 - qa
-- pr-publish
+- review-and-publish

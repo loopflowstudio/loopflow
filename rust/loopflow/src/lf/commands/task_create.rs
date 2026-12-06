@@ -1,13 +1,15 @@
-//! Creation prints the same receipt as the shared protocol. A retry keeps its ID.
+//! CLI creation and the released served creation envelope. A retry keeps its ID.
 use std::io::IsTerminal;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::task_row::{RelatedWork, TaskEvidence, TaskRow, TaskRowGraph};
 use crate::lf::TaskCommand;
 use loopflow_execution::command::CommandIo;
 use loopflow_execution::engine::creation::{self, TaskCreation};
+use loopflow_model::durable::TaskId;
 use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -18,13 +20,8 @@ use loopflow_storage::sqlite::SqliteStore;
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskCreated {
     #[serde(flatten)]
-    pub receipt: creation::TaskCreateReceipt,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    pub receipt: CreationAnswer<CreationTask>,
     pub row: super::waves::RoadmapTask,
-    /// The Task this one was filed from; `null` for top-level work.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub parent: Option<super::task_row::TaskRow>,
 }
 
 /// Read the created Task's row after its commit and join it to the answer, as
@@ -40,15 +37,139 @@ pub(crate) fn answer(
             let store = loopflow_execution::store::read_existing_registry()?
                 .map(std::sync::Arc::new)
                 .context("no Loopflow store exists on this Machine")?;
-            let (row, parent, _) = super::waves::task_with_family(&store, &receipt.task).await?;
+            let task = store
+                .get_task(&receipt.task.id)
+                .await?
+                .context("created Work is unavailable")?;
+            let family = super::waves::task_with_family(&store, &task).await?;
             Ok(TaskCreated {
-                receipt,
-                session,
-                row,
-                parent,
+                receipt: CreationAnswer::from_family(
+                    &family,
+                    &task,
+                    Some(&receipt),
+                    session,
+                    CreationTask::from,
+                ),
+                row: family.roadmap,
             })
         })
     })
+}
+
+/// The created Work. Its stored receipt retains the recovery envelope.
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CreationAnswer<T> {
+    pub task: T,
+    pub graph: Option<String>,
+    pub session_id: Option<loopflow_model::id::LfSessionId>,
+    pub milestone: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub parent: Option<T>,
+    pub worktree: Option<std::path::PathBuf>,
+    pub branch: Option<String>,
+}
+
+/// The served creation receipt's released Task fields.
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct CreationTask {
+    #[serde(flatten)]
+    pub task: TaskRow,
+    #[serde(deserialize_with = "Option::deserialize")]
+    state: Option<loopflow_execution::durable::TaskState>,
+    reason: String,
+    graph: Option<TaskRowGraph>,
+    pr: Option<loopflow_model::plan::PublishedPullRequest>,
+    next: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    runs_on: Option<loopflow_model::durable::TaskRunsOn>,
+}
+
+impl From<RelatedWork> for CreationTask {
+    fn from(row: RelatedWork) -> Self {
+        let TaskEvidence {
+            lifecycle,
+            reason,
+            position,
+            pr,
+            next,
+            runs_on,
+        } = row.evidence;
+        Self {
+            task: row.work,
+            state: lifecycle,
+            reason,
+            graph: position,
+            pr,
+            next,
+            runs_on,
+        }
+    }
+}
+
+impl<T> CreationAnswer<T> {
+    fn from_family(
+        family: &super::waves::TaskFamily,
+        task: &loopflow_storage::work::task::Task,
+        receipt: Option<&creation::TaskCreateReceipt>,
+        session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+        record: impl Fn(RelatedWork) -> T,
+    ) -> Self {
+        let (graph, session_id, milestone) = match receipt {
+            Some(receipt) => (
+                receipt.graph.clone(),
+                receipt.session_id.clone(),
+                receipt.milestone.clone(),
+            ),
+            None => (None, None, "filed".into()),
+        };
+        Self {
+            task: record(RelatedWork::from(&family.roadmap)),
+            graph,
+            session_id,
+            milestone,
+            session,
+            parent: family.parent.clone().map(record),
+            worktree: task.worktree.clone(),
+            branch: (!task.branch.is_empty()).then(|| task.branch.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WorkCreated {
+    #[serde(flatten)]
+    pub receipt: CreationAnswer<TaskRow>,
+    #[serde(flatten)]
+    pub evidence: TaskEvidence,
+    pub runtime: Option<super::waves::TaskRuntimeSnapshot>,
+}
+
+impl WorkCreated {
+    fn read(
+        id: &TaskId,
+        receipt: Option<&creation::TaskCreateReceipt>,
+        session: Option<loopflow_execution::ops::human_session::SessionRecord>,
+    ) -> Result<Self> {
+        loopflow_execution::runtime::block_on(async {
+            let store = loopflow_execution::store::read_existing_registry()?
+                .map(std::sync::Arc::new)
+                .context("no Loopflow store exists on this Machine")?;
+            let task = store
+                .get_task(id)
+                .await?
+                .context("created Work is unavailable")?;
+            let family = super::waves::task_with_family(&store, &task).await?;
+            Ok(Self {
+                receipt: CreationAnswer::from_family(&family, &task, receipt, session, |row| {
+                    row.work
+                }),
+                evidence: TaskEvidence::of(&family.roadmap),
+                runtime: family.roadmap.runtime,
+            })
+        })
+    }
 }
 
 pub fn create(
@@ -66,6 +187,8 @@ pub fn create(
         wave,
         parent,
         title,
+        name,
+        project,
         notes,
         run,
         graph,
@@ -73,11 +196,44 @@ pub fn create(
         json,
     } = command
     else {
-        bail!("expected task create");
+        bail!("expected work create");
     };
-    let report = match request.as_ref().or(notes.as_ref()) {
-        Some(text) => Some(text.clone()),
-        None => read_report(io.input)?,
+    let report = match notes.as_deref() {
+        Some(text) => Some(super::work::description(text, io.input)?),
+        None => match request {
+            Some(request) => Some(request.clone()),
+            None => read_report(io.input)?,
+        },
+    };
+    if let Some(name) = name {
+        let positional_title = request
+            .as_deref()
+            .and_then(|text| text.lines().map(str::trim).find(|line| !line.is_empty()));
+        let brief = report.filter(|text| {
+            !text.trim().is_empty()
+                && (notes.is_some() || title.is_some() || Some(text.trim()) != positional_title)
+        });
+        let work = super::work::create_named(
+            repo,
+            name,
+            title.as_deref().or(positional_title),
+            brief,
+            parent.as_deref(),
+            *project,
+        )?;
+        if *json {
+            let id = TaskId::from_raw(work.id.as_str());
+            let answer = WorkCreated::read(&id, None, None)?;
+            writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
+            return Ok(());
+        }
+        return print_filed(&work.id, io);
+    }
+    let title = match (title, notes, report.as_deref()) {
+        (None, Some(_), Some(report)) => Some(
+            loopflow_execution::ops::task::resolve_task_create_input(None, Some(report))?.title,
+        ),
+        _ => title.clone(),
     };
     let id = request_id
         .clone()
@@ -86,7 +242,7 @@ pub fn create(
         &id,
         TaskCreation {
             directory: repo.into(),
-            title: title.clone(),
+            title,
             request: report,
             wave: if *no_wave { None } else { wave.clone() },
             parent: parent.clone(),
@@ -113,35 +269,25 @@ pub fn create(
             return Err(error);
         }
     };
-    if let Some(provider) = loopflow_execution::config::load_config_or_default(Some(repo))
-        .planning_transport()
-        .map(|tracker| tracker.name())
+    if let Some(provider) = loopflow_execution::ops::tracker::queued_tracker(repo)
+        .map(|tracker| tracker.display_name())
         // An admitted creation exchanges planning after its answer.
         .filter(|_| receipt.task.tracker_id.is_none() && after.is_none())
     {
         writeln!(
             io.error,
-            "Saved locally; pending {provider} sync. Retry with `lf task sync {}`.",
+            "Saved locally; pending {provider} sync. Retry with `lf work sync {}`.",
             receipt.task.identifier
         )?;
     }
     if *json {
-        let answer = self::answer(&id, receipt.clone(), session)?;
+        let answer = WorkCreated::read(&receipt.task.id, Some(&receipt), session)?;
         writeln!(io.output, "{}", serde_json::to_string_pretty(&answer)?)?;
     } else {
-        writeln!(
-            io.output,
-            "{} · {}",
-            receipt.task.title, receipt.task.identifier
+        print_filed(
+            &loopflow_model::id::WorkId::parse(receipt.task.id.as_str())?,
+            io,
         )?;
-        // Filed from a Task's conversation, the link was never typed: say it.
-        if receipt.task.parent_task_id.is_some() {
-            let store = loopflow_execution::store::read_existing_registry()?
-                .context("no Loopflow store exists on this Machine")?;
-            if let Some(parent) = super::waves::parent_identifier(&store.sqlite, &receipt.task)? {
-                writeln!(io.output, "  parent: {parent}")?;
-            }
-        }
     }
     if *run && approve {
         // The first Graph attempt identifies this launch's carrier. Batch callers
@@ -158,7 +304,7 @@ pub fn create(
                     None,
                 )?
                 .ok_or_else(|| {
-                    anyhow::anyhow!("created Task {} is unknown", receipt.task.identifier)
+                    anyhow::anyhow!("created Work {} is unknown", receipt.task.identifier)
                 })?;
                 // The carrier stays live between attempts. Successful arrival
                 // can clear it before the last Graph records its result.
@@ -184,7 +330,7 @@ pub fn create(
                 };
                 if result != ExecutionResult::Succeeded {
                     bail!(
-                        "Task run ended: Graph {} {}",
+                        "Work run ended: Graph {} {}",
                         last.id(),
                         result.outcome().unwrap_or("running")
                     );
@@ -195,19 +341,19 @@ pub fn create(
     if *run && !approve && receipt.session_id.is_some() {
         if !*json && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
             let status = std::process::Command::new(std::env::current_exe()?)
-                .args(["resume", "--task", &receipt.task.identifier])
+                .args(["resume", "--work", &receipt.task.identifier])
                 .current_dir(repo)
                 .status()?;
             if !status.success() {
                 bail!(
-                    "open its conversation with `lf resume --task {}`",
+                    "open its conversation with `lf resume --work {}`",
                     receipt.task.identifier
                 );
             }
         } else if !*json {
             writeln!(
                 io.output,
-                "Open its conversation: lf resume --task {}",
+                "Open its conversation: lf resume --work {}",
                 receipt.task.identifier
             )?;
         }
@@ -215,6 +361,20 @@ pub fn create(
     // Planning exchange runs after the answer; this process waits for it.
     if let Some(after) = after {
         after.run();
+    }
+    Ok(())
+}
+
+fn print_filed(id: &loopflow_model::id::WorkId, io: &mut CommandIo<'_>) -> Result<()> {
+    let store = loopflow_execution::store::read_existing_registry()?
+        .context("no Loopflow store exists on this Machine")?;
+    let work = super::waves::saved_row(&store.sqlite, id.as_str())?;
+    writeln!(io.output, "{} · {}", work.identifier, work.title)?;
+    if let Some(parent) = work.parent_id {
+        let label = store
+            .sqlite
+            .work_label(&TaskId::from_raw(parent.as_str()))?;
+        writeln!(io.output, "  parent: {label}")?;
     }
     Ok(())
 }

@@ -13,8 +13,8 @@ use crate::git::{
     intervention_state, is_ancestor, rev_parse,
 };
 use crate::ops::git_operation::begin_sync_operation;
-use crate::ops::pr::gh_available;
 use crate::ops::task::{task_stack, StackedSync};
+use crate::ops::util::command_exists;
 use crate::ops::{OpsError, OpsResult, Progress};
 
 fn git(repo: &Path, args: &[&str]) -> OpsResult<String> {
@@ -107,7 +107,7 @@ fn preserve_untracked_collisions(repo: &Path, stash: &str) -> OpsResult<()> {
     Ok(())
 }
 
-/// What a checkout builds on. `lf sync` merges it and `lf pr open` targets it.
+/// What a checkout builds on. `lf sync` merges it and `lf publish` targets it.
 #[derive(Debug)]
 pub enum CheckoutBase {
     /// This checkout's Task is stacked on another Task.
@@ -168,7 +168,7 @@ pub fn checkout_base(repo: &Path, default_branch: &str) -> OpsResult<CheckoutBas
 
 /// Whether `branch`'s PR has merged; without `gh` nothing says so.
 fn branch_pr_merged(repo: &Path, branch: &str) -> OpsResult<bool> {
-    if !gh_available() {
+    if !command_exists("gh") {
         return Ok(false);
     }
     let output = Command::new("gh")

@@ -29,6 +29,8 @@ struct Asana {
     creations: usize,
     clock: u32,
     offline: bool,
+    lose_next_update: bool,
+    project_listing_unavailable: bool,
 }
 
 impl Asana {
@@ -141,12 +143,20 @@ async fn update(
     } else {
         Value::Null
     };
-    data(task.clone())
+    let body = task.clone();
+    if std::mem::take(&mut asana.lose_next_update) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    data(body)
 }
 
 async fn team_projects(State(state): State<Shared>, Segment(team): Segment<String>) -> Response {
     assert_eq!(team, TEAM);
-    data(json!(state.lock().await.projects))
+    let asana = state.lock().await;
+    if asana.project_listing_unavailable {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    data(json!(asana.projects))
 }
 
 async fn create_project(
@@ -435,6 +445,147 @@ fn asana_status_title_and_comments_write_back_to_the_mirrored_task() {
 }
 
 #[test]
+fn asana_acknowledges_an_edit_whose_html_round_trip_changes_the_markdown() {
+    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+    use loopflow_storage::work::task::TaskUpdate;
+
+    with_asana(|_, fixture, repo, _| {
+        let task = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Track description".into()),
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let saved = crate::ops::task::task_edit(
+            repo,
+            task.id.as_str(),
+            None,
+            TaskUpdate {
+                description: Some("A paragraph.\n\n".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert!(saved.sync.actions.is_empty(), "{:?}", saved.sync.actions);
+        let sqlite = &fixture.store.sqlite;
+        let actions = sqlite
+            .tracker_actions_for(&ActionOwner::Task(task.id.clone()))
+            .unwrap();
+        assert_eq!(actions.last().unwrap().phase, ActionPhase::Confirmed);
+        assert_eq!(
+            sqlite.task(&task.id).unwrap().unwrap().description,
+            "A paragraph."
+        );
+    });
+}
+
+#[test]
+fn asana_confirms_field_edits_when_the_project_lookup_fails() {
+    use loopflow_storage::work::task::TaskUpdate;
+
+    with_asana(|runtime, _fixture, repo, state| {
+        let task = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Old title".into()),
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        runtime.block_on(state.lock()).project_listing_unavailable = true;
+        let saved = crate::ops::task::task_edit(
+            repo,
+            task.id.as_str(),
+            None,
+            TaskUpdate {
+                title: Some("New title".into()),
+                description: Some("New notes".into()),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+
+        assert!(saved.sync.actions.is_empty(), "{:?}", saved.sync.actions);
+        let remote = mirrored(runtime, &state, task.tracker_id.as_ref().unwrap().as_str());
+        assert_eq!(remote["name"], "New title");
+        assert_eq!(remote["html_notes"], "<body>New notes</body>");
+    });
+}
+
+#[test]
+fn asana_readback_retires_a_rendered_edit_and_sends_the_next_one() {
+    use loopflow_storage::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+    use loopflow_storage::work::task::TaskUpdate;
+
+    with_asana(|runtime, fixture, repo, state| {
+        let saved = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Track description".into()),
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let id = saved.tracker_id.as_ref().unwrap().as_str();
+        let sqlite = &fixture.store.sqlite;
+        let owner = ActionOwner::Task(saved.id.clone());
+        let edit = |description: &str| {
+            let revision = sqlite.task(&saved.id).unwrap().unwrap().revision;
+            sqlite
+                .edit_task(
+                    &saved.id,
+                    revision,
+                    &TaskUpdate {
+                        description: Some(description.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        };
+        let action = || sqlite.tracker_actions_for(&owner).unwrap().pop().unwrap();
+        runtime.block_on(state.lock()).lose_next_update = true;
+        edit("First edit");
+        crate::ops::task::task_sync(repo, saved.id.as_str()).unwrap();
+        let first = action();
+        assert_eq!(first.phase, ActionPhase::Sent);
+
+        edit("Second edit");
+        runtime.block_on(async {
+            let mut provider = state.lock().await;
+            let revision = provider.tick();
+            let remote = provider.tasks.get_mut(id).unwrap();
+            remote["html_notes"] = json!("<body><strong>First edit</strong></body>");
+            remote["modified_at"] = json!(revision);
+        });
+        let result = crate::ops::task::task_sync(repo, saved.id.as_str()).unwrap();
+        assert!(result.contains("description · retired"), "{result}");
+        assert_eq!(
+            sqlite.tracker_action(&first.id).unwrap().unwrap().phase,
+            ActionPhase::Retired
+        );
+        assert_eq!(action().phase, ActionPhase::Confirmed);
+        assert!(mirrored(runtime, &state, id)["html_notes"]
+            .as_str()
+            .unwrap()
+            .contains("Second edit"));
+        assert_eq!(
+            sqlite.task(&saved.id).unwrap().unwrap().description,
+            "Second edit"
+        );
+    });
+}
+
+#[test]
 fn asana_outage_keeps_the_local_save_and_publishes_once_on_retry() {
     with_asana(|runtime, fixture, repo, state| {
         runtime.block_on(state.lock()).offline = true;
@@ -605,10 +756,34 @@ fn asana_tasks_coworkers_delete_leave_the_plan() {
 }
 
 #[test]
-fn asana_wave_projects_become_team_projects_holding_their_tasks() {
+fn asana_only_creates_work_projects_on_request() {
     with_asana(|runtime, fixture, repo, state| {
         runtime
-            .block_on(crate::ops::wave_lifecycle::add(repo, "product", None))
+            .block_on(crate::ops::wave_lifecycle::add(repo, "unlinked", None))
+            .unwrap();
+        let unlinked = crate::ops::task::task_create(
+            repo,
+            Some("unlinked"),
+            Some("Repository work".into()),
+            None,
+            crate::ops::task::TaskAdoptionOptions::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        {
+            let asana = runtime.block_on(state.lock());
+            assert_eq!(asana.projects.len(), 1);
+            let issue = &asana.tasks[unlinked.tracker_id.as_ref().unwrap().as_str()];
+            assert_eq!(
+                issue["memberships"][0]["project"]["gid"],
+                asana.projects[0]["gid"]
+            );
+        }
+        runtime
+            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
+                repo, "product", None, true,
+            ))
             .unwrap();
         let saved = crate::ops::task::task_create(
             repo,
@@ -679,7 +854,7 @@ fn asana_wave_projects_become_team_projects_holding_their_tasks() {
         runtime
             .block_on(crate::ops::planning_sync::refresh_wave(
                 &wave,
-                crate::ops::tracker::queued_tracker(repo).unwrap(),
+                crate::ops::planning_sync::WaveInventory::IfStale,
             ))
             .unwrap();
         let local = runtime
@@ -692,7 +867,88 @@ fn asana_wave_projects_become_team_projects_holding_their_tasks() {
 }
 
 #[test]
-fn adding_the_wave_again_binds_the_asana_project_a_lost_create_reply_left() {
+fn existing_asana_projects_take_nested_work_by_gid() {
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+    use loopflow_storage::planning_sync::TrackerKind::Asana;
+
+    with_asana(|runtime, fixture, repo, state| {
+        let path = repo.to_str().unwrap();
+        let id = WorkId::new();
+        let gid = "1200000000000099";
+        runtime.block_on(async {
+            state.lock().await.projects.push(json!({
+                "gid":gid,"name":"Existing","html_notes":"<body>Existing Project</body>",
+                "permalink_url":format!("https://app.asana.com/0/{gid}/list")
+            }));
+            let sqlite = &fixture.store.sqlite;
+            let root = sqlite.repository_id(path).unwrap().unwrap();
+            let work = sqlite
+                .save_work(
+                    path,
+                    &id,
+                    &[
+                        PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                        PlanField::ShortName(Some("existing".into())),
+                        PlanField::Title(Some("Retain existing Work".into())),
+                    ],
+                    None,
+                )
+                .unwrap();
+            assert!(crate::ops::tracker::link_work_project(
+                &fixture.store,
+                repo,
+                &work,
+                Asana,
+                Some(gid),
+            )
+            .await
+            .unwrap());
+            assert_eq!(
+                sqlite.work_project(&id, Asana).unwrap().as_deref(),
+                Some(gid)
+            );
+            assert!(fixture
+                .store
+                .project_of_wave(&id.as_str().parse().unwrap())
+                .await
+                .unwrap()
+                .is_none());
+        });
+        let saved = crate::ops::task::task_create(
+            repo,
+            None,
+            Some("Check existing membership".into()),
+            None,
+            crate::ops::task::TaskAdoptionOptions::default(),
+            Some(id.to_string()),
+            None,
+        )
+        .unwrap();
+        assert!(saved.project_id.is_none());
+        assert_eq!(
+            fixture
+                .store
+                .sqlite
+                .work_at(path, saved.id.as_str())
+                .unwrap()
+                .unwrap()
+                .parent_id,
+            Some(id),
+        );
+        let external = saved.tracker_id.unwrap();
+        let asana = runtime.block_on(state.lock());
+        let memberships = asana.tasks[external.as_str()]["memberships"]
+            .as_array()
+            .unwrap();
+        assert!(memberships
+            .iter()
+            .any(|entry| entry["project"]["gid"] == gid));
+    });
+}
+
+#[test]
+fn retrying_the_project_request_binds_the_asana_project_a_lost_reply_left() {
     with_asana(|runtime, fixture, repo, state| {
         let wave = fixture
             .store
@@ -712,7 +968,9 @@ fn adding_the_wave_again_binds_the_asana_project_a_lost_create_reply_left() {
             "modified_at": "2026-10-19T11:00:00.000Z",
         }));
         runtime
-            .block_on(crate::ops::wave_lifecycle::add(repo, "product", None))
+            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
+                repo, "product", None, true,
+            ))
             .unwrap();
         let saved = crate::ops::task::task_create(
             repo,

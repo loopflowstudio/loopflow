@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use loopflow_model::id::LfProcessId;
+use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{TaskEventKind, TaskId};
 
@@ -146,7 +146,10 @@ fn task_ids(value: &Value, tasks: &mut HashSet<TaskId>) -> Result<bool> {
     }
     for path in ["/task/id", "/task/task_id"] {
         if let Some(id) = value.pointer(path).and_then(Value::as_str) {
-            tasks.insert(TaskId::parse(id)?);
+            let work = WorkId::parse(id)?;
+            if !work.is_repository() {
+                tasks.insert(TaskId::from_raw(work.as_str()));
+            }
         }
     }
     if let Some(items) = value.pointer("/tasks/items").and_then(Value::as_array) {
@@ -177,7 +180,7 @@ fn task_ids(value: &Value, tasks: &mut HashSet<TaskId>) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::Observer;
+    use super::{task_ids, Observer};
     use crate::read_stream::events::SubscriptionEvent;
     use loopflow_model::durable::{Author, WorkRef};
     use loopflow_storage::sqlite::SqliteStore;
@@ -198,6 +201,16 @@ mod tests {
             store,
             TaskId::parse("task_11111111111111111111111111111111").unwrap(),
         )
+    }
+
+    #[test]
+    fn reading_members_include_named_work_and_exclude_the_repository_root() {
+        let id = "11111111-1111-4111-8111-111111111111";
+        let body =
+            json!([{"task":{"id":id}}, {"task":{"id":"repo_11111111111111111111111111111111"}}]);
+        let mut tasks = std::collections::HashSet::new();
+        assert!(task_ids(&body, &mut tasks).unwrap());
+        assert_eq!(tasks, [TaskId::from_raw(id)].into_iter().collect());
     }
 
     #[test]

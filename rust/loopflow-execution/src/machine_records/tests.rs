@@ -64,7 +64,7 @@ fn laptop(home: &Path, origin: &MachineId) -> SqliteStore {
 
 fn exported(store: &SqliteStore, home: &Path) -> Vec<u8> {
     let mut out = Vec::new();
-    export(store, home, 50, None, &mut out).unwrap();
+    export(store, home, 50, None, false, &mut out).unwrap();
     out
 }
 
@@ -75,15 +75,31 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
     let origin = crate::store::machines::local_machine(&pod).unwrap().id;
     let here = laptop(laptop_home.path(), &origin);
 
-    // A released exporter also wrote Process rows; the copy skips them.
     let mut export = exported(&pod, worker_home.path());
+    let capture = export
+        .split(|byte| *byte == b'\n')
+        .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+        .find(|line| line["line"] == "capture")
+        .unwrap();
+    assert_eq!(
+        capture,
+        serde_json::json!({
+            "line": "capture", "artifact_key": ARTIFACT,
+            "path": "events.jsonl", "content": "eyJ0dXJuIjoxfQo="
+        })
+    );
+    // A released exporter also wrote Process rows; the copy skips them.
     export.extend_from_slice(b"{\"line\":\"row\",\"kind\":\"process\",\"key\":\"p\",\"row\":{}}\n");
     let counts = import(&here, laptop_home.path(), &origin, export.as_slice()).unwrap();
     assert_eq!(counts, CopyCounts { sessions: 1 });
 
-    let copied =
-        crate::store::machines::copied_sessions(&here, Some(&TaskId::parse(TASK).unwrap()), None)
-            .unwrap();
+    let copied = crate::store::machines::copied_sessions(
+        &here,
+        Some(&TaskId::parse(TASK).unwrap()),
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(copied.len(), 1);
     assert_eq!(copied[0].id, SESSION);
     assert_eq!(copied[0].title, "Rent pods");
@@ -98,7 +114,7 @@ fn copies_arrive_from_their_origin_without_becoming_local_rows() {
     );
     crate::store::machines::rename_machine(&here, "code-1", "builder").unwrap();
     assert_eq!(
-        crate::store::machines::copied_sessions(&here, None, None).unwrap()[0].origin_name(),
+        crate::store::machines::copied_sessions(&here, None, None, None).unwrap()[0].origin_name(),
         "builder"
     );
     assert_eq!(
@@ -166,7 +182,7 @@ fn copying_again_brings_rows_up_to_date() {
     )
     .unwrap();
     assert_eq!(counts.sessions, 1);
-    let copied = crate::store::machines::copied_sessions(&here, None, None).unwrap();
+    let copied = crate::store::machines::copied_sessions(&here, None, None, None).unwrap();
     assert_eq!(copied[0].completed_at, Some(200));
 }
 
@@ -189,7 +205,7 @@ fn copies_are_the_final_record_once_the_origin_is_gone() {
         .unwrap();
     }
     crate::store::machines::remove_machine(&here, "code-1").unwrap();
-    let copied = crate::store::machines::copied_sessions(&here, None, None).unwrap();
+    let copied = crate::store::machines::copied_sessions(&here, None, None, None).unwrap();
     assert_eq!(copied.len(), 1);
     assert_eq!(copied[0].origin_name(), origin.as_str());
     assert_eq!(here.copy_counts(&origin).unwrap().sessions, 1);
@@ -252,9 +268,11 @@ fn an_export_from_another_machine_is_refused() {
     )
     .unwrap_err();
     assert!(error.to_string().contains("nothing was copied"), "{error}");
-    assert!(crate::store::machines::copied_sessions(&here, None, None)
-        .unwrap()
-        .is_empty());
+    assert!(
+        crate::store::machines::copied_sessions(&here, None, None, None)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -281,7 +299,7 @@ fn resuming_an_export_reads_late_usage_without_resending_closed_sessions() {
         &serde_json::json!({"usage":{"input_tokens":42}})
     ));
     let mut delta = Vec::new();
-    export(&pod, home.path(), 50, Some(before), &mut delta).unwrap();
+    export(&pod, home.path(), 50, Some(before), false, &mut delta).unwrap();
     let delta = String::from_utf8(delta).unwrap();
     assert!(delta.contains(SESSION) && delta.contains("\"input_tokens\":42"));
     assert!(!delta.contains(old));

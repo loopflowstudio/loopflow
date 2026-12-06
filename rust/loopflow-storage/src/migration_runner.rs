@@ -34,7 +34,6 @@ pub struct MigrationBuild<'a> {
     pub source_identity: String,
     pub source_revision: &'a str,
     pub version: &'a str,
-    pub package_version: &'a str,
 }
 
 type ContractExporter<'a> = dyn Fn(&rusqlite::Connection, &mut Vec<File>) -> StoreResult<()> + 'a;
@@ -785,7 +784,7 @@ pub(crate) fn convert_released_data(conn: &rusqlite::Connection, sql: &str) -> S
         )?;
         for row in query.query_map([], |row| row.get::<_, String>(0))? {
             for value in crate::work::edit::known_values(serde_json::from_str(&row?)?)? {
-                value.validate()?;
+                crate::work::edit::validate(&value)?;
             }
         }
         let mut query = conn.prepare("SELECT value_json,base_json,conflict_json FROM task_changes WHERE field!='deleted'
@@ -806,7 +805,7 @@ pub(crate) fn convert_released_data(conn: &rusqlite::Connection, sql: &str) -> S
                 }
             }
             for value in crate::work::edit::known_values(serde_json::Value::Array(values))? {
-                value.validate()?;
+                crate::work::edit::validate(&value)?;
             }
         }
     }
@@ -993,7 +992,7 @@ fn insert_applied_migration(
                 build.provenance,
                 &build.source_identity,
                 build.source_revision,
-                build.package_version,
+                build.version,
             ),
         )?;
     } else {
@@ -1288,24 +1287,25 @@ fn pending_migrations<'a>(
     Ok(&set[applied.len()..])
 }
 
-/// Pending migrations origin/main has not added. The shared store never
-/// applies them; they belong in a private `LF_HOME`.
-pub fn pending_unmerged(
+/// Migrations an installed candidate would apply. Ordinary readers can use a
+/// store beyond their catalogue, but promoting such a build would go backwards.
+pub fn pending_install_migrations(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
-) -> StoreResult<Vec<String>> {
+) -> StoreResult<&'static [Migration]> {
     if !has_ledger(conn)? {
-        return Ok(unmerged_migrations()
-            .into_iter()
-            .map(str::to_string)
-            .collect());
+        return Ok(MIGRATIONS);
     }
     let applied = applied_versions(conn)?;
-    Ok(pending_migrations(build, conn, &applied, MIGRATIONS)?
-        .iter()
-        .filter(|migration| !migration.merged)
-        .map(Migration::version)
-        .collect())
+    let pending = pending_migrations(build, conn, &applied, MIGRATIONS)?;
+    if applied.len() > MIGRATIONS.len() {
+        return Err(StoreError::InvalidData(format!(
+            "store has applied migrations unknown to this build ({}). Candidate knows through {}",
+            applied[MIGRATIONS.len()..].join(", "),
+            latest_known_version(),
+        )));
+    }
+    Ok(pending)
 }
 
 /// One row, however many tables: every open asks this, so it never lists them.
@@ -1668,6 +1668,546 @@ mod tests {
 
     fn open() -> rusqlite::Connection {
         rusqlite::Connection::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn run_admission_backfills_ids_and_mints_for_released_writers() {
+        use loopflow_model::id::{RunId, WorkspaceId};
+
+        let conn = open();
+        let slug = "workspace_run_admission";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',1);
+        "#).unwrap();
+        let insert = |task: &str, path: &str| {
+            conn.execute(
+                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit)
+                 VALUES (?1,?2,'proof','abc') ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+                rusqlite::params![task, path],
+            ).unwrap();
+            conn.execute(
+                r#"INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES (?1,'{"name":"proof","steps":[]}','review',2)"#,
+                [task],
+            ).unwrap();
+        };
+        let old = "task_11111111111111111111111111111111";
+        let new = "task_22222222222222222222222222222222";
+        insert(old, "/repo.old");
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let ids = |task| -> (WorkspaceId, RunId) {
+            let (workspace, run): (String, String) = conn.query_row(
+                "SELECT c.workspace_id,g.run_id FROM task_checkouts c JOIN task_graphs g USING (task_id)
+                 WHERE c.task_id=?1",
+                [task], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            (
+                WorkspaceId::parse(&workspace).unwrap(),
+                RunId::parse(&run).unwrap(),
+            )
+        };
+        let backfilled = ids(old);
+        insert(new, "/repo.new");
+        let minted = ids(new);
+        assert_ne!(backfilled.0, minted.0);
+        assert_ne!(backfilled.1, minted.1);
+        conn.execute("UPDATE task_graphs SET step='next' WHERE task_id=?1", [old])
+            .unwrap();
+        assert_eq!(ids(old), backfilled);
+        insert(old, "/repo.moved");
+        let replaced = ids(old);
+        assert_eq!(replaced.0, backfilled.0);
+        assert_ne!(replaced.1, backfilled.1);
+    }
+
+    #[test]
+    fn unify_work_tree_keeps_pending_completion_without_a_checkout() {
+        use crate::sqlite::SqliteStore;
+        use loopflow_model::durable::TaskId;
+
+        let conn = open();
+        let slug = "unify_work_tree";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/unify_work_tree_seed.sql"
+        ))
+        .unwrap();
+        let placed = TaskId::from_raw("task_11111111111111111111111111111111");
+        let pending = TaskId::from_raw("task_22222222222222222222222222222222");
+        conn.execute(
+            "UPDATE tasks SET issue_description='',updated_at=created_at",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_events(id,task_id,kind_json,created_at)
+             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',7)",
+            [pending.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET workspace_slug='held-work' WHERE id=?1",
+            [placed.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.held','branch')",
+            [placed.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET completion_request=42,completion_error='Waiting for merge' WHERE id=?1",
+            [pending.as_str()],
+        )
+        .unwrap();
+
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        assert_eq!(
+            store.task(&placed).unwrap().unwrap().workspace_slug,
+            "held-work"
+        );
+        assert!(store.task(&pending).unwrap().unwrap().worktree.is_none());
+        assert_eq!(
+            store.task_completion_pending(&pending).unwrap(),
+            Some((42, "Waiting for merge".into()))
+        );
+        store.reopen_task(&pending, None, false).unwrap();
+        assert_eq!(store.task_completion_pending(&pending).unwrap(), None);
+    }
+
+    fn upgrade_work_tree(seed: &str) -> rusqlite::Connection {
+        let conn = open();
+        let slug = "unify_work_tree";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/unify_work_tree_seed.sql"
+        ))
+        .unwrap();
+        conn.execute_batch(seed).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        validate_foreign_keys(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn unify_work_tree_reads_released_task_writes_after_upgrade() {
+        use crate::sqlite::SqliteStore;
+        use loopflow_model::id::WaveId;
+        use loopflow_model::{durable::TaskId, id::WorkId};
+
+        let conn = upgrade_work_tree("");
+        let task = TaskId::new();
+        let wave = WaveId::parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
+        conn.execute(
+            "INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at,updated_at)
+             VALUES(?1,'repo_11111111111111111111111111111111',
+                    'proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','PROOF-4',8,8)",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET parent_task_id=NULL,issue_title='Filed by a released lf',
+                              issue_description='',planning_state='unstarted' WHERE id=?1",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
+             VALUES('mem_44444444444444444444444444444444','/repo','wave',?1,
+                    'Saved by a released lf','cli',8,8)",
+            [&wave],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_events(id,task_id,kind_json,created_at)
+             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',9)",
+            [task.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE tasks SET completion_request=42,completion_error='Pending in a released lf' WHERE id=?1",
+            [task.as_str()],
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
+             VALUES('mem_55555555555555555555555555555555','/repo','project',
+                    'proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','Saved to a released Project','cli',9,9)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE work_memories SET owner_kind='project',owner_id='proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa'
+             WHERE id='mem_44444444444444444444444444444444'",
+            [],
+        )
+        .unwrap();
+
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        assert!(store.task_ids_in_wave(&wave).unwrap().contains(&task));
+        let notes = store
+            .context_memory("/repo", &WorkId::parse(task.as_str()).unwrap())
+            .unwrap();
+        let wave_work = WorkId::parse(wave.as_str()).unwrap();
+        for body in ["Saved by a released lf", "Saved to a released Project"] {
+            assert!(notes
+                .iter()
+                .any(|note| note.body == body && note.owner == wave_work));
+        }
+        let saved = store.task(&task).unwrap().unwrap();
+        assert_eq!(
+            store.task_completion_pending(&task).unwrap(),
+            Some((42, "Pending in a released lf".into()))
+        );
+        store.complete_task(&saved, 42).unwrap();
+        assert!(store.task_completed_since(&task, 9).unwrap());
+        assert_eq!(store.task_completion_pending(&task).unwrap(), None);
+    }
+
+    #[test]
+    fn unify_work_tree_merges_the_held_project_and_keeps_both_projects_tasks() {
+        let conn = upgrade_work_tree("");
+        let wave: (String, String, String, String) = conn
+            .query_row(
+                "SELECT t.issue_title,t.issue_description,t.parent_task_id,l.external_id
+                 FROM tasks t JOIN work_links l ON l.work_id=t.id WHERE t.short_name='platform'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            wave,
+            (
+                "Held project".into(),
+                "Shared brief".into(),
+                "repo_11111111111111111111111111111111".into(),
+                "held-project".into(),
+            )
+        );
+        let details: (i64, i64, i64, i64) = conn
+            .query_row(
+                "SELECT
+                     (SELECT count(*) FROM tasks WHERE id=repository_id),
+                     (SELECT count(*) FROM tasks WHERE parent_task_id=(SELECT id FROM tasks WHERE short_name='platform')),
+                     (SELECT count(*) FROM work_pins),
+                     (SELECT count(*) FROM work_links WHERE external_id='extra-project')",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(details, (2, 2, 2, 0));
+        let issue_kind: (String, String) = conn
+            .query_row(
+                "SELECT provider,external_kind FROM work_links WHERE external_id='extra-issue'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(issue_kind, ("asana".into(), "task".into()));
+
+        let child: (String, i64) = conn
+            .query_row(
+                "SELECT planning_state,unixepoch(planning_completed_at) FROM tasks WHERE issue_title='Cross-Project child'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(child, ("completed".into(), 42));
+
+        let inherited: Vec<String> = conn
+            .prepare(
+                "WITH RECURSIVE lineage(id,parent_task_id,depth) AS (
+                     SELECT id,parent_task_id,0 FROM tasks WHERE issue_title='Cross-Project child'
+                     UNION ALL SELECT w.id,w.parent_task_id,p.depth+1 FROM lineage p JOIN tasks w ON w.id=p.parent_task_id
+                 ) SELECT m.body FROM lineage l JOIN work_memories m ON COALESCE(m.owner_id,'repo_11111111111111111111111111111111')=l.id ORDER BY l.depth",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            inherited,
+            [
+                "Remember at the parent Task",
+                "Remember at the Wave",
+                "Remember at the repository"
+            ]
+        );
+    }
+
+    #[test]
+    fn unify_work_tree_keeps_the_saved_branch_and_active_graph_when_a_wave_is_superseded() {
+        let conn = upgrade_work_tree(include_str!(
+            "../tests/fixtures/migrations/work_tree_colliding_waves.sql"
+        ));
+        let root: (String, i64) = conn
+            .query_row(
+                "SELECT issue_title,created_at FROM tasks WHERE id='repo_11111111111111111111111111111111'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(root, ("repo".into(), 1));
+
+        let saved: (String, String, String, String, String) = conn
+            .query_row(
+                "SELECT g.task_id,w.planning_branch_name,c.branch,p.short_name,ancestor.short_name
+                 FROM graph_processes g JOIN tasks w ON w.id=g.task_id
+                 JOIN task_checkouts c ON c.task_id=w.id JOIN tasks p ON p.id=w.parent_task_id
+                 JOIN tasks ancestor ON ancestor.id=p.parent_task_id WHERE g.lf_process_id='running-graph'",
+                [],
+                |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            saved,
+            (
+                "task_44444444444444444444444444444444".into(),
+                "saved-branch".into(),
+                "checkout-branch".into(),
+                "sync".into(),
+                "platform".into(),
+            )
+        );
+
+        let identities: (i64, i64, i64) = conn.query_row(
+            "SELECT (SELECT count(*) FROM tasks WHERE abandon_reason='superseded' AND abandoned_at IS NOT NULL),
+                    (SELECT count(*) FROM work_pins p JOIN tasks w ON w.id=p.work_id
+                        WHERE w.superseded_by_id IS NOT NULL),
+                    (SELECT count(*) FROM work_memories m JOIN tasks w ON w.id=m.owner_id
+                        WHERE w.short_name='sync' AND m.body='Keep the discarded name’s note')",
+            [],
+            |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+        ).unwrap();
+        assert_eq!(identities, (2, 0, 1));
+
+        let links: Vec<(String, Option<i64>)> = conn
+            .prepare(
+                "SELECT external_id,unlinked_at FROM work_links
+                      WHERE work_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' ORDER BY external_id",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(links[0], ("held-project".into(), None));
+        assert_eq!(links[1].0, "losing-project");
+        assert!(links[1].1.is_some());
+
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,planning_state,created_at)
+             VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','repo_11111111111111111111111111111111',
+                    'lf-dddd','Fresh Work','started',8);
+             INSERT INTO task_checkouts(task_id,worktree) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd','/fresh');
+             INSERT INTO task_completion_requests(task_id,request) VALUES('dddddddd-dddd-4ddd-8ddd-dddddddddddd',42);
+             INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at)
+             VALUES('fresh-graph','code','{}','dddddddd-dddd-4ddd-8ddd-dddddddddddd',8);",
+        )
+        .unwrap();
+        assert!(conn
+            .execute(
+                "INSERT INTO task_checkouts(task_id,worktree) VALUES('absent-work','/absent')",
+                [],
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn unify_work_tree_keeps_tracker_delivery_on_the_work_that_absorbed_a_project() {
+        use crate::sqlite::tracker_actions::ActionPhase;
+        use crate::sqlite::SqliteStore;
+
+        let conn = upgrade_work_tree(
+            "INSERT INTO tracker_actions(id,project_id,subject,kind,value_json,phase,tracker) VALUES
+              ('held-edit','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name',
+               'field','{\"field\":\"project_name\",\"value\":\"Held\"}','sent','linear'),
+              ('extra-edit','proj_eeeeeeeeeeee4eee8eeeeeeeeeeeeeee','project_name',
+               'field','{\"field\":\"project_name\",\"value\":\"Extra\"}','queued','linear'),
+              ('extra-send','proj_eeeeeeeeeeee4eee8eeeeeeeeeeeeeee','project_name',
+               'field','{\"field\":\"project_name\",\"value\":\"Sent\"}','sent','linear');",
+        );
+        conn.execute(
+            "INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,phase,tracker)
+             VALUES('released-edit','task_11111111111111111111111111111111','task_title',
+               'field','{\"field\":\"task_title\",\"value\":\"Released edit\"}','queued','linear')",
+            [],
+        )
+        .unwrap();
+        let held_owner: String = conn
+            .query_row(
+                "SELECT work_id FROM tracker_actions WHERE id='held-edit'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(held_owner, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let queue = store.unconfirmed_tracker_actions("/repo").unwrap();
+        assert_eq!(
+            queue
+                .iter()
+                .map(|action| action.id.as_str())
+                .collect::<Vec<_>>(),
+            ["held-edit", "extra-send", "released-edit"]
+        );
+        assert_eq!(queue[0].phase, ActionPhase::Sent);
+        assert_eq!(queue[0].project_destination(), Some("held-project"));
+        assert_eq!(queue[1].phase, ActionPhase::Sent);
+        assert_eq!(queue[1].project_destination(), Some("extra-project"));
+        assert!(store
+            .unconfirmed_tracker_actions("/elsewhere")
+            .unwrap()
+            .is_empty());
+        let extra = store.tracker_action("extra-edit").unwrap().unwrap();
+        assert_eq!(extra.phase, ActionPhase::Retired);
+        assert!(extra.error.unwrap().contains("original Project link"));
+    }
+
+    #[test]
+    fn unify_work_tree_keeps_pending_fields_and_the_hub_read_position() {
+        let conn = upgrade_work_tree(
+            "UPDATE tasks SET planning_branch_name='branch-without-a-checkout'
+             WHERE id='task_11111111111111111111111111111111';
+             UPDATE projects SET project_name='Rename waiting for the hub',project_slug='held-slug'
+             WHERE id='proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa';
+             INSERT INTO plan_changes(seq,repo,owner_table,owner_id) VALUES
+              (11,'/repo','waves','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+              (12,'/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa'),
+              (13,'/repo','tasks','task_11111111111111111111111111111111');
+             INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES
+              ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_description'),
+              ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name'),
+              ('/repo','tasks','task_11111111111111111111111111111111','task_branch');
+             INSERT INTO plan_carriers(repo,carrier,peer,seen_seq) VALUES('/repo','hub','hub',12);
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
+              ('repo_11111111111111111111111111111111','hub',7,'{\"records\":[],\"next\":null}');",
+        );
+        use loopflow_model::plan::{PlanField, PlanRecordKind};
+        let store =
+            crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let seen = store
+            .plan_carrier("/repo")
+            .unwrap()
+            .unwrap()
+            .seen_seq
+            .unwrap();
+        assert_eq!(seen, 25);
+        let page = store.plan_records_since("/repo", seen, usize::MAX).unwrap();
+        assert!(!page
+            .records
+            .iter()
+            .any(|record| record.id == "link_proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"));
+        assert!(page
+            .records
+            .iter()
+            .any(|record| record.id == "link_task_11111111111111111111111111111111"));
+        let task = page
+            .records
+            .iter()
+            .find(|record| record.id == "task_11111111111111111111111111111111")
+            .unwrap();
+        assert!(task
+            .fields
+            .contains(&PlanField::Branch(Some("branch-without-a-checkout".into()))));
+
+        let repository = store.repository_id("/repo").unwrap().unwrap();
+        let (upload, _) = store
+            .stage_plan_upload("/repo", &repository, "hub", None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(upload.sender_seq, 8);
+        assert_eq!(upload.protocol_version, 2);
+        assert_eq!(
+            upload
+                .records
+                .iter()
+                .map(|record| record.fields.len())
+                .sum::<usize>(),
+            3
+        );
+        let link = upload
+            .records
+            .iter()
+            .find(|record| record.kind == PlanRecordKind::WorkLink)
+            .unwrap();
+        assert_eq!(
+            link.fields,
+            [PlanField::LinkConfig(Some(
+                serde_json::from_value(serde_json::json!({"name":"Rename waiting for the hub"}))
+                    .unwrap()
+            ))]
+        );
+    }
+
+    #[test]
+    fn unify_work_tree_addresses_use_indexes_at_ten_thousand_rows() {
+        let conn = upgrade_work_tree("");
+        conn.execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+             INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,issue_title,planning_state,created_at,updated_at)
+             SELECT printf('f0000000-0000-4000-8000-%012x',i),root.id,root.id,
+                    printf('area-%d',i),printf('lf-%x',i),'Synthetic area','planned',1,1
+             FROM n CROSS JOIN tasks root WHERE root.id='repo_11111111111111111111111111111111';
+             INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                    external_identifier,created_at,updated_at)
+             SELECT 'link_' || id,repository_id,id,'tracker','linear','project',id,short_name,1,1
+             FROM tasks WHERE id BETWEEN 'f0000000-' AND 'f0000000-~';
+             ANALYZE main;",
+        )
+        .unwrap();
+        for (sql, index) in [
+            (
+                "SELECT id FROM tasks WHERE parent_task_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_completed_at IS NULL",
+                "tasks_sibling_work_name",
+            ),
+            (
+                "SELECT id FROM tasks WHERE repository_id=?1 AND lower(short_name)=lower(?2)
+                 AND short_name IS NOT NULL AND abandoned_at IS NULL AND planning_completed_at IS NULL",
+                "tasks_repository_work_name",
+            ),
+            (
+                "WITH RECURSIVE children(id) AS (
+                     SELECT id FROM tasks WHERE id=?1
+                     UNION ALL SELECT w.id FROM children p JOIN tasks w ON w.parent_task_id=p.id
+                 ) SELECT id FROM children",
+                "tasks_parent",
+            ),
+            (
+                "SELECT work_id FROM work_links WHERE repo_id=?1 AND external_id=?2 AND unlinked_at IS NULL",
+                "idx_work_links_external",
+            ),
+            (
+                "SELECT work_id FROM work_links WHERE repo_id=?1 AND external_identifier=?2 AND unlinked_at IS NULL",
+                "idx_work_links_identifier",
+            ),
+        ] {
+            let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            let mut rows = statement.raw_query();
+            let mut plan = Vec::new();
+            while let Some(row) = rows.next().unwrap() {
+                plan.push(row.get::<_, String>(3).unwrap());
+            }
+            assert!(
+                plan.iter().any(|line| line.contains(index)),
+                "{index} missing from {plan:?}"
+            );
+            assert!(
+                !plan
+                    .iter()
+                    .any(|line| line.starts_with("SCAN w") || line.starts_with("SCAN tasks")),
+                "unbounded Work scan in {plan:?}"
+            );
+        }
     }
 
     #[test]
@@ -2325,6 +2865,41 @@ mod tests {
     }
 
     #[test]
+    fn tracker_upgrade_retires_losses_and_preserves_unconfirmed_sends() {
+        let conn = open();
+        let slug = "work_plan_carrier";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/retired_tracker_actions.sql"
+        ))
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let mut rows = conn
+            .prepare("SELECT id,phase,retired_at IS NOT NULL FROM tracker_actions ORDER BY id")
+            .unwrap();
+        let phases = rows
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert_eq!(
+            phases,
+            [
+                ("released-loss".into(), "retired".into(), true),
+                ("still-sent".into(), "sent".into(), false),
+                ("unreleased-loss".into(), "retired".into(), true),
+            ]
+        );
+    }
+
+    #[test]
     fn project_prose_receipt_migration_preserves_uncertain_effects() {
         let conn = open();
         apply_before_migration(&observers(), &build(), &conn, "planning_peers");
@@ -2351,7 +2926,7 @@ mod tests {
             expected[index] = serde_json::from_str(expected[index].as_str().unwrap()).unwrap();
         }
         assert_eq!(actual, expected);
-        conn.execute("INSERT INTO project_changes(id,project_id,value_json) VALUES('prose-proof','project-proof',?1)", [serde_json::to_string(&crate::work::edit::WorkValue::ProjectDescription(Some("Purpose".into()))).unwrap()]).unwrap();
+        conn.execute("INSERT INTO project_changes(id,project_id,value_json) VALUES('prose-proof','project-proof',?1)", [serde_json::to_string(&loopflow_model::plan::WorkValue::ProjectDescription(Some("Purpose".into()))).unwrap()]).unwrap();
         assert_eq!(
             conn.query_row(
                 "SELECT seq FROM project_changes WHERE id='prose-proof'",
@@ -5234,7 +5809,6 @@ mod tests {
             source_identity: "/different-checkout".into(),
             source_revision: "0123456789012345678901234567890123456789",
             version: "application build",
-            package_version: "1.2.3",
         };
         super::apply_sqlite(&applying_build, &conn, &observers()).unwrap();
 
@@ -5258,7 +5832,7 @@ mod tests {
         assert_eq!(applied_by.0, applying_build.provenance);
         assert_eq!(applied_by.1, applying_build.source_identity);
         assert_eq!(applied_by.2, applying_build.source_revision);
-        assert_eq!(applied_by.3, applying_build.package_version);
+        assert_eq!(applied_by.3, applying_build.version);
         // Receipts captured before prefix hashing stopped rereading the ledger.
         for (version, expected) in [
             (
@@ -6000,8 +6574,9 @@ mod tests {
 
         let task: (String, String, String, String) = conn
             .query_row(
-                "SELECT t.id, t.issue_identifier, t.workspace_slug, w.step
+                "SELECT t.id, t.issue_identifier, c.workspace_slug, w.step
                  FROM tasks t JOIN task_graphs w ON w.task_id=t.id
+                 JOIN task_checkouts c ON c.task_id=t.id
                  WHERE t.external_issue_id='issue-1'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

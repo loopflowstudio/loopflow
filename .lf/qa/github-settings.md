@@ -45,12 +45,8 @@ Seen 2026-11-27: a branch dispatch and a pull request naming `signing` are both
 refused with `deployment: false` set, and no deployment record is written; a
 `PUT` that adds a branch policy keeps the environment's secrets.
 
-The release preflight is `doppler run -p loopflow -c prd -- uv run python
-scripts/publish_release.py check`. It is read-only and stops at the settings
-check while the real repository's settings differ. To run the check with the
-release host's `gh` login, copy the script and `.github/workflows` to a temp
-directory on `mini-heart`, `git init` it with the repository as `origin`, and
-run `uv run --no-project --with pyyaml python scripts/check_actions_secrets.py`.
+Check the production settings with `uv run python scripts/check_actions_secrets.py`.
+It reports each workflow secret whose environment or branch policy differs.
 
 Not reachable with one account: a pull request from a fork's branch named
 `main`, which is what `event == 'push'` in `main-packages.yml` stops.

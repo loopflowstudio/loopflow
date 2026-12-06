@@ -6,7 +6,8 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use super::{file_context, file_store, snapshot::scratch_paths};
+use super::{file_context, file_store};
+use crate::git::scratch;
 use crate::ops::OpsResult;
 
 const LOCAL_PATH_LIMIT: usize = 2_000;
@@ -52,7 +53,7 @@ impl TaskFileInventory {
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
         }
-        let (scratch, truncated) = scratch_paths(&root)?;
+        let (scratch, truncated) = scratch::paths(&root)?;
         let mut paths: BTreeSet<String> = scratch.into_iter().collect();
         for bytes in output
             .stdout
@@ -81,7 +82,7 @@ impl TaskFileInventory {
             if !metadata.is_file() {
                 continue;
             }
-            if path.starts_with("scratch/") {
+            if Path::new(&path).starts_with(scratch::DIRECTORY) {
                 if scratch.len() < LOCAL_PATH_LIMIT {
                     scratch.push(path.clone());
                 }
@@ -123,7 +124,7 @@ impl TaskFileInventory {
                     let span = match_span(&lower, &query)?;
                     let name = lower.rsplit('/').next().expect("a path has a filename");
                     Some((
-                        !path.starts_with("scratch/"),
+                        !Path::new(path).starts_with(scratch::DIRECTORY),
                         !name.contains(&query),
                         span,
                         path,
@@ -154,9 +155,6 @@ impl TaskFileInventory {
 }
 
 pub(super) fn is_scratch_page(path: &Path) -> bool {
-    if !path.starts_with("scratch") {
-        return false;
-    }
     if path
         .file_name()
         .and_then(|name| name.to_str())
@@ -191,6 +189,5 @@ mod tests {
         assert!(is_scratch_page(Path::new("scratch/notes.md")));
         assert!(!is_scratch_page(Path::new("scratch/ship-review.page.html")));
         assert!(!is_scratch_page(Path::new("scratch/EXPLORE.PAGE.HTML")));
-        assert!(!is_scratch_page(Path::new("docs/index.html")));
     }
 }

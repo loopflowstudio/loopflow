@@ -1,7 +1,11 @@
-//! `lf wave add|remove|rename`: one Wave lifecycle for the CLI and Desktop.
+//! Desktop Wave lifecycle, saved Work identity, and legacy area import.
 
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::cell::OnceCell;
 use std::path::Path;
+
+use loopflow::lf::commands::write::Write;
+use loopflow::server::wire::Operation;
+use loopflow_test_support::MachineServer;
 use std::process::{Command, Output};
 
 use loopflow_test_support::TestRepo;
@@ -9,6 +13,7 @@ use serde_json::Value;
 
 /// One repository and one `LF_HOME`, so every command shares a planning store.
 struct Lab {
+    server: OnceCell<MachineServer>,
     repo: TestRepo,
     home: tempfile::TempDir,
 }
@@ -16,6 +21,7 @@ struct Lab {
 impl Lab {
     fn new() -> Self {
         Self {
+            server: OnceCell::new(),
             repo: TestRepo::new(),
             home: tempfile::tempdir().unwrap(),
         }
@@ -47,11 +53,6 @@ impl Lab {
         command
     }
 
-    /// `lf <args>` in the repository, whatever its exit status.
-    fn run(&self, args: &[&str]) -> Output {
-        self.command(self.path(), args).output().unwrap()
-    }
-
     /// `lf <args>` in `cwd`, which must succeed; its JSON when it prints any.
     fn lf_in(&self, cwd: &Path, args: &[&str]) -> Value {
         let output = self.command(cwd, args).output().unwrap();
@@ -67,20 +68,47 @@ impl Lab {
         self.lf_in(self.path(), args)
     }
 
+    fn write(&self, change: Write) -> anyhow::Result<Value> {
+        self.server.get_or_init(|| {
+            MachineServer::start(loopflow_test_support::lf_binary(), self.home.path())
+        });
+        crate::support::request_on_machine(self.home.path(), Operation::Write(change))
+    }
+
+    fn create_wave(&self, name: &str) -> Value {
+        self.write(Write::WaveCreate {
+            directory: self.path().into(),
+            wave: name.into(),
+            objective: None,
+        })
+        .unwrap()
+    }
+
+    fn remove_wave(&self, wave: &str, preview: bool) -> Value {
+        self.write(Write::WaveRemove {
+            directory: self.path().into(),
+            wave: wave.into(),
+            preview,
+        })
+        .unwrap()
+    }
+
     fn task(&self, wave: &str, title: &str) -> String {
-        self.lf(&["task", "create", "--wave", wave, "--title", title, "--json"])["task"]["id"]
+        self.lf(&[
+            "work", "create", "--parent", wave, "--title", title, "--json",
+        ])["task"]["id"]
             .as_str()
             .unwrap()
             .to_string()
     }
 
     fn live_waves_in(&self, cwd: &Path) -> Vec<String> {
-        let listing = self.lf_in(cwd, &["wave", "list", "--json"]);
+        let listing = self.lf_in(cwd, &["work", "list", "--named", "--json"]);
         let mut names: Vec<String> = listing
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|wave| wave["name"].as_str().map(str::to_string))
+            .filter_map(|row| row["task"]["identifier"].as_str().map(str::to_string))
             .collect();
         names.sort();
         names
@@ -91,11 +119,7 @@ impl Lab {
     }
 
     fn wave_of(&self, task: &str) -> Value {
-        self.lf(&["desktop", "task", task, "--json"])["task"]["wave_id"].clone()
-    }
-
-    fn committed(&self, path: &str) -> bool {
-        !git(self, &["ls-files", "--", path]).is_empty()
+        self.lf(&["work", "show", task, "--json"])["row"]["task"]["area_id"].clone()
     }
 }
 
@@ -104,66 +128,41 @@ fn stderr(output: &Output) -> String {
 }
 
 #[test]
-fn removing_an_empty_wave_retires_it_and_removes_its_files_on_main() {
+fn removing_an_empty_wave_keeps_its_legacy_files_and_history() {
     let lab = Lab::new();
-    let added = lab.lf(&["wave", "add", "research", "--json"]);
-    assert!(lab.committed(".lf/wave/research/GOAL.md"));
-
-    // An edit nobody committed is deleted with the directory; the preview says so.
-    std::fs::write(
-        lab.path().join(".lf/wave/research/GOAL.md"),
-        "## Objective\n\nUnsaved thoughts\n",
-    )
-    .unwrap();
-    git(&lab, &["add", ".lf/wave/research/GOAL.md"]);
-    let preview = lab.lf(&["wave", "remove", "research", "--preview", "--json"]);
+    let goal = ".lf/wave/research/GOAL.md";
+    lab.repo
+        .create_file(goal, "## Objective\n\nResearch notes\n");
+    lab.repo.stage_all();
+    lab.repo.commit("Legacy goal");
+    let added = lab.create_wave("research");
+    let head = git(&lab, &["rev-parse", "HEAD"]);
+    let preview = lab.remove_wave("research", true);
     assert_eq!(preview["summary"][0], "research has no Tasks or Sessions.");
-    assert_eq!(preview["uncommitted"][0], ".lf/wave/research/GOAL.md");
     assert_eq!(preview["summary"][1], "Work memory follows the repository.");
-    assert_eq!(
-        preview["summary"][2],
-        ".lf/wave/research is deleted on the main checkout; Git history keeps its committed files."
-    );
-    assert_eq!(
-        preview["summary"][3],
-        "Uncommitted edits in .lf/wave/research are deleted with it: .lf/wave/research/GOAL.md."
-    );
-    assert!(
-        lab.path().join(".lf/wave/research").exists(),
-        "preview changes nothing"
-    );
 
-    let removed = lab.lf(&["wave", "remove", "research", "--json"]);
+    let removed = lab.remove_wave("research", false);
     assert_eq!(removed["id"], added["id"]);
-    assert_eq!(removed["files"]["state"], "committed");
-    assert!(!lab.path().join(".lf/wave/research").exists());
-    assert!(!lab.committed(".lf/wave/research/GOAL.md"));
-    assert!(git(&lab, &["diff", "--cached", "--name-only"]).is_empty());
+    assert_eq!(removed["files"]["state"], "unchanged");
+    assert!(lab.path().join(goal).is_file());
+    assert_eq!(git(&lab, &["rev-parse", "HEAD"]), head);
+    assert!(git(&lab, &["status", "--porcelain"]).is_empty());
     assert!(lab.live_waves().is_empty());
-    assert_eq!(
-        removed["summary"][1],
-        ".lf/wave/research removed on the main checkout."
-    );
-    let history = lab.lf(&["wave", "show", "research", "--json"]);
-    assert_eq!(
-        history["waves"][0]["wave"]["id"], added["id"],
-        "its address still shows the history"
-    );
-    let text = lab.run(&["wave", "show", "research"]);
-    let text = String::from_utf8_lossy(&text.stdout);
-    assert!(text.contains("removed at "), "{text}");
-    assert!(!text.contains("superseded by"), "{text}");
+    let history = lab.lf(&["work", "status", "research", "--json"]);
+    assert_eq!(history["task"]["id"], added["id"]);
+    assert_eq!(history["task"]["status"], "canceled");
+    assert!(history["task"]["ended_at"].is_number());
 
-    let again = lab.lf(&["wave", "remove", "research", "--json"]);
+    let again = lab.remove_wave("research", false);
     assert_eq!(again["already_removed"], true);
     assert_eq!(again["summary"][0], "research was already removed.");
 
-    let fresh = lab.lf(&["wave", "add", "research", "--json"]);
+    let fresh = lab.create_wave("research");
     assert_eq!(fresh["created"], true);
     assert_ne!(fresh["id"], added["id"], "re-adding mints a fresh Wave");
 
     // Desktop retries by id; the old id never reaches the new Wave at its address.
-    let by_old_id = lab.lf(&["wave", "remove", added["id"].as_str().unwrap(), "--json"]);
+    let by_old_id = lab.remove_wave(added["id"].as_str().unwrap(), false);
     assert_eq!(by_old_id["already_removed"], true);
     assert_eq!(lab.live_waves(), ["research"]);
     assert!(lab.path().join(".lf/wave/research").exists());
@@ -172,14 +171,14 @@ fn removing_an_empty_wave_retires_it_and_removes_its_files_on_main() {
 #[test]
 fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
     let lab = Lab::new();
-    let desktop = lab.lf(&["wave", "add", "desktop", "--json"]);
+    let desktop = lab.create_wave("desktop");
     let unstarted = lab.task("desktop", "Backlog idea");
     let started = lab.task("desktop", "Started work");
     let placed = lab.lf(&["checkout", &started, "--json"]);
     let closed = lab.task("desktop", "Closed work");
     lab.lf(&["task", "abandon", &closed, "--json"]);
 
-    let preview = lab.lf(&["wave", "remove", "desktop", "--preview", "--json"]);
+    let preview = lab.remove_wave("desktop", true);
     assert_eq!(preview["moved"].as_array().unwrap().len(), 2);
     assert_eq!(preview["completed_tasks"], 1);
     let summary = preview["summary"].to_string();
@@ -193,8 +192,8 @@ fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
     );
 
     // An interrupted removal: one Task already moved by hand.
-    lab.lf(&["task", "move", &unstarted, "--no-wave"]);
-    let removed = lab.lf(&["wave", "remove", "desktop", "--json"]);
+    lab.lf(&["work", "update", &unstarted, "--parent", "none"]);
+    let removed = lab.remove_wave("desktop", false);
     assert_eq!(removed["moved"].as_array().unwrap().len(), 1);
     assert_eq!(
         lab.wave_of(&closed),
@@ -204,21 +203,20 @@ fn removing_a_wave_with_work_moves_open_tasks_and_keeps_history() {
     for task in [&unstarted, &started] {
         assert!(lab.wave_of(task).is_null(), "{task} left the Wave");
     }
-    let after = lab.lf(&["desktop", "task", &started, "--json"]);
+    let after = lab.lf(&["work", "show", &started, "--json"]);
     assert_eq!(after["execution"]["worktree"], placed["worktree"]);
     assert!(lab.live_waves().is_empty());
 
-    let show = lab.lf(&["wave", "show", removed["id"].as_str().unwrap(), "--json"]);
-    assert!(!show.is_null(), "the removed Wave stays readable by id");
+    let show = lab.lf(&["work", "status", removed["id"].as_str().unwrap(), "--json"]);
+    assert_eq!(show["task"]["id"], removed["id"]);
 }
 
 #[test]
 fn removing_a_child_wave_moves_tasks_and_memory_to_its_parent() {
     let lab = Lab::new();
-    let product = lab.lf(&["wave", "add", "product", "--json"]);
-    lab.lf(&["wave", "add", "product/desktop", "--json"]);
-    lab.lf(&["wave", "add", "product/cli", "--json"]);
-    let child = lab.path().join(".lf/wave/product/desktop");
+    let product = lab.create_wave("product");
+    lab.create_wave("product/desktop");
+    lab.create_wave("product/cli");
     let saved = lab.lf(&[
         "memory",
         "add",
@@ -227,105 +225,77 @@ fn removing_a_child_wave_moves_tasks_and_memory_to_its_parent() {
         "Keep sidebars narrow.",
         "--json",
     ]);
-    std::fs::write(
-        child.join("config.yaml"),
-        format!(
-            "{}graph: feature\n",
-            std::fs::read_to_string(child.join("config.yaml")).unwrap()
-        ),
-    )
-    .unwrap();
     let task = lab.task("product/desktop", "Sidebar");
-    // Removal must leave edits to other authored files in place.
-    let unrelated = [".lf/wave/product/GOAL.md", ".lf/wave/product/cli/GOAL.md"];
-    for path in unrelated {
-        std::fs::write(lab.path().join(path), "An unrelated edit.\n").unwrap();
-    }
 
-    let preview = lab.lf(&["wave", "remove", "product/desktop", "--preview", "--json"]);
+    let preview = lab.remove_wave("product/desktop", true);
     assert_eq!(preview["destination"], "product");
     assert!(preview["summary"]
         .as_array()
         .unwrap()
         .contains(&serde_json::json!("Work memory follows product.")));
-    let removed = lab.lf(&["wave", "remove", "product/desktop", "--json"]);
+    let removed = lab.remove_wave("product/desktop", false);
     assert_eq!(removed["destination"], "product");
     assert_eq!(lab.wave_of(&task), product["id"]);
     let memory = lab.lf(&["memory", "list", "--wave", "product", "--local", "--json"]);
     assert_eq!(memory["entries"][0]["id"], saved["id"]);
     assert_eq!(memory["entries"][0]["body"], "Keep sidebars narrow.");
-    let config = std::fs::read_to_string(lab.path().join(".lf/wave/product/config.yaml")).unwrap();
-    assert!(config.contains("graph: feature"), "{config}");
-    assert!(!child.exists());
     assert_eq!(lab.live_waves(), ["product", "product/cli"]);
-    assert_eq!(
-        git(&lab, &["diff", "HEAD", "--name-only"]),
-        unrelated.join("\n") + "\n"
-    );
+    assert!(!lab.path().join(".lf/wave").exists());
 }
 
 #[test]
-fn delete_backlog_deletes_only_unstarted_tasks() {
+fn rename_keeps_identity_and_store_settings_and_refuses_a_taken_name() {
     let lab = Lab::new();
-    lab.lf(&["wave", "add", "ops", "--json"]);
-    let unstarted = lab.task("ops", "Idea");
-    let started = lab.task("ops", "Work");
-    lab.lf(&["checkout", &started, "--json"]);
-
-    let removed = lab.lf(&["wave", "remove", "ops", "--delete-backlog", "--json"]);
-    assert_eq!(removed["deleted"][0]["id"], unstarted.as_str());
-    assert_eq!(removed["moved"][0]["id"], started.as_str());
-    let listed = lab.lf(&["task", "list", "--json"]).to_string();
-    assert!(!listed.contains(&unstarted), "{listed}");
-    assert!(listed.contains(&started), "{listed}");
-    assert!(lab.wave_of(&started).is_null());
-}
-
-#[test]
-fn rename_keeps_identity_moves_files_on_main_and_refuses_a_taken_name() {
-    let lab = Lab::new();
-    let added = lab.lf(&["wave", "add", "product", "--json"]);
-    lab.lf(&["wave", "add", "ops", "--json"]);
-    std::fs::write(
-        lab.path().join(".lf/wave/ops/GOAL.md"),
-        "See .lf/wave/product/GOAL.md; product owns Desktop.\n",
-    )
-    .unwrap();
+    let goal = ".lf/wave/product/GOAL.md";
+    let config = ".lf/wave/product/config.yaml";
+    lab.repo.create_file(goal, "Keep the product working.\n");
+    lab.repo.create_file(config, "agent: codex\n");
+    lab.repo.stage_all();
+    lab.repo.commit("Legacy Wave");
+    let head = git(&lab, &["rev-parse", "HEAD"]);
+    let added = lab.create_wave("product");
+    lab.create_wave("ops");
     let task = lab.task("product", "Keep me");
 
-    let taken = lab.run(&["wave", "rename", "product", "ops"]);
+    let taken = lab
+        .command(lab.path(), &["work", "update", "product", "--name", "ops"])
+        .output()
+        .unwrap();
     assert!(!taken.status.success());
-    assert!(stderr(&taken).contains("ops already exists"));
-    std::fs::create_dir_all(lab.path().join(".lf/wave/stray")).unwrap();
-    let stray = lab.run(&["wave", "rename", "product", "stray"]);
-    assert!(stderr(&stray).contains(".lf/wave/stray already exists"));
-    assert_eq!(lab.live_waves(), ["ops", "product"], "nothing moved");
+    assert_eq!(lab.live_waves(), ["ops", "product"]);
 
-    let renamed = lab.lf(&["wave", "rename", "product", "prod", "--json"]);
-    assert_eq!(renamed["id"], added["id"]);
-    assert_eq!(renamed["files"]["state"], "committed");
-    assert!(lab.committed(".lf/wave/prod/GOAL.md"));
-    assert!(!lab.path().join(".lf/wave/product").exists());
+    let renamed = lab.lf(&["work", "update", "product", "--name", "prod", "--json"]);
+    assert_eq!(renamed["task"]["id"], added["id"]);
+    assert_eq!(renamed["task"]["short_name"], "prod");
     assert_eq!(lab.wave_of(&task), added["id"]);
     assert_eq!(
-        std::fs::read_to_string(lab.path().join(".lf/wave/ops/GOAL.md")).unwrap(),
-        "See .lf/wave/prod/GOAL.md; product owns Desktop.\n",
-        "paths follow; prose stays word for word"
+        lab.lf(&["work", "status", "prod", "--json"])["task"]["description"],
+        "Keep the product working.\n"
     );
     assert_eq!(
-        renamed["summary"],
-        serde_json::json!([]),
-        "ordinary prose needs no cleanup receipt"
+        lab.lf(&["--work", "prod", "config", "get", "agent", "--json"])["value"],
+        "codex"
     );
-
-    let again = lab.lf(&["wave", "rename", "product", "prod", "--json"]);
-    assert_eq!(again["renamed"], false);
+    assert!(lab.path().join(goal).is_file());
+    assert!(!lab.path().join(".lf/wave/prod").exists());
+    assert_eq!(git(&lab, &["rev-parse", "HEAD"]), head);
+    assert!(git(&lab, &["status", "--porcelain"]).is_empty());
 }
 
 #[test]
 fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_removed_ones() {
     let lab = Lab::new();
-    let archive = lab.lf(&["wave", "add", "archive", "--json"]);
+    let archive_id = "8ae21a68-8940-4553-a3ab-135133925e35";
+    lab.repo.create_file(
+        ".lf/wave/archive/config.yaml",
+        &format!("id: {archive_id}\n"),
+    );
+    lab.repo
+        .create_file(".lf/wave/archive/GOAL.md", "Keep the archive.\n");
+    lab.repo.stage_all();
+    lab.repo.commit("Legacy archived Wave");
+    let archive = lab.create_wave("archive");
+    assert_eq!(archive["id"], archive_id);
     let clone_root = tempfile::tempdir().unwrap();
     let clone = clone_root.path().join("clone");
     let cloned = Command::new("git")
@@ -336,7 +306,7 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
         .unwrap();
     assert!(cloned.status.success());
     // The clone still has .lf/wave/archive; the store retires that id.
-    lab.lf(&["wave", "remove", "archive", "--json"]);
+    lab.remove_wave("archive", false);
     let research = clone.join(".lf/wave/research");
     std::fs::create_dir_all(&research).unwrap();
     std::fs::write(research.join("GOAL.md"), "## Objective\n\nResearch\n").unwrap();
@@ -350,18 +320,78 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
         &["portfolio", "add", clone.to_str().unwrap(), "--json"],
     );
     assert_eq!(lab.live_waves_in(&clone), ["research"]);
-    let listing = lab.lf_in(&clone, &["wave", "list", "--json"]);
+    let listing = lab.lf_in(&clone, &["work", "list", "--named", "--json"]);
     assert!(
         !listing
             .to_string()
             .contains(archive["id"].as_str().unwrap()),
         "the removed Wave's directory stays removed"
     );
-    assert!(
-        !lab.committed(".lf/wave/archive/GOAL.md")
-            && clone.join(".lf/wave/archive/GOAL.md").is_file(),
-        "only the clone still has the directory"
+    assert!(lab.path().join(".lf/wave/archive/GOAL.md").is_file());
+    assert!(clone.join(".lf/wave/archive/GOAL.md").is_file());
+}
+
+#[test]
+fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_values() {
+    let lab = Lab::new();
+    let parent = "8ae21a68-8940-4553-a3ab-135133925e35";
+    let child = "9ae21a68-8940-4553-a3ab-135133925e35";
+    let initiative = "8410c7ad-6206-4ce4-95ee-77bd2230c084";
+    lab.repo.create_file(
+        ".lf/wave/platform/config.yaml",
+        &format!("id: {parent}\nagent: codex\nlinear: {{initiative: {initiative}}}\n"),
     );
+    lab.repo.create_file(
+        ".lf/wave/platform/GOAL.md",
+        "## Objective\n\nOperate the platform.\n",
+    );
+    lab.repo.create_file(
+        ".lf/wave/platform/sync/GOAL.md",
+        &format!("---\nid: {child}\nauto: false\n---\nKeep the sync reliable.\n"),
+    );
+    lab.repo.stage_all();
+    lab.repo.commit("Legacy Wave hierarchy");
+    let start = git(&lab, &["rev-parse", "HEAD"]);
+    lab.lf(&["config", "set", "agent", "claude"]);
+    let before = lab.lf(&["config", "explain", "agent", "--json"]);
+    assert_eq!(
+        before["inspections"][0]["settings"]["agent"]["value"],
+        "claude"
+    );
+    assert!(lab.live_waves().is_empty());
+
+    lab.lf(&["portfolio", "add", lab.path().to_str().unwrap(), "--json"]);
+    let platform = lab.lf(&["work", "status", "platform", "--json"]);
+    let sync = lab.lf(&["work", "status", "platform/sync", "--json"]);
+    assert_eq!(platform["task"]["id"], parent);
+    assert_eq!(
+        platform["task"]["description"],
+        "## Objective\n\nOperate the platform.\n"
+    );
+    assert_eq!(sync["task"]["id"], child);
+    assert_eq!(sync["task"]["parent_id"], parent);
+    assert_eq!(sync["task"]["description"], "Keep the sync reliable.\n");
+    let conn = rusqlite::Connection::open(lab.home.path().join("loopflow.db")).unwrap();
+    let binding: String = conn
+        .query_row(
+            "SELECT external_id FROM work_links WHERE work_id=?1 AND domain='tracker'
+         AND provider='linear' AND external_kind='initiative'",
+            [parent],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(binding, initiative);
+    let explain = || {
+        lab.lf(&["--work", "platform/sync", "config", "explain", "agent"])["inspections"][0]
+            ["settings"]["agent"]["value"]
+            .clone()
+    };
+    assert_eq!(explain(), "codex");
+    lab.lf(&["--wave", "platform", "config", "unset", "agent"]);
+    lab.lf(&["portfolio", "add", lab.path().to_str().unwrap(), "--json"]);
+    assert_eq!(explain(), "claude");
+    assert_eq!(git(&lab, &["rev-parse", "HEAD"]), start);
+    assert!(git(&lab, &["status", "--porcelain"]).is_empty());
 }
 
 fn git(lab: &Lab, args: &[&str]) -> String {
@@ -372,299 +402,4 @@ fn git(lab: &Lab, args: &[&str]) -> String {
         .unwrap();
     assert!(output.status.success(), "{args:?}: {}", stderr(&output));
     String::from_utf8(output.stdout).unwrap()
-}
-
-fn fail_index_reset(lab: &Lab, args: &[&str]) {
-    let shim = tempfile::tempdir().unwrap();
-    let path = std::env::var_os("PATH").unwrap();
-    let real_git = std::env::split_paths(&path)
-        .map(|dir| dir.join("git"))
-        .find(|candidate| candidate.is_file())
-        .unwrap();
-    let script = shim.path().join("git");
-    std::fs::write(
-        &script,
-        "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = reset ]; then\n    echo 'injected index reset failure' >&2\n    exit 1\n  fi\ndone\nexec \"$TEST_REAL_GIT\" \"$@\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let search = std::iter::once(shim.path().to_path_buf()).chain(std::env::split_paths(&path));
-    let output = lab
-        .command(lab.path(), args)
-        .env("PATH", std::env::join_paths(search).unwrap())
-        .env("TEST_REAL_GIT", real_git)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", stderr(&output));
-    let receipt: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(receipt["files"]["state"], "uncommitted", "{receipt}");
-    assert!(receipt["files"]["reason"]
-        .as_str()
-        .unwrap()
-        .contains("injected index reset failure"));
-}
-
-#[test]
-fn lifecycle_retry_reconciles_index_after_commit_preserving_later_edits() {
-    for args in [
-        vec!["wave", "remove", "research", "--json"],
-        vec!["wave", "rename", "research", "ops", "--json"],
-    ] {
-        let lab = Lab::new();
-        lab.lf(&["wave", "add", "research", "--json"]);
-        lab.lf(&["wave", "add", "notes", "--json"]);
-        let memory = ".lf/wave/notes/GOAL.md";
-        std::fs::write(lab.path().join(memory), "See .lf/wave/research/GOAL.md\n").unwrap();
-        std::fs::write(lab.path().join("unrelated.txt"), "Keep staged.\n").unwrap();
-        git(&lab, &["add", "unrelated.txt"]);
-
-        fail_index_reset(&lab, &args);
-        let committed = git(&lab, &["rev-parse", "HEAD"]);
-        assert!(git(&lab, &["ls-tree", "HEAD", ".lf/wave/research/"]).is_empty());
-        assert_eq!(
-            git(&lab, &["status", "--porcelain", "--", ".lf/wave/research/"])
-                .lines()
-                .filter(|line| line.starts_with("AD "))
-                .count(),
-            2
-        );
-        // Even a second reset failure must leave the operation retryable.
-        fail_index_reset(&lab, &args);
-        std::fs::write(lab.path().join(memory), "Later staged thought.\n").unwrap();
-        git(&lab, &["add", memory]);
-        std::fs::write(lab.path().join(memory), "Later working thought.\n").unwrap();
-
-        let retry = lab.lf(&args);
-        assert_eq!(retry["files"]["state"], "unchanged", "{retry}");
-        assert_eq!(git(&lab, &["rev-parse", "HEAD"]), committed);
-        assert!(!lab.path().join(".lf/wave/research").exists());
-        assert_eq!(
-            git(&lab, &["diff", "--cached", "--name-only"]),
-            format!("{memory}\nunrelated.txt\n")
-        );
-        assert_eq!(
-            git(&lab, &["show", &format!(":{memory}")]),
-            "Later staged thought.\n"
-        );
-        assert_eq!(
-            std::fs::read_to_string(lab.path().join(memory)).unwrap(),
-            "Later working thought.\n"
-        );
-        assert_eq!(lab.lf(&args)["files"]["state"], "unchanged");
-    }
-}
-
-#[test]
-fn lifecycle_retry_reconciles_index_without_touching_replacement_waves() {
-    for args in [
-        vec!["wave", "remove", "research", "--json"],
-        vec!["wave", "rename", "research", "ops", "--json"],
-    ] {
-        let lab = Lab::new();
-        let original = lab.lf(&["wave", "add", "research", "--json"]);
-        lab.lf(&["wave", "add", "notes", "--json"]);
-        let memory = ".lf/wave/notes/GOAL.md";
-        std::fs::write(lab.path().join(memory), "See .lf/wave/research/GOAL.md\n").unwrap();
-        fail_index_reset(&lab, &args);
-
-        let replacement = lab.lf(&[
-            "wave",
-            "add",
-            "research",
-            "--objective",
-            "Replacement",
-            "--json",
-        ]);
-        assert_ne!(original["id"], replacement["id"]);
-        let goal = ".lf/wave/research/GOAL.md";
-        std::fs::write(lab.path().join(goal), "Replacement staged thought.\n").unwrap();
-        git(&lab, &["add", goal]);
-        let replacement_index = git(&lab, &["ls-files", "--stage", "--", ".lf/wave/research/"]);
-        let committed = git(&lab, &["rev-parse", "HEAD"]);
-
-        let retry = lab.lf(&args);
-        assert_eq!(retry["id"], original["id"]);
-        assert_eq!(retry["files"]["state"], "unchanged", "{retry}");
-        assert_eq!(git(&lab, &["rev-parse", "HEAD"]), committed);
-        assert_eq!(
-            git(&lab, &["ls-files", "--stage", "--", ".lf/wave/research/"]),
-            replacement_index
-        );
-        assert_eq!(
-            git(&lab, &["diff", "--cached", "--name-only"]),
-            format!("{goal}\n")
-        );
-        assert_eq!(
-            std::fs::read_to_string(lab.path().join(goal)).unwrap(),
-            "Replacement staged thought.\n"
-        );
-        assert_eq!(
-            lab.lf(&["wave", "show", "research", "--json"])["waves"][0]["wave"]["id"],
-            replacement["id"]
-        );
-    }
-}
-
-#[test]
-fn removal_retry_finishes_references_without_moving_memory_twice() {
-    let lab = Lab::new();
-    lab.lf(&["wave", "add", "parent/child", "--json"]);
-    lab.lf(&["wave", "add", "notes", "--json"]);
-    let saved = lab.lf(&[
-        "memory",
-        "add",
-        "--wave",
-        "parent/child",
-        "Remember this once.",
-        "--json",
-    ]);
-    std::fs::write(
-        lab.path().join(".lf/wave/notes/GOAL.md"),
-        "See .lf/wave/parent/child/GOAL.md\n",
-    )
-    .unwrap();
-    let branch = git(&lab, &["branch", "--show-current"]);
-    git(&lab, &["checkout", "--detach"]);
-    let first = lab.lf(&["wave", "remove", "parent/child", "--json"]);
-    assert_eq!(first["files"]["state"], "uncommitted");
-    let memory = || lab.lf(&["memory", "list", "--wave", "parent", "--local", "--json"]);
-    assert_eq!(memory()["entries"][0]["id"], saved["id"]);
-    std::fs::write(lab.path().join("unrelated.txt"), "Leave staged.\n").unwrap();
-    git(&lab, &["add", "unrelated.txt"]);
-    git(&lab, &["checkout", branch.trim()]);
-    let again = lab.lf(&["wave", "remove", "parent/child", "--json"]);
-    assert_eq!(again["files"]["state"], "committed", "{again}");
-    assert_eq!(memory()["entries"].as_array().unwrap().len(), 1);
-    assert!(git(&lab, &["diff", "--cached", "--name-only"]).contains("unrelated.txt"));
-    assert_eq!(
-        git(&lab, &["show", "HEAD:.lf/wave/notes/GOAL.md"]),
-        "See .lf/wave/parent/GOAL.md\n"
-    );
-    assert!(!lab.committed(".lf/wave/parent/child/config.yaml"));
-    assert_eq!(
-        lab.lf(&["wave", "remove", "parent/child", "--json"])["files"]["state"],
-        "unchanged"
-    );
-}
-
-#[test]
-fn rename_retry_finishes_saved_move_and_rejects_an_unrelated_target() {
-    let lab = Lab::new();
-    let original = lab.lf(&["wave", "add", "research", "--json"]);
-    lab.lf(&["wave", "add", "notes", "--json"]);
-    std::fs::write(
-        lab.path().join(".lf/wave/notes/GOAL.md"),
-        "See .lf/wave/research/GOAL.md\n",
-    )
-    .unwrap();
-    let branch = git(&lab, &["branch", "--show-current"]);
-    git(&lab, &["checkout", "--detach"]);
-    let first = lab.lf(&["wave", "rename", "research", "ops", "--json"]);
-    assert_eq!(first["files"]["state"], "uncommitted");
-    let goal = std::fs::read_to_string(lab.path().join(".lf/wave/ops/GOAL.md")).unwrap();
-    std::fs::write(
-        lab.path().join(".lf/wave/ops/GOAL.md"),
-        format!("{goal}\nLater edit.\n"),
-    )
-    .unwrap();
-    git(&lab, &["checkout", branch.trim()]);
-    let again = lab.lf(&["wave", "rename", "research", "ops", "--json"]);
-    assert_eq!(again["id"], original["id"]);
-    assert_eq!(again["files"]["state"], "committed", "{again}");
-    assert_eq!(git(&lab, &["show", "HEAD:.lf/wave/ops/GOAL.md"]), goal);
-    assert!(git(&lab, &["diff"]).contains("Later edit."));
-    assert_eq!(
-        git(&lab, &["show", "HEAD:.lf/wave/notes/GOAL.md"]),
-        "See .lf/wave/ops/GOAL.md\n"
-    );
-    let unrelated = lab.run(&["wave", "rename", "never-existed", "ops", "--json"]);
-    assert!(!unrelated.status.success());
-    assert!(stderr(&unrelated).contains("no Wave never-existed"));
-}
-
-#[test]
-fn rename_preserves_authored_bytes_modes_and_symlinks() {
-    let lab = Lab::new();
-    lab.lf(&["wave", "add", "research", "--json"]);
-    let source = lab.path().join(".lf/wave/research");
-    // The bracketed filename is literal, not a pattern selecting notes1.md.
-    std::fs::write(source.join("notes[1].md"), [0, 255, 10]).unwrap();
-    std::fs::write(source.join("notes1.md"), "A different document.\n").unwrap();
-    std::fs::write(source.join("measure"), "#!/bin/sh\nexit 0\n").unwrap();
-    std::fs::set_permissions(
-        source.join("measure"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
-    symlink("notes[1].md", source.join("latest")).unwrap();
-    git(&lab, &["add", ".lf/wave/research"]);
-    git(&lab, &["commit", "-m", "Authored Wave files"]);
-
-    let renamed = lab.lf(&["wave", "rename", "research", "ops", "--json"]);
-    assert_eq!(renamed["files"]["state"], "committed", "{renamed}");
-    let target = lab.path().join(".lf/wave/ops");
-    assert_eq!(
-        std::fs::read(target.join("notes[1].md")).unwrap(),
-        [0, 255, 10]
-    );
-    assert_eq!(
-        std::fs::read_link(target.join("latest")).unwrap(),
-        Path::new("notes[1].md")
-    );
-    assert!(git(&lab, &["ls-tree", "HEAD", ".lf/wave/ops/measure"]).starts_with("100755"));
-    assert!(git(&lab, &["ls-tree", "HEAD", ".lf/wave/ops/latest"]).starts_with("120000"));
-    assert!(git(&lab, &["status", "--porcelain"]).is_empty());
-}
-
-#[test]
-fn removal_retry_leaves_a_replacement_at_the_deleted_address_intact() {
-    let lab = Lab::new();
-    let original = lab.lf(&["wave", "add", "research", "--json"]);
-    let branch = git(&lab, &["branch", "--show-current"]);
-    git(&lab, &["checkout", "--detach"]);
-    assert_eq!(
-        lab.lf(&["wave", "remove", "research", "--json"])["files"]["state"],
-        "uncommitted"
-    );
-    let replacement = lab.lf(&[
-        "wave",
-        "add",
-        "research",
-        "--objective",
-        "Replacement work",
-        "--json",
-    ]);
-    let files = std::fs::read(lab.path().join(".lf/wave/research/GOAL.md")).unwrap();
-    git(&lab, &["checkout", branch.trim()]);
-    let retry = lab.lf(&["wave", "remove", original["id"].as_str().unwrap(), "--json"]);
-    assert_eq!(retry["files"]["state"], "unchanged", "{retry}");
-    assert_eq!(
-        std::fs::read(lab.path().join(".lf/wave/research/GOAL.md")).unwrap(),
-        files
-    );
-    assert_eq!(lab.live_waves(), ["research"]);
-    assert_ne!(original["id"], replacement["id"]);
-    assert!(git(&lab, &["diff"]).contains("Replacement work"));
-}
-
-#[test]
-fn rename_retry_preserves_a_reused_source() {
-    let lab = Lab::new();
-    let original = lab.lf(&["wave", "add", "research", "--json"]);
-    let branch = git(&lab, &["branch", "--show-current"]);
-    git(&lab, &["checkout", "--detach"]);
-    let first = lab.lf(&["wave", "rename", "research", "ops", "--json"]);
-    assert_eq!(first["files"]["state"], "uncommitted");
-    let replacement = lab.lf(&["wave", "add", "research", "--json"]);
-    let replacement_goal = std::fs::read(lab.path().join(".lf/wave/research/GOAL.md")).unwrap();
-    git(&lab, &["checkout", branch.trim()]);
-    let again = lab.lf(&["wave", "rename", "research", "ops", "--json"]);
-    assert_eq!(again["id"], original["id"]);
-    assert_eq!(again["files"]["state"], "committed", "{again}");
-    assert_eq!(
-        std::fs::read(lab.path().join(".lf/wave/research/GOAL.md")).unwrap(),
-        replacement_goal
-    );
-    assert_ne!(original["id"], replacement["id"]);
-    assert_eq!(lab.live_waves(), ["ops", "research"]);
 }

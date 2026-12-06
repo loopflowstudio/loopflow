@@ -4,12 +4,9 @@
       "task": {
         "id": "ts_22222222222222222222222222222222",
         "identifier": "INF-123",
-        "name": "Surface nightly failures",
         "description": "Surface one focused failure.",
         "rank": 1,
         "assignee": "user-1",
-        "state": "completed",
-        "completed_at": "2026-07-14T18:30:00Z",
         "due_date": null,
         "sync": {
           "actions": [
@@ -27,7 +24,7 @@
               "local_value": {
                 "title": "Saved offline"
               },
-              "tracker_value": null
+              "retired_at": null
             },
             {
               "id": "order-project",
@@ -44,7 +41,7 @@
                 "task-b",
                 "task-a"
               ],
-              "tracker_value": null
+              "retired_at": null
             },
             {
               "id": "title-task",
@@ -54,11 +51,11 @@
               "kind": "field",
               "change": "title",
               "subject": "task_title",
-              "phase": "conflicted",
+              "phase": "retired",
               "tracker": "linear",
-              "error": null,
+              "error": "the tracker kept a different value",
               "local_value": "Local title",
-              "tracker_value": "Linear title"
+              "retired_at": 1796313600
             },
             {
               "id": "assignee-task",
@@ -68,11 +65,11 @@
               "kind": "field",
               "change": "assignee",
               "subject": "task_assignee",
-              "phase": "conflicted",
+              "phase": "retired",
               "tracker": "linear",
-              "error": null,
+              "error": "the tracker kept a different value",
               "local_value": "person-id",
-              "tracker_value": null
+              "retired_at": 1796313600
             },
             {
               "id": "comment-task",
@@ -93,23 +90,45 @@
                 },
                 "created_at": "2026-10-08T12:00:00Z"
               },
-              "tracker_value": null
+              "retired_at": null
             }
           ]
         },
         "tracker_id": "issue-1",
-        "parent_id": null,
+        "parent_id": "wave-1",
         "tracker_state": {
           "state": "available",
           "synced_at": null
         },
         "repo_id": "repo_00000000000040008000000000000001",
         "repo": "/src/loopflow",
-        "project_id": "proj_0123456789ab40008000000000000001",
-        "wave_id": "wave-1"
+        "area_id": "wave-1",
+        "rank_area_id": "wave-1",
+        "short_name": null,
+        "pinned": false,
+        "links": [
+          {
+            "work_id": "repo_00000000000040008000000000000001",
+            "domain": "tracker",
+            "provider": "linear",
+            "kind": "project",
+            "external_id": "project-1",
+            "identifier": null,
+            "url": null
+          }
+        ],
+        "title": "Surface nightly failures",
+        "status": "completed",
+        "ended_at": 1784053800,
+        "end_reason": null
       },
       "reference": {
         "issue_url": "https://linear.app/loopflow/issue/INF-123/surface-nightly-failures",
+        "pull_request": {
+          "number": 912,
+          "url": "https://github.com/loopflowstudio/loopflow/pull/912",
+          "phase": "open"
+        },
         "workspace": {
           "machine_id": "home_00000000000000000000000000000001",
           "machine_label": "build-server",

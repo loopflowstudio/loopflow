@@ -1,8 +1,8 @@
 //! `lf pool`, `lf ondemand` and `lf machine end`: owned machines, rented
 //! machines, and giving rented ones back.
 //!
-//! Provider calls block, so these commands keep a runtime only for the async
-//! store open and SSH probe and talk to SQLite directly.
+//! Provider calls block. A rental requested from a spoke runs in the hub's
+//! server, and the Machine that rented it keeps its record and route.
 
 use std::io::Seek;
 use std::path::Path;
@@ -16,15 +16,23 @@ use time::OffsetDateTime;
 use super::task_row::TaskReading;
 use super::work_route::TaskPeer;
 use crate::lf::{OndemandCommand, PoolCommand};
+use loopflow_execution::command::CommandIo;
 use loopflow_execution::installation::{ArtifactIdentity, ArtifactRole};
+use loopflow_execution::machine::client::Connection;
+use loopflow_execution::machine::ssh::{build_preamble, run_ssh_io, EXPECTED_MACHINE_ID_ENV};
+use loopflow_execution::machine::wire::{
+    RentalLaunch, RentalPlaced, RentalRented, RentalRoute, ServerOperation,
+};
 use loopflow_execution::machine::{forward, login};
 use loopflow_execution::machine_records::CopyCounts;
+use loopflow_execution::machine_route::{self, public_key_fields, RentalEndpoint};
+use loopflow_execution::ops::plan_hub;
 use loopflow_execution::provider_auth::Provider as LoginProvider;
 use loopflow_execution::rental::recovery::{
     delete_sandbox, end as end_rental, give_back, held_ids, now, open_store, refresh_all,
 };
 use loopflow_execution::rental::sandbox::Sandboxes;
-use loopflow_model::durable::{CapacityDefault, Machine, RepositoryId};
+use loopflow_model::durable::{CapacityDefault, Machine, MachineId, RepositoryId};
 use loopflow_storage::rental::{
     self, Hardware, OnDemand, Pool, PoolMachine, Provider, Rental, RentalState, Usd,
 };
@@ -161,9 +169,19 @@ struct RentalListing {
     copied: Option<CopyCounts>,
 }
 
-pub fn run_ondemand(cmd: &OndemandCommand, batch: bool) -> anyhow::Result<()> {
+pub fn run_ondemand(cmd: &OndemandCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     let store = open_store()?;
     let sqlite = &store.sqlite;
+    // An SSH-addressed command manages templates on that Machine, even if it
+    // has selected a hub of its own. Paid rent requests use the server below.
+    let hub = if std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_some() {
+        loopflow_execution::store::machines::local_machine(sqlite)?
+    } else {
+        plan_hub::hub(sqlite)?
+    };
+    if !hub.is_local() && !matches!(cmd, OndemandCommand::Rent { .. }) {
+        return on_hub(&hub, args);
+    }
     match cmd {
         OndemandCommand::Add {
             name,
@@ -260,11 +278,27 @@ pub fn run_ondemand(cmd: &OndemandCommand, batch: bool) -> anyhow::Result<()> {
             max_usd,
             json,
         } => {
-            let (rental, machine) = rent(sqlite, name, *hours, *max_usd, true)?;
+            anyhow::ensure!(
+                hours.is_none_or(f64::is_finite),
+                "rental hours must be finite"
+            );
+            let RentalRented { label, rental } = if hub.is_local() {
+                rent_here(sqlite, name, *hours, *max_usd)?
+            } else {
+                hub_rental(
+                    &hub,
+                    &format!("rent from {name}"),
+                    ServerOperation::RentalRent {
+                        hub: hub.id.clone(),
+                        name: name.clone(),
+                        hours: *hours,
+                        max_usd: *max_usd,
+                    },
+                )?
+            };
             if *json {
                 println!("{}", serde_json::to_string(&rental)?);
             } else {
-                let label = machine.label.as_deref().unwrap_or(machine.id.as_str());
                 println!(
                     "Rented {label}: {} at {}, at most {} until {}",
                     rental.hardware,
@@ -386,7 +420,7 @@ fn print_ondemand(listing: &OndemandListing) {
 // ---------------------------------------------------------------------------
 
 /// Admit, create once, then install lf and add the sandbox as a Machine.
-pub(crate) fn rent(
+fn rent(
     sqlite: &SqliteStore,
     name: &str,
     hours: Option<f64>,
@@ -394,7 +428,7 @@ pub(crate) fn rent(
     by_hand: bool,
 ) -> anyhow::Result<(Rental, Machine)> {
     let ondemand = require_ondemand(sqlite, name)?;
-    let api = Sandboxes::from_env(ondemand.provider)?;
+    let api = Sandboxes::for_machine(sqlite, ondemand.provider)?;
     let public_key = public_key()?;
     let linux_lf = linux_lf()?;
     let rental =
@@ -440,6 +474,47 @@ pub(crate) fn rent(
     Ok((sqlite.rental(&rental.id)?, machine))
 }
 
+pub(crate) fn rent_here(
+    sqlite: &SqliteStore,
+    name: &str,
+    hours: Option<f64>,
+    max_usd: Option<Usd>,
+) -> anyhow::Result<RentalRented> {
+    let (rental, machine) = rent(sqlite, name, hours, max_usd, true)?;
+    Ok(RentalRented {
+        label: machine.name(),
+        rental,
+    })
+}
+
+/// Ask this Machine's server to relay a rental request to the hub. A lost
+/// answer may follow a paid rental, so it is never retried.
+fn hub_rental<T: serde::de::DeserializeOwned>(
+    hub: &Machine,
+    action: &str,
+    operation: ServerOperation,
+) -> anyhow::Result<T> {
+    use loopflow_execution::engine::{Error, ErrorCode};
+
+    Connection::open()
+        .context("ask this Machine's server to reach the hub")?
+        .rental(operation)
+        .map_err(|error| {
+            if Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::OutcomeUnknown {
+                Error::new(
+                    ErrorCode::OutcomeUnknown,
+                    format!(
+                        "{} may already {action}. Check `lf ondemand list` before retrying",
+                        hub.name()
+                    ),
+                )
+                .into()
+            } else {
+                error.context(format!("{action} on {}", hub.name()))
+            }
+        })
+}
+
 /// `LF_RENT_LINUX_BIN`: a Linux `lf` the sandbox runs instead of the published
 /// release, so a development build can rent a sandbox running its own code.
 fn linux_lf() -> anyhow::Result<Option<std::path::PathBuf>> {
@@ -474,10 +549,22 @@ fn first_contact(route: &str, script: &str) -> Command {
     ssh
 }
 
-fn run_bootstrap(route: &str, script: &str, stdin: Stdio) -> anyhow::Result<Vec<u8>> {
+fn run_bootstrap(
+    route: &str,
+    script: &str,
+    stdin: Stdio,
+    has_lease: bool,
+) -> anyhow::Result<Vec<u8>> {
     let output = first_contact(route, script).stdin(stdin).output()?;
     // SSH diagnostics can contain Daytona's access token in the destination.
     anyhow::ensure!(output.status.code() != Some(255), "SSH connection failed");
+    if has_lease {
+        anyhow::ensure!(
+            output.status.success(),
+            "rental command failed ({})",
+            output.status
+        );
+    }
     anyhow::ensure!(
         output.status.success(),
         "remote command failed ({}): {}",
@@ -489,15 +576,11 @@ fn run_bootstrap(route: &str, script: &str, stdin: Stdio) -> anyhow::Result<Vec<
 
 /// A tunnel port may be reused by a later sandbox with another host key.
 fn forget_host_key(route: &str) {
-    let address = route.trim_start_matches("ssh://");
-    let address = address.rsplit_once('@').map_or(address, |(_, host)| host);
-    let entry = match address.rsplit_once(':') {
-        Some((host, port)) if port != "22" => format!("[{host}]:{port}"),
-        Some((host, _)) => host.to_string(),
-        None => address.to_string(),
+    let Ok(endpoint) = RentalEndpoint::parse(route) else {
+        return;
     };
     let _ = Command::new("ssh-keygen")
-        .args(["-R", &entry])
+        .args(["-R", &endpoint.known_host()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
@@ -568,8 +651,14 @@ fn attach(
         }
     };
     let expected = ArtifactIdentity::capture(ArtifactRole::Cli, &binary)?;
-    let output = run_bootstrap(route, script, Stdio::from(std::fs::File::open(&binary)?))
-        .with_context(|| format!("install lf on {}", rental.provider_name))?;
+    let has_lease = rental.provider == Provider::Daytona;
+    let output = run_bootstrap(
+        route,
+        script,
+        Stdio::from(std::fs::File::open(&binary)?),
+        has_lease,
+    )
+    .with_context(|| format!("install lf on {}", rental.provider_name))?;
     if linux_lf.is_none() {
         let preflight: super::install::PromotionPreview =
             serde_json::from_slice(&output).context("read the installed Linux build's identity")?;
@@ -588,7 +677,7 @@ fn attach(
         "{}; exec lf install server --profile-stdin",
         loopflow_execution::machine::ssh::remote_path()
     );
-    let output = run_bootstrap(route, &command, Stdio::from(input))
+    let output = run_bootstrap(route, &command, Stdio::from(input), has_lease)
         .with_context(|| format!("start the server on {}", rental.provider_name))?;
     let status: loopflow_execution::machine::client::Status =
         serde_json::from_slice(&output).context("read rental server readiness")?;
@@ -599,10 +688,24 @@ fn attach(
     );
     let probe = loopflow_execution::runtime::block_on(
         loopflow_execution::machine::connection::probe(route, false),
-    )?;
+    )
+    .and_then(|probe| probe.id)
+    // Daytona puts its access token in the destination. A probe failure can
+    // quote that destination, and this error can travel back to a spoke.
+    .map_err(|_| {
+        anyhow!(
+            "could not verify the Machine identity of {}",
+            rental.provider_name
+        )
+    })?;
     let label = next_label(sqlite, &rental.ondemand)?;
+    let destination = if has_lease {
+        machine_route::pin_rental(None, &probe, route, &rental_host_keys(route)?, true)?
+    } else {
+        route.to_owned()
+    };
     let machine =
-        loopflow_execution::store::machines::add_machine(sqlite, &probe.id?, route, &label)?;
+        loopflow_execution::store::machines::add_machine(sqlite, &probe, &destination, &label)?;
     sqlite.attach_rental(&rental.id, &machine.id)?;
     Ok(machine)
 }
@@ -635,6 +738,147 @@ fn public_key() -> anyhow::Result<String> {
         })
 }
 
+/// Look up a live rental this Machine holds and authorize a spoke to reach it.
+pub(crate) fn route_here(
+    sqlite: &SqliteStore,
+    id: &MachineId,
+    public_key: Option<&str>,
+) -> anyhow::Result<Option<RentalRoute>> {
+    let Some(rental) = sqlite
+        .rental_for_machine(id)?
+        .filter(|rental| rental.state == RentalState::Running && rental.deadline > now())
+    else {
+        return Ok(None);
+    };
+    let machine = loopflow_execution::store::machines::machine_by_id(sqlite, id)?
+        .with_context(|| format!("no Machine route for rental {id}"))?;
+    // Daytona terminates SSH at its gateway and uses a lease instead of the
+    // sandbox's authorized_keys.
+    let (endpoint, host_keys) = if rental.provider == Provider::Daytona {
+        let (endpoint, keys) = machine_route::private_rental_route(&machine.route)?
+            .context("Daytona rental has no private SSH configuration")?;
+        (Some(endpoint), keys)
+    } else {
+        (None, rental_host_keys(&machine.route)?)
+    };
+    anyhow::ensure!(
+        !host_keys.is_empty(),
+        "{} has no trusted SSH host key on this hub",
+        machine.name()
+    );
+    if endpoint.is_none() {
+        let (kind, key) = public_key.and_then(public_key_fields).context(
+            "a rental needs an SSH public key from this Machine; `ssh-keygen -t ed25519` makes one",
+        )?;
+        authorize(&machine, &format!("{kind} {key}"))?;
+    }
+    Ok(Some(RentalRoute {
+        machine,
+        host_keys,
+        endpoint,
+    }))
+}
+
+fn rental_host_keys(route: &str) -> anyhow::Result<Vec<String>> {
+    let host = RentalEndpoint::parse(route)?.known_host();
+    let mut host_keys = Vec::new();
+    let ssh = dirs::home_dir().context("no home directory")?.join(".ssh");
+    for name in ["known_hosts", "known_hosts2"] {
+        let path = ssh.join(name);
+        if !path.is_file() {
+            continue;
+        }
+        let output = Command::new("ssh-keygen")
+            .args(["-F", &host, "-f"])
+            .arg(path)
+            .output()?;
+        for line in String::from_utf8_lossy(&output.stdout).lines() {
+            if let Some((_, fields)) = line
+                .split_once(' ')
+                .filter(|_| !line.starts_with(['#', '@']))
+            {
+                if let Some((kind, key)) = public_key_fields(fields) {
+                    host_keys.push(format!("{kind} {key}"));
+                }
+            }
+        }
+    }
+    Ok(host_keys)
+}
+
+fn authorize(machine: &Machine, key: &str) -> anyhow::Result<()> {
+    use loopflow_execution::machine::ssh::{lf_remote_path, sh_quote};
+
+    let script = format!(
+        "{}; set -eu; test \"$(lf machine id)\" = {}; umask 077; mkdir -p ~/.ssh; \
+         grep -qxF {} ~/.ssh/authorized_keys 2>/dev/null || \
+         printf '\\n%s\\n' {} >> ~/.ssh/authorized_keys",
+        lf_remote_path(),
+        sh_quote(machine.id.as_str()),
+        sh_quote(key),
+        sh_quote(key),
+    );
+    let status = loopflow_execution::runtime::block_on(async {
+        let mut ssh = tokio::process::Command::new("ssh");
+        ssh.args(machine_route::bounded_ssh_args(&machine.route, false)?)
+            .arg(script)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        tokio::time::timeout(Duration::from_secs(20), ssh.status()).await?
+    })?;
+    anyhow::ensure!(
+        status.success(),
+        "could not authorize this Machine on {}",
+        machine.name()
+    );
+    Ok(())
+}
+
+/// Resolve an unregistered Machine through the selected hub when it holds the
+/// live rental. Keep the lease and host keys out of the Machine registry.
+pub(super) fn route_from_hub(
+    sqlite: &SqliteStore,
+    id: &MachineId,
+) -> anyhow::Result<Option<Machine>> {
+    let hub = plan_hub::hub(sqlite)?;
+    if hub.is_local() {
+        return Ok(None);
+    }
+    let answer = Connection::open()
+        .context("ask this Machine's server to reach the hub")?
+        .query_until(
+            ServerOperation::RentalRoute {
+                hub: hub.id.clone(),
+                machine: id.clone(),
+                public_key: public_key().ok(),
+            },
+            Some(std::time::Instant::now() + Duration::from_secs(30)),
+        )
+        .with_context(|| format!("read the rental route from {}", hub.name()))?;
+    let Some(RentalRoute {
+        mut machine,
+        host_keys,
+        endpoint,
+    }) = serde_json::from_value(answer.result)?
+    else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        machine.id == *id,
+        "the rental route names a different Machine"
+    );
+    machine.route = machine_route::pin_rental(
+        Some(&hub),
+        id,
+        endpoint.as_deref().unwrap_or(&machine.route),
+        &host_keys,
+        endpoint.is_some(),
+    )?;
+    Ok(Some(machine))
+}
+
 // ---------------------------------------------------------------------------
 // Placing a Task
 // ---------------------------------------------------------------------------
@@ -655,6 +899,7 @@ pub fn place(
     issue: &str,
     placement: &Placement<'_>,
     batch: bool,
+    launch: RentalLaunch,
 ) -> anyhow::Result<bool> {
     if placement.pool.is_none() && placement.rent.is_none() {
         return Err(anyhow!("--quote needs --pool or --rent"));
@@ -683,8 +928,11 @@ pub fn place(
         if let TaskReading::Unobserved { reason } = &detail.reading {
             return Err(anyhow!("could not read {issue} on {name}: {reason}"));
         }
-        eprintln!("{issue} on {name}: {}", detail.task.standing());
-        return Ok(detail.task.state.is_some_and(|state| state.is_terminal())
+        eprintln!("{issue} on {name}: {}", detail.evidence.standing());
+        return Ok(detail
+            .evidence
+            .lifecycle
+            .is_some_and(|state| state.is_terminal())
             || !detail.graph_processes.is_empty());
     }
     if let Some(label) = free_pool_machine(sqlite, placement)? {
@@ -692,6 +940,46 @@ pub fn place(
         return Ok(false);
     }
     let name = placement.rent.expect("checked: a pool or an on-demand");
+    let hub = plan_hub::hub(sqlite)?;
+    if !hub.is_local() {
+        drop(store);
+        place_on_hub(&hub, repo, &task, name, launch)?;
+        return Ok(true);
+    }
+    let machine = rent_for_task(sqlite, repo, &task, name, batch)?;
+    if let Err(error) = hand_off(repo, task.id.as_str(), &machine.name()) {
+        // A failure reading the receipt can follow a committed handoff.
+        if !sqlite.machine_ever_held(&machine.id)? {
+            let rental = sqlite
+                .rental_for_machine(&machine.id)?
+                .expect("a rented Machine has its rental");
+            let api = Sandboxes::for_machine(sqlite, rental.provider)?;
+            give_back(
+                sqlite,
+                &api,
+                &rental,
+                &machine,
+                true,
+                false,
+                crate::server::plan_sync::drain_rental,
+            )?;
+        }
+        return Err(error);
+    }
+    crate::server::plan_sync::drain_rental(sqlite, &machine)
+        .context("deliver the Task's placement to the rental")?;
+    Ok(false)
+}
+
+/// Rent from `name` for `task` and prepare the rental's checkout and plan.
+/// A rental that fails before the Task reaches it is given back.
+fn rent_for_task(
+    sqlite: &SqliteStore,
+    repo: &Path,
+    task: &loopflow_storage::work::task::Task,
+    name: &str,
+    batch: bool,
+) -> anyhow::Result<Machine> {
     let forwarded = forward::read(repo)?;
     let logins = sign_ins(&require_ondemand(sqlite, name)?.logins)?;
     if !forwarded.carries_env(login::CLAUDE_TOKEN_ENV) && !logins.contains(&LoginProvider::Codex) {
@@ -703,25 +991,101 @@ pub fn place(
         ));
     }
     let (rental, machine) = rent(sqlite, name, None, None, false)?;
-    let label = machine.name();
-    if let Err(error) = prepare(&machine, &logins, repo, &task, sqlite, batch) {
+    let prepared = (|| {
+        prepare(&machine, &logins, repo, &task.repository_id, batch)?;
+        sqlite.track_rental_repository(&rental.id, &task.repository_id)?;
+        crate::server::plan_sync::drain_rental(sqlite, &machine)
+    })();
+    if let Err(error) = prepared {
         // Nothing ran on it yet, so nothing is lost by giving it back now.
-        let cleanup = Sandboxes::from_env(rental.provider)
+        let cleanup = Sandboxes::for_machine(sqlite, rental.provider)
             .and_then(|api| delete_sandbox(sqlite, &api, &rental));
         if let Err(cleanup) = cleanup {
-            eprintln!("{label}: {cleanup:#}");
+            eprintln!("{}: {cleanup:#}", machine.name());
         }
         return Err(error);
     }
-    if let Err(error) = hand_off(repo, task.id.as_str(), &label) {
-        // A failure reading the receipt can follow a committed handoff.
-        if !sqlite.machine_ever_held(&machine.id)? {
-            let api = Sandboxes::from_env(rental.provider)?;
-            give_back(sqlite, &api, &rental, &machine, true, false)?;
-        }
-        return Err(error);
+    Ok(machine)
+}
+
+/// The hub's half of `lf task run --rent`: rent with the hub's provider
+/// account and logins, place the Task from the hub's checkout, and start it
+/// there with what the hub's checkout forwards.
+pub(crate) fn place_here(
+    sqlite: &SqliteStore,
+    repository: &RepositoryId,
+    task: &loopflow_model::durable::TaskId,
+    name: &str,
+    launch: RentalLaunch,
+) -> anyhow::Result<RentalPlaced> {
+    let repo = loopflow_execution::repository::location::checkout_of(sqlite, repository, None)?;
+    let task = sqlite.task(task)?.ok_or_else(|| {
+        anyhow!("Task {task} has not reached the hub's plan; `lf task sync` sends it")
+    })?;
+    let machine = rent_for_task(sqlite, &repo, &task, name, true)?;
+    let label = machine.name();
+    let placed = (|| {
+        hand_off(&repo, task.id.as_str(), &label)?;
+        crate::server::plan_sync::drain_rental(sqlite, &machine)
+            .context("deliver the Task's placement to the rental")?;
+        super::write::Remote::new(
+            machine,
+            repository.clone(),
+            super::write::Write::TaskRun {
+                directory: repo.clone(),
+                issue: task.id.to_string(),
+                request: loopflow_execution::engine::task::TaskRunRequest {
+                    graph: launch.graph,
+                    from: launch.from,
+                    agent: launch.agent,
+                    approve: false,
+                    at_arrival: None,
+                    decision: None,
+                    reason: None,
+                },
+            },
+            true,
+            None,
+        )?
+        .call::<serde_json::Value>()
+        .with_context(|| format!("start {} on {label}", task.id))
+    })();
+    // The deadline guardian and the periodic check give a placed rental back.
+    placed.map(|_| RentalPlaced { label })
+}
+
+/// Send the Task to the hub, have the hub place and start it, then bring the
+/// placement back here.
+fn place_on_hub(
+    hub: &Machine,
+    repo: &Path,
+    task: &loopflow_storage::work::task::Task,
+    name: &str,
+    launch: RentalLaunch,
+) -> anyhow::Result<()> {
+    let store = open_store()?;
+    plan_hub::sync(&store.sqlite, repo).context("send the Task to the hub before renting")?;
+    let RentalPlaced { label } = hub_rental(
+        hub,
+        &format!("rent from {name} for {}", task.id),
+        ServerOperation::RentalPlace {
+            hub: hub.id.clone(),
+            repository: task.repository_id.clone(),
+            task: task.id.clone(),
+            name: name.to_owned(),
+            launch,
+        },
+    )?;
+    if let Err(error) = plan_hub::sync(&store.sqlite, repo) {
+        eprintln!("the placement reaches this Machine with the next exchange: {error:#}");
     }
-    Ok(false)
+    eprintln!(
+        "Running {} on {label} through {}; `lf resume --task {}` opens its Session",
+        task.id,
+        hub.name(),
+        task.id
+    );
+    Ok(())
 }
 
 /// A free owned Machine in the placement's pool. Without one, `None` when an
@@ -784,23 +1148,28 @@ fn git_config(repo: &std::path::Path, key: &str) -> Option<String> {
 
 /// An unowned Task whose Wave or repository names a pool or on-demand goes
 /// there, as `--pool` or `--rent` would send it. Claimed Tasks stay put.
-pub fn place_by_default(repo: &std::path::Path, issue: &str, batch: bool) -> anyhow::Result<()> {
+pub fn place_by_default(
+    repo: &Path,
+    issue: &str,
+    batch: bool,
+    launch: RentalLaunch,
+) -> anyhow::Result<bool> {
     // A Task not saved yet has no scope; the run itself reports why.
     let Ok((store, task)) = loopflow_execution::runtime::block_on(
         loopflow_execution::ops::task::resolve_saved_task(repo, None, issue),
     ) else {
-        return Ok(());
+        return Ok(false);
     };
     let sqlite = &store.sqlite;
     if loopflow_execution::store::ownership::task_ownership(sqlite, &task.id)?
         .owner
         .is_some()
     {
-        return Ok(());
+        return Ok(false);
     }
     let Some(capacity) = loopflow_execution::store::placement::task_capacity(sqlite, &task.id)?
     else {
-        return Ok(());
+        return Ok(false);
     };
     let is_pool = loopflow_execution::store::rentals::pool(sqlite, &capacity)?.is_some();
     if !is_pool && loopflow_execution::store::rentals::ondemand(sqlite, &capacity)?.is_none() {
@@ -815,7 +1184,7 @@ pub fn place_by_default(repo: &std::path::Path, issue: &str, batch: bool) -> any
         quote: false,
     };
     drop(store);
-    place(repo, issue, &placement, batch).map(|_| ())
+    place(repo, issue, &placement, batch, launch)
 }
 
 /// Place the Task with one claim naming the destination.
@@ -849,42 +1218,24 @@ fn sign_ins(logins: &[LoginProvider]) -> anyhow::Result<Vec<LoginProvider>> {
     ))
 }
 
-/// Sign in to the selected providers and the services checkout and planning
-/// need, then prepare the Task's repository and Wave on the rental.
+/// Sign in to the selected providers and bind the rental's checkout before
+/// its first read of the repository's plan.
 fn prepare(
     machine: &Machine,
     logins: &[LoginProvider],
     repo: &Path,
-    task: &loopflow_storage::work::task::Task,
-    sqlite: &SqliteStore,
+    repository: &RepositoryId,
     batch: bool,
 ) -> anyhow::Result<()> {
-    let (origin, mut script) = checkout_script(repo, &task.repository_id)?;
-    let planning = loopflow_execution::config::load_config(Some(repo))?
-        .unwrap_or_default()
-        .planning_transport();
-    let linear = matches!(
-        planning,
-        Some(loopflow_execution::config::TrackerConfig::Linear { .. })
-    );
-    let required = [
-        loopflow_execution::git::worktrees::github_nwo(&origin).map(|_| LoginProvider::GitHub),
-        linear.then_some(LoginProvider::Linear),
-    ];
-    for provider in sign_in_order(logins.iter().copied().chain(required.into_iter().flatten())) {
+    let (origin, script) = checkout_script(repo, repository)?;
+    let github =
+        loopflow_execution::git::worktrees::github_nwo(&origin).map(|_| LoginProvider::GitHub);
+    let providers = logins
+        .iter()
+        .copied()
+        .filter(|provider| !matches!(provider, LoginProvider::Linear | LoginProvider::Asana));
+    for provider in sign_in_order(providers.chain(github)) {
         loopflow_execution::runtime::block_on(login::login(machine, provider, None, false, batch))?;
-    }
-    if let Some(wave_id) = task.wave_id.as_ref().filter(|_| linear) {
-        let wave = sqlite.get_wave(wave_id)?;
-        let project = sqlite.project_of_wave(wave_id)?.and_then(|p| p.tracker_id);
-        if let (Some(wave), Some(project)) = (wave, project) {
-            let quote = loopflow_execution::machine::ssh::sh_quote;
-            let wave = quote(wave.slug());
-            let project = quote(project.as_str());
-            script.push_str(&format!(
-                " && lf wave plan connect {wave} {project} --json >/dev/null"
-            ));
-        }
     }
     let status = Command::new("ssh")
         .args(loopflow_execution::machine_route::bounded_ssh_args(
@@ -954,13 +1305,78 @@ fn checkout_script(
 // Giving back
 // ---------------------------------------------------------------------------
 
-/// `lf machine end`: give a rented machine back now.
+/// `lf machine end`: give a rented machine back now. A rental this Machine
+/// does not hold is given back by the hub that does.
 pub fn end(label: &str, force: bool) -> anyhow::Result<()> {
     let store = open_store()?;
-    let machine = loopflow_execution::runtime::block_on(
-        loopflow_execution::machine::connection::find_machine(&store, label),
-    )?;
     let sqlite = &store.sqlite;
+    let held_here = match registered(sqlite, label)? {
+        Some(machine) => sqlite.rental_for_machine(&machine.id)?.is_some(),
+        None => false,
+    };
+    let hub = plan_hub::hub(sqlite)?;
+    if held_here || hub.is_local() {
+        return end_here(sqlite, label, force);
+    }
+    drop(store);
+    hub_rental::<serde_json::Value>(
+        &hub,
+        &format!("give back {label}"),
+        ServerOperation::RentalEnd {
+            hub: hub.id.clone(),
+            label: label.to_owned(),
+            force,
+        },
+    )?;
+    println!("{} gave back {label}", hub.name());
+    Ok(())
+}
+
+/// Run `lf <args>` on the hub, where its rentals and templates live.
+pub(crate) fn on_hub(hub: &Machine, args: &[String]) -> anyhow::Result<()> {
+    let command = std::iter::once("lf".to_owned())
+        .chain(args.iter().cloned())
+        .collect::<Vec<_>>();
+    let script = build_preamble(&command, &[(EXPECTED_MACHINE_ID_ENV, hub.id.as_str())]);
+    run_ssh_io(
+        &hub.route,
+        false,
+        &script,
+        false,
+        &mut CommandIo {
+            input: &mut std::io::empty(),
+            output: &mut std::io::stdout(),
+            error: &mut std::io::stderr(),
+        },
+    )
+}
+
+/// The hub, when a command names only Machines this one has not added and
+/// another Machine is the hub. A command that arrived over SSH runs there.
+pub(crate) fn hub_holding(targets: &[String]) -> anyhow::Result<Option<Machine>> {
+    if targets.is_empty() || std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_some() {
+        return Ok(None);
+    }
+    let store = open_store()?;
+    let hub = plan_hub::hub(&store.sqlite)?;
+    for target in targets {
+        if hub.is_local() || registered(&store.sqlite, target)?.is_some() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(hub))
+}
+
+fn registered(sqlite: &SqliteStore, label: &str) -> anyhow::Result<Option<Machine>> {
+    Ok(loopflow_execution::store::machines::machines(sqlite)?
+        .into_iter()
+        .find(|machine| machine.label.as_deref() == Some(label) || machine.id.as_str() == label))
+}
+
+pub(crate) fn end_here(sqlite: &SqliteStore, label: &str, force: bool) -> anyhow::Result<()> {
+    let machine = registered(sqlite, label)?.ok_or_else(|| {
+        anyhow!("machine {label:?} is not added; `lf ondemand list` shows rentals")
+    })?;
     let rental = sqlite.rental_for_machine(&machine.id)?.ok_or_else(|| {
         anyhow!("{label} is owned, and owned machines are never deleted; `lf machine remove {label}` forgets it")
     })?;
@@ -968,8 +1384,15 @@ pub fn end(label: &str, force: bool) -> anyhow::Result<()> {
         println!("{label} was already given back ({})", rental.state);
         return Ok(());
     }
-    let api = Sandboxes::from_env(rental.provider)?;
-    end_rental(sqlite, &api, &rental, &machine, force)
+    let api = Sandboxes::for_machine(sqlite, rental.provider)?;
+    end_rental(
+        sqlite,
+        &api,
+        &rental,
+        &machine,
+        force,
+        crate::server::plan_sync::drain_rental,
+    )
 }
 
 #[cfg(test)]

@@ -31,9 +31,12 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::agent::{build_codex_thread_start_params, AgentConfig};
 use crate::harness::common::spawn_stderr_logger;
 use crate::harness::fact_writer::FactWriter;
+use crate::harness::native_session::Prepared;
+use crate::harness::provider_launch::LaunchContext;
 use crate::harness::{Driver as StreamDriver, HarnessError, Mode};
+use crate::os_process::ProviderLaunch;
 use crate::os_process::{
-    agent_process_lifeline_path, hold_agent_process_lifeline, kill_process_group,
+    agent_process_lifeline_path, kill_process_group, open_agent_process_lifeline,
 };
 use crate::provider_auth::Provider;
 use crate::steer::{Endpoints, Reach};
@@ -43,10 +46,11 @@ use loopflow_model::chat::types::ConversationEvent;
 
 fn build_thread_request(
     launch: &AgentConfig,
+    cwd: Option<&std::path::Path>,
     resume_agent_session: Option<&AgentSessionId>,
     mode: super::Mode,
 ) -> (&'static str, serde_json::Map<String, Value>) {
-    let mut params = build_codex_thread_start_params(launch, mode);
+    let mut params = build_codex_thread_start_params(launch, cwd, mode);
     match resume_agent_session {
         Some(session_id) => {
             params.insert(
@@ -62,19 +66,17 @@ fn build_thread_request(
 /// What an AgentProcess started by `command` would inherit, including the
 /// native configuration and any wrapper's overrides, read from a short-lived
 /// stdio app-server started the same way.
-async fn read_inherited_config(
-    command: &std::process::Command,
-    cwd: Option<&std::path::Path>,
-) -> Result<Value> {
+async fn read_inherited_config(command: &std::process::Command) -> Result<Value> {
+    let cwd = command.get_current_dir();
     let mut probe = Command::new(command.get_program());
-    probe.args(command.get_args()).arg("app-server");
+    probe.env_clear().args(command.get_args()).arg("app-server");
     for (name, value) in command.get_envs() {
         match value {
             Some(value) => probe.env(name, value),
             None => probe.env_remove(name),
         };
     }
-    if let Some(directory) = command.get_current_dir() {
+    if let Some(directory) = cwd {
         probe.current_dir(directory);
     }
     let mut connection = super::codex_rpc::Connection::start(&mut probe)
@@ -220,6 +222,7 @@ pub struct Driver {
     child_group: Option<u32>,
     agent_directory: Option<tempfile::TempDir>,
     native_start: Option<(std::path::PathBuf, Value)>,
+    lifeline: Option<std::fs::File>,
     owner: Recording,
     kind: LaunchKind,
 }
@@ -257,6 +260,7 @@ impl Driver {
             child_group: None,
             agent_directory: None,
             native_start: None,
+            lifeline: None,
             owner: launch.recording.clone(),
             kind: launch.kind,
         }
@@ -335,33 +339,7 @@ impl StreamDriver for Driver {
     }
 
     async fn start(&mut self) -> Result<()> {
-        let config = self.launch.clone();
-        let config = &config;
-        let recording = self.owner.clone();
-        let recording = &recording;
-        if self.outbound_tx.is_some() {
-            return Ok(());
-        }
-        self.shutdown_requested.store(false, Ordering::Relaxed);
-        self.should_seed_prompt = true;
-        if let Some(thread) = self.resume_agent_session.as_ref() {
-            crate::transcript::adopt_native(Provider::Codex, thread)?;
-        }
-        *self
-            .agent_session
-            .lock()
-            .expect("codex provider session id lock poisoned") = None;
-        *self
-            .current_turn_id
-            .lock()
-            .expect("codex turn id lock poisoned") = None;
-
-        let start_result = self.start_inner(config, recording).await;
-        if let Err(err) = start_result {
-            let _ = self.stop().await;
-            return Err(err);
-        }
-        Ok(())
+        self.start_configured(None).await
     }
 
     async fn send_input(&mut self, content: &str) -> Result<()> {
@@ -488,6 +466,53 @@ impl StreamDriver for Driver {
 }
 
 impl Driver {
+    async fn start_configured(
+        &mut self,
+        native: Option<(&ProviderLaunch, &LaunchContext)>,
+    ) -> Result<()> {
+        let config = self.launch.clone();
+        let config = &config;
+        let recording = self.owner.clone();
+        let recording = &recording;
+        if self.outbound_tx.is_some() {
+            return Ok(());
+        }
+        self.shutdown_requested.store(false, Ordering::Relaxed);
+        self.should_seed_prompt = true;
+        if let Some(thread) = self.resume_agent_session.as_ref() {
+            if let Some((provider, _)) = native {
+                let home = crate::transcript::native_home_in(
+                    Provider::Codex,
+                    &provider.env,
+                    &provider.cwd,
+                );
+                crate::transcript::adopt_native_at(
+                    &recording.store,
+                    Provider::Codex,
+                    thread,
+                    &home,
+                )?;
+            } else {
+                crate::transcript::adopt_native(Provider::Codex, thread)?;
+            }
+        }
+        *self
+            .agent_session
+            .lock()
+            .expect("codex provider session id lock poisoned") = None;
+        *self
+            .current_turn_id
+            .lock()
+            .expect("codex turn id lock poisoned") = None;
+
+        let start_result = self.start_inner(config, recording, native).await;
+        if let Err(err) = start_result {
+            let _ = self.stop().await;
+            return Err(err);
+        }
+        Ok(())
+    }
+
     /// lf's configuration for this AgentProcess's conversations, as dotted Codex
     /// config keys: shell policy and hooks, plus configured writable roots for
     /// the native client. Both extend what the server would otherwise inherit.
@@ -504,16 +529,15 @@ impl Driver {
         });
         let native = self.mode == Mode::Interactive;
         let roots = if native {
-            launch
-                .cwd
-                .as_deref()
+            command
+                .get_current_dir()
                 .map(crate::agent::workspace_add_dirs)
                 .unwrap_or_default()
         } else {
             Vec::new()
         };
         let inherited = if native && (!roots.is_empty() || launch.conversation_context.is_some()) {
-            read_inherited_config(command, launch.cwd.as_deref()).await?
+            read_inherited_config(command).await?
         } else {
             Value::Null
         };
@@ -545,7 +569,12 @@ impl Driver {
         Ok(config)
     }
 
-    async fn start_inner(&mut self, launch: &AgentConfig, recording: &Recording) -> Result<()> {
+    async fn start_inner(
+        &mut self,
+        launch: &AgentConfig,
+        recording: &Recording,
+        provider: Option<(&ProviderLaunch, &LaunchContext)>,
+    ) -> Result<()> {
         let owner = recording.clone();
         let Recording {
             store,
@@ -593,13 +622,36 @@ impl Driver {
             // the Session fence before deciding whether to terminate it.
             .kill_on_drop(false);
         let native = self.mode == Mode::Interactive;
-        super::configure_agent_env(&mut command, launch, self.mode);
+        match provider {
+            Some((provider, _)) => {
+                command
+                    .env_clear()
+                    .envs(&provider.env)
+                    .current_dir(&provider.cwd);
+            }
+            None => super::configure_agent_env(&mut command, launch, self.mode),
+        }
         if let (true, None, Some(context)) = (native, &connection, &launch.conversation_context) {
             // Hooks run on the app-server. A conversation the person starts
             // there with /new or /fork has no binding of its own and reads this.
-            context.configure_hooks(command.as_std_mut())?;
+            command.env(
+                crate::context_block::CONTEXT_DELIVERY_ENV,
+                context.save_for_launch()?,
+            );
         }
-        super::configure_vendor_std_env(command.as_std_mut())?;
+        if let Some((provider, context)) = provider {
+            super::set_vendor_std_env(
+                command.as_std_mut(),
+                &crate::os_process::resolve_lf_binary()?,
+                &context.home,
+                provider
+                    .env
+                    .get("PATH")
+                    .map_or(std::ffi::OsStr::new(""), std::ffi::OsStr::new),
+            )?;
+        } else {
+            super::configure_vendor_std_env(command.as_std_mut())?;
+        }
         // Codex's shell policy need not inherit arbitrary app-server environment.
         // Pass only explicit launch and freshly resolved lf executable/Machine
         // values as configuration.
@@ -613,15 +665,23 @@ impl Driver {
             "LF_JOBS",
         ] {
             if !tool_environment.contains_key(key) {
-                if let Ok(value) = std::env::var(key) {
+                let value = match provider {
+                    Some((provider, _)) => provider.env.get(key).cloned(),
+                    None => std::env::var(key).ok(),
+                };
+                if let Some(value) = value {
                     tool_environment.insert(key.into(), value);
                 }
             }
         }
         // Caller/capture provenance reaches tools only through that policy.
         crate::agent::remove_caller_session_env(command.as_std_mut());
-        let (thread_method, mut thread_params) =
-            build_thread_request(launch, self.resume_agent_session.as_ref(), self.mode);
+        let (thread_method, mut thread_params) = build_thread_request(
+            launch,
+            command.as_std().get_current_dir(),
+            self.resume_agent_session.as_ref(),
+            self.mode,
+        );
         if native {
             // A native Session's AgentProcess is private to it, so lf's
             // configuration is the server's own: a conversation the person
@@ -658,31 +718,33 @@ impl Driver {
             .args(["--listen", &format!("unix://{}", endpoint.display())]);
 
         let lifeline = agent_process_lifeline_path(&endpoint);
-        let mut child = if connection.is_none() {
-            Some(super::agent_process::spawn(
+        let mut child = match (connection.is_none(), provider) {
+            (true, Some((_, context))) => {
+                let (child, writer) = super::agent_process::spawn_with_lifeline(
+                    command,
+                    Some(&lifeline),
+                    &context.home,
+                    &owner,
+                    self.kind,
+                )?;
+                self.lifeline = Some(writer);
+                Some(child)
+            }
+            (true, None) => Some(super::agent_process::spawn(
                 command,
                 Some(&lifeline),
                 &owner,
                 self.kind,
-            )?)
-        } else {
-            None
+            )?),
+            (false, _) => {
+                // An app-server started before lifelines may lack the FIFO.
+                self.lifeline = open_agent_process_lifeline(&lifeline).map_err(|error| {
+                    anyhow!("Codex AgentProcess is stopping after its attached lf exited ({error}); retry")
+                })?;
+                None
+            }
         };
-
-        // The AgentProcess runs in its own group and deliberately survives this
-        // harness, so no destructor or signal hook can be what stops it. The
-        // lifeline ties it to the processes that drive it: when the last one
-        // ends, by return, signal, panic or SIGKILL, the group is terminated.
-        if let Some(pid) = child.as_ref().and_then(tokio::process::Child::id) {
-            self.child_group = Some(pid);
-        } else {
-            // Reconnecting adopts the AgentProcess; one that predates lifelines has none.
-            hold_agent_process_lifeline(&lifeline).map_err(|error| {
-                anyhow!(
-                    "Codex AgentProcess is stopping after its attached lf exited ({error}); retry"
-                )
-            })?;
-        }
+        self.child_group = child.as_ref().and_then(Child::id);
 
         self.agent_directory = directory;
         let socket = tokio::time::timeout(Duration::from_secs(15), async {
@@ -964,7 +1026,7 @@ impl Driver {
             "clientInfo": {
                 "name": "loopflow",
                 "title": "loopflow",
-                "version": env!("CARGO_PKG_VERSION"),
+                "version": crate::build_identity::version(),
             }
         });
         let initialized = async {
@@ -1114,32 +1176,34 @@ impl super::Launcher for loopflow_harness::Codex {
     ) -> Box<dyn super::Driver> {
         Box::new(Driver::new(launch, events, Mode::Headless))
     }
-    fn open(&self, launch: &super::Launch<'_>) -> Result<super::native_session::NativeClient> {
+    fn open(&self, launch: &super::Launch<'_>, context: &LaunchContext) -> Result<Prepared> {
         let (_, input) = launch.terminal_input()?;
-        let mut client = super::native_session::NativeClient::new(launch)?;
-        let mut config = launch.config.clone();
-        config.task_prompt = input.unwrap_or_default();
-        if matches!(launch.start, super::Start::New) {
-            config.skill_invocation = None;
-        }
+        let mut client = Prepared::new(launch, context)?;
         let opened = std::thread::scope(|scope| {
             scope
                 .spawn(|| {
-                    crate::runtime::block_on(open_native(&super::Launch {
-                        config: &config,
-                        ..*launch
-                    }))
+                    crate::runtime::block_on(open_native(
+                        launch,
+                        &client.launch,
+                        context,
+                        input.as_deref().unwrap_or_default(),
+                    ))
                 })
                 .join()
                 .map_err(|_| anyhow!("Codex startup worker panicked"))?
         })?;
-        client.process.args([
-            "--remote".into(),
+        client.launch.args([
+            "--remote".to_owned(),
             format!("unix://{}", opened.endpoint.display()),
             "resume".into(),
             "--".into(),
             opened.thread.to_string(),
         ]);
+        client.launch.lifeline = opened
+            .lifeline
+            .as_ref()
+            .map(|_| agent_process_lifeline_path(&opened.endpoint));
+        client.lifeline = opened.lifeline;
         client.thread = Some(opened.thread);
         client.remote = Some(opened.endpoint);
         Ok(client)
@@ -1149,11 +1213,17 @@ impl super::Launcher for loopflow_harness::Codex {
 struct OpenedCodex {
     thread: AgentSessionId,
     endpoint: std::path::PathBuf,
+    lifeline: Option<std::fs::File>,
 }
 
 /// Start the app-server and open the conversation with lf's configuration, so
 /// the native client only joins it. Nothing here outlives the client's start.
-async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
+async fn open_native(
+    launch: &super::Launch<'_>,
+    provider: &ProviderLaunch,
+    context: &LaunchContext,
+    input: &str,
+) -> Result<OpenedCodex> {
     use crate::harness::codex_connection;
 
     let Recording {
@@ -1169,7 +1239,12 @@ async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
     };
     let mut harness = Driver::new(&launch_value, events, Mode::Interactive);
 
-    match tokio::time::timeout(std::time::Duration::from_secs(20), harness.start()).await {
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        harness.start_configured(Some((provider, context))),
+    )
+    .await
+    {
         Ok(result) => result?,
         Err(_) => {
             harness.stop().await?;
@@ -1197,8 +1272,7 @@ async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
         .unwrap_or_else(|| "Loopflow".to_string());
     let thread = codex_connection::open_thread(&endpoint, params, &title).await?;
     store.record_session_connection(session, attachment, &endpoint.to_string_lossy(), &thread)?;
-    let opening = !launch.config.task_prompt.is_empty()
-        && (turns == 0 || launch.kind == super::LaunchKind::Chat);
+    let opening = !input.is_empty() && (turns == 0 || launch.kind == super::LaunchKind::Chat);
     if let Some(context) = &launch.config.conversation_context {
         // Hooks run on the app-server, which never inherits the terminal's
         // launch file. Bind before the client can send a turn.
@@ -1212,18 +1286,15 @@ async fn open_native(launch: &super::Launch<'_>) -> Result<OpenedCodex> {
     if opening {
         // Provider history settles on the next read whether it ran, so a
         // broken store cannot stop the turn.
-        codex_connection::start_turn(
-            store,
-            session,
-            attachment,
-            &endpoint,
-            &thread,
-            &launch.config.task_prompt,
-        )
-        .await
-        .context("Codex first turn was not sent")?;
+        codex_connection::start_turn(store, session, attachment, &endpoint, &thread, input)
+            .await
+            .context("Codex first turn was not sent")?;
     }
-    Ok(OpenedCodex { thread, endpoint })
+    Ok(OpenedCodex {
+        thread,
+        endpoint,
+        lifeline: harness.lifeline.take(),
+    })
 }
 
 /// Codex runs its start hook only inside a turn, so a reopened conversation
@@ -1440,6 +1511,7 @@ mod tests {
                     session: "saved".into(),
                     attachment: attachment.clone(),
                 },
+                None,
             ))
             .unwrap_err();
         assert!(error
@@ -1460,6 +1532,7 @@ mod tests {
                     session: "saved".into(),
                     attachment: retry,
                 },
+                None,
             ))
             .unwrap_err();
         assert!(
@@ -1501,8 +1574,12 @@ mod tests {
         };
         let saved_session = AgentSessionId::from("saved-native-thread");
         for session in [None, Some(&saved_session)] {
-            let (_, params) =
-                build_thread_request(&config, session, crate::harness::Mode::Headless);
+            let (_, params) = build_thread_request(
+                &config,
+                config.cwd.as_deref(),
+                session,
+                crate::harness::Mode::Headless,
+            );
             assert_eq!(params["developerInstructions"], "Fixed additions.");
             assert!(!params.contains_key("baseInstructions"));
             assert!(!params.contains_key("model_instructions_file"));
@@ -1517,6 +1594,7 @@ mod tests {
         };
         let (method, params) = build_thread_request(
             &launch,
+            launch.cwd.as_deref(),
             Some(&"thread_abc".into()),
             crate::harness::Mode::Headless,
         );
@@ -1536,6 +1614,7 @@ mod tests {
     fn new_codex_session_uses_thread_start() {
         let (method, params) = build_thread_request(
             &crate::agent::AgentConfig::default(),
+            None,
             None,
             crate::harness::Mode::Headless,
         );

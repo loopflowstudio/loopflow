@@ -47,7 +47,7 @@ struct TaskRowTests {
     @Test("The sidebar shows the current Graph step beside the status")
     func sidebarGraphStep() throws {
         let task = try #require(roadmap().waves.first?.tasks.items.first)
-        let view = TaskRow(id: task.id, presentation: .init(title: task.task.name, identifier: task.task.identifier, context: nil),
+        let view = TaskRow(id: task.id, presentation: .init(title: task.task.title, identifier: task.task.identifier, context: nil),
                            task: task, status: .unknown, graphStep: "ship-review")
         #expect(try view.inspect().find(text: "ship-review").string() == "ship-review")
     }
@@ -154,7 +154,7 @@ struct TaskRowTests {
     func titleWraps() throws {
         let task = try #require(roadmap().waves.first?.tasks.items[1])
         let inspected = try row(task, status: .unknown).inspect()
-        let title = try inspected.find(text: task.task.name)
+        let title = try inspected.find(text: task.task.title)
         #expect(throws: (any Error).self) { try title.lineLimit() }
         #expect(try inspected.find(text: task.task.identifier).string() == task.task.identifier)
         #expect(try inspected.find(viewWithAccessibilityIdentifier: "work-task-condition-\(task.id)").text().string() == "Waiting")
@@ -193,7 +193,7 @@ struct TaskRowTests {
         let layout = workspace.multiplexer.layout
         let selected = workspace.presentation.selectedSessionId
         let owner = WorkWorkspaceKey(repository: "repo", kind: .wave, id: snapshot.waves[0].wave.id)
-        let member = fixtureViewContent(work: key, title: task.task.name)
+        let member = fixtureViewContent(work: key, title: task.task.title)
         model.applySelectionPlans([
             fixtureViewPlan(owner: .init(repository: "repo", kind: .repository, id: "repo"), members: [member]),
             fixtureViewPlan(owner: owner, members: [member]),
@@ -245,7 +245,7 @@ struct TaskRowTests {
     }
 
     private func row(_ task: RoadmapTask, status: SessionProgramStatus) -> TaskRow<TaskRowSlotHint> {
-        TaskRow(id: task.id, presentation: .init(title: task.task.name, identifier: task.task.identifier, context: nil),
+        TaskRow(id: task.id, presentation: .init(title: task.task.title, identifier: task.task.identifier, context: nil),
                 task: task, status: status)
     }
 

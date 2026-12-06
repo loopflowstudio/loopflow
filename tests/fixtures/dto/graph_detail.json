@@ -73,7 +73,7 @@
       {
         "key": 5,
         "id": null,
-        "label": "pr-publish",
+        "label": "review-and-publish",
         "kind": "skill",
         "returns_to": null,
         "sources": [

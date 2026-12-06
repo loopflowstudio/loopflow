@@ -55,7 +55,7 @@ extension TaskRowStatus {
             self = program
         } else if let need, need != .unknown {
             self.init(source: .condition, word: need.title, tone: .warning, detail: task.condition.reason, ask: nil)
-        } else if task.lifecycle == .done && task.task.completedAt == nil {
+        } else if task.lifecycle == .done && task.task.endedAt == nil {
             self.init(source: .lifecycle, word: "Done, date unavailable", tone: nil, detail: nil, ask: nil)
         } else {
             self = .lifecycle(task.lifecycle)

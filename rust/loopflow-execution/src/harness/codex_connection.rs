@@ -89,7 +89,7 @@ async fn inspect_agent_threads(endpoint: &str, thread: Option<&AgentSessionId>) 
     rpc_request(
         &mut upstream,
         "initialize",
-        json!({"clientInfo": {"name":"loopflow_close", "version":env!("CARGO_PKG_VERSION")}}),
+        json!({"clientInfo": {"name":"loopflow_close", "version":crate::build_identity::version()}}),
     )
     .await?;
     let mut cursor = Value::Null;
@@ -147,7 +147,7 @@ async fn initialized(endpoint: &Path, name: &str) -> Result<Upstream> {
         &mut upstream,
         "initialize",
         json!({
-            "clientInfo": {"name":name, "version":env!("CARGO_PKG_VERSION")},
+            "clientInfo": {"name":name, "version":crate::build_identity::version()},
             "capabilities": {"experimentalApi":true}
         }),
     )

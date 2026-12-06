@@ -9,11 +9,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context};
-use base64::Engine as _;
 
+use crate::machine::files::{regular_files, MovedFile};
+use crate::ops::human_session::moves::MovedCheckout;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -89,6 +90,31 @@ pub struct TranscriptTurn {
     pub turn: loopflow_harness::transcript::Turn,
 }
 
+/// Request checkout snapshots in addition to the Session history. Older
+/// exporters ignore the request and retain their original export format.
+pub const CHECKOUT_SCRATCH_ENV: &str = "LF_EXPORT_CHECKOUT_SCRATCH";
+
+/// One line of `lf history export`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "line", rename_all = "snake_case")]
+enum ExportLine {
+    /// Always first: which Machine wrote these, so a reused address cannot
+    /// file another Machine's records under this one.
+    Origin {
+        machine_id: MachineId,
+    },
+    Row(Record),
+    CheckoutScratch {
+        checkout: MovedCheckout,
+    },
+    /// One file of a Session capture, base64.
+    Capture {
+        artifact_key: String,
+        #[serde(flatten)]
+        file: MovedFile,
+    },
+}
+
 fn write_line(out: &mut impl Write, line: ExportLine) -> anyhow::Result<()> {
     serde_json::to_writer(&mut *out, &line)?;
     writeln!(out)?;
@@ -101,6 +127,7 @@ pub fn export(
     lf_home: &Path,
     since: i64,
     after: Option<CopyCursor>,
+    include_checkout_scratch: bool,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let origin = crate::store::machines::local_machine(sqlite)?.id;
@@ -130,6 +157,11 @@ pub fn export(
             .filter(|_| !changed.contains(&session))
             .map(|cursor| cursor.started_at);
         write_transcript(out, sqlite, &session, unchanged_since)?;
+    }
+    if include_checkout_scratch {
+        for checkout in crate::rental::recovery::checkout_scratch(sqlite)? {
+            write_line(out, ExportLine::CheckoutScratch { checkout })?;
+        }
     }
     write_line(
         out,
@@ -234,14 +266,14 @@ fn write_capture(out: &mut impl Write, lf_home: &Path, key: &str) -> anyhow::Res
     let Some(dir) = crate::session_record::record_dir(lf_home, key) else {
         return Ok(());
     };
-    for (path, file) in files_under(&dir)? {
-        let content = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
+    let (mut paths, _) = regular_files(&dir, usize::MAX, |_| false)?;
+    paths.sort_by(|left, right| left.as_os_str().cmp(right.as_os_str()));
+    for path in paths {
         write_line(
             out,
             ExportLine::Capture {
                 artifact_key: key.to_owned(),
-                path,
-                content: base64::engine::general_purpose::STANDARD.encode(content),
+                file: MovedFile::read(&dir, &dir.join(path))?,
             },
         )?;
     }
@@ -292,20 +324,13 @@ pub fn import(
                 checkpoint = Some(record);
             }
             ExportLine::Row(record) => records.push(record),
-            ExportLine::Capture {
-                artifact_key,
-                path,
-                content,
-            } => {
+            ExportLine::Capture { artifact_key, file } => {
                 let dir = crate::session_record::record_dir(&root, &artifact_key)
                     .ok_or_else(|| anyhow!("capture {artifact_key:?} is not an artifact key"))?;
-                let path = dir.join(relative(&path)?);
-                let parent = path.parent().context("capture has no directory")?;
-                std::fs::create_dir_all(parent)?;
-                let bytes = base64::engine::general_purpose::STANDARD.decode(content)?;
-                let mut file = tempfile::NamedTempFile::new_in(parent)?;
-                file.write_all(&bytes)?;
-                file.persist(path)?;
+                file.write(&dir)?;
+            }
+            ExportLine::CheckoutScratch { checkout } => {
+                crate::rental::recovery::place_checkout_scratch(sqlite, &checkout)?;
             }
             ExportLine::Origin { .. } => bail!("the export names its origin twice"),
         }
@@ -322,46 +347,6 @@ pub fn import(
 /// Where copies of `origin`'s captures live; the same layout as this Machine's own.
 pub fn copies_home(lf_home: &Path, origin: &MachineId) -> PathBuf {
     lf_home.join("machines").join(origin.as_str())
-}
-
-fn relative(path: &str) -> anyhow::Result<PathBuf> {
-    let candidate = Path::new(path);
-    if path.is_empty()
-        || !candidate
-            .components()
-            .all(|component| matches!(component, Component::Normal(_)))
-    {
-        bail!("capture path {path:?} leaves its directory");
-    }
-    Ok(candidate.to_path_buf())
-}
-
-fn files_under(dir: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
-    let mut found = Vec::new();
-    let mut pending = vec![PathBuf::new()];
-    while let Some(relative) = pending.pop() {
-        let entries = match std::fs::read_dir(dir.join(&relative)) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(error.into()),
-        };
-        for entry in entries {
-            let entry = entry?;
-            let name = relative.join(entry.file_name());
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                pending.push(name);
-            } else if kind.is_file() {
-                let text = name
-                    .to_str()
-                    .ok_or_else(|| anyhow!("{} is not UTF-8", name.display()))?
-                    .to_string();
-                found.push((text, entry.path()));
-            }
-        }
-    }
-    found.sort();
-    Ok(found)
 }
 
 #[cfg(test)]

@@ -147,7 +147,7 @@ struct WorkNavigationTests {
         func word(_ id: String) throws -> String? {
             TaskRowStatus(task: try #require(tasks.first { $0.id == id })).word
         }
-        #expect(tasks.first { $0.id == "issue-now" }?.task.state == "unstarted")
+        #expect(tasks.first { $0.id == "issue-now" }?.task.status == "unstarted")
         #expect(try word("issue-now") == "Moving")
         #expect(try word("issue-review") == "Waiting")
         #expect(try word("issue-later") == "Done, date unavailable")
@@ -589,10 +589,10 @@ struct WorkNavigationTests {
         #expect(!start.isDisabled())
         // The brief and a Dashboard tile's header name the Task; neither size says it again.
         #expect(throws: Never.self) { try offer.inspect().find(text: "Not started") }
-        #expect(throws: (any Error).self) { try offer.inspect().find(text: task.task.name) }
+        #expect(throws: (any Error).self) { try offer.inspect().find(text: task.task.title) }
         let tile = try offer.environment(\.compactPanes, true).inspect()
         #expect(throws: Never.self) { try tile.find(text: "Not started") }
-        #expect(throws: (any Error).self) { try tile.find(text: task.task.name) }
+        #expect(throws: (any Error).self) { try tile.find(text: task.task.title) }
         #expect(model.navigation.notices.current == nil)
     }
 
@@ -758,19 +758,57 @@ struct WorkNavigationTests {
         }
     }
 
+    @Test func namedWorkWithoutAWaveEntryRemainsReachable() throws {
+        let roadmap = try self.roadmap()
+        var wire = try #require(JSONSerialization.jsonObject(with: Data(roadmapJSON().utf8)) as? [String: Any])
+        var inventory = try #require(wire["tasks"] as? [String: Any])
+        let rows = try #require(inventory["items"] as? [[String: Any]])
+        var row = try #require(rows.first)
+        var work = try #require(row["task"] as? [String: Any])
+        let id = "11111111-1111-4111-8111-111111111111"
+        let parent = try #require(roadmap.waves.first?.wave.id)
+        work["id"] = id
+        work["short_name"] = "check"
+        work["parent_id"] = parent
+        work["area_id"] = id
+        row["section"] = "area"
+        row["task"] = work
+        let standalone = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        let projection = WorkProjection(roadmaps: roadmap.waves, inventory: [standalone], sessions: [])
+        #expect(projection.standaloneTasks.map(\.id.work) == [.task(id: id)])
+
+        work["area_id"] = parent
+        row["task"] = work
+        let nested = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
+        let receiving = WorkProjection(roadmaps: roadmap.waves, inventory: [nested], sessions: [])
+        #expect(receiving.breadcrumb(selection: .task(id: id), sessionId: nil)?.task?.task.id == id)
+
+        inventory["items"] = [row]
+        wire["tasks"] = inventory
+        let updated = try JSONDecoder().decode(RoadmapSnapshot.self, from: JSONSerialization.data(withJSONObject: wire))
+        let grouped = WorkProjection(roadmaps: updated.waves, inventory: updated.tasks.items, sessions: [])
+        #expect(grouped.standaloneTasks.isEmpty)
+        #expect(grouped.breadcrumb(selection: .task(id: id), sessionId: nil)?.wave?.roadmap.wave.id == parent)
+        let waveTasks = try #require(updated.waves.first { $0.wave.id == parent }).tasks.items
+        let backlog = BacklogList(tasks: waveTasks, truncated: false, wave: parent, waveNames: [:], state: BacklogState())
+        #expect(backlog.ids == [id])
+    }
+
     @Test("Rust excludes Repo and Wave primary Sessions from Task memberships")
     func explicitScopesStaySeparate() throws {
         let snapshot = try roadmap()
         let original = try session("scoped", work: .task(id: "issue-review"))
+        let area = "22222222-2222-4222-8222-222222222222"
         for scope in ["repository", "wave"] {
             var value = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
             value["primary_scope"] = scope
             value["task_ids"] = []
+            value["work"] = scope == "wave" ? area as Any : NSNull()
             let record = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: value))
             let projection = WorkProjection(roadmaps: snapshot.waves, inventory: snapshot.tasks.items, sessions: [record])
             #expect(projection.waves.flatMap(\.tasks).allSatisfy { $0.sessions.isEmpty })
             #expect(projection.unmatchedSessions.map(\.id) == ["scoped"])
-            #expect(projection.subject(for: "scoped") == nil)
+            #expect(projection.subject(for: "scoped") == (scope == "wave" ? .wave(id: area) : nil))
             #expect(projection.breadcrumb(selection: nil, sessionId: "scoped")?.taskWork == nil)
         }
     }
@@ -788,7 +826,7 @@ struct WorkNavigationTests {
         let source = try ReadingSource(
             roadmap: roadmapJSON(),
             sessions: String(decoding: try JSONEncoder().encode([attached, orphan, stray]), as: UTF8.self))
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         var opened: [String] = []
         let view = WorkNavigator(model: model, onOpenSession: { opened.append($0.id) })
@@ -838,6 +876,8 @@ struct WorkNavigationTests {
             session("task-membership", work: .task(id: "issue-review")),
         ]
         let projection = WorkProjection(roadmaps: try roadmap().waves, inventory: try roadmap().tasks.items, sessions: records)
+        #expect(records[2].workId == WorkId("wave-1"))
+        #expect(records[5].workId == nil)
         #expect(projection.waves[0].sessions.map(\.id) == ["wave", "project"])
         let completed = try #require(projection.waves[0].tasks.first { $0.task.id == "issue-later" })
         #expect(completed.task.isCompleted)
@@ -889,7 +929,7 @@ struct WorkNavigationTests {
     @Test("Failed reads keep last-good work and exact Sessions; the Notice says why")
     func unavailableIsNotEmpty() async throws {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         let keys = model.projection.waves[0].tasks.map(\.id)
         model.select(.task(id: "issue-review"))
@@ -907,7 +947,7 @@ struct WorkNavigationTests {
     @Test("Returning to a repository retains its last-good Sessions when refresh fails")
     func lastGoodSessionsSurviveRepositorySwitch() async throws {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.setRepoPath("/src/context")
         #expect(model.sessions.value == nil)
@@ -926,7 +966,7 @@ struct WorkNavigationTests {
     @Test("Incomplete planning preserves the repository's selected Task", arguments: [false, true])
     func unavailablePlanningPreservesRepositorySelection(truncated: Bool) async throws {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.select(.task(id: "issue-review"))
         var snapshot = try #require(JSONSerialization.jsonObject(with: Data(roadmapJSON().utf8)) as? [String: Any])
@@ -957,7 +997,7 @@ struct WorkNavigationTests {
         model.select(.task(id: "issue-review"))
         let task = try #require(model.task(id: "issue-review"))
         let view = WorkSurfaceView(model: model, onNewSession: { _ in })
-        #expect(throws: Never.self) { try view.inspect().find(text: task.task.task.name) }
+        #expect(throws: Never.self) { try view.inspect().find(text: task.task.task.title) }
         #expect(throws: Never.self) { try view.inspect().find(text: task.task.task.description) }
         #expect(throws: Never.self) { try view.inspect().find(button: "New session") }
         model.select(.wave(id: task.wave!.wave.id))
@@ -1065,7 +1105,7 @@ struct WorkNavigationTests {
         var records = try JSONSerialization.jsonObject(with: Data(sessionsJSON().utf8)) as! [[String: Any]]
         records[0]["availability"] = "available"
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: String(decoding: JSONSerialization.data(withJSONObject: records), as: UTF8.self))
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.select(.task(id: "issue-review"))
         var opened: String?
@@ -1084,11 +1124,10 @@ struct WorkNavigationTests {
         let snapshot = try roadmapJSON()
         let records = try sessionsJSON()
         let gate = PlanningGate()
-        let model = WorkModel(query: RegistryQuery { args, _ in
+        let model = WorkModel(query: RegistryQuery(waveInventory: { "[]" }) { args, _ in
             switch args.first {
             case "plan" where args.dropFirst().first == "list": await gate.wait(); return snapshot
             case "session" where args.dropFirst().first == "list": return #"{"entries":\#(records),"next":null}"#
-            case "wave" where args.dropFirst().first == "list": return "[]"
             default: return #"{"truncated":false,"items":[]}"#
             }
         }, repoPath: "/src/loopflow")
@@ -1119,7 +1158,7 @@ struct WorkNavigationTests {
         snapshot["waves"] = planning == "no-waves" ? [] : waves
         let missing = String(decoding: try JSONSerialization.data(withJSONObject: snapshot), as: UTF8.self)
         let source = ReadingSource(roadmap: original, sessions: String(decoding: try JSONEncoder().encode(records), as: UTF8.self))
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         model.select(model.projection.subject(for: "first"))
         model.navigation.selectedSessionId = "first"
@@ -1152,7 +1191,7 @@ struct WorkNavigationTests {
 
 
         // Fresh discovery cannot depend on cached planning names or selection.
-        let cold = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let cold = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await cold.refresh()
         cold.select(cold.projection.subject(for: "first"))
         cold.navigation.selectedSessionId = "first"
@@ -1249,7 +1288,7 @@ struct WorkNavigationTests {
         wire["availability"] = "available"
         let source = try ReadingSource(roadmap: navigatorRoadmapJSON(),
             sessions: String(decoding: JSONSerialization.data(withJSONObject: [wire]), as: UTF8.self))
-        let query = RegistryQuery { args, _ in try await source.read(args) }
+        let query = source.query
         let model = WorkModel(query: query, repoPath: "/src/loopflow")
         await model.refresh()
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
@@ -1273,7 +1312,7 @@ struct WorkNavigationTests {
     @Test("In-place navigation, resizing, collapse and history preserve Work and drafts")
     func navigatorContextReturn() async throws {
         let source = try ReadingSource(roadmap: navigatorRoadmapJSON(), sessions: sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: "repo")
@@ -1345,16 +1384,16 @@ struct WorkNavigationTests {
         var task = try #require((inventory["items"] as? [[String: Any]])?.first)
         var summary = try #require(task["task"] as? [String: Any])
         let taskId = try #require(summary["id"] as? String)
-        let projectId = summary["project_id"]
-        let waveId = summary["wave_id"]
-        summary["project_id"] = NSNull()
-        summary["wave_id"] = NSNull()
+        let links = summary["links"]
+        let waveId = summary["area_id"]
+        summary["links"] = []
+        summary["area_id"] = NSNull()
         task["task"] = summary
         inventory["items"] = [task]
         wire["tasks"] = inventory
         let initial = String(decoding: try JSONSerialization.data(withJSONObject: wire), as: UTF8.self)
         let source = ReadingSource(roadmap: initial, sessions: try sessionsJSON())
-        let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        let model = WorkModel(query: source.query, repoPath: "/src/loopflow")
         await model.refresh()
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: "repo")
@@ -1367,8 +1406,8 @@ struct WorkNavigationTests {
         let layout = workspace.multiplexer.layout
         #expect(model.visibleWork.standaloneTasks.map(\.task.id).contains(taskId))
         for attached in [true, false] {
-            summary["project_id"] = attached ? projectId : NSNull()
-            summary["wave_id"] = attached ? waveId : NSNull()
+            summary["links"] = attached ? links : []
+            summary["area_id"] = attached ? waveId : NSNull()
             task["task"] = summary
             inventory["items"] = [task]
             wire["tasks"] = inventory
@@ -1380,7 +1419,7 @@ struct WorkNavigationTests {
             #expect(workspace.multiplexer.layout == layout)
             #expect(draft.editor.string == "Keep this thought")
             #expect(model.visibleWork.standaloneTasks.map(\.task.id).contains(taskId) == !attached)
-            #expect(model.task(id: taskId)?.task.task.waveId == (attached ? waveId as? String : nil))
+            #expect(model.task(id: taskId)?.task.task.areaId == (attached ? waveId as? String : nil))
         }
     }
 
@@ -1413,7 +1452,7 @@ struct WorkNavigationTests {
 
     private func model() throws -> WorkModel {
         let source = try ReadingSource(roadmap: roadmapJSON(), sessions: sessionsJSON())
-        return WorkModel(query: RegistryQuery { args, _ in try await source.read(args) }, repoPath: "/src/loopflow")
+        return WorkModel(query: source.query, repoPath: "/src/loopflow")
     }
     /// Working Tasks [review, now]; wave-1 [now]; Dashboard "Review" [now, later, review] and wave-1.
     private func dashboardModel(claimed: Bool = false) throws -> WorkModel {
@@ -1514,14 +1553,20 @@ private actor ReadingSource {
     func fail() { failed = true }
     func replaceRoadmap(_ value: String) { roadmap = value }
     func replaceSessions(_ value: String) { sessions = value }
+    nonisolated var query: RegistryQuery {
+        RegistryQuery(waveInventory: { try await self.waves() }) { args, _ in try await self.read(args) }
+    }
+    private func waves() throws -> String {
+        if failed { throw RegistryQueryError("offline") }
+        return "[]"
+    }
     func read(_ args: [String]) throws -> String {
         if failed { throw RegistryQueryError("offline") }
         switch args.first {
         case "plan" where args.dropFirst().first == "list": return roadmap
         case "session" where args.dropFirst().first == "list": return #"{"entries":\#(sessions),"next":null}"#
-        case "wave" where args.dropFirst().first == "list": return "[]"
         case "session" where args.dropFirst().first == "history": return #"{"truncated":false,"items":[]}"#
-        case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"plan":{"git":null,"hub":null},"actions":[]}"#
+        case "repo" where args.dropFirst().first == "tracker": return #"{"tracker":null,"hub":null,"actions":[]}"#
         case "desktop" where args.dropFirst().prefix(2) == ["view", "show"]:
             return String(decoding: try JSONEncoder().encode(fixtureViewPlan(
                 owner: .init(repository: "repo", kind: .repository, id: "repo"), members: [])), as: UTF8.self)

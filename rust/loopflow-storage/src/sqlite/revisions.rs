@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use loopflow_model::revisions::{Revisions, StoreRevisions};
 
 use crate::StoreResult;
 
@@ -25,51 +25,6 @@ impl Drop for ReadSnapshot<'_> {
             .execute_batch("ROLLBACK")
         {
             tracing::error!(%error, "cannot release Work read snapshot");
-        }
-    }
-}
-
-/// One counter per kind of displayed change. Equal revisions mean nothing a
-/// workspace surface reads from that domain was committed in between.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreRevisions {
-    pub planning: i64,
-    pub sessions: i64,
-    pub graphs: i64,
-    pub processes: i64,
-    /// Session history and turns in `history.db`. Moves at every turn's
-    /// start and end; only a read that names `history.*` waits on it.
-    pub history: i64,
-}
-
-/// Every domain's revision, by name, as clients see them: a write's answer
-/// carries the domains it advanced, a reading the domains it was read at. A
-/// domain added to `store_revisions` appears here without a type change.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(transparent)]
-pub struct Revisions(pub BTreeMap<String, i64>);
-
-impl Revisions {
-    /// The domains `self` advanced past `before`, at their value in `self`.
-    pub fn advanced_since(&self, before: &Self) -> Self {
-        Self(
-            self.0
-                .iter()
-                .filter(|(domain, revision)| before.0.get(*domain) < Some(revision))
-                .map(|(domain, revision)| (domain.clone(), *revision))
-                .collect(),
-        )
-    }
-
-    /// The wake test's fixed domains; a domain not yet created reads 0.
-    pub fn to_store_revisions(&self) -> StoreRevisions {
-        let domain = |name: &str| self.0.get(name).copied().unwrap_or(0);
-        StoreRevisions {
-            planning: domain("planning"),
-            sessions: domain("sessions"),
-            graphs: domain("graphs"),
-            processes: domain("processes"),
-            history: domain("history"),
         }
     }
 }
@@ -152,11 +107,10 @@ mod tests {
         "planning_peer_imports",
         "planning_peer_observed",
         "planning_peer_routes",
-        // A field's stamp decides which value is kept; views read the value.
-        "plan_stamps",
-        // Which commit of another Machine's plan ref was read; views read the plan.
-        "plan_refs",
-        // A lookup cache `lf repo people` fills; no Work projection reads it.
+        // Hub replay bookkeeping. Work reads the records and their delivery status.
+        "plan_outgoing",
+        "plan_received",
+        // A retired lookup cache awaiting its contract migration.
         "github_people",
         // Refresh attempts and watermarks do not change displayed Work.
         "linear_team_checks",
@@ -171,6 +125,8 @@ mod tests {
         "provider_session_accounts",
         "provider_tokens",
         "rentals",
+        // Only the hub's rental exchange reads this repository list.
+        "rental_repositories",
         "schema_migrations",
         // Delivery diagnostics are explicit CLI reads, not workspace projections.
         // A busy Session's pending move; its Stop hook reads it, no view does.
@@ -185,6 +141,9 @@ mod tests {
         "task_update_readings",
         // Wave retry receipts are read only by explicit lifecycle operations.
         "wave_lifecycle_operations",
+        // Leaving (LOO-1187).
+        "plan_refs",
+        "plan_stamps",
         // Leaving (LOO-1228).
         "blob_tokens",
         // Leaving (LOO-954): nothing reads or writes these.
@@ -636,11 +595,14 @@ mod tests {
             "tracker_projects",
             "projects",
             "tasks",
+            "task_completion_requests",
             "task_changes",
             "task_state_deliveries",
             "tracker_actions",
             "plan_carriers",
             "plan_changes",
+            "legacy_wave_imports",
+            "plan_unsent",
         ] {
             let trigger: String = conn
                 .query_row(

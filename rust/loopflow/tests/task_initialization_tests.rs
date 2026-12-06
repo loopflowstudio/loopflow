@@ -101,25 +101,6 @@ fn stacked_checkout_preserves_inherited_scratch_and_edits() {
         "parent design"
     );
     assert!(repo.path().join("scratch/review/notes.md").exists());
-    fs::write(worktree.join("scratch/child-only.md"), "child notes").unwrap();
-    for args in [vec!["add", "scratch"], vec!["commit", "-m", "Child notes"]] {
-        assert!(Command::new("git")
-            .current_dir(worktree)
-            .args(args)
-            .status()
-            .unwrap()
-            .success());
-    }
-    assert_eq!(
-        loopflow_execution::ops::scratch::clear(worktree).unwrap(),
-        1
-    );
-    assert_eq!(
-        fs::read_to_string(worktree.join("scratch/design.md")).unwrap(),
-        "child design"
-    );
-    assert!(worktree.join("scratch/review/notes.md").exists());
-    assert!(!worktree.join("scratch/child-only.md").exists());
 }
 
 #[test]
@@ -475,7 +456,7 @@ fn missing_worktree_status_is_actionable_and_read_only() {
         .reason
         .contains(&missing_path.display().to_string()));
     assert!(snapshot.actions.reason.contains(&branch));
-    assert!(snapshot.actions.reason.contains("lf task run INF-123"));
+    assert!(snapshot.actions.reason.contains("lf work run INF-123"));
     assert!(snapshot
         .actions
         .reason

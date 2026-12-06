@@ -4,7 +4,9 @@
 observe other agents. There is no separate SDK: every command is the same
 binary, every read supports `--json` (and `--subscribe --json` for live
 streams), and every agent Loopflow launches receives the operating contract
-(`LOOPFLOW.md`) automatically.
+(`LOOPFLOW.md`) and default principles/voice (`SOUL.md`) automatically. Put a
+`SOUL.md` in `~/.lf/SOUL.md`, a repository root, or `.lf/SOUL.md` to replace
+the builtin (or add `extends: builtin` in YAML frontmatter to extend it).
 
 ## Teach an external coding agent to drive `lf`
 
@@ -26,14 +28,14 @@ by Loopflow.
 ## Delegate work as Tasks
 
 ```bash
-lf task create --wave <wave> --title "add passkeys"   # file a Task
-pbpaste | lf task create --wave <wave>                # title on line 1, notes below
-lf task run INF-123                                   # place worktree, start Graph, return once running
-lf task run INF-124 --stack-on INF-123                # dependent Task on INF-123's branch
+lf work create --parent <area> --title "add passkeys"   # file a Task
+pbpaste | lf work create --parent <area>                # title on line 1, notes below
+lf work run INF-123                                   # place worktree, start Graph, return once running
+lf work run INF-124 --stack-on INF-123                # dependent Task on INF-123's branch
 lf sync INF-123                                       # stack the current Task on INF-123
-lf task report INF-123 "took the smaller approach"    # post progress (not treated as a steer)
-lf task status INF-123 --json                         # read its recorded state
-lf task wait INF-123 --until terminal                 # block until done or abandoned
+lf work report INF-123 "took the smaller approach"    # post progress (not treated as a steer)
+lf work status INF-123 --json                         # read its recorded state
+lf work wait INF-123 --until terminal                 # block until done or abandoned
 ```
 
 **Delegation rule:** only delegate a strict subset that can finish
@@ -47,7 +49,7 @@ conduct its direct children: they hear when a child reaches a breakpoint, its
 run fails or stops, its PR merges, or it is completed or abandoned. Acting on that notice is in scope. Steers saved for a child are not
 delivered to its parent.
 
-**Stacking rule:** always use `lf task run --stack-on <ID>` or `lf sync <ID>`
+**Stacking rule:** always use `lf work run --stack-on <ID>` or `lf sync <ID>`
 (and `lf sync main` to detach). Never `git merge` another Task's branch or run
 `gh pr edit --base` directly, because `lf` tracks the stack relationship for
 squash-merge survival.
@@ -76,7 +78,7 @@ lf steer SESSION 'skip the vendored code'             # read after its next tool
 ```bash
 lf steer INF-123 "keep the public API"                # every Session on the Task (syncs to tracker)
 lf steer SESSION "skip the vendored code"             # one Session
-lf --wave parser steer "tokenizer first"              # every Session on the Wave
+lf --work parser steer "tokenizer first"              # Sessions under parser
 lf --repo . steer "hold merges"                       # every Session in the repository
 lf session steers SESSION --json                      # deliveries and reasons for waiting
 lf task interrupt INF-123                             # stop its running Graph; stay in Working
@@ -103,21 +105,28 @@ Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here. Use 
 delivered back as steers.
 
 A stopped or crashed Graph stays as history and never resumes. Read
-`lf task status INF-123 --json` and `lf graph show <RUN_ID> --json`, then
-continue remaining steps with `lf task run INF-123`.
+`lf work status INF-123 --json` and `lf graph show <RUN_ID> --json`, then
+continue remaining steps with `lf work run INF-123`.
 
 ## Ship
 
-Pick the commitment level that matches the state of the work:
+Working notes live in the directory named by the context manifest's `scratch`
+field. Git ignores new files there, so agents can commit the project changes
+and publish the branch while keeping their notes with the checkout.
+
+Pick the verb by who merges and whether the branch is synced:
 
 ```bash
-lf pr publish    # ready PR, headless; the agent default
-lf pr submit     # synced, scratch cleared, ready for a person's merge click
-lf land          # request auto-merge (add --wait-and-fix to repair CI until merged)
+lf publish           # push, create or update a ready PR targeting the stack parent; no sync
+lf submit            # sync, publish the exact head, mark ready for a person to merge
+lf land              # sync, arm exact-head auto-merge, watch CI and run ci-fix until merged
+lf land --no-wait    # arm the exact head and return; nothing watches
 ```
 
-Reserve `lf pr open` (which opens a browser) for when someone explicitly asked
-to view the PR.
+Use `gh` directly for inspecting or editing the PR itself (`gh pr view`,
+`gh pr checks`, `gh run view --log-failed`, `gh pr edit --add-reviewer`,
+`gh pr ready --undo`, `gh pr close`). Reserve `gh pr view --web` for when
+someone asks to open it in a browser.
 
 ## Observe (`--json` and `--subscribe`)
 
@@ -125,23 +134,21 @@ Every read surface returns structured JSON, and works remotely with
 `lf --machine <id>`:
 
 ```bash
-lf wave list --json                                   # Waves and runtime status
-lf wave status <wave> --json                          # its Project, Tasks and execution evidence
-lf wave show --json                                   # every Wave's plan joined to runtime state
-lf task list --json                                   # open Tasks (same records Desktop renders)
-lf task status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
-lf memory list --json                                 # active local and inherited memory entries
+lf work list --named --json                           # named areas
+lf work status <area> --json                          # links, children, subtree spend, and execution
+lf work list --json                            # open Work with their parent IDs
+lf work status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
+lf memory list --json                                 # active memory entries
 lf memory search "retry" --json                       # search memory across the repository
 lf session list --json --select id,title,state        # select specific fields only
-lf session history --task INF-123 --json              # chronological turns and outcomes
+lf session history --work INF-123 --json              # chronological turns and outcomes
 lf session history show SESSION --instructions --json # why each instruction/skill was included
-lf session usage --task INF-123 --json                # token and cost breakdown
+lf session usage --work INF-123 --json                # token and cost breakdown
 lf session usage --weekly --json                      # weekly context cost and turn latency
 lf graph list --runs --state current --json           # OS-confirmed live Graph runs
 ```
 
-Add `--subscribe` to `lf task list`, `lf task status`, `lf wave show`,
-`lf wave status`, `lf memory list`, `lf session list`, `lf session history`,
+Add `--subscribe` to `lf work list`, `lf work status`, `lf memory list`, `lf session list`, `lf session history`,
 or `lf repo tracker` for live NDJSON updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
@@ -151,12 +158,11 @@ schemas.
 
 ## The owners
 
-Tracked Work follows Wave → Task in navigation. A Wave owns its objective and
-memory. Its Project groups all its Tasks.
-A Task owns its checkout and its PR history, with one current PR. Every
-conversation and Graph attributed to it is part of its work. The Task has one
-captured graph and position, advanced by `lf task run` and `lf task auto on`; independent
-Graph runs do not move that position.
+Each repository has one Work tree. Every descendant inherits briefs,
+settings, memory, and the nearest tracker Project link along its parent
+chain. A Work can have its own checkout and PR history with one current PR.
+`lf work run` and `lf work auto on` advance its captured Graph. Independent
+Graph launches keep their own position.
 
 LfSession keeps a continuable conversation, whether interactive or headless,
 and records the lf attached to it and the agent it runs: pid, OS start time and
@@ -179,30 +185,34 @@ Loopflow launches receive a small launcher contract: work in the supplied
 checkout, follow the requested tools and repository conventions, and answer in
 the current Session. Standalone native skills retain their own guidance.
 
-The Task model and its commands are in that text, so every launch carries
+The Work model and its commands are in that text, so every launch carries
 them. Association supplies context and ownership; the selected skill or Graph supplies
 the procedure. Keep repeatable instructions with that skill and repository rules
 in its agent guide.
 
 ## Memory and cleanup
 
-- **Work memory** records notes on a Task, Wave, or repository. Use
+- **Work memory** records notes on any Work. Use
   `lf memory` to add, read, search, edit, promote, and retire notes.
 
   ```bash
-  lf memory add --wave billing "Round line items before summing taxes."
-  lf memory list --json                     # local and inherited active entries for this scope
+  lf memory add --work billing "Round line items before summing taxes."
+  lf memory list --json                     # active notes across the repository or for selected Work
   lf memory show mem_4d8b --json            # full entry by ID or unique prefix
   lf memory promote mem_9a1c --json         # move up the chain, keeping ID and source
   lf memory retire mem_9a1c --json          # stop future inclusion in reads and launches
   ```
 
   Target resolution defaults to the current Task checkout or Session owner,
-  then the repository (`--task`, `--wave`, or `--repository` override it).
-  Entries sync across Machines over `refs/loopflow/plan/<machine>` and any
-  configured hub on both trackerless and Linear/Asana repositories. See
-  [Memory](work.md#memory).
-- **Deleting Tasks:** `lf task delete ISSUE` cancels unfinished placed work or
+  then the repository. Select a different scope with `--work` or `--repository`.
+  `lf memory list --json` identifies `selected` and each entry's `owner` by
+  `WorkId` (`"repo_…"`, a Wave UUID, or `"task_…"`).
+  `selected` is null for a repository-wide list.
+  `lf memory show --json` uses the same ID for `owner`, as does `work` in
+  `lf session list --json`. Entries sync across Machines
+  through any configured hub on both trackerless and Linear/Asana repositories
+  (run `lf work sync` to exchange now). See [Memory](work.md#memory).
+- **Deleting Tasks:** `lf work delete ISSUE` cancels unfinished placed work or
   cleans completed delivery before removing the tracker issue (safe to retry;
   blocked by live runs or dirty checkouts).
 - **Ownership safety:** automated commit, PR, and completion commands fail

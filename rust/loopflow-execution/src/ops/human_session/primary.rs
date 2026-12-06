@@ -11,36 +11,74 @@ use super::{
 };
 use crate::session::{conversation, LfSession, PrimaryScope, WorkSource};
 use crate::store::SharedStore;
-use loopflow_model::durable::WorkStatus;
+use loopflow_model::durable::{TaskId, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::SqliteStore;
 
-/// Find or admit the primary conversation of a Wave, or of the repository
-/// itself, and prepare its workspace; `true` when it was admitted now. The
-/// repository's needs no Wave, Task or tracker.
+/// Resolve the name or ID of an ongoing named Work conversation.
+pub fn named_work(
+    store: &SharedStore,
+    cwd: &Path,
+    selector: &str,
+) -> Result<loopflow_storage::sqlite::work_tree::WorkRow> {
+    if let Ok(id) = WorkId::parse(selector) {
+        return store
+            .sqlite
+            .work_by_id(&id)?
+            .ok_or_else(|| anyhow!("Work {id} is unavailable"));
+    }
+    let repo = crate::repository::discover(cwd)?;
+    store
+        .sqlite
+        .work_at(&repo.to_string(), selector)?
+        .filter(|work| work.short_name.is_some())
+        .ok_or_else(|| anyhow!("named Work {selector:?} is unavailable"))
+}
+
+fn work_repository(store: &SqliteStore, id: &WorkId) -> Result<PathBuf> {
+    let task = store
+        .task(&TaskId::from_raw(id.as_str()))?
+        .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
+    store
+        .repository_path(&task.repository_id)?
+        .map(PathBuf::from)
+        .ok_or_else(|| anyhow!("Work {id} repository is unavailable"))
+}
+
+/// Find or admit the ongoing conversation for named Work or the repository.
 pub async fn ensure(
     store: &SharedStore,
-    repo: &Path,
-    wave: Option<&str>,
+    cwd: &Path,
+    work: Option<&str>,
 ) -> Result<(SessionRecord, bool)> {
-    let binding = match wave {
-        Some(wave) => {
-            Some(crate::ops::resolve_work_binding(store, repo, &format!("wave:{wave}")).await?)
-        }
+    let work = match work {
+        Some(selector) => Some(named_work(store, cwd, selector)?),
         None => None,
     };
-    let scope = match &binding {
-        Some(binding) => {
-            PrimaryScope::Wave(binding.wave_id.clone().expect("explicit Wave selection"))
-        }
-        None => PrimaryScope::Repository(crate::repository::discover(repo)?),
+    let repo = match &work {
+        Some(work) => crate::repository::discover(&work_repository(&store.sqlite, &work.id)?)?,
+        None => crate::repository::discover(cwd)?,
+    };
+    let scope = match &work {
+        Some(work) => PrimaryScope::Named(work.id.clone()),
+        None => PrimaryScope::Repository(repo.clone()),
     };
     let _lock = lock_scope(&scope).await?;
     if let Some(previous) = store.sqlite.primary_session(&scope)? {
         return Ok((prepare(store, &previous.id).await?, false));
     }
-    let session = match &binding {
-        Some(binding) => wave_session(binding)?,
-        None => repository_session(&crate::repository::discover(repo)?)?,
+    let session = match &work {
+        Some(work) => LfSession {
+            repo: Some(repo.to_string()),
+            work_source: Some(WorkSource::Declared),
+            ..conversation(
+                repo.as_path(),
+                "wave/session",
+                work.identifier.clone(),
+                Some(work.id.as_str()),
+            )?
+        },
+        None => repository_session(&repo)?,
     };
     let session = store.ensure_primary_session(&scope, session).await?;
     Ok((prepare(store, &session.id).await?, true))
@@ -145,57 +183,27 @@ async fn record_task_primary(
 /// The creation's `agent` runs the conversation and its Graph.
 pub(crate) async fn hold_task_conversation(
     store: &SharedStore,
-    task: &loopflow_storage::work::task::Task,
     session: &LfSession,
     agent: Option<&str>,
     request_id: &str,
 ) -> Result<bool> {
-    let wave = match &task.wave_id {
-        Some(id) => store.get_wave(id).await?,
-        None => None,
-    };
-    hold(
-        store,
-        &session.id,
-        &session.cwd,
-        wave,
-        agent,
-        Some(request_id),
-    )
-    .await
-}
-
-async fn hold(
-    store: &SharedStore,
-    session: &loopflow_model::id::LfSessionId,
-    cwd: &Path,
-    wave: Option<crate::work::wave::Wave>,
-    agent: Option<&str>,
-    request_id: Option<&str>,
-) -> Result<bool> {
     // Prepared conversations can start; previously opened ones stay as they are.
-    if opened(store, session.as_str())? {
+    if opened(store, &session.id)? {
         return Ok(false);
     }
-    let mut argv = vec![crate::os_process::resolve_lf_binary()?
-        .to_string_lossy()
-        .into_owned()];
-    if let Some(agent) = agent {
-        argv.extend(["--agent".into(), agent.into()]);
-    }
-    argv.extend(["session".into(), "resume".into(), session.to_string()]);
-    if let Some(request_id) = request_id {
-        argv.extend(["--request-id".into(), request_id.into()]);
-    }
-    let (held, cwd) = (session.clone(), cwd.to_path_buf());
-    tokio::task::spawn_blocking(move || {
-        crate::transport::start_held(&argv, &cwd, Some(&held), &|command| {
-            let key = crate::work::wave::context::WAVE_ID_ENV;
-            match &wave {
-                Some(wave) => command.env(key, wave.id().as_str()),
-                None => command.env_remove(key),
-            };
-        })
+    let (session, request, agent) = (
+        session.id.clone(),
+        request_id.to_owned(),
+        agent.map(str::to_owned),
+    );
+    crate::journal::request::spawn_blocking(move || {
+        let _agent = agent
+            .map(|agent| {
+                serde_yaml_ng::to_value(std::collections::BTreeMap::from([("agent", agent)]))
+                    .map(crate::config::settings::select_invocation)
+            })
+            .transpose()?;
+        crate::transport::open_session(&session, Some(&request), None, &mut |_| {})
     })
     .await??;
     Ok(true)
@@ -273,7 +281,7 @@ fn scope_segment(scope: &PrimaryScope) -> Result<crate::git::worktrees::Worktree
     use crate::git::worktrees::{wave_agent_segment, WorktreeSegment};
     Ok(match scope {
         PrimaryScope::Repository(_) => WorktreeSegment::parse("repo")?,
-        PrimaryScope::Wave(id) => wave_agent_segment(id.as_str())?,
+        PrimaryScope::Named(id) => wave_agent_segment(id.as_str())?,
         PrimaryScope::Task(id) => bail!("Task {id}'s conversations live in its own checkout"),
         _ => bail!("Unsupported conversation scope: {scope:?}"),
     })
@@ -348,12 +356,8 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
     };
     let cwd = match &scope {
         PrimaryScope::Repository(repo) => ensure_scope_worktree(repo.as_path(), &scope)?.path,
-        PrimaryScope::Wave(id) => {
-            let wave = store
-                .get_wave(id)
-                .await?
-                .ok_or_else(|| anyhow!("primary Wave {id} is unavailable"))?;
-            ensure_scope_worktree(Path::new(wave.repo()), &scope)?.path
+        PrimaryScope::Named(id) => {
+            ensure_scope_worktree(&work_repository(&store.sqlite, id)?, &scope)?.path
         }
         PrimaryScope::Task(task) => {
             let task = store
@@ -390,19 +394,6 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
         return Ok(store.sqlite.admit_session_workspace(&session, &cwd)?);
     }
     Ok(session)
-}
-
-fn wave_session(binding: &crate::ops::WorkBinding) -> Result<LfSession> {
-    Ok(LfSession {
-        wave_id: binding.wave_id.clone(),
-        work_source: Some(WorkSource::Declared),
-        ..conversation(
-            &binding.cwd,
-            "wave/session",
-            binding.wave_name.clone().expect("Wave primary has a Wave"),
-            binding.wave_name.as_deref(),
-        )?
-    })
 }
 
 fn repository_session(repo: &crate::repository::CanonicalRepo) -> Result<LfSession> {

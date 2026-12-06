@@ -6,13 +6,78 @@ use std::path::Path;
 use loopflow_execution::config::catalog::LandMethod;
 use loopflow_execution::config::load_config;
 use loopflow_execution::config::load_config_or_default;
-use support::with_clean_home;
+use loopflow_test_support::{MachineServer, TestRepo};
+use support::{assert_git_config_unchanged, with_clean_home};
 use tempfile::TempDir;
 
 fn write_config(dir: &Path, content: &str) {
     let lf_dir = dir.join(".lf");
     fs::create_dir_all(&lf_dir).unwrap();
     fs::write(lf_dir.join("config.yaml"), content).unwrap();
+}
+
+#[test]
+fn git_config_stays_byte_unchanged_across_mutating_cli() {
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/config.yaml",
+        "# This spelling belongs to Git.\nagent: claude\n",
+    );
+    repo.stage_all();
+    repo.commit("Config fixture");
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let _server = MachineServer::start(lf, home.path());
+    let run = |args: &[&str]| {
+        let output = std::process::Command::new(lf)
+            .current_dir(repo.path())
+            .args(args)
+            .env_clear()
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path())
+            .env("LF_BIN", lf)
+            .env("PATH", "/usr/bin:/bin")
+            .env("HTTPS_PROXY", "http://127.0.0.1:1")
+            .env("HTTP_PROXY", "http://127.0.0.1:1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let guarded = |args: &[&str]| assert_git_config_unchanged(repo.path(), || run(args));
+    let created = guarded(&["task", "create", "Protect the shared config", "--json"]);
+    let created: serde_json::Value = serde_json::from_slice(&created).unwrap();
+    let task = created["task"]["id"].as_str().unwrap();
+    for args in [
+        &["work", "status", task, "--json"][..],
+        &["config", "set", "--local", "agent", "codex"],
+        &["config", "set", "--global", "default_agent", "codex"],
+        &["memory", "add", "--work", task, "Keep the original bytes"],
+        &["steer", task, "Leave the Git config alone", "--json"],
+    ] {
+        guarded(args);
+    }
+
+    // The explicit shared destination still writes until Step 5B.
+    let changed = std::panic::catch_unwind(|| {
+        guarded(&[
+            "config",
+            "set",
+            "--shared",
+            "repo.tracker.linear.team",
+            "fixture-team",
+        ])
+    })
+    .expect_err("the explicit write must trip the byte guard");
+    let message = changed.downcast_ref::<String>().unwrap();
+    assert!(
+        message.starts_with(".lf/config.yaml changed at byte "),
+        "{message}"
+    );
 }
 
 // =============================================================================

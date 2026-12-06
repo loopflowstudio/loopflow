@@ -208,6 +208,16 @@ impl MachineServer {
     /// [`MachineServer::start`] with the `PATH` the server, and every
     /// conversation it starts, finds providers on.
     pub fn start_with_path(lf: &str, home: &Path, path: &str) -> Self {
+        Self::start_with_env(lf, home, path, &[])
+    }
+
+    /// Supply explicit exports to the fixture server without inheriting the test runner's environment.
+    pub fn start_with_env(
+        lf: &str,
+        home: &Path,
+        path: &str,
+        exports: &[(&str, &std::ffi::OsStr)],
+    ) -> Self {
         std::fs::create_dir_all(home).expect("create the fixture's Machine home");
         let command = |args: &[&str]| {
             let mut command = Command::new(lf);
@@ -219,6 +229,7 @@ impl MachineServer {
                 .env("PATH", path)
                 .env("HTTPS_PROXY", "http://127.0.0.1:1")
                 .env("HTTP_PROXY", "http://127.0.0.1:1")
+                .envs(exports.iter().copied())
                 .args(args)
                 .stdin(std::process::Stdio::null());
             command

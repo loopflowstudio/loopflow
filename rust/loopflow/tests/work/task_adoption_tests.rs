@@ -101,7 +101,7 @@ fn task_adopts_linear_checkout_and_preserves_graph_history() {
             tracker_id: Some(LinearProjectId::new("project-1").unwrap()),
             slug: "project".into(),
             name: "Project".into(),
-            status: loopflow_execution::work::project::ProjectStatus::Started,
+            status: loopflow_model::plan::ProjectStatus::Started,
             description: "Adopt existing work".into(),
             tracker_synced_at: Some(now.unix_timestamp()),
             created_at: now,

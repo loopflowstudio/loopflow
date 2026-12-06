@@ -68,7 +68,7 @@ fn project(wave: &Wave) -> Project {
         id: ProjectId::for_wave(wave.id()),
 
         summary: String::new(),
-        status: loopflow_execution::work::project::ProjectStatus::Started,
+        status: loopflow_model::plan::ProjectStatus::Started,
         tracker_id: Some(LinearProjectId::new("project-alpha").unwrap()),
         slug: "architecture".to_string(),
         name: "Architecture".to_string(),
@@ -177,11 +177,9 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
     let _env = support::EnvGuard::with_lf_home(&[], &home);
     let repo_a = tmp.path().join("alpha");
     let repo_b = tmp.path().join("beta");
-    let repo_c = tmp.path().join("gamma");
     let repo_wrong_team = tmp.path().join("wrong-team");
     repository(&repo_a);
     repository(&repo_b);
-    repository(&repo_c);
     repository(&repo_wrong_team);
     author_wave(&repo_a, "infrastructure", "alpha");
     author_wave(&repo_b, "infrastructure", "beta");
@@ -288,60 +286,19 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
         Err(WaveResolveError::RepositoryMismatch { .. })
     ));
 
-    // `lf wave list` is scoped to the invoking repository: from repo_a only alpha's
-    // infrastructure Wave is listed, not repo_b's same-named beta.
-    let scoped = lf(&home, &repo_a, &["wave", "list", "--json"]);
-    let scoped_infra: Vec<_> = scoped
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|wave| wave["name"] == "infrastructure")
-        .collect();
-    assert_eq!(scoped_infra.len(), 1);
-    assert_eq!(scoped_infra[0]["id"], alpha.id().as_str());
-
-    // `--all` restores the machine-wide view: both same-named Waves appear.
-    let all = lf(&home, &repo_a, &["wave", "list", "--all", "--json"]);
-    assert_eq!(
-        all.as_array()
+    for (repo, wave) in [(&repo_a, &alpha), (&repo_b, &beta)] {
+        let listed = lf(&home, repo, &["work", "list", "--named", "--json"]);
+        let matches: Vec<_> = listed
+            .as_array()
             .unwrap()
             .iter()
-            .filter(|wave| wave["name"] == "infrastructure")
-            .count(),
-        2
-    );
-    assert_eq!(
-        lf(
-            &home,
-            &repo_a,
-            &["wave", "status", "infrastructure", "--json"]
-        )["wave"]["id"],
-        alpha.id().as_str()
-    );
-    assert_eq!(
-        lf(
-            &home,
-            &repo_b,
-            &["wave", "status", "infrastructure", "--json"]
-        )["wave"]["id"],
-        beta.id().as_str()
-    );
-    let human_list =
-        String::from_utf8(lf_output(&home, &repo_a, &["wave", "list"]).stdout).unwrap();
-    assert!(human_list.contains("REPOSITORY"));
-    assert!(human_list
-        .lines()
-        .any(|line| { line.contains("infrastructure") && line.contains("alpha") }));
-    // repo_b's beta is out of scope from repo_a's checkout.
-    assert!(!human_list
-        .lines()
-        .any(|line| { line.contains("infrastructure") && line.contains("beta") }));
-    // `--all` brings beta's repository back into the readable listing.
-    let human_all =
-        String::from_utf8(lf_output(&home, &repo_a, &["wave", "list", "--all"]).stdout).unwrap();
-    assert!(human_all
-        .lines()
-        .any(|line| { line.contains("infrastructure") && line.contains("beta") }));
+            .filter(|row| row["task"]["short_name"] == "infrastructure")
+            .collect();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0]["task"]["id"], wave.id().as_str());
+        let status = lf(&home, repo, &["work", "status", "infrastructure", "--json"]);
+        assert_eq!(status["task"]["id"], wave.id().as_str());
+    }
 
     rusqlite::Connection::open(&database).unwrap().execute(
         "INSERT INTO tracker_wave_sync(wave_id,tracker,initiative,synced_at) VALUES(?1,'linear','',1)",
@@ -370,14 +327,10 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
     )
     .await
     .unwrap_err();
-    assert!(overlap.to_string().contains("parent"), "{overlap}");
+    assert!(overlap.to_string().contains("own ancestor"), "{overlap}");
     assert!(repo_a.join(".lf/wave/infrastructure/GOAL.md").is_file());
 
-    for (repo, team) in [
-        (&repo_a, "team-alpha"),
-        (&repo_c, "team-alpha"),
-        (&repo_wrong_team, "team-beta"),
-    ] {
+    for (repo, team) in [(&repo_a, "team-alpha"), (&repo_wrong_team, "team-beta")] {
         std::fs::create_dir_all(repo.join(".lf")).unwrap();
         std::fs::write(
             repo.join(".lf/config.yaml"),
@@ -434,7 +387,7 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
         .execute_batch("DROP TRIGGER fail_wave_relocation")
         .unwrap();
 
-    // Store relocation moves addresses only; `lf wave rename` moves files (wave_lifecycle).
+    // Relocation moves the store address.
     let relocation = relocate_wave(&store, alpha.id(), &repo_a, None, Some("platform"))
         .await
         .unwrap();
@@ -472,37 +425,6 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
         beta.id()
     );
 
-    relocate_wave(&store, alpha.id(), &repo_a, Some(&repo_c), None)
-        .await
-        .unwrap();
-    assert!(repo_a.join(".lf/wave/platform").exists());
-    assert_eq!(
-        std::fs::read_to_string(repo_a.join(".lf/wave/infrastructure/GOAL.md")).unwrap(),
-        "# alpha\n"
-    );
-
-    let repo_d = tmp.path().join("delta");
-    std::fs::rename(&repo_c, &repo_d).unwrap();
-    relocate_wave(&store, alpha.id(), &repo_d, Some(&repo_d), None)
-        .await
-        .unwrap();
-    let moved = store.get_wave(alpha.id()).await.unwrap().unwrap();
-    assert_eq!(
-        moved.repo(),
-        std::fs::canonicalize(&repo_d)
-            .unwrap()
-            .display()
-            .to_string()
-    );
-    assert_eq!(moved.slug(), "platform");
-    let moved_child = store.get_wave(child.id()).await.unwrap().unwrap();
-    assert_eq!(moved_child.repo(), moved.repo());
-    assert_eq!(moved_child.slug(), "platform/child");
-    let moved_grandchild = store.get_wave(grandchild.id()).await.unwrap().unwrap();
-    assert_eq!(moved_grandchild.repo(), moved.repo());
-    assert_eq!(moved_grandchild.slug(), "platform/child/leaf");
-    assert_eq!(moved_grandchild.parent_wave_id(), Some(child.id()));
-    assert!(!repo_d.join(".lf/wave/platform").exists());
     let conn = rusqlite::Connection::open(&database).unwrap();
     assert_eq!(
         conn.query_row(
@@ -526,8 +448,14 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
     assert_eq!(preserved_task.wave_id, Some(alpha.id().clone()));
     assert_eq!(preserved_task.project_id, Some(project.id));
 
-    let status = lf(&home, &repo_d, &["wave", "status", "platform", "--json"]);
-    assert_eq!(status["wave"]["id"], alpha.id().as_str());
+    let status = lf(&home, &repo_a, &["work", "status", "platform", "--json"]);
+    assert_eq!(status["task"]["id"], alpha.id().as_str());
+    let nested = lf(
+        &home,
+        &repo_a,
+        &["work", "status", "platform/child/leaf", "--json"],
+    );
+    assert_eq!(nested["task"]["id"], grandchild.id().as_str());
 
     let error = relocate_wave(&store, alpha.id(), &repo_b, None, Some("hijacked"))
         .await
@@ -547,67 +475,6 @@ async fn repositories_own_same_named_waves_and_relocation_preserves_identity() {
             .unwrap()
             .id(),
         beta.id()
-    );
-}
-
-#[tokio::test]
-async fn missing_repository_wave_can_be_disabled_and_relocated_from_its_target() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("home");
-    let _env = support::EnvGuard::with_lf_home(&[], &home);
-    let source = tmp.path().join("missing-source");
-    let target = tmp.path().join("surviving-target");
-    repository(&source);
-    repository(&target);
-    author_wave(&source, "feedback", "feedback");
-    author_wave(&target, "feedback", "feedback");
-    std::fs::create_dir_all(&home).unwrap();
-    let database = home.join("loopflow.db");
-    let store =
-        loopflow_execution::store::open_ephemeral_store(&StorageConfig::sqlite(database.clone()))
-            .await
-            .unwrap();
-    let wave = registered_wave(&source, "feedback");
-    store.create_wave(&wave).await.unwrap();
-
-    std::fs::remove_dir_all(&source).unwrap();
-    let relocated = lf(
-        &home,
-        &target,
-        &[
-            "wave",
-            "rename",
-            wave.id().as_str(),
-            "--repo",
-            target.to_str().unwrap(),
-            "--json",
-        ],
-    );
-    assert_eq!(relocated["id"], wave.id().as_str());
-    assert_eq!(relocated["renamed"], true);
-    assert_eq!(relocated["files"]["state"], "uncommitted");
-    let retried = lf(
-        &home,
-        &target,
-        &[
-            "wave",
-            "rename",
-            wave.id().as_str(),
-            "--repo",
-            target.to_str().unwrap(),
-            "--json",
-        ],
-    );
-    assert_eq!(retried["id"], relocated["id"]);
-    assert_eq!(retried["renamed"], false);
-    assert_eq!(retried["files"]["state"], "uncommitted");
-    let repaired = store.get_wave(wave.id()).await.unwrap().unwrap();
-    assert_eq!(
-        repaired.repo(),
-        std::fs::canonicalize(&target)
-            .unwrap()
-            .display()
-            .to_string()
     );
 }
 

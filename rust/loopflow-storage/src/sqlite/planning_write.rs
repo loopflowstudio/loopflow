@@ -1,24 +1,22 @@
-//! The planning write boundary shared by local operations, tracker
-//! observations and values arriving from other Machines. Callers own their
-//! transaction; this writer changes planning columns, stamps each field a
-//! save here changes, records which record changed last for carriers to send,
-//! and queues each value a local write changed for the tracker.
-use crate::work::edit::{
-    CommentContent, Disposition, StampedRecord, StampedValue, WorkEdit, WorkValue,
-};
+//! The transactional planning writer for local edits, tracker facts and hub exchange.
+use crate::planning_sync::TrackerKind;
+use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
+use loopflow_model::plan::{CommentContent, Disposition, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Who a planning write comes from, which decides what else it records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteOrigin {
-    /// A person or agent here: stamped, and queued for the tracker.
+    /// A person or agent here: queued for delivery.
     Local,
-    /// A fact the tracker reported: stamped, never echoed back to it.
+    /// A fact the tracker reported, never echoed back to it.
     Tracker,
-    /// Another Machine's value, which keeps the stamp it arrived with.
-    Import,
+    /// A value arriving through the hub protocol.
+    Hub,
+    /// An upload accepted here, with this repository’s tracker, if any.
+    Spoke(Option<TrackerKind>),
 }
 
 pub(crate) const WORK_TABLES: [&str; 5] = [
@@ -28,6 +26,12 @@ pub(crate) const WORK_TABLES: [&str; 5] = [
     "task_comments",
     "work_memories",
 ];
+
+// Released tracker adapters project the area separately from Task parentage.
+const TASK_PARENT: &str = "CASE WHEN t.parent_task_id<>t.repository_id AND NOT EXISTS(
+    SELECT 1 FROM tasks parent WHERE parent.id=t.parent_task_id
+        AND parent.short_name IS NOT NULL AND parent.external_issue_id IS NULL)
+    THEN t.parent_task_id END";
 
 // SQL ownership is private to the writer. Callers address fields by their
 // typed variant and target, without another public object/kind model.
@@ -62,6 +66,7 @@ pub(crate) fn table(value: &WorkValue) -> &'static str {
         | WorkValue::TaskUrl(_)
         | WorkValue::TaskBranch(_)
         | WorkValue::TaskTeam(_)
+        | WorkValue::TaskPullRequest(_)
         | WorkValue::Disposition(_) => "tasks",
         WorkValue::CommentTask(_) | WorkValue::CommentContent(_) => "task_comments",
     }
@@ -69,9 +74,10 @@ pub(crate) fn table(value: &WorkValue) -> &'static str {
 
 fn column(value: &WorkValue) -> &'static str {
     match value {
-        WorkValue::WaveName(_) => "name",
-        WorkValue::WaveParent(_) => "parent_wave_id",
-        WorkValue::WaveRetired(_) | WorkValue::MemoryRetiredAt(_) => "retired_at",
+        WorkValue::WaveName(_) => "short_name",
+        WorkValue::WaveParent(_) => "parent_task_id",
+        WorkValue::WaveRetired(_) => "abandoned_at",
+        WorkValue::MemoryRetiredAt(_) => "retired_at",
         WorkValue::MemoryText(_) => "body",
         WorkValue::MemorySource(_) => "source",
         WorkValue::MemoryCreatedAt(_) => "created_at",
@@ -98,6 +104,7 @@ fn column(value: &WorkValue) -> &'static str {
         WorkValue::TaskUrl(_) => "planning_url",
         WorkValue::TaskBranch(_) => "planning_branch_name",
         WorkValue::TaskTeam(_) => "planning_team_id",
+        WorkValue::TaskPullRequest(_) => "planning_pull_request",
         WorkValue::CommentTask(_) => "task_id",
         WorkValue::Disposition(_) => "disposition",
         WorkValue::CommentContent(_) | WorkValue::MemoryOwner(_) => {
@@ -108,15 +115,17 @@ fn column(value: &WorkValue) -> &'static str {
 
 pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<WorkValue>> {
     let values = match table {
-        "waves" => read_record(conn, "SELECT name,parent_wave_id,retired_at FROM waves WHERE id=?1", id, |row| {
-                    let retired: Option<i64> = row.get(2)?;
-                    Ok([
-                        WorkValue::WaveName(row.get(0)?),
-                        WorkValue::WaveParent(row.get(1)?),
-                    ]
-                    .into_iter()
-                    .chain(retired.map(|at| WorkValue::WaveRetired(Some(at))))
-                    .collect())
+        "waves" => read_record(conn,
+            "SELECT short_name,NULLIF(parent_task_id,repository_id),abandoned_at
+             FROM tasks WHERE id=?1", id, |row| {
+                let mut fields = vec![
+                    WorkValue::WaveParent(row.get(1)?),
+                    WorkValue::WaveRetired(row.get(2)?),
+                ];
+                if let Some(name) = row.get(0)? {
+                    fields.push(WorkValue::WaveName(name));
+                }
+                Ok(fields)
         }),
         "projects" => read_record(conn, "SELECT wave_id,external_project_id,project_slug,project_name,project_summary,description,status,planning_rank,planning_initiatives,planning_teams FROM projects WHERE id=?1", id, |row| {
                     Ok(vec![
@@ -136,8 +145,8 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         WorkValue::ProjectTeams(serde_json::from_str(&row.get::<_, String>(9)?)?),
                     ])
         }),
-        "tasks" => read_record(conn, "SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,parent_task_id FROM tasks WHERE id=?1", id, |row| {
-                    Ok(vec![
+        "tasks" => read_record(conn, &format!("SELECT project_id,external_issue_id,issue_identifier,issue_title,issue_description,planning_rank,planning_assignee,planning_due_date,planning_deleted_at,planning_url,planning_branch_name,planning_team_id,planning_state,planning_state IS 'completed',planning_completed_at,{TASK_PARENT},planning_pull_request FROM tasks t WHERE id=?1"), id, |row| {
+                    let mut fields = vec![
                         WorkValue::TaskProject(row.get(0)?),
                         WorkValue::TaskLinearId(row.get(1)?),
                         WorkValue::TaskIdentifier(row.get(2)?),
@@ -156,7 +165,11 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                             planning_completed_at: row.get(14)?,
                         }),
                         WorkValue::TaskParent(row.get(15)?),
-                    ])
+                    ];
+                    if let Some(pr) = row.get::<_, Option<String>>(16)? {
+                        fields.push(WorkValue::TaskPullRequest(serde_json::from_str(&pr)?));
+                    }
+                    Ok(fields)
         }),
         "task_comments" => read_record(conn, "SELECT task_id,body,author,created_at FROM task_comments WHERE id=?1", id, |row| {
                     Ok(vec![
@@ -168,8 +181,9 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                         }),
                     ])
         }),
-        "work_memories" => read_record(conn, "SELECT owner_kind,owner_id,body,source,created_at,retired_at FROM work_memories WHERE id=?1", id, |row| {
-            let owner = super::work_memories::decode_owner(row.get(0)?, row.get(1)?)?;
+        "work_memories" => read_record(conn, "SELECT owner_id,repo,body,source,created_at,retired_at
+            FROM work_memories WHERE id=?1", id, |row| {
+            let owner = super::work_memories::saved_owner(conn, &row.get::<_, String>(1)?, row.get(0)?)?;
             Ok(vec![
                 WorkValue::MemoryOwner(owner),
                 WorkValue::MemoryText(row.get(2)?),
@@ -181,7 +195,7 @@ pub(crate) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
         _ => Err(StoreError::InvalidData("unknown Work table".into())),
     }?;
     for value in &values {
-        value.validate()?;
+        crate::work::edit::validate(value)?;
     }
     Ok(values)
 }
@@ -192,42 +206,39 @@ fn read_record(
     id: &str,
     decode: impl FnOnce(&rusqlite::Row<'_>) -> StoreResult<Vec<WorkValue>>,
 ) -> StoreResult<Vec<WorkValue>> {
-    let mut query = conn.prepare(sql)?;
+    let mut query = conn.prepare_cached(sql)?;
     let mut rows = query.query([id])?;
     decode(rows.next()?.ok_or(StoreError::NotFound)?)
 }
 
-/// `queue`: whether a `Local` write's changes are actions. A record created in
-/// this write is not edited by it: its tracker learns it through `create`.
+/// A tracker learns the fields of a new record from its creation action.
 fn write_record(
     conn: &Connection,
     table: &str,
     id: &str,
-    edits: &[WorkEdit],
+    fields: &[&WorkValue],
     origin: WriteOrigin,
-    queue: bool,
+    created: bool,
 ) -> StoreResult<bool> {
     let before = read(conn, table, id)?;
     let mut columns = BTreeMap::new();
     let mut changes = Vec::new();
-    for edit in edits {
-        let edit = &edit.change;
-        edit.validate()?;
+    for &edit in fields {
+        crate::work::edit::validate(edit)?;
         if before.contains(edit) {
             continue;
         }
-        if let WorkValue::TaskParent(Some(parent)) = edit {
+        if let WorkValue::TaskParent(Some(parent)) | WorkValue::WaveParent(Some(parent)) = edit {
             if let Some(refusal) = parent_refusal(conn, id, parent)? {
                 // Nobody is there to hear a tracker's or another Machine's
                 // parent refused: the Task keeps the parent it has.
-                if origin == WriteOrigin::Local {
+                if origin != WriteOrigin::Tracker {
                     return Err(StoreError::InvalidAuthority(refusal.into()));
                 }
                 continue;
             }
         }
         changes.push(edit);
-        let value = edit.value()?;
         match edit {
             // The state says whether a Task is completed; the exchanged
             // boolean only names a completion that carries no state.
@@ -241,16 +252,23 @@ fn write_record(
                     disposition.planning_completed_at.clone().into(),
                 );
             }
+            WorkValue::WaveRetired(retired) => {
+                columns.insert("abandoned_at".into(), (*retired).into());
+                if retired.is_none() {
+                    columns.insert("abandon_reason".into(), serde_json::Value::Null);
+                    columns.insert("superseded_by_id".into(), serde_json::Value::Null);
+                }
+            }
             WorkValue::MemoryOwner(owner) => {
-                let (kind, id) = super::work_memories::owner_columns(owner);
+                let (kind, id) = super::work_records::memory_owner(conn, owner)?;
                 columns.insert("owner_kind".into(), kind.into());
                 columns.insert("owner_id".into(), id.into());
             }
             WorkValue::CommentContent(_) => {
-                columns.extend(value.as_object().expect("typed fields").clone());
+                columns.extend(edit.value()?.as_object().expect("typed fields").clone());
             }
             _ => {
-                columns.insert(column(edit).into(), value.clone());
+                columns.insert(column(edit).into(), edit.value()?);
             }
         }
     }
@@ -261,20 +279,75 @@ fn write_record(
     };
     let changed = !columns.is_empty();
     if changed {
-        let assignments = columns
+        let mut assignments = columns
             .keys()
-            .map(|key| format!("{key}=json_extract(?2,'$.{key}')"))
+            .map(|key| match (table, key.as_str()) {
+                ("waves", "parent_task_id") => {
+                    "parent_task_id=COALESCE(json_extract(?2,'$.parent_task_id'),repository_id)"
+                        .into()
+                }
+                _ => format!("{key}=json_extract(?2,'$.{key}')"),
+            })
             .collect::<Vec<_>>()
             .join(",");
-        let revision = match table {
+        let storage = if table == "waves" {
+            if columns.contains_key("short_name") {
+                assignments.push_str(
+                    ",issue_title=CASE WHEN issue_title=short_name
+                    THEN json_extract(?2,'$.short_name') ELSE issue_title END",
+                );
+            }
+            if columns.contains_key("abandoned_at") {
+                assignments.push_str(
+                    ",planning_state=CASE
+                    WHEN json_extract(?2,'$.abandoned_at') IS NOT NULL THEN 'canceled'
+                    WHEN planning_state='canceled' THEN 'planned' ELSE planning_state END",
+                );
+            }
+            "tasks"
+        } else {
+            table
+        };
+        let revision = match storage {
             "tasks" => ",planning_revision=planning_revision+1,updated_at=unixepoch()",
             "projects" => ",updated_at=unixepoch()",
             _ => "",
         };
         conn.execute(
-            &format!("UPDATE {} SET {assignments}{revision} WHERE id=?1", table),
+            &format!("UPDATE {storage} SET {assignments}{revision} WHERE id=?1"),
             params![id, serde_json::to_string(&columns)?],
         )?;
+        if table == "tasks"
+            && origin != WriteOrigin::Tracker
+            && (columns
+                .get("parent_task_id")
+                .is_some_and(serde_json::Value::is_null)
+                || (columns.contains_key("project_id")
+                    && !columns.contains_key("parent_task_id")
+                    && before.contains(&WorkValue::TaskParent(None))))
+        {
+            // Released local edits still address places by Project handle.
+            conn.prepare_cached(
+                "UPDATE tasks AS t SET parent_task_id=COALESCE(
+                     (SELECT COALESCE(w.superseded_by_id,w.id) FROM projects p JOIN tasks w ON w.id=p.wave_id
+                      WHERE p.id=t.project_id AND w.repository_id=t.repository_id),
+                     t.repository_id)
+                 WHERE id=?1",
+            )?.execute([id])?;
+        }
+    }
+    let mirrored_disposition = table == "tasks"
+        && columns.contains_key("planning_completed_at")
+        && conn
+            .prepare_cached(
+                "SELECT 1 FROM waves JOIN tasks USING(id) WHERE id=?1 AND short_name IS NOT NULL",
+            )?
+            .exists([id])?;
+    if changed && (table == "waves" || mirrored_disposition) {
+        save_released_wave(conn, id)?;
+    }
+    if table == "projects" && (changed || created || origin == WriteOrigin::Tracker) {
+        save_project_work(conn, id, &before, &columns, origin)?;
     }
     if table == "tasks" && columns.contains_key("issue_identifier") {
         super::sessions::repair_task_titles_in(
@@ -283,27 +356,290 @@ fn write_record(
             previous_identifier.as_deref(),
         )?;
     }
-    if origin != WriteOrigin::Import {
-        // A record created here is new in every field it was given.
-        let written: Vec<&str> = if queue {
-            changes.iter().map(|change| change.field()).collect()
-        } else {
-            edits.iter().map(|edit| edit.change.field()).collect()
-        };
-        if !written.is_empty() {
-            let (at, machine) = (next_at(conn)?, local_machine(conn)?);
-            for field in written {
-                stamp(conn, id, field, at, &machine)?;
-            }
-            record_changed(conn, table, id)?;
+    if changed || created {
+        if table == "work_memories" && !created {
+            conn.prepare_cached(
+                "UPDATE work_memories SET updated_at=MAX(created_at,unixepoch()) WHERE id=?1",
+            )?
+            .execute([id])?;
         }
+        record_change(conn, table, id, &changes, origin, created)?;
     }
-    if origin == WriteOrigin::Local && queue {
-        for change in changes {
-            super::tracker_actions::enqueue_local(conn, table, id, change)?;
+    for change in changes {
+        match (origin, change) {
+            (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), WorkValue::TaskPullRequest(pr))
+                if origin == WriteOrigin::Local
+                    || pr.phase == loopflow_model::plan::PublishedPrPhase::Open
+                    || before.iter().any(|field| matches!(field, WorkValue::TaskPullRequest(old) if old.url == pr.url)) =>
+            {
+                let tracker = match origin {
+                    WriteOrigin::Spoke(tracker) => tracker,
+                    _ => None,
+                };
+                super::tracker_actions::queue_pr_link(conn, id, pr, tracker)?;
+            }
+            (WriteOrigin::Local | WriteOrigin::Spoke(Some(_)), _) if !created => {
+                super::tracker_actions::enqueue_change(conn, table, id, change)?;
+            }
+            _ => {}
         }
     }
     Ok(changed)
+}
+
+fn record_change(
+    conn: &Connection,
+    table: &str,
+    id: &str,
+    values: &[&WorkValue],
+    origin: WriteOrigin,
+    created: bool,
+) -> StoreResult<()> {
+    use WorkValue::*;
+    let owner: Option<String> = match table {
+        "projects" => conn
+            .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
+            .query_row([id], |row| row.get(0))
+            .optional()?,
+        _ => Some(id.to_owned()),
+    };
+    let Some(owner) = owner else { return Ok(()) };
+    if table == "projects" {
+        let wave = loopflow_model::id::WaveId::parse(&owner)
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
+        if !super::children::held_wave_project_in(conn, &wave)?
+            .is_some_and(|held| held.as_str() == id)
+        {
+            return Ok(());
+        }
+    }
+    if table == "tasks"
+        && (created
+            || values.iter().any(|value| {
+                matches!(
+                    value,
+                    TaskLinearId(_) | TaskIdentifier(_) | TaskUrl(_) | TaskTeam(_)
+                )
+            }))
+    {
+        super::work_records::save_issue_link(conn, id, origin)?;
+    }
+    let fields = values
+        .iter()
+        .flat_map(|value| match value {
+            WaveName(_) => &["short_name", "title"][..],
+            WaveParent(_) | TaskParent(_) => &["parent_id"],
+            TaskProject(_) if origin != WriteOrigin::Tracker => &["parent_id"],
+            WaveRetired(_) => &["ended_at", "status", "end_reason", "superseded_by_id"],
+            TaskTitle(_) | ProjectSummary(_) => &["title"],
+            TaskDescription(_) | ProjectDescription(_) => &["description"],
+            TaskRank(_) | ProjectRank(_) => &["rank"],
+            TaskAssignee(_) => &["assignee"],
+            TaskDueDate(_) => &["due_date"],
+            TaskDeletedAt(_) => &["deleted_at"],
+            TaskBranch(_) => &["branch"],
+            TaskPullRequest(_) => &["pull_request"],
+            Disposition(_) => &["status", "ended_at"],
+            ProjectStatus(_) => &["status"],
+            CommentTask(_) | CommentContent(_) | MemoryOwner(_) | MemoryText(_)
+            | MemoryCreatedAt(_) | MemorySource(_) | MemoryRetiredAt(_) => {
+                std::slice::from_ref(match value {
+                    MemoryOwner(_) => &"memory_owner",
+                    MemoryText(_) => &"memory_text",
+                    MemoryCreatedAt(_) => &"memory_created_at",
+                    MemorySource(_) => &"memory_source",
+                    MemoryRetiredAt(_) => &"memory_retired_at",
+                    CommentTask(_) => &"comment_task",
+                    _ => &"comment_content",
+                })
+            }
+            _ => &[],
+        })
+        .copied()
+        .collect::<Vec<_>>();
+    if (created && table != "projects") || !fields.is_empty() {
+        let target = if matches!(table, "waves" | "projects") {
+            "tasks"
+        } else {
+            table
+        };
+        super::plan_carriers::record_change(
+            conn,
+            target,
+            &owner,
+            &fields,
+            origin,
+            created && table != "projects",
+        )?;
+    }
+    Ok(())
+}
+
+/// The held Project supplies prose to its named Work and tracker identity to
+/// its link. Released Project rows still carry tracker actions.
+fn save_project_work(
+    conn: &Connection,
+    id: &str,
+    before: &[WorkValue],
+    columns: &BTreeMap<String, serde_json::Value>,
+    origin: WriteOrigin,
+) -> StoreResult<()> {
+    use loopflow_model::id::WaveId;
+    let wave: WaveId = conn
+        .prepare_cached("SELECT wave_id FROM projects WHERE id=?1")?
+        .query_row([id], |row| row.get(0))?;
+    if !super::children::held_wave_project_in(conn, &wave)?.is_some_and(|held| held.as_str() == id)
+    {
+        return Ok(());
+    }
+
+    let mut work = BTreeMap::new();
+    for (project_field, work_field) in [
+        ("project_summary", "issue_title"),
+        ("description", "issue_description"),
+        ("planning_rank", "planning_rank"),
+        ("status", "planning_state"),
+    ] {
+        if let Some(value) = columns.get(project_field) {
+            work.insert(work_field, value);
+        }
+    }
+    if !work.is_empty() {
+        conn.prepare_cached(
+            "WITH edits(value) AS (VALUES(?2))
+             UPDATE tasks SET
+                 issue_title=CASE WHEN json_type(value,'$.issue_title') IS NOT NULL
+                    THEN COALESCE(NULLIF(json_extract(value,'$.issue_title'),''),short_name)
+                    ELSE issue_title END,
+                 issue_description=CASE WHEN json_type(value,'$.issue_description') IS NOT NULL
+                    THEN json_extract(value,'$.issue_description') ELSE issue_description END,
+                 planning_rank=COALESCE(json_extract(value,'$.planning_rank'),planning_rank),
+                 planning_state=CASE WHEN abandoned_at IS NULL AND planning_completed_at IS NULL
+                    THEN COALESCE(json_extract(value,'$.planning_state'),planning_state)
+                    ELSE planning_state END,
+                 planning_revision=planning_revision+1,updated_at=unixepoch()
+             FROM edits WHERE id=?1",
+        )?
+        .execute(params![wave, serde_json::to_string(&work)?])?;
+    }
+
+    let previous = before.iter().find_map(|value| match value {
+        WorkValue::ProjectLinearId(Some(external)) => Some(external.as_str()),
+        _ => None,
+    });
+    if columns.contains_key("external_project_id") {
+        if let Some(previous) = previous {
+            unlink_project_work(conn, wave.as_str(), previous, origin)?;
+        }
+    }
+    save_project_link(conn, id, &wave, origin)
+}
+
+pub(super) fn unlink_project_work(
+    conn: &Connection,
+    work: &str,
+    external: &str,
+    origin: WriteOrigin,
+) -> StoreResult<()> {
+    let mut unlink = conn.prepare_cached(
+        "UPDATE work_links SET unlinked_at=unixepoch(),updated_at=unixepoch()
+         WHERE work_id=?1 AND domain='tracker' AND external_kind='project'
+           AND external_id=?2 AND unlinked_at IS NULL RETURNING id",
+    )?;
+    let links = unlink
+        .query_map(params![work, external], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in links {
+        super::plan_carriers::record_change(
+            conn,
+            "work_links",
+            &id,
+            &["unlinked_at"],
+            origin,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+fn save_project_link(
+    conn: &Connection,
+    project: &str,
+    wave: &loopflow_model::id::WaveId,
+    origin: WriteOrigin,
+) -> StoreResult<()> {
+    let before: Option<String> = conn
+        .prepare_cached(
+            "SELECT l.id FROM projects p JOIN work_links l ON l.work_id=p.wave_id
+         AND l.external_id=p.external_project_id AND l.domain='tracker'
+         AND l.external_kind='project' AND l.unlinked_at IS NULL WHERE p.id=?1",
+        )?
+        .query_row([project], |row| row.get(0))
+        .optional()?;
+    let old = before
+        .as_ref()
+        .map(|id| super::work_records::read(conn, "work_links", id))
+        .transpose()?;
+    let id = conn.prepare_cached(
+        "WITH binding AS MATERIALIZED (
+            SELECT w.repository_id,p.external_project_id,p.project_slug,p.project_name,
+                   COALESCE(o.tracker,(
+                       SELECT l.provider FROM work_links l
+                       WHERE l.work_id=w.id AND l.domain='tracker' AND l.external_kind='project'
+                         AND l.external_id=p.external_project_id AND l.unlinked_at IS NULL
+                       ORDER BY l.updated_at DESC,l.id LIMIT 1
+                   ),'linear') AS provider,o.url,o.observed_at
+            FROM projects p JOIN tasks w ON w.id=p.wave_id
+            JOIN repository_plans r ON r.id=w.repository_id
+            LEFT JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,(
+                SELECT tracker FROM tracker_projects
+                WHERE repo=r.repo AND id=p.external_project_id AND tracker IN ('linear','asana')
+                ORDER BY observed_at DESC,tracker LIMIT 1
+            ),p.external_project_id)
+            WHERE p.id=?1 AND p.external_project_id IS NOT NULL
+         )
+         INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,
+                                external_identifier,external_url,config_json,synced_at,created_at,updated_at)
+         SELECT COALESCE(l.id,CASE WHEN first.id IS NULL THEN 'link_' || ?1 ELSE ?3 END),
+                b.repository_id,?2,'tracker',b.provider,'project',b.external_project_id,
+                b.project_slug,COALESCE(b.url,l.external_url),
+                json_set(COALESCE(l.config_json,'{}'),'$.name',b.project_name),
+                COALESCE(b.observed_at,l.synced_at),unixepoch(),unixepoch()
+         FROM binding b
+         LEFT JOIN work_links l ON l.work_id=?2 AND l.domain='tracker' AND l.provider=b.provider
+            AND l.external_kind='project' AND l.external_id=b.external_project_id AND l.unlinked_at IS NULL
+         LEFT JOIN work_links first ON first.id='link_' || ?1
+         WHERE true
+         ON CONFLICT(id) DO UPDATE SET
+            external_identifier=excluded.external_identifier,external_url=excluded.external_url,
+            config_json=excluded.config_json,synced_at=excluded.synced_at,
+            updated_at=CASE WHEN (external_identifier,external_url,config_json) IS NOT
+                (excluded.external_identifier,excluded.external_url,excluded.config_json)
+                THEN excluded.updated_at ELSE updated_at END
+         WHERE (external_identifier,external_url,config_json,synced_at) IS NOT
+            (excluded.external_identifier,excluded.external_url,excluded.config_json,excluded.synced_at)
+         RETURNING id",
+    )?
+    .query_row(params![project, wave, format!("link_{}", uuid::Uuid::new_v4())], |row| row.get::<_,String>(0)).optional()?;
+    if let Some(id) = id {
+        let current = super::work_records::read(conn, "work_links", &id)?;
+        let changed = current
+            .iter()
+            .filter(|field| old.as_ref().is_none_or(|old| !old.contains(field)))
+            .map(|field| field.field())
+            .collect::<Vec<_>>();
+        if !changed.is_empty() {
+            super::plan_carriers::record_change(
+                conn,
+                "work_links",
+                &id,
+                &changed,
+                origin,
+                old.is_none(),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Task parents belong to the same repository and cannot form a cycle.
@@ -324,155 +660,11 @@ pub(super) fn parent_refusal(
         .query_row(params![task, parent], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     Ok(match found {
-        None => Some("parent Task is not known to this Machine"),
-        Some((false, _)) => Some("parent Task belongs to another repository"),
-        Some((true, true)) => Some("a Task cannot be its own ancestor"),
+        None => Some("parent Work is not known to this Machine"),
+        Some((false, _)) => Some("parent Work belongs to another repository"),
+        Some((true, true)) => Some("Work cannot be its own ancestor"),
         Some((true, false)) => None,
     })
-}
-
-// ---- Stamps ----
-
-#[cfg(test)]
-thread_local! {
-    /// The wall clock a test sets instead of waiting for one.
-    pub(crate) static CLOCK_MS: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
-}
-
-fn wall_clock_ms() -> i64 {
-    #[cfg(test)]
-    if let Some(at) = CLOCK_MS.with(std::cell::Cell::get) {
-        return at;
-    }
-    (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
-}
-
-/// The next stamp a save here takes: the wall clock, or one past the highest
-/// stamp this Machine has written or taken in when the clock is behind it.
-pub(crate) fn next_at(conn: &Connection) -> StoreResult<i64> {
-    let highest: i64 = conn
-        .prepare_cached("SELECT COALESCE(MAX(at),0) FROM plan_stamps")?
-        .query_row([], |row| row.get(0))?;
-    Ok(wall_clock_ms().max(highest + 1))
-}
-
-fn local_machine(conn: &Connection) -> StoreResult<String> {
-    Ok(conn
-        .prepare_cached("SELECT id FROM machines WHERE is_local=1")?
-        .query_row([], |row| row.get(0))?)
-}
-
-fn stamp(conn: &Connection, id: &str, field: &str, at: i64, machine: &str) -> StoreResult<()> {
-    conn.prepare_cached(
-        "INSERT INTO plan_stamps(owner_id,field,at,machine_id) VALUES(?1,?2,?3,?4)
-         ON CONFLICT(owner_id,field) DO UPDATE SET at=excluded.at,machine_id=excluded.machine_id",
-    )?
-    .execute(params![id, field, at, machine])?;
-    Ok(())
-}
-
-fn stamps(conn: &Connection, id: &str) -> StoreResult<HashMap<String, (i64, String)>> {
-    let mut query =
-        conn.prepare_cached("SELECT field,at,machine_id FROM plan_stamps WHERE owner_id=?1")?;
-    let held = query
-        .query_map([id], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
-        .collect::<Result<_, _>>()?;
-    Ok(held)
-}
-
-/// A record as it travels: every field it has, each with the stamp held for
-/// it. A field never stamped reads as `(0, this Machine)`.
-pub(crate) fn stamped(conn: &Connection, table: &str, id: &str) -> StoreResult<StampedRecord> {
-    let values = read(conn, table, id)?;
-    let mut held = stamps(conn, id)?;
-    let local = local_machine(conn)?;
-    Ok(StampedRecord {
-        table: table.to_owned(),
-        id: id.to_owned(),
-        fields: values
-            .into_iter()
-            .map(|value| {
-                let (at, machine) = held
-                    .remove(value.field())
-                    .unwrap_or_else(|| (0, local.clone()));
-                StampedValue { value, at, machine }
-            })
-            .collect(),
-    })
-}
-
-/// The one way values from another Machine come in. A field is written only
-/// when its stamp is newer than the one held; a record this Machine lacks is
-/// created from all of its fields. Returns what was written. Applying the
-/// same records again writes nothing and changes no `plan_changes` row.
-pub(crate) fn apply(
-    conn: &Connection,
-    repo: &str,
-    records: &[StampedRecord],
-) -> StoreResult<Vec<WorkEdit>> {
-    let local = local_machine(conn)?;
-    let mut won = Vec::new();
-    for record in records {
-        if !WORK_TABLES.contains(&record.table.as_str()) || record.fields.is_empty() {
-            return Err(StoreError::InvalidData("unknown Work record".into()));
-        }
-        if owner_belongs_elsewhere(conn, repo, record)? {
-            return Err(StoreError::InvalidData(
-                "Work belongs to another repository".into(),
-            ));
-        }
-        let mut held = None;
-        for field in &record.fields {
-            if table(&field.value) != record.table {
-                return Err(StoreError::InvalidData(
-                    "a record carries another table's field".into(),
-                ));
-            }
-            let edit = WorkEdit {
-                target: record.id.clone(),
-                change: field.value.clone(),
-            }
-            .canonicalized()?;
-            let (exists, held) = match &held {
-                Some(held) => held,
-                None => {
-                    let exists = conn.query_row(
-                        &format!("SELECT EXISTS(SELECT 1 FROM {} WHERE id=?1)", record.table),
-                        [&edit.target],
-                        |row| row.get::<_, bool>(0),
-                    )?;
-                    held.insert((exists, stamps(conn, &edit.target)?))
-                }
-            };
-            let mine = held
-                .get(edit.change.field())
-                .map_or((0, local.as_str()), |(at, machine)| (*at, machine.as_str()));
-            if !*exists || (field.at, field.machine.as_str()) > mine {
-                won.push((edit, field.at, field.machine.as_str()));
-            }
-        }
-    }
-    let edits: Vec<WorkEdit> = won.iter().map(|(edit, ..)| edit.clone()).collect();
-    create(conn, repo, &edits, WriteOrigin::Import)?;
-    let mut changed = BTreeSet::new();
-    for (edit, at, machine) in &won {
-        stamp(conn, &edit.target, edit.change.field(), *at, machine)?;
-        changed.insert((table(&edit.change), edit.target.as_str()));
-    }
-    for (table, id) in changed {
-        record_changed(conn, table, id)?;
-    }
-    Ok(edits)
-}
-
-fn record_changed(conn: &Connection, table: &str, id: &str) -> StoreResult<()> {
-    if table == "work_memories" {
-        conn.execute(
-            "UPDATE work_memories SET updated_at=MAX(created_at,(SELECT MAX(at)/1000 FROM plan_stamps WHERE owner_id=?1)) WHERE id=?1",
-            [id],
-        )?;
-    }
-    super::plan_carriers::changed(conn, table, id)
 }
 
 /// Registration is acquired by the application before the command transaction.
@@ -483,26 +675,52 @@ fn registered_repository_in(
     super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)
 }
 
-fn owner_belongs_elsewhere(
-    conn: &Connection,
-    repo: &str,
-    record: &StampedRecord,
-) -> StoreResult<bool> {
-    Ok(
-        super::plan_carriers::owner_repo(conn, &record.table, &record.id)?
-            .is_some_and(|held| held != repo),
-    )
+/// Keep the Wave row used by released queries and foreign keys during the
+/// expand migration. Name, parent and retirement come from Work. Repository
+/// relocation still owns the released checkout address on an existing row.
+pub(super) fn save_released_wave(conn: &Connection, id: &str) -> StoreResult<()> {
+    let written = conn.prepare_cached(
+        "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at,superseded_by_wave_id,
+                           retirement_reason,work_state,work_terminal_at)
+         SELECT w.id,w.short_name,r.repo,w.created_at,parent.id,
+                COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
+                (SELECT id FROM waves WHERE id=w.superseded_by_id),w.abandon_reason,
+                CASE WHEN w.abandoned_at IS NOT NULL THEN 'abandoned'
+                     WHEN w.planning_completed_at IS NOT NULL THEN 'done' ELSE 'ready' END,
+                COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at))
+         FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+         LEFT JOIN waves parent ON parent.id=w.parent_task_id
+         WHERE w.id=?1 AND w.short_name IS NOT NULL AND (w.parent_task_id=r.id OR parent.id IS NOT NULL)
+         ON CONFLICT(id) DO UPDATE SET
+             name=excluded.name,created_at=excluded.created_at,
+             parent_wave_id=excluded.parent_wave_id,retired_at=excluded.retired_at,
+             superseded_by_wave_id=excluded.superseded_by_wave_id,retirement_reason=excluded.retirement_reason,
+             work_state=CASE WHEN excluded.retired_at IS NOT NULL OR waves.retired_at IS NOT NULL
+                             THEN excluded.work_state ELSE waves.work_state END,
+             work_terminal_at=CASE WHEN excluded.retired_at IS NOT NULL OR waves.retired_at IS NOT NULL
+                                   THEN excluded.work_terminal_at ELSE waves.work_terminal_at END",
+    )?.execute([id])?;
+    if written == 0 {
+        // A cleared name or a parent without a released row has no legacy locator.
+        // Retain the old row for foreign keys while releasing its address.
+        conn.prepare_cached(
+            "UPDATE waves SET retired_at=unixepoch() WHERE id=?1 AND retired_at IS NULL",
+        )?
+        .execute([id])?;
+    }
+    Ok(())
 }
 
-pub(crate) fn ensure_record(
+fn ensure_record(
     conn: &Connection,
     repo: &str,
     table: &str,
     id: &str,
-    edits: &[WorkEdit],
+    fields: &[&WorkValue],
 ) -> StoreResult<bool> {
+    let storage = if table == "waves" { "tasks" } else { table };
     let exists = conn.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM {} WHERE id=?1)", table),
+        &format!("SELECT EXISTS(SELECT 1 FROM {storage} WHERE id=?1)"),
         [id],
         |r| r.get::<_, bool>(0),
     )?;
@@ -513,7 +731,7 @@ pub(crate) fn ensure_record(
     // The value the edits leave a field with.
     macro_rules! last {
         ($field:ident) => {
-            edits.iter().rev().find_map(|edit| match &edit.change {
+            fields.iter().rev().find_map(|field| match field {
                 WorkValue::$field(value) => Some(value),
                 _ => None,
             })
@@ -523,15 +741,23 @@ pub(crate) fn ensure_record(
         "waves" => {
             loopflow_model::id::WaveId::parse(id)
                 .map_err(|e| StoreError::InvalidData(e.to_string()))?;
-            registered_repository_in(conn, repo)?;
+            let repository = registered_repository_in(conn, repo)?;
             let name = last!(WaveName).ok_or_else(missing)?;
             let parent = last!(WaveParent).and_then(Option::as_deref);
             let retired = last!(WaveRetired).copied().flatten();
             conn.execute(
-                "INSERT INTO waves(id,name,repo,created_at,parent_wave_id,retired_at)
-                          VALUES(?1,?2,?3,unixepoch(),?4,?5)",
-                params![id, name, repo, parent, retired],
+                "INSERT INTO tasks(id,repository_id,parent_task_id,short_name,issue_identifier,
+                                   issue_title,issue_description,abandoned_at,planning_state,created_at,updated_at)
+                 VALUES(?1,?2,COALESCE(?4,?2),?3,?1,?3,'',?5,
+                        CASE WHEN ?5 IS NULL THEN 'planned' ELSE 'canceled' END,unixepoch(),unixepoch())",
+                params![id, repository.as_str(), name, parent, retired],
             )?;
+            if let Some(parent) = parent {
+                if let Some(refusal) = parent_refusal(conn, id, parent)? {
+                    return Err(StoreError::InvalidAuthority(refusal.into()));
+                }
+            }
+            save_released_wave(conn, id)?;
         }
         "projects" => {
             let wave = last!(ProjectWave).ok_or_else(missing)?;
@@ -544,7 +770,7 @@ pub(crate) fn ensure_record(
             let project = last!(TaskProject).ok_or_else(missing)?;
             let identifier = last!(TaskIdentifier).ok_or_else(missing)?;
             let repository = registered_repository_in(conn, repo)?;
-            conn.execute("INSERT INTO tasks(id,project_id,issue_identifier,created_at,updated_at,workspace_slug,repository_id) VALUES(?1,?2,?3,unixepoch(),unixepoch(),'',?4)",params![id,project,identifier,repository.as_str()])?;
+            conn.execute("INSERT INTO tasks(id,project_id,issue_identifier,created_at,updated_at,repository_id) VALUES(?1,?2,?3,unixepoch(),unixepoch(),?4)",params![id,project,identifier,repository.as_str()])?;
         }
         "task_comments" => {
             let task = last!(CommentTask).ok_or_else(missing)?;
@@ -553,7 +779,7 @@ pub(crate) fn ensure_record(
         }
         "work_memories" => {
             let owner = last!(MemoryOwner).ok_or_else(missing)?;
-            let (kind, owner_id) = super::work_memories::owner_columns(owner);
+            let (kind, owner_id) = super::work_records::memory_owner(conn, owner)?;
             let text = last!(MemoryText).ok_or_else(missing)?;
             let source = last!(MemorySource).ok_or_else(missing)?;
             let created_at = last!(MemoryCreatedAt).ok_or_else(missing)?;
@@ -567,13 +793,15 @@ pub(crate) fn ensure_record(
     Ok(true)
 }
 
-pub(crate) fn grouped(edits: &[WorkEdit]) -> BTreeMap<(&str, &str), Vec<WorkEdit>> {
+pub(super) type RecordFields<'a> = BTreeMap<(&'a str, &'a str), Vec<&'a WorkValue>>;
+
+pub(crate) fn grouped(edits: &[WorkEdit]) -> RecordFields<'_> {
     let mut records = BTreeMap::<_, Vec<_>>::new();
     for edit in edits {
         records
             .entry((table(&edit.change), edit.target.as_str()))
             .or_default()
-            .push(edit.clone());
+            .push(&edit.change);
     }
     records
 }
@@ -590,7 +818,7 @@ pub(crate) fn write(
     let edits = canonicalized(edits)?;
     let mut changed = false;
     for ((table, id), values) in grouped(&edits) {
-        changed |= write_record(conn, table, id, &values, origin, true)?;
+        changed |= write_record(conn, table, id, &values, origin, false)?;
     }
     Ok(changed)
 }
@@ -614,33 +842,37 @@ pub(crate) fn create(
     origin: WriteOrigin,
 ) -> StoreResult<()> {
     let edits = canonicalized(edits)?;
-    let records = grouped(&edits);
+    create_records(conn, repo, &grouped(&edits), origin)
+}
+
+fn create_records(
+    conn: &Connection,
+    repo: &str,
+    records: &RecordFields<'_>,
+    origin: WriteOrigin,
+) -> StoreResult<()> {
     // Foreign-key parents exist before children even when the caller's edits
     // arrive in a different order. Fields still go through the common writer.
     let mut created = BTreeSet::new();
     for table in WORK_TABLES {
-        for (&(record_table, id), values) in &records {
+        for (&(record_table, id), values) in records {
             if record_table == table && ensure_record(conn, repo, table, id, values)? {
                 created.insert((table, id));
                 // A new comment is a change to its Task, though the insert
                 // already holds it. A new Task or Project is a `create`.
-                if origin == WriteOrigin::Local && table == "task_comments" {
+                if table == "task_comments" {
                     for value in values {
-                        super::tracker_actions::enqueue_local(conn, table, id, &value.change)?;
+                        if matches!(origin, WriteOrigin::Local | WriteOrigin::Spoke(Some(_))) {
+                            super::tracker_actions::enqueue_change(conn, table, id, value)?;
+                        }
                     }
                 }
             }
         }
     }
-    for (&(table, id), values) in &records {
-        write_record(
-            conn,
-            table,
-            id,
-            values,
-            origin,
-            !created.contains(&(table, id)),
-        )?;
+    for (&(table, id), values) in records {
+        let is_new = created.contains(&(table, id));
+        write_record(conn, table, id, values, origin, is_new)?;
     }
     Ok(())
 }
@@ -650,11 +882,11 @@ mod tests {
     use super::{create, local};
     use crate::session::{LfSession, TitleSource};
     use crate::sqlite::{SessionCaller, SqliteStore};
-    use crate::work::edit::{Disposition, WorkValue as Edit};
     use crate::work::task::NewTask;
     use crate::work::wave::Wave;
     use loopflow_model::durable::{ProjectId, TaskId};
     use loopflow_model::id::WaveId;
+    use loopflow_model::plan::{Disposition, WorkValue as Edit};
 
     fn plan(store: &SqliteStore) -> TaskId {
         let wave = Wave::new(WaveId::new(), "planning".into(), "/repo".into());

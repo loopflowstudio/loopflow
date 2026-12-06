@@ -244,6 +244,12 @@ def test_a_contract_drops_only_what_its_expand_step_left_behind(repo: Path):
         ),
         ("CREATE UNIQUE INDEX waves_id ON waves(id);", "unique index"),
         (
+            "ALTER TABLE waves ADD COLUMN short_name TEXT;\n"
+            "CREATE UNIQUE INDEX waves_name ON waves(id,lower(short_name)) "
+            "WHERE short_name IS NOT NULL OR (id=1);",
+            "unique index",
+        ),
+        (
             "ALTER TABLE waves ADD COLUMN is_local INTEGER NOT NULL DEFAULT 0;\n"
             "CREATE UNIQUE INDEX waves_local ON waves(is_local);",
             "unique index",
@@ -261,6 +267,9 @@ def test_a_unique_index_older_rows_never_enter_is_additive(repo: Path):
     (repo / MIGRATIONS / "local_machine.sql").write_text(
         "ALTER TABLE waves ADD COLUMN is_local INTEGER NOT NULL DEFAULT 0;\n"
         "CREATE UNIQUE INDEX waves_local ON waves(is_local) WHERE is_local=1;\n"
+        "ALTER TABLE waves ADD COLUMN short_name TEXT;\n"
+        "CREATE UNIQUE INDEX waves_name ON waves(id,lower(short_name)) "
+        "WHERE short_name IS NOT NULL AND (id IS NOT NULL);\n"
     )
     result = check(repo)
     assert result.returncode == 0, result.stderr

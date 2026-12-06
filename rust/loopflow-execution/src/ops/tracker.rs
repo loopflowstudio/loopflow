@@ -13,22 +13,23 @@ use crate::asana::AsanaClient;
 use crate::config::TrackerConfig;
 use crate::linear::LinearClient;
 use crate::store::Store;
-use loopflow_model::id::WaveId;
+use loopflow_model::id::{WaveId, WorkId};
+use loopflow_model::plan::{Disposition, ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
-use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
+use loopflow_storage::planning::{StateHistory, TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
-use loopflow_storage::work::edit::{Disposition, WorkValue};
-use loopflow_storage::work::project::Project;
+use loopflow_storage::sqlite::work_tree::WorkRow;
 
 use super::{OpsError, OpsResult};
 
 /// What one send did.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Sent {
+pub(crate) enum Sent {
     Acknowledged {
         revision: Option<String>,
         remote_id: Option<String>,
+        reply: Option<MutationReply>,
     },
     /// The tracker refused before acting (validation, rate limit): safe to
     /// send again.
@@ -39,13 +40,43 @@ pub enum Sent {
     Unsupported(String),
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum MutationReply {
+    Task(Box<TrackerItem>, Option<Box<TrackerProject>>),
+    Project(Box<TrackerProject>),
+}
+
 impl Sent {
+    pub(crate) fn acknowledged(revision: Option<String>, remote_id: Option<String>) -> Self {
+        Self::Acknowledged {
+            revision,
+            remote_id,
+            reply: None,
+        }
+    }
+
     /// A failed request: a rate limit refused it; anything else may have landed.
     pub(crate) fn failed(error: impl Into<TrackerError>) -> Self {
         match error.into() {
             error @ TrackerError::RateLimited { .. } => Self::Rejected(error.to_string()),
             error => Self::Unknown(error.to_string()),
         }
+    }
+}
+
+pub(crate) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(5))
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .expect("build pooled HTTP client for tracker requests")
+}
+
+pub(crate) fn http_error(context: &str, error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        format!("{context}: request timed out")
+    } else {
+        format!("{context}: {error}")
     }
 }
 
@@ -84,56 +115,179 @@ fn transport(repo: &Path) -> Option<TrackerConfig> {
     crate::config::load_planning_transport(repo).ok().flatten()
 }
 
-/// The tracker that sends through the action queue: Linear or Asana.
-pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
-    match transport(repo)? {
-        TrackerConfig::Linear { .. } => Some(TrackerKind::Linear),
-        TrackerConfig::Asana { .. } => Some(TrackerKind::Asana),
+/// The tracker configured to receive this repository's queued changes.
+pub fn configured_tracker(repo: &Path) -> Result<Option<TrackerKind>, crate::error::LoadError> {
+    Ok(match crate::config::load_planning_transport(repo)? {
+        Some(TrackerConfig::Linear { .. }) => Some(TrackerKind::Linear),
+        Some(TrackerConfig::Asana { .. }) => Some(TrackerKind::Asana),
         _ => None,
-    }
+    })
+}
+
+pub fn queued_tracker(repo: &Path) -> Option<TrackerKind> {
+    configured_tracker(repo).ok().flatten()
 }
 
 pub fn connected(repo: &str) -> bool {
     queued_tracker(Path::new(repo)).is_some()
 }
 
-/// The command that makes `wave`'s Project in either tracker: adding the
-/// Wave again.
-pub fn make_project_command(wave: &str) -> String {
-    format!("lf wave create {wave}")
+/// The checkout's tracker, when this Machine carries its plan.
+pub fn local_tracker(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    repo: &Path,
+) -> Option<TrackerKind> {
+    let tracker = queued_tracker(repo)?;
+    super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
+        .ok()?
+        .then_some(tracker)
 }
 
-/// What a live Wave's Project the tracker does not hold yet says, and the
-/// command that makes it; `None` without a tracker.
-pub fn unbound_project(repo: &Path, wave: &str) -> Option<String> {
+pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
+    if !super::plan_hub::carries_tracker(&store.sqlite, &repo.to_string_lossy()).map_err(message)? {
+        return Err(message("run this tracker operation on the plan hub"));
+    }
+    Ok(())
+}
+
+/// The command that explicitly makes a Work's Project.
+pub fn make_project_command(work: &str, tracker: TrackerKind) -> String {
+    format!("lf work link {work} {}:project", tracker.as_str())
+}
+
+pub fn unbound_project(repo: &Path, work: &str) -> Option<String> {
     let tracker = queued_tracker(repo)?;
     Some(format!(
         "not in {} yet; `{}` makes it",
         tracker.display_name(),
-        make_project_command(wave)
+        make_project_command(work, tracker)
     ))
 }
 
-/// Give `wave`'s Project its tracker id, creating it in the repository's
-/// tracker on this Machine when it has none: the command that makes or
-/// connects a Wave does this before it returns, and so does a drain sending a
-/// Task into it. True when it created one; a tracker error fails the caller
-/// and leaves the Project unbound.
+/// Compatibility entry point used by Wave commands.
 pub async fn create_wave_project(store: &Store, repo: &Path, wave: &WaveId) -> OpsResult<bool> {
-    if queued_tracker(repo).is_none() {
-        return Ok(false);
-    }
-    let Some(project) = store.project_of_wave(wave).await.map_err(message)? else {
+    let Some(tracker) = local_tracker(&store.sqlite, repo) else {
         return Ok(false);
     };
-    if project.tracker_id.is_some() {
+    let work = store
+        .sqlite
+        .work_at(&repo.to_string_lossy(), wave.as_str())
+        .map_err(message)?
+        .ok_or_else(|| message("Work is missing"))?;
+    link_work_project(store, repo, &work, tracker, None).await
+}
+
+/// Bind existing Work to a named Project, or create the Project under the Work's UUID.
+pub async fn link_work_project(
+    store: &Store,
+    repo: &Path,
+    work: &WorkRow,
+    provider: TrackerKind,
+    existing: Option<&str>,
+) -> OpsResult<bool> {
+    require_project_tracker(store, repo, provider)?;
+    let _lock = super::planning_sync::lock_work_planning(work.id.as_str()).await?;
+    if work.ended_at.is_some() {
+        return Err(message(format!("Work {} has ended", work.identifier)));
+    }
+    if existing.is_none()
+        && store
+            .sqlite
+            .work_project(&work.id, provider)
+            .map_err(message)?
+            .is_some()
+    {
         return Ok(false);
     }
-    Tracker::for_repository(repo)
-        .await?
-        .create_project(store, repo, &project)
-        .await?;
+    let tracker = Tracker::for_repository(store, repo).await?;
+    let team = repository_scope(repo)?;
+    let project = match existing {
+        Some(key) => tracker.named_project(key).await?.ok_or_else(|| {
+            message(format!(
+                "no {} Project matches {key:?}",
+                provider.display_name()
+            ))
+        })?,
+        None => {
+            let id = creation_id(work.id.as_str())?;
+            let carries_issue = work.parent_id.is_some()
+                && (work.short_name.is_none()
+                    || store
+                        .sqlite
+                        .work_links(&work.id)
+                        .map_err(message)?
+                        .iter()
+                        .any(|link| {
+                            link.work_id == work.id
+                                && link.provider == provider.as_str()
+                                && matches!(link.kind.as_str(), "issue" | "task")
+                        }));
+            // Tracker links share an external ID namespace within the repository.
+            let id = if carries_issue {
+                uuid::Uuid::new_v5(
+                    &uuid::Uuid::NAMESPACE_URL,
+                    format!("loopflow/work/{id}/project").as_bytes(),
+                )
+                .to_string()
+            } else {
+                id
+            };
+            let status = work
+                .status
+                .as_deref()
+                .and_then(|status| serde_json::from_value(serde_json::Value::from(status)).ok())
+                .unwrap_or(ProjectStatus::Planned);
+            tracker.create_project(&id, &team, work, status).await?
+        }
+    };
+    if project.team_ids.as_slice() != [team.as_str()] {
+        return Err(message(format!(
+            "Project {} must belong to repository Team {team}",
+            project.id
+        )));
+    }
+    let work = work.id.clone();
+    let existing = existing.is_some();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::link_work_project(
+            &sqlite,
+            &work,
+            &project,
+            now(),
+            provider,
+            existing,
+        )
+    })
+    .await
+    .map_err(message)?;
     Ok(true)
+}
+
+pub async fn unlink_work_project(
+    store: &Store,
+    repo: &Path,
+    work: &WorkId,
+    tracker: TrackerKind,
+) -> OpsResult<()> {
+    require_authority(store, repo)?;
+    let _lock = super::planning_sync::lock_work_planning(work.as_str()).await?;
+    let work = work.clone();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::unlink_work_project(&sqlite, &work, tracker)
+    })
+    .await
+    .map_err(message)
+}
+
+fn require_project_tracker(store: &Store, repo: &Path, provider: TrackerKind) -> OpsResult<()> {
+    require_authority(store, repo)?;
+    match configured_tracker(repo).map_err(message)? {
+        Some(tracker) if tracker == provider => Ok(()),
+        _ => Err(message(format!(
+            "configure {} for this repository first",
+            provider.display_name()
+        ))),
+    }
 }
 
 /// The team every repository Task belongs to: a Linear Team or an Asana team.
@@ -181,19 +335,21 @@ pub enum Tracker {
 
 impl Tracker {
     /// Repository-scoped access; Linear validates the repository's Team claim.
-    pub(crate) async fn for_repository(repo: &Path) -> OpsResult<Self> {
+    pub(crate) async fn for_repository(store: &Store, repo: &Path) -> OpsResult<Self> {
         match transport(repo) {
-            Some(TrackerConfig::Asana { team }) => asana(repo, &team).await,
+            Some(TrackerConfig::Asana { team }) => asana(store, repo, &team).await,
             _ => Ok(Self::Linear(super::linear::linear_client(repo).await?)),
         }
     }
 
     /// Exact-item access for a Task that already names its planning identity.
-    pub(crate) async fn for_items(repo: &Path) -> OpsResult<Self> {
+    pub(crate) async fn for_items(store: &Store, repo: &Path) -> OpsResult<Self> {
         match transport(repo) {
-            Some(TrackerConfig::Asana { team }) => asana(repo, &team).await,
+            Some(TrackerConfig::Asana { team }) => asana(store, repo, &team).await,
             _ => Ok(Self::Linear(
-                super::linear::issue_client().await?.for_repository(repo),
+                super::linear::issue_client(repo)
+                    .await?
+                    .for_repository(repo),
             )),
         }
     }
@@ -211,7 +367,7 @@ impl Tracker {
         }
     }
 
-    pub async fn send(&self, store: &Store, repo: &Path, action: &TrackerAction) -> Sent {
+    pub(crate) async fn send(&self, store: &Store, repo: &Path, action: &TrackerAction) -> Sent {
         match self {
             Self::Linear(client) => client.send_action(store, repo, action).await,
             Self::Asana(client) => client.send_action(store, repo, action).await,
@@ -236,17 +392,25 @@ impl Tracker {
         }
     }
 
-    /// Make a Wave's Project in the tracker and bind it, or fail with the
-    /// tracker's error. Project creates are never queued.
-    pub(crate) async fn create_project(
-        &self,
-        store: &Store,
-        repo: &Path,
-        project: &Project,
-    ) -> OpsResult<()> {
+    async fn named_project(&self, key: &str) -> OpsResult<Option<TrackerProject>> {
         match self {
-            Self::Linear(client) => client.create_project(store, repo, project).await,
-            Self::Asana(client) => client.create_project(store, repo, project).await,
+            Self::Linear(client) => client.named_project(key).await.map_err(message),
+            Self::Asana(client) => client.named_project(key).await.map_err(message),
+            #[cfg(test)]
+            Self::Fake(_) => Ok(None),
+        }
+    }
+
+    async fn create_project(
+        &self,
+        id: &str,
+        team: &str,
+        work: &WorkRow,
+        status: ProjectStatus,
+    ) -> OpsResult<TrackerProject> {
+        match self {
+            Self::Linear(client) => client.create_project(id, team, work, status).await,
+            Self::Asana(client) => client.create_project(id, team, work, status).await,
             #[cfg(test)]
             Self::Fake(_) => Err(message("fake tracker creates no Projects")),
         }
@@ -333,19 +497,27 @@ impl Tracker {
     }
 }
 
-async fn asana(repo: &Path, team: &str) -> OpsResult<Tracker> {
+async fn asana(store: &Store, repo: &Path, team: &str) -> OpsResult<Tracker> {
     let token =
         super::linear::resolve_planning_token(crate::provider_auth::Provider::Asana).await?;
     let repository = repository_name(repo);
+    let path = repo.to_string_lossy().into_owned();
+    let links = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.linked_projects(&path, TrackerKind::Asana)
+    })
+    .await
+    .map_err(message)?;
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(url) =
         super::linear::LINEAR_TEST_CONTEXT.try_with(|context| context.graphql_url.clone())
     {
-        return Ok(Tracker::Asana(AsanaClient::with_base_url(
-            token, team, repository, url,
-        )));
+        return Ok(Tracker::Asana(
+            AsanaClient::with_base_url(token, team, repository, url).with_project_links(links),
+        ));
     }
-    Ok(Tracker::Asana(AsanaClient::new(token, team, repository)))
+    Ok(Tracker::Asana(
+        AsanaClient::new(token, team, repository).with_project_links(links),
+    ))
 }
 
 /// A comment without Loopflow's hidden `<!-- loopflow-… -->` markers, which
@@ -445,22 +617,45 @@ pub(crate) async fn remote_parent(
 pub(crate) async fn remote_project(
     store: &Store,
     project: &loopflow_model::durable::ProjectId,
+    tracker: TrackerKind,
 ) -> OpsResult<String> {
-    let project = store
-        .get_project(project)
-        .await
-        .map_err(message)?
-        .ok_or_else(|| message("Project is missing"))?;
-    Ok(project.tracker_id()?.as_str().to_owned())
+    let project = project.clone();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.project_destination(&project, tracker)
+    })
+    .await
+    .map_err(message)?
+    .ok_or_else(|| message("Project has no tracker link"))
+}
+
+/// Resolve current placement at send time, including queued issues from before
+/// a Project was explicitly linked or unlinked.
+pub(crate) async fn issue_project(
+    store: &Store,
+    task: &loopflow_model::durable::TaskId,
+    tracker: TrackerKind,
+) -> OpsResult<Option<String>> {
+    let task = task.clone();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        sqlite.issue_project(&task, tracker)
+    })
+    .await
+    .map_err(message)
 }
 
 /// What the tracker holds for a Task, as the values a Task action compares.
-pub(crate) async fn observed_task(store: &Store, item: &TrackerItem) -> OpsResult<Observed> {
+pub(crate) async fn observed_task(
+    store: &Store,
+    repo: &Path,
+    tracker: TrackerKind,
+    item: &TrackerItem,
+) -> OpsResult<Observed> {
     let project = match &item.project_id {
         Some(external) => {
             let external = external.clone();
+            let repo = repo.to_string_lossy().into_owned();
             let id = crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-                sqlite.observed_project_id(&external)
+                sqlite.observed_project_id(&repo, tracker, &external)
             })
             .await
             .map_err(message)?;
@@ -514,6 +709,23 @@ pub(crate) fn observed_project(project: &TrackerProject) -> Observed {
     }
 }
 
+async fn ingest_reply(
+    store: &Store,
+    repo: &Path,
+    tracker: TrackerKind,
+    reply: MutationReply,
+) -> OpsResult<()> {
+    let observed_at = now();
+    match reply {
+        MutationReply::Task(item, project) => {
+            ingest_task(store, repo, &item, project.as_deref(), observed_at).await
+        }
+        MutationReply::Project(project) => {
+            ingest_project_readback(store, repo, *project, observed_at, tracker).await
+        }
+    }
+}
+
 /// Accept a tracker's copy of one item into Work. Exact detail can establish
 /// the saved Project's association without claiming a complete inventory
 /// refresh; creation, readback and refresh share this path.
@@ -524,6 +736,17 @@ pub(crate) async fn ingest_task(
     project: Option<&TrackerProject>,
     observed_at: i64,
 ) -> OpsResult<()> {
+    ingest_task_readback(store, repo, issue, project, observed_at, None).await
+}
+
+pub(crate) async fn ingest_task_readback(
+    store: &Store,
+    repo: &Path,
+    issue: &TrackerItem,
+    project: Option<&TrackerProject>,
+    observed_at: i64,
+    state_history: Option<(String, StateHistory)>,
+) -> OpsResult<()> {
     let team = repository_scope(repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
         return Err(message(format!(
@@ -531,14 +754,44 @@ pub(crate) async fn ingest_task(
             issue.identifier
         )));
     }
-    loopflow_storage::sqlite::linear_events::accept_linear_issue_in(
-        &store.sqlite,
-        &repo.to_string_lossy(),
-        issue,
-        project,
-        observed_at,
-        queued_tracker(repo).unwrap_or(TrackerKind::Linear),
-    )
+    let tracker = queued_tracker(repo).unwrap_or(TrackerKind::Linear);
+    let repo = repo.to_string_lossy().into_owned();
+    let (issue, project) = (issue.clone(), project.cloned());
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::accept_issue_readback(
+            &sqlite,
+            &repo,
+            &issue,
+            project.as_ref(),
+            observed_at,
+            tracker,
+            state_history
+                .as_ref()
+                .map(|(id, history)| (id.as_str(), *history)),
+        )
+    })
+    .await
+    .map_err(message)
+}
+
+pub(crate) async fn ingest_project_readback(
+    store: &Store,
+    repo: &Path,
+    project: TrackerProject,
+    observed_at: i64,
+    tracker: TrackerKind,
+) -> OpsResult<()> {
+    let repo = repo.to_string_lossy().into_owned();
+    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
+        loopflow_storage::sqlite::linear_events::accept_project_readback(
+            &sqlite,
+            &repo,
+            &project,
+            observed_at,
+            tracker,
+        )
+    })
+    .await
     .map_err(message)
 }
 
@@ -579,10 +832,10 @@ pub(crate) mod fake {
 
         pub(super) fn send(&self, action: &TrackerAction) -> Sent {
             self.requests.fetch_add(1, Ordering::SeqCst);
-            Sent::Acknowledged {
-                revision: Some("2026-11-16T00:00:00Z".into()),
-                remote_id: Some(format!("remote-{}", action.id)),
-            }
+            Sent::acknowledged(
+                Some("2026-11-16T00:00:00Z".into()),
+                Some(format!("remote-{}", action.id)),
+            )
         }
 
         pub(super) fn look(&self, _action: &TrackerAction) -> Result<Option<Observed>, String> {
@@ -602,11 +855,12 @@ mod tests {
     /// here keeps its ID, and its notes, on every other Machine.
     #[test]
     fn a_created_task_imports_under_its_own_id() {
-        let task = TaskId::new();
-        assert_eq!(
-            TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
-            task
-        );
+        for task in [TaskId::new(), TaskId::from(uuid::Uuid::new_v4())] {
+            assert_eq!(
+                TaskId::from_issue(&creation_id(task.as_str()).unwrap()),
+                task
+            );
+        }
     }
 
     #[test]
@@ -622,11 +876,11 @@ mod tests {
 
     #[test]
     fn local_identifier_matches_the_task_identifier() {
-        let task = loopflow_model::durable::TaskId::new();
-        let uuid = uuid::Uuid::parse_str(task.as_str().trim_start_matches("task_")).unwrap();
+        let task = TaskId::new();
+        let uuid = uuid::Uuid::parse_str(task.as_str()).unwrap();
         assert_eq!(
             crate::linear::local_identifier(&uuid.to_string()),
-            format!("lf-{}", task.as_str().trim_start_matches("task_"))
+            format!("lf-{}", uuid.simple())
         );
     }
 }

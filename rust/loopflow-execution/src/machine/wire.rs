@@ -1,4 +1,4 @@
-//! Carrier-independent server protocol, revision 10: one connection per client,
+//! Carrier-independent server protocol: one connection per client,
 //! negotiated revision, requests multiplexed by id. Local admission is
 //! same-user only; the remote carrier admits the Machine owner's other
 //! Tailscale devices. Each carrier delimits messages its own way: the Unix
@@ -6,14 +6,17 @@
 use super::schema::Untyped;
 use crate::engine::{Error, ErrorCode};
 use crate::read_stream::SubscriptionFrame;
+use loopflow_model::plan::{
+    NotTakenRecord, PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
+};
 pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 11;
-/// Revision 10 requires Task and Machine selectors on Session attach and continue.
-pub const MIN_REVISION: u32 = 10;
+pub const REVISION: u32 = 17;
+/// Revision 17 shares the same Work planning fields across status and lists.
+pub const MIN_REVISION: u32 = 17;
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;
@@ -125,7 +128,7 @@ pub struct Selection {
     /// Command-line settings (`LF_SETTINGS`), as YAML.
     #[serde(deserialize_with = "Option::deserialize")]
     pub settings: Option<String>,
-    /// A shipped Task's branch and Linear mapping, which resolve here.
+    /// A Task's ID and the branch and commit pushed from its checkout.
     #[serde(deserialize_with = "Option::deserialize")]
     #[schemars(with = "Option<Untyped>")]
     pub source: Option<crate::ops::task::remote::TaskSource>,
@@ -218,34 +221,12 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
     },
-    /// Start the Session's agent in this build's holder and answer
-    /// `{terminal_id}`. `env` is the caller's whole environment; the server's
-    /// is not used. Repeating `request` answers the terminal it started.
-    /// This is the only operation here that creates a process.
-    #[serde(rename = "session.start")]
+    /// Open an existing Session in a held terminal. Repeating `request`
+    /// answers the terminal it started. The provider runs in its Machine's
+    /// environment.
+    #[serde(rename = "session.open")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    SessionStart {
-        session: Option<loopflow_model::id::LfSessionId>,
-        request: String,
-        argv: Vec<String>,
-        cwd: std::path::PathBuf,
-        env: Vec<(String, String)>,
-        rows: u16,
-        cols: u16,
-        /// The Desktop pane (`LF_TERMINAL_ID`) the caller's own terminal was
-        /// validated as; the held child continues it on its PTY. Null outside
-        /// a pane.
-        #[serde(deserialize_with = "Option::deserialize")]
-        placement: Option<String>,
-    },
-    /// Continue an existing Session in a held terminal: `lf session resume`
-    /// of exactly `session`, in its directory, with the server's environment.
-    /// Answers `{terminal_id}`; repeating `request` answers the terminal it
-    /// started. For a client with no environment of its own to send. A
-    /// Session another Machine runs continues there.
-    #[serde(rename = "session.continue")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SessionStarted>()))]
-    SessionContinue {
+    SessionOpen {
         session: loopflow_model::id::LfSessionId,
         request: String,
         rows: u16,
@@ -256,11 +237,13 @@ pub enum ServerOperation {
         /// For a Session with no Task here, the Machine that runs it.
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<loopflow_model::durable::MachineId>,
-        /// The caller's `--agent` (`harness[:model]`): the Session continues on
-        /// it, importing its history when the harness differs. Null keeps the
-        /// Session's own.
+        /// Command-line settings as YAML, applied only to a provider start
+        /// caused by this open. Null supplies no overrides.
         #[serde(deserialize_with = "Option::deserialize")]
-        agent: Option<String>,
+        settings: Option<String>,
+        /// The local terminal's validated Desktop pane, when present.
+        #[serde(deserialize_with = "Option::deserialize")]
+        placement: Option<String>,
     },
     /// Start a Task shell in the checkout of the Machine that runs the Task
     /// and answer `{terminal_id}`. `shell_id` names it there: repeating it
@@ -336,32 +319,180 @@ pub enum ServerOperation {
         after: i64,
         limit: usize,
     },
-    /// The hub's side of a plan exchange: take in another Machine's stamped
-    /// records of `repository`'s plan, in one transaction. Each field is
-    /// written only when its stamp is newer than the one held here, so
-    /// repeating it changes nothing.
-    #[serde(rename = "plan.apply")]
-    #[schemars(extend("x-result" = generator.subschema_for::<PlanApplied>()))]
-    PlanApply {
-        repository: loopflow_model::durable::RepositoryId,
-        #[schemars(with = "Vec<Untyped>")]
-        records: Vec<loopflow_storage::work::edit::StampedRecord>,
+    /// Exchange the repository plan now. Null wakes the worker after hub setup.
+    /// Same-user local socket only. Answers {}.
+    #[serde(rename = "plan.sync")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    PlanSync {
+        #[serde(deserialize_with = "Option::deserialize")]
+        directory: Option<std::path::PathBuf>,
     },
-    /// Each Wave, Project, Task and comment of `repository`'s plan here that
-    /// changed after the watermark `since`, whole, every field with its stamp;
-    /// null reads the whole plan.
+    /// Apply changed fields in the hub’s order.
+    #[serde(rename = "plan.apply")]
+    #[schemars(extend("x-result" = generator.subschema_for::<PlanApplyResponse>()))]
+    PlanApply(PlanApplyRequest),
+    /// Read complete hub records changed since a cursor. Null reads from the start.
     #[serde(rename = "plan.changes")]
-    #[schemars(extend("x-result" = generator.subschema_for::<PlanChanges>()))]
-    PlanChanges {
+    #[schemars(extend("x-result" = generator.subschema_for::<PlanChangesResponse>()))]
+    PlanChanges(PlanChangesRequest),
+    /// The hub's saved tracker queue for a repository. Machine servers read it
+    /// after exchanging plan records.
+    #[serde(rename = "plan.tracker")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::planning_sync::TrackerReading>()))]
+    PlanTracker {
         repository: loopflow_model::durable::RepositoryId,
+    },
+    /// Wait for the Machine's plan to change since the previous watch answer.
+    /// Null reads the current sequence. The sequence is only a wake signal.
+    #[serde(rename = "plan.watch")]
+    #[schemars(extend("x-result" = generator.subschema_for::<i64>()))]
+    PlanWatch {
         #[serde(deserialize_with = "Option::deserialize")]
         since: Option<i64>,
+    },
+    /// Exchange with a rental over the SSH connection opened by the hub.
+    #[serde(rename = "plan.replica")]
+    #[schemars(extend("x-result" = generator.subschema_for::<PlanReplicaAnswer>()))]
+    PlanReplica {
+        protocol_version: u32,
+        hub: loopflow_model::durable::MachineId,
+        action: PlanReplicaAction,
+    },
+    /// Prepare the receiving Machine's checkout for this repository. Same-user
+    /// Machine connections over the local socket only. Answers {}.
+    #[serde(rename = "repo.checkout")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    RepoCheckout {
+        repository: loopflow_model::durable::RepositoryId,
+        origin: String,
+    },
+    /// Rent from a template on the selected hub. Uses the hub's provider account
+    /// and returns the rental receipt without its SSH destination. Send a null
+    /// request_id because this operation cannot be replayed.
+    #[serde(rename = "rental.rent")]
+    #[schemars(extend("x-result" = generator.subschema_for::<RentalRented>()))]
+    RentalRent {
+        hub: loopflow_model::durable::MachineId,
+        name: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        hours: Option<f64>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        max_usd: Option<loopflow_storage::rental::Usd>,
+    },
+    /// Rent from a template on the selected hub and hand it a Task from the
+    /// hub's checkout of `repository`. The hub signs the rental in with its own
+    /// logins, prepares the checkout, and drains the placement before answering.
+    /// Send a null request_id because this operation cannot be replayed.
+    #[serde(rename = "rental.place")]
+    #[schemars(extend("x-result" = generator.subschema_for::<RentalPlaced>()))]
+    RentalPlace {
+        hub: loopflow_model::durable::MachineId,
+        repository: loopflow_model::durable::RepositoryId,
+        task: loopflow_model::durable::TaskId,
+        name: String,
+        launch: RentalLaunch,
+    },
+    /// Authorize the caller's public key for a live rental and hand back the
+    /// route and its trusted host keys. Uses a same-user Machine connection.
+    #[serde(rename = "rental.route")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<RentalRoute>>()))]
+    RentalRoute {
+        hub: loopflow_model::durable::MachineId,
+        machine: loopflow_model::durable::MachineId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        public_key: Option<String>,
+    },
+    /// Give a rental back from the hub that holds it, after a final plan
+    /// exchange and history copy. Send a null request_id.
+    #[serde(rename = "rental.end")]
+    #[schemars(extend("x-result" = schemars::json_schema!({"type": "object", "additionalProperties": false})))]
+    RentalEnd {
+        hub: loopflow_model::durable::MachineId,
+        label: String,
+        force: bool,
     },
     /// Live runtime counters for the serving process: OS threads, cumulative
     /// SQLite opens, spawned subprocesses, and held observation facts.
     #[serde(rename = "server.diagnostics")]
     #[schemars(extend("x-result" = generator.subschema_for::<ServerDiagnostics>()))]
     ServerDiagnostics,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlanReplicaAction {
+    Cursor {
+        repository: loopflow_model::durable::RepositoryId,
+    },
+    Import {
+        repository: loopflow_model::durable::RepositoryId,
+        page: PlanChangesResponse,
+    },
+    Stage {
+        repository: loopflow_model::durable::RepositoryId,
+    },
+    Acknowledge {
+        repository: loopflow_model::durable::RepositoryId,
+        sequence: i64,
+        receipt: PlanApplyResponse,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlanReplicaAnswer {
+    Cursor {
+        #[serde(deserialize_with = "Option::deserialize")]
+        since: Option<i64>,
+        bootstrapped: bool,
+    },
+    Imported {
+        not_taken: Vec<NotTakenRecord>,
+    },
+    Staged {
+        #[serde(deserialize_with = "Option::deserialize")]
+        upload: Option<PlanApplyRequest>,
+    },
+    Acknowledged,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RentalPlaced {
+    /// The rental's Machine label on the hub.
+    pub label: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RentalLaunch {
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub from: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent: Option<String>,
+}
+
+// A rental's private endpoint travels only to an authorized SSH peer.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct RentalRoute {
+    pub machine: loopflow_model::durable::Machine,
+    pub host_keys: Vec<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub endpoint: Option<String>,
+}
+
+impl std::fmt::Debug for RentalRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RentalRoute")
+            .field("machine", &self.machine.id)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RentalRented {
+    pub label: String,
+    pub rental: loopflow_storage::rental::Rental,
 }
 
 /// What `server.diagnostics` answers: live counters for the serving process.
@@ -383,28 +514,6 @@ pub struct ServerDiagnostics {
 #[serde(deny_unknown_fields)]
 pub struct PageUrl {
     pub url: String,
-}
-
-/// What `plan.apply` answers.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanApplied {
-    /// How many of the records could not be written here (a Wave whose name
-    /// a Wave here holds, and what hangs from it). The sender keeps them
-    /// unsent and sends them again.
-    pub not_taken: usize,
-}
-
-/// What `plan.changes` answers.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PlanChanges {
-    #[schemars(with = "Vec<Untyped>")]
-    pub records: Vec<loopflow_storage::work::edit::StampedRecord>,
-    /// The watermark to read from next.
-    pub seq: i64,
-    /// More changes follow `seq`; read again from it.
-    pub more: bool,
 }
 
 /// What a hook says at a turn or tool boundary.
@@ -474,7 +583,7 @@ pub struct SessionBoundaryAnswer {
     pub waiting: bool,
 }
 
-/// What `session.start` answers.
+/// The terminal opened by `session.open` or `task.shell.start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SessionStarted {
@@ -513,6 +622,11 @@ pub enum ServerMessage {
         /// reads and server operations.
         #[serde(deserialize_with = "Option::deserialize")]
         revisions: Option<Revisions>,
+    },
+    /// A startup update before the final response or error for this request.
+    Progress {
+        id: String,
+        step: String,
     },
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal, and nothing more arrives from the server.
@@ -652,6 +766,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/attached.json"),
             include_str!("../../tests/fixtures/dto/server/bridged.json"),
             include_str!("../../tests/fixtures/dto/server/session_started.json"),
+            include_str!("../../tests/fixtures/dto/server/session_progress.json"),
             include_str!("../../tests/fixtures/dto/server/reading.json"),
             include_str!("../../tests/fixtures/dto/server/event_shipped.json"),
             include_str!("../../tests/fixtures/dto/server/event_steer.json"),
@@ -679,13 +794,6 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/checkout_syncing.json"),
             include_str!("../../tests/fixtures/dto/server/checkout_created.json"),
             include_str!("../../tests/fixtures/dto/server/skill_entries.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_published.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_prepared.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_abandoned.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_delivery_check.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_review_requested.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_checks_report.json"),
-            include_str!("../../tests/fixtures/dto/server/pr_reviews_report.json"),
             include_str!("../../tests/fixtures/dto/server/ended.json"),
         ] {
             let message: ServerMessage = serde_json::from_str(raw).unwrap();

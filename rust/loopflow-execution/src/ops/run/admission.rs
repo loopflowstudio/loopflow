@@ -1,0 +1,370 @@
+//! Admit a primary Run, then realize its durable reservation outside SQLite.
+
+use std::fs::File;
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult, RunState};
+use loopflow_model::durable::TaskId;
+use loopflow_model::id::{LfProcessId, WorkId};
+use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
+use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
+use loopflow_storage::sqlite::run_admission::{
+    AdmissionCarrier, InitialRun, PreparedRunAdmission, RunAdmissionIds, StandingRun, KIND,
+};
+use loopflow_storage::sqlite::{AutoState, SqliteStore};
+use loopflow_storage::work::task::Task;
+
+use crate::engine::{creation, Error, ErrorCode};
+use crate::journal;
+use crate::ops::task::{self, auto, pause, TaskProcessOptions};
+use crate::store::task_work::{carrier_may_run, decode_row};
+
+/// The CLI process carries a newly admitted Run until its Graph registers.
+#[derive(Debug)]
+pub struct Admission {
+    store: crate::store::SharedStore,
+    request: String,
+    ids: RunAdmissionIds,
+    pub task: Task,
+    /// Label and interrupt cursor when this process must start the Graph.
+    pub start: Option<(String, i64)>,
+    pub(in crate::ops) newly_ended: bool,
+    // Keep retries out until registration or until this process stops trying.
+    _request_lock: Option<File>,
+}
+
+impl Admission {
+    pub fn registered(&self) -> Result<RunAdmitResult> {
+        self.store
+            .sqlite
+            .advance_creation(&self.request, "complete", None)?;
+        self.answer()
+    }
+
+    pub fn answer(&self) -> Result<RunAdmitResult> {
+        project(&self.store.sqlite, &self.request, &self.task.id, &self.ids)
+    }
+}
+
+fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
+    let carrier = journal::current_lf_process_id()
+        .zip(journal::current_execution_start())
+        .context("a Run requires a registered Process")?;
+    journal::mark_run_owner(RunOwner::TaskCarrier);
+    Ok(carrier)
+}
+
+/// Admit a Run for retained Work, or recover the one this exact request committed.
+/// Unlike the legacy continue command, admission never advances a standing Run.
+pub(in crate::ops) async fn admit(
+    store: &crate::store::SharedStore,
+    repo: &Path,
+    request: &RunAdmitRequest,
+    merges: fn(&[String]) -> bool,
+) -> Result<Admission> {
+    let RunAdmitRequest {
+        request_id,
+        work,
+        graph,
+        from,
+        agent,
+        approve,
+        ..
+    } = request;
+    creation::validate_id(request_id)?;
+    let lock = creation::lock(request_id)?;
+    let sqlite = &store.sqlite;
+    let receipt = sqlite.creation_receipt(request_id)?;
+    if receipt.as_ref().is_some_and(|r| r.kind != KIND) {
+        return Err(Error::conflict(format!(
+            "creation request {request_id} has different content"
+        ))
+        .into());
+    }
+    let saved = crate::ops::planning_sync::find_task(store, &repo.to_string_lossy(), work)?;
+    let task = match (saved, receipt.as_ref()) {
+        (Some(task), _) => task,
+        (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {
+            return Err(Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into());
+        }
+        (None, Some(_)) => {
+            return Err(Error::conflict(format!(
+                "creation request {request_id} has different content"
+            ))
+            .into())
+        }
+        (None, None) => {
+            return Err(
+                Error::new(ErrorCode::NotFound, format!("Work {work:?} was not found")).into(),
+            );
+        }
+    };
+    let identity = creation::identity(
+        KIND,
+        request_id,
+        &(repo, &task.id, graph, from, agent, approve),
+        true,
+    )?;
+
+    let admitted = |task, ids, start: Option<_>, newly_ended| {
+        let request_lock = start.is_some().then_some(lock);
+        Admission {
+            store: store.clone(),
+            request: request_id.clone(),
+            ids,
+            task,
+            start,
+            newly_ended,
+            _request_lock: request_lock,
+        }
+    };
+    if let Some(receipt) = &receipt {
+        sqlite.check_creation(&identity)?;
+        match receipt.disposition {
+            RecoveryDisposition::Complete => {
+                return Ok(admitted(task, receipt_ids(receipt)?, None, false));
+            }
+            RecoveryDisposition::Continue => {}
+            _ => return Err(Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into()),
+        }
+    } else {
+        // Report a standing Run even when its Work is paused or its Graph is gone.
+        // Admission checks again inside the transaction.
+        sqlite.require_new_run(&task.id)?;
+    }
+
+    let _launch = pause::admit_launch(sqlite, &task.id)?;
+    let (task, ids, running, newly_ended) = if let Some(receipt) = &receipt {
+        let ids = receipt_ids(receipt)?;
+        let running = recover(sqlite, receipt, &task, &ids)?;
+        (task, ids, running, false)
+    } else {
+        let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
+        let opts = TaskProcessOptions::default();
+        task::validate_task_target(store, repo, &task, &opts, false).await?;
+        let placement = if task.worktree.is_none() {
+            Some(
+                crate::ops::workspace::prepare_new_checkout(store, repo, &task, &opts, None)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let checkout = task
+            .worktree
+            .as_deref()
+            .filter(|path| path.join(".git").is_file())
+            .unwrap_or(repo);
+        let selection = task::select_task_run(
+            store,
+            &task,
+            checkout,
+            &TaskProcessOptions {
+                graph: graph.clone(),
+                from: from.clone(),
+                ..opts.clone()
+            },
+            merges,
+        )
+        .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
+        let configured = auto::configured_mark(store, &task)?;
+        let saved_auto = sqlite.task_auto(&task.id)?;
+        let auto = saved_auto
+            .as_ref()
+            .or(configured.as_ref())
+            .map(|mark| mark.state);
+        let initial = initial_run(&selection, auto, merges)?;
+        let saved_graph = serde_json::to_string(selection.graph.graph())?;
+        let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
+            task: &task.id,
+            standing: StandingRun::Refuse(&identity),
+            ownership: &ownership,
+            placement: placement
+                .as_ref()
+                .map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),
+            graph: &saved_graph,
+            initial: &initial,
+            expected_auto: saved_auto.as_ref().map(|mark| mark.state),
+            auto: configured.as_ref().map(|mark| (mark, true)),
+        })?;
+        let task = sqlite
+            .task(&task.id)?
+            .context("Work removed after admission")?;
+        (
+            task,
+            ids,
+            matches!(initial, InitialRun::Carried { .. }),
+            selection.start.is_none(),
+        )
+    };
+    if receipt.as_ref().is_none_or(|r| r.milestone == "admitted") {
+        crate::ops::workspace::restore_task_checkout(store, &task, None, false).await?;
+        sqlite.advance_creation(request_id, "placed", None)?;
+    }
+    let start = if running {
+        let row = crate::store::task_work::task_graph_row(sqlite, &task.id)?
+            .context("Run removed after admission")?;
+        let at = row
+            .run
+            .as_ref()
+            .and_then(|(cursor, _)| row.graph.step_name_of(cursor));
+        let label = format!(
+            "{} from {}",
+            row.graph.name,
+            at.as_deref().unwrap_or(&row.step)
+        );
+        Some((
+            label,
+            sqlite
+                .latest_task_event(&task.id)?
+                .map_or(0, |event| event.id),
+        ))
+    } else {
+        sqlite.advance_creation(request_id, "complete", None)?;
+        None
+    };
+    Ok(admitted(task, ids, start, newly_ended))
+}
+
+fn receipt_ids(receipt: &CreationReceipt) -> Result<RunAdmissionIds> {
+    let ids = receipt
+        .result
+        .as_ref()
+        .context("Run admission receipt has no IDs")?;
+    Ok(serde_json::from_value(ids.clone())?)
+}
+
+fn recover(
+    sqlite: &SqliteStore,
+    receipt: &CreationReceipt,
+    task: &Task,
+    ids: &RunAdmissionIds,
+) -> Result<bool> {
+    let current = sqlite
+        .admitted_workspace(&task.id, ids)?
+        .ok_or_else(replaced)?;
+    let Some(recorded) = receipt.launch.as_ref() else {
+        return Ok(false);
+    };
+    let original: AdmissionCarrier = serde_json::from_value(recorded.clone())?;
+    if sqlite.admission_carrier_registered(&task.id, &original.carrier_id)? {
+        return Ok(false);
+    }
+    let (_, old) = current
+        .graph
+        .run
+        .as_ref()
+        .filter(|(_, run)| run.id == original.carrier_id)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::OutcomeUnknown,
+                "The admitted carrier changed before registration could be confirmed",
+            )
+        })?;
+    if carrier_may_run(old) {
+        return Err(Error::new(
+            ErrorCode::Busy,
+            "The admitted carrier has not registered its Graph yet",
+        )
+        .into());
+    }
+    let (id, begun) = carrier()?;
+    if !sqlite.reattach_admitted_run(
+        &task.id,
+        &receipt.request_id,
+        &ids.run_id,
+        &old.id,
+        (&id, &begun),
+    )? {
+        return Err(replaced().into());
+    }
+    Ok(true)
+}
+
+fn replaced() -> Error {
+    Error::new(
+        ErrorCode::OutcomeUnknown,
+        "The admitted Workspace or Run was removed or replaced",
+    )
+}
+
+fn project(
+    sqlite: &SqliteStore,
+    request: &str,
+    task: &TaskId,
+    ids: &RunAdmissionIds,
+) -> Result<RunAdmitResult> {
+    let saved = sqlite.admitted_workspace(task, ids)?.ok_or_else(replaced)?;
+    let graph = decode_row(saved.graph.clone())?;
+    let (state, sentence) = if let Some((cursor, carrier)) = &graph.run {
+        let at = graph
+            .graph
+            .step_name_of(cursor)
+            .unwrap_or_else(|| graph.step.clone());
+        let attempt_alive = saved.latest_attempt.as_ref().is_some_and(|attempt| {
+            crate::process::RecordedProcess::from(attempt).evidence()
+                == crate::store::ProcessIdentityEvidence::Live
+        });
+        if carrier_may_run(carrier) || attempt_alive {
+            (
+                RunState::Running,
+                format!("Running {at} on {}.", graph.graph.name),
+            )
+        } else if saved.latest_attempt.as_ref().map(Execution::result)
+            == Some(ExecutionResult::Failed)
+        {
+            (
+                RunState::Failed,
+                format!("{} failed at {at}.", graph.graph.name),
+            )
+        } else {
+            (
+                RunState::Interrupted,
+                format!("{} stopped at {at}.", graph.graph.name),
+            )
+        }
+    } else if graph.step == crate::task_graph::END {
+        (
+            RunState::Ended,
+            format!("Reached the end of {}.", graph.graph.name),
+        )
+    } else {
+        (
+            RunState::Waiting,
+            format!("Waiting at {} on {}.", graph.step, graph.graph.name),
+        )
+    };
+    Ok(RunAdmitResult {
+        request_id: request.to_owned(),
+        work_id: WorkId::parse(task.as_str())?,
+        workspace: crate::ops::workspace::project(saved)?,
+        run_id: ids.run_id.clone(),
+        state,
+        sentence,
+    })
+}
+
+pub(super) fn initial_run(
+    selection: &task::TaskRunSelection,
+    auto: Option<AutoState>,
+    merges: fn(&[String]) -> bool,
+) -> Result<InitialRun> {
+    let Some(start) = &selection.start else {
+        return Ok(InitialRun::At(crate::task_graph::END.into()));
+    };
+    let graph = selection.graph.graph();
+    let from_review = matches!(&selection.graph,
+        task::SelectedGraph::Continue(row) if row.breakpoint.is_some());
+    if auto == Some(AutoState::Off) && !from_review {
+        if let Some(step) = graph.landing_at(&start.place, merges) {
+            return Ok(InitialRun::At(step));
+        }
+    }
+    let (id, started) = carrier()?;
+    Ok(InitialRun::Carried {
+        cursor: serde_json::to_string(&start.cursor)?,
+        id,
+        started,
+    })
+}

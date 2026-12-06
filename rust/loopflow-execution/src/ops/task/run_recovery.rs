@@ -1,4 +1,4 @@
-//! Carrying a Task run again after its carrier (`lf task run`) died. Every
+//! Carrying a Task run again after its carrier (`lf work run`) died. Every
 //! Task run is recovered here, whatever its auto setting.
 
 use crate::ops::error::OpsResult;
@@ -31,11 +31,11 @@ pub(super) fn restart_lf_in(
             task.id.as_str(),
         ),
     ];
-    crate::os_process::detached::start_lf(worktree, &argv, &env, &|_| {}).map_err(task_error)?;
+    crate::os_process::detached::start_lf(worktree, &argv, &env).map_err(task_error)?;
     Ok(())
 }
 
-/// A Task run whose carrier (`lf task run`) died before the run stopped: it
+/// A Task run whose carrier (`lf work run`) died before the run stopped: it
 /// was killed, or ended with no exit record, rather than exiting on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiedRun {
@@ -94,7 +94,7 @@ impl DiedRun {
             }
             ServerStart::Left(left) => {
                 let reason = left_reason(left, self.restarts.count, true);
-                let command = format!("lf task run {issue}");
+                let command = format!("lf work run {issue}");
                 let why = reason
                     .as_deref()
                     .map_or(String::new(), |reason| format!(" · {reason}"));
@@ -151,8 +151,8 @@ pub fn died_run(
     }))
 }
 
-/// Carry again each run on this Machine whose `lf task run` died, as
-/// `lf task run ISSUE`: it passes breakpoints when auto is
+/// Carry again each run on this Machine whose `lf work run` died, as
+/// `lf work run ISSUE`: it passes breakpoints when auto is
 /// on and parks at the next one otherwise. Unassigned, moved and finished
 /// Tasks wait. Returns when the soonest run still waiting its backoff comes due.
 pub(crate) fn restart_runs() -> OpsResult<Option<i64>> {
@@ -281,7 +281,7 @@ mod tests {
             read(&died(5, Some(100), None), 100, true),
             (
                 WaitingForYou,
-                "Run died at implement · started 5 times; `lf task run LOO-1` starts it again"
+                "Run died at implement · started 5 times; `lf work run LOO-1` starts it again"
                     .to_string()
             )
         );
@@ -295,7 +295,7 @@ mod tests {
             read(&run, 100, false),
             (
                 WaitingForYou,
-                "Run died at implement · no server runs here to start it; `lf task run LOO-1` starts it again"
+                "Run died at implement · no server runs here to start it; `lf work run LOO-1` starts it again"
                     .to_string()
             )
         );

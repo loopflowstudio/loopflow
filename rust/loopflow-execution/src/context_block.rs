@@ -240,13 +240,12 @@ impl ContextDelivery {
     /// Each provider process receives its own saved launch context separately
     /// from the declarations the provider asks a person to trust. Returns the
     /// delivery file the provider's hooks read.
-    pub fn configure_hooks(&self, command: &mut std::process::Command) -> anyhow::Result<PathBuf> {
+    pub fn save_for_launch(&self) -> anyhow::Result<PathBuf> {
         // Provider environments outlive directory moves. Keep their launch
         // description in the Machine, where the hook's address stays valid.
         let directory = self.home.join("context-deliveries");
         let path = directory.join(format!("{}.json", uuid::Uuid::new_v4()));
         self.save(&path)?;
-        command.env(CONTEXT_DELIVERY_ENV, &path);
         Ok(path)
     }
 
@@ -368,16 +367,14 @@ pub struct ContextBlock {
     pub manifest_path: PathBuf,
 }
 
-/// The plan a step builds from, where kickoff and design write it.
-const PLAN: &str = "scratch/plan.md";
-
 /// The plan, then scratch with the most recently edited first.
 fn order_documents(
     documents: &mut [Document],
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,
 ) {
+    let plan = Path::new(crate::git::scratch::DIRECTORY).join("plan.md");
     let priority = |doc: &Document| {
-        if doc.path == PLAN {
+        if Path::new(&doc.path) == plan {
             0
         } else if doc.source == DocumentSource::Scratch {
             1
@@ -394,19 +391,18 @@ fn order_documents(
     });
 }
 
-/// Named by its content: a hook that runs on every model request with the same
-/// checkout files reuses one manifest instead of writing another.
-fn write_manifest(repo_root: &Path, manifest: &str) -> Result<PathBuf, CoreError> {
-    let digest = hex::encode(Sha256::digest(manifest.as_bytes()));
+/// Unchanged context reuses the same files across hook invocations.
+fn write_context_file(repo_root: &Path, content: &str, kind: &str) -> Result<PathBuf, CoreError> {
+    let digest = hex::encode(Sha256::digest(content.as_bytes()));
     let prompts = repo_root.join(".lf/prompts");
-    let path = prompts.join(format!("{}-context-manifest.md", &digest[..16]));
+    let path = prompts.join(format!("{}-{kind}.md", &digest[..16]));
     if path.exists() {
         return Ok(path);
     }
     fs::create_dir_all(&prompts)?;
     crate::git::exclude(repo_root, ".lf/prompts/")?;
     let mut file = tempfile::NamedTempFile::new_in(&prompts)?;
-    std::io::Write::write_all(&mut file, manifest.as_bytes())?;
+    std::io::Write::write_all(&mut file, content.as_bytes())?;
     file.persist(&path).map_err(|error| error.error)?;
     Ok(path)
 }
@@ -421,9 +417,14 @@ fn render_block(
     let repo_root = &delivery.repo;
     let mut files = Vec::new();
     for doc in &documents {
+        let path = if doc.source == DocumentSource::WorkBrief {
+            write_context_file(repo_root, &doc.content, "work-brief")?
+        } else {
+            repo_root.join(&doc.path)
+        };
         files.push(ContextFile {
             source: doc.path.clone(),
-            path: repo_root.join(&doc.path),
+            path,
             bytes: doc.content.len(),
         });
     }
@@ -462,15 +463,21 @@ fn render_block(
     };
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
-        "scratch": repo_root.join("scratch"),
-        "wave": delivery.wave.as_ref().map(|wave| repo_root.join(".lf/wave").join(wave)),
+        "scratch": repo_root.join(crate::git::scratch::DIRECTORY),
+        // Only a checkout that still carries legacy Wave files has a directory to point at;
+        // store-native areas keep goal and memory in the store, so a path would invite writes.
+        "wave": delivery
+            .wave
+            .as_ref()
+            .map(|wave| repo_root.join(".lf/wave").join(wave))
+            .filter(|path| path.is_dir()),
         "files": files,
     });
     let inline_listing = serde_json::to_string_pretty(&listing).expect("listing serializes");
     let mut manifest = listing;
     manifest["memory"] = serde_json::json!(&memory);
     let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
-    let manifest_path = write_manifest(repo_root, &manifest)?;
+    let manifest_path = write_context_file(repo_root, &manifest, "context-manifest")?;
     // A repository-relative pointer leaves room for context even with long roots.
     let pointer = manifest_path
         .strip_prefix(repo_root)
@@ -578,7 +585,7 @@ fn append_whole(text: &mut String, section: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use serde_json::Value;
     use tempfile::tempdir;
@@ -717,12 +724,33 @@ mod tests {
     }
 
     #[test]
+    fn manifest_points_only_at_wave_directories_that_exist() {
+        let repo = tempdir().unwrap();
+        let manifest = |wave: &str| -> Value {
+            let delivery = ContextDelivery::prepare(&crate::prompt::PromptComponents {
+                repo_root: repo.path().display().to_string(),
+                wave: Some(wave.into()),
+                ..Default::default()
+            })
+            .unwrap();
+            let block = delivery.block(ContextMoment::Start).unwrap();
+            serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap()
+        };
+        assert!(manifest("platform")["wave"].is_null());
+        fs::create_dir_all(repo.path().join(".lf/wave/legacy")).unwrap();
+        assert_eq!(
+            Path::new(manifest("legacy")["wave"].as_str().unwrap()),
+            repo.path().canonicalize().unwrap().join(".lf/wave/legacy")
+        );
+    }
+
+    #[test]
     fn context_block_reads_current_files_with_marked_unicode_excerpts() {
         let repo = tempdir().unwrap();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         let large = format!("WHOLE_START{}WHOLE_END", "🦀".repeat(50_000));
-        fs::write(repo.path().join("scratch/large.md"), &large).unwrap();
-        fs::write(repo.path().join("scratch/small.md"), "fresh one").unwrap();
+        fs::write(repo.path().join(".lf/scratch/large.md"), &large).unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "fresh one").unwrap();
         let first = delivery(repo.path()).block(ContextMoment::Start).unwrap();
         assert!(first.text.len() <= HOOK_CONTEXT_BYTES);
         assert!(first.text.contains("fresh one"));
@@ -730,15 +758,19 @@ mod tests {
         assert!(first.text.contains("excerpt=\"start\""));
         assert!(first
             .text
-            .contains("read the rest from the complete source \"scratch/large.md\""));
+            .contains("read the rest from the complete source \".lf/scratch/large.md\""));
         assert!(!first.text.contains("WHOLE_END"));
         let manifest: Value =
             serde_json::from_slice(&fs::read(first.manifest_path).unwrap()).unwrap();
+        assert_eq!(
+            Path::new(manifest["scratch"].as_str().unwrap()),
+            repo.path().canonicalize().unwrap().join(".lf/scratch")
+        );
         let large_file = manifest["files"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|file| file["source"] == "scratch/large.md")
+            .find(|file| file["source"] == ".lf/scratch/large.md")
             .unwrap();
         assert_eq!(large_file["bytes"], large.len());
         assert_eq!(
@@ -746,9 +778,9 @@ mod tests {
             large
         );
 
-        fs::write(repo.path().join("scratch/small.md"), "fresh two").unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "fresh two").unwrap();
         fs::write(
-            repo.path().join("scratch/large.md"),
+            repo.path().join(".lf/scratch/large.md"),
             large.replace("WHOLE_START", "UPDATED_START"),
         )
         .unwrap();
@@ -762,8 +794,8 @@ mod tests {
     #[test]
     fn repeated_requests_over_unchanged_files_write_one_manifest() {
         let repo = tempdir().unwrap();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/plan.md"), "the plan").unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(repo.path().join(".lf/scratch/plan.md"), "the plan").unwrap();
         let delivery = delivery(repo.path());
         let manifests = || {
             fs::read_dir(repo.path().join(".lf/prompts"))
@@ -786,42 +818,75 @@ mod tests {
             );
         }
         assert_eq!(manifests(), 1);
-        fs::write(repo.path().join("scratch/plan.md"), "the new plan").unwrap();
+        fs::write(repo.path().join(".lf/scratch/plan.md"), "the new plan").unwrap();
         delivery.block(ContextMoment::Tool).unwrap();
         assert_eq!(manifests(), 2);
     }
 
     #[test]
+    fn context_manifest_keeps_store_briefs_readable_after_an_edit() {
+        let repo = tempdir().unwrap();
+        let delivery = delivery(repo.path());
+        let source = "work/00000000-0000-4000-8000-000000000001/description";
+        let render = |content| {
+            let block = render_block(
+                &delivery,
+                ContextMoment::Start,
+                vec![document(source, content, DocumentSource::WorkBrief)],
+                None,
+                "",
+            )
+            .unwrap();
+            let manifest: Value =
+                serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap();
+            let entry = &manifest["files"][0];
+            assert_eq!(entry["source"], source);
+            PathBuf::from(entry["path"].as_str().unwrap())
+        };
+        let original = render("previous brief");
+        assert_eq!(original, render("previous brief"));
+        assert_eq!(
+            fs::read_to_string(render("new brief")).unwrap(),
+            "new brief"
+        );
+        assert_eq!(fs::read_to_string(original).unwrap(), "previous brief");
+    }
+
+    #[test]
     fn context_block_reports_unreadable_text_instead_of_claiming_a_complete_listing() {
         let repo = tempdir().unwrap();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/invalid.md"), [0xff, 0xfe]).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(repo.path().join(".lf/scratch/invalid.md"), [0xff, 0xfe]).unwrap();
         let error = delivery(repo.path())
             .block(ContextMoment::Start)
             .unwrap_err();
-        assert!(error.to_string().contains("scratch/invalid.md"));
+        assert!(error.to_string().contains(".lf/scratch/invalid.md"));
     }
 
     #[test]
     fn context_block_prioritizes_the_plan_then_recent_scratch() {
         let mut docs = vec![
-            document("scratch/b.md", "four", DocumentSource::Scratch),
+            document(".lf/scratch/b.md", "four", DocumentSource::Scratch),
             document(".lf/wave/parent/MEMORY.md", "p", DocumentSource::Wave),
-            document("scratch/a.md", "one", DocumentSource::Scratch),
-            document("scratch/plan.md", "the plan", DocumentSource::Scratch),
+            document(".lf/scratch/a.md", "one", DocumentSource::Scratch),
+            document(".lf/scratch/plan.md", "the plan", DocumentSource::Scratch),
         ];
         // The longer, later-edited note outranks the shorter, older one.
         let edited = |doc: &Document| {
-            let seconds = if doc.path == "scratch/b.md" { 20 } else { 10 };
+            let seconds = if doc.path == ".lf/scratch/b.md" {
+                20
+            } else {
+                10
+            };
             Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
         };
         order_documents(&mut docs, &edited);
         assert_eq!(
             docs.iter().map(|doc| doc.path.as_str()).collect::<Vec<_>>(),
             [
-                "scratch/plan.md",
-                "scratch/b.md",
-                "scratch/a.md",
+                ".lf/scratch/plan.md",
+                ".lf/scratch/b.md",
+                ".lf/scratch/a.md",
                 ".lf/wave/parent/MEMORY.md",
             ]
         );
@@ -830,10 +895,10 @@ mod tests {
     #[test]
     fn context_block_overflow_keeps_the_entire_listing_and_skill_readable() {
         let repo = tempdir().unwrap();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
         for index in 0..200 {
             fs::write(
-                repo.path().join(format!("scratch/file-{index:03}.md")),
+                repo.path().join(format!(".lf/scratch/file-{index:03}.md")),
                 format!("file {index}"),
             )
             .unwrap();
@@ -927,9 +992,9 @@ mod tests {
             &delivery(repo.path()),
             ContextMoment::Start,
             vec![
-                document("scratch/dollars.md", &source, DocumentSource::Scratch),
+                document(".lf/scratch/dollars.md", &source, DocumentSource::Scratch),
                 document(
-                    "scratch/small.md",
+                    ".lf/scratch/small.md",
                     "Read $native as reference, not a skill.",
                     DocumentSource::Scratch,
                 ),
@@ -951,9 +1016,13 @@ mod tests {
     #[test]
     fn context_block_reserves_identity_and_steers_before_reference_files() {
         let repo = tempdir().unwrap();
-        fs::create_dir(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/large.md"), "雪".repeat(10_000)).unwrap();
-        fs::write(repo.path().join("scratch/small.md"), "KEEP_WHOLE").unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(
+            repo.path().join(".lf/scratch/large.md"),
+            "雪".repeat(10_000),
+        )
+        .unwrap();
+        fs::write(repo.path().join(".lf/scratch/small.md"), "KEEP_WHOLE").unwrap();
         let delivery = ContextDelivery {
             identity: Some(super::SessionIdentity {
                 session: "session-test".into(),

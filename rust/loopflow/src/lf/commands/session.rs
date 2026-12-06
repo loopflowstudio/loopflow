@@ -54,7 +54,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             super::screens::print(super::read::Read::SessionCard { id: id.clone() })
         }
         SessionCommand::List(args) => list_sessions(args),
-        SessionCommand::Usage(args) => super::history::usage(args),
+        SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref()),
         SessionCommand::Retention { json } => super::history_transcript::retention(*json),
         SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd),
         SessionCommand::History {
@@ -62,7 +62,7 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
             feed,
             cmd: None,
             ..
-        } => super::activity::run(feed),
+        } => super::activity::run(feed, cli.work.as_deref()),
         _ => loopflow_execution::runtime::block_on(run_async(command, cli)),
     }
 }
@@ -92,6 +92,19 @@ pub fn steer(
             return Ok(());
         }
     }
+    let work = if session.is_none() {
+        target
+            .map(|address| super::work::lookup(&directory, address))
+            .transpose()?
+            .flatten()
+    } else {
+        None
+    };
+    let target = work
+        .as_ref()
+        .map(|work| work.id.as_str())
+        .or(target)
+        .or(cli.task.as_deref());
     let scope = match (&session, target, cli.wave.as_deref()) {
         (Some(session), _, _) => SteerScope::Session(&session.id),
         (None, Some(issue), wave) => {
@@ -107,9 +120,9 @@ pub fn steer(
         }
         (None, None, Some(wave)) => SteerScope::Wave(wave),
         // Global `--repo` has already entered the selected repository.
-        (None, None, None) if cli.repo.is_some() => SteerScope::Repository,
+        (None, None, None) if cli.selects_repository() => SteerScope::Repository,
         (None, None, None) => anyhow::bail!(
-            "name who to steer: a Session ID, a Task ID, `--wave WAVE` or `--repo NAME_OR_PATH`"
+            "name who to steer: a Session ID, a Work selector, `--work SELECTOR` or `--repo NAME_OR_PATH`"
         ),
     };
     let receipt =
@@ -389,8 +402,8 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             ..
         } => {
             let store = open_shared_store().await?;
-            let path = loopflow_execution::ops::human_session::moves::checkout_of(
-                &store,
+            let path = loopflow_execution::repository::location::checkout_of(
+                &store.sqlite,
                 repository,
                 origin.as_deref(),
             )?;
@@ -423,7 +436,8 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             let mut input = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
             let moved: loopflow_execution::ops::human_session::moves::Move =
-                serde_json::from_str(&input).context("read the moved Session")?;
+                loopflow_execution::ops::human_session::moves::Move::decode(input.as_bytes())
+                    .context("read the moved Session")?;
             let store = open_shared_store().await?;
             let task = moved.task.as_ref().map(|task| task.identifier.clone());
             let session =
@@ -505,10 +519,10 @@ impl SessionFacts {
 /// `lf session list`.
 pub fn list_sessions(args: &SessionListArgs) -> anyhow::Result<()> {
     let directory = std::env::current_dir()?;
-    if !args.subscribe && list_remote_task(args, &directory)? {
+    let filter = list_filter(args, &directory)?;
+    if !args.subscribe && list_remote_task(args, &filter, &directory)? {
         return Ok(());
     }
-    let filter = list_filter(args, &directory)?;
     if args.subscribe {
         // This process reads the subscription itself, so it watches
         // transcripts the way the Machine server does.
@@ -528,6 +542,17 @@ pub(crate) fn list_filter(
     args: &SessionListArgs,
     directory: &std::path::Path,
 ) -> anyhow::Result<loopflow_execution::session::SessionFilter> {
+    let work = args
+        .work
+        .as_deref()
+        .map(|address| {
+            let store = loopflow_execution::store::read_existing_registry()?
+                .context("planning registry unavailable")?;
+            super::work::select(&store.sqlite, directory, address, args.all)?
+                .map(|work| work.id)
+                .with_context(|| format!("unknown Work {address:?}"))
+        })
+        .transpose()?;
     Ok(loopflow_execution::session::SessionFilter {
         on: args.selector.on.clone(),
         available: args.available,
@@ -537,24 +562,14 @@ pub(crate) fn list_filter(
         } else {
             loopflow_execution::repository::containing(directory)?.map(|repo| repo.to_string())
         },
-        task: args.task.clone(),
-        wave: args
-            .wave
-            .as_deref()
-            .map(|wave| {
-                loopflow_execution::work::wave::context::resolve_managed_wave_sync(
-                    (!args.all).then_some(directory),
-                    Some(wave),
-                )
-                .map(|wave| wave.id().clone())
-            })
-            .transpose()?,
+        work,
         primary: args.primary,
         orphan: args.orphan,
         search: args.search.clone(),
         headless: args.headless,
         limit: args.limit,
         after: args.page.then(|| args.after.clone().unwrap_or_default()),
+        ..Default::default()
     })
 }
 
@@ -778,16 +793,32 @@ async fn list(
 /// `lf session list --task <task>` for a Task another Machine runs, from that
 /// Machine's server, opening with this Machine's `lf open`. `false` when the
 /// Task runs here.
-fn list_remote_task(args: &SessionListArgs, directory: &std::path::Path) -> anyhow::Result<bool> {
-    let Some(task) = &args.task else {
+fn list_remote_task(
+    args: &SessionListArgs,
+    filter: &loopflow_execution::session::SessionFilter,
+    directory: &Path,
+) -> anyhow::Result<bool> {
+    let Some(task) = &filter.work else {
         return Ok(false);
     };
+    let Some(store) = loopflow_execution::store::read_existing_registry()? else {
+        return Ok(false);
+    };
+    if args.primary.is_some()
+        || args.available
+        || args.no_raw
+        || args.search.is_some()
+        || args.selector.on.is_some()
+        || store.sqlite.task_ids_in_work(task)?.len() != 1
+    {
+        return Ok(false);
+    }
     let mut read = super::read::Read::SessionList {
         directory: directory.to_owned(),
         headless: args.headless,
         after: args.page.then(|| args.after.clone().unwrap_or_default()),
         limit: args.page.then_some(u32::try_from(args.limit)?),
-        task: Some(task.clone()),
+        task: Some(task.to_string()),
     };
     if read.peer_route()?.is_none() {
         return Ok(false);
@@ -906,10 +937,23 @@ fn copied_sessions(
         },
         None => None,
     };
+    let scope = if let Some(work) = &filter.work {
+        super::session_history::work_scope(
+            &store.sqlite,
+            super::WorkFilter {
+                work: Some(work.as_str()),
+                current_repository: true,
+                ..Default::default()
+            },
+        )?
+    } else {
+        None
+    };
     Ok(loopflow_execution::store::machines::copied_sessions(
         &store.sqlite,
         task.as_ref(),
         repository.as_ref(),
+        scope.as_ref(),
     )?)
 }
 

@@ -160,9 +160,9 @@ fn gather_context_includes_scratch_docs() {
     let repo = temp.path();
     init_repo(repo);
 
-    fs::create_dir_all(repo.join("scratch")).unwrap();
+    fs::create_dir_all(repo.join(".lf/scratch")).unwrap();
     fs::write(
-        repo.join("scratch/design.md"),
+        repo.join(".lf/scratch/design.md"),
         "# Design\nArchitecture notes.",
     )
     .unwrap();
@@ -461,7 +461,7 @@ fn nested_wave_reads_checkout_ancestor_markdown_in_order() {
         ),
         (".lf/wave/product/MEMORY.md", "Unrelated details"),
         (".lf/wave/infrastructure/release/data.json", "Not Markdown"),
-        ("scratch/deep/design.md", "Recursive scratch"),
+        (".lf/scratch/deep/design.md", "Recursive scratch"),
     ] {
         let file = repo.join(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -662,7 +662,7 @@ async fn worktree_reads_its_checkout_wave_memory() {
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(prompt.matches("checkout-local decisions").count(), 1);
-    assert_eq!(prompt.matches("Checkout goal.").count(), 1);
+    assert_eq!(prompt.matches("Origin goal.").count(), 1);
     assert!(!prompt.contains("previous committed memory"));
-    assert!(!prompt.contains("Origin goal."));
+    assert!(!prompt.contains("Checkout goal."));
 }

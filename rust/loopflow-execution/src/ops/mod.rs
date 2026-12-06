@@ -12,22 +12,15 @@ pub mod human_session;
 pub mod land;
 pub mod linear;
 pub mod memory;
-pub mod people;
-pub mod plan_carriers;
-pub mod plan_git;
 pub mod plan_hub;
 pub mod planning_sync;
 mod pr;
 pub mod pr_landing;
-mod present;
 mod progress;
 mod read_retry;
 pub mod recovery;
-mod release;
-mod release_lock;
-mod run;
+pub mod run;
 pub use run::WORK_DECLARATION_ENV;
-pub mod scratch;
 mod sync;
 pub(crate) mod sync_execution;
 pub use sync::landed_at;
@@ -45,26 +38,18 @@ pub mod tracker;
 pub mod tracker_events;
 pub mod util;
 pub mod wave_lifecycle;
+pub mod work;
+mod workspace;
 pub mod wt;
 
-pub use abandon::{abandon_branch, AbandonOptions};
 pub use commit::{
     commit_selected, commit_step, commit_workflow, step_commit_pending, CommitOptions, CommitPush,
     CommitResult,
 };
 pub use error::{OpsError, OpsResult};
-pub use land::{arm, mark_ready, submit, LandOptions};
-pub use land::{finish_arm_after_sync, finish_submit_after_sync};
-pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, PrResult};
-pub use present::{present_pr_review, ReviewSurface};
+pub use land::{arm, submit, LandOptions};
+pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, Published};
 pub use progress::{NullProgress, Progress};
-pub use release::{
-    bump_version, generate_release, preview_release_notes, release_bump, release_check,
-    release_issues, release_notes, release_promote, release_publish, release_regress, release_run,
-    release_status, release_tag, MergedPr, ReleaseIssue, ReleaseNotesDegradation,
-    ReleaseNotesStatus, ReleaseReceipt, ReleaseRunOutcome, ReleaseStatusResult, StableHold,
-    StableStream, StreamRelease,
-};
 pub use run::render_task_context;
 #[doc(hidden)]
 pub use run::{

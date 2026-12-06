@@ -27,7 +27,6 @@ pub struct SyncOptions {
 #[serde(rename_all = "snake_case")]
 pub enum SyncClass {
     StaleEmpty,
-    ScratchOnly,
     CleanAuthored,
     Protected,
 }
@@ -57,7 +56,6 @@ pub struct SyncPlan {
     pub strategy: SyncStrategy,
     pub unique_commits: usize,
     pub changed_files: Vec<PathBuf>,
-    pub scratch_stashed: bool,
 }
 
 #[derive(Debug)]
@@ -107,13 +105,6 @@ pub fn plan_sync(
     changed_files.sort();
 
     let protected = changed_files.iter().any(|path| is_protected_path(path));
-    let tree = git(repo, &["write-tree"])?;
-    let added_scratch = crate::git::scratch::added(repo, comparison_base, tree.trim())?;
-    let has_non_scratch_changes = changed_files
-        .iter()
-        .any(|path| !added_scratch.iter().any(|added| Path::new(added) == path));
-    let scratch_only = !changed_files.is_empty() && !has_non_scratch_changes;
-
     let (class, strategy) = if branch == default_branch {
         let strategy = if crate::git::is_ancestor(repo, &base_ref, "HEAD")? {
             SyncStrategy::Noop
@@ -123,8 +114,6 @@ pub fn plan_sync(
         (SyncClass::Protected, strategy)
     } else if protected {
         (SyncClass::Protected, SyncStrategy::MergeTarget)
-    } else if unique_commits == 0 && scratch_only {
-        (SyncClass::ScratchOnly, SyncStrategy::ResetToBase)
     } else if unique_commits == 0 && changed_files.is_empty() {
         (SyncClass::StaleEmpty, SyncStrategy::ResetToBase)
     } else {
@@ -154,11 +143,6 @@ pub fn plan_sync(
         strategy
     };
 
-    let scratch_stashed = !added_scratch.is_empty()
-        && !persistent
-        && matches!(strategy, SyncStrategy::ResetToBase)
-        && repo.join("scratch").exists();
-
     Ok(SyncPlan {
         branch,
         head,
@@ -168,7 +152,6 @@ pub fn plan_sync(
         strategy,
         unique_commits,
         changed_files,
-        scratch_stashed,
     })
 }
 
@@ -206,9 +189,7 @@ pub fn sync_with_plan(
     start_owned_sync(repo, options, Some(plan), false, progress)
 }
 
-/// Delivery sync: drops pure branch-added scratch conflicts, clears remaining
-/// branch-added scratch against the integration target, refuses an empty tree,
-/// and pushes a clean Noop head when needed.
+/// Integrate and verify an authored diff before publishing a delivery head.
 pub(crate) fn sync_for_delivery(
     repo: &Path,
     options: &SyncOptions,
@@ -317,11 +298,6 @@ fn start_owned_sync(
         return finish_sync(repo, operation, &expected, options.push);
     }
 
-    if expected.delivery && continue_delivery_scratch_conflicts(repo, &target_sha, progress)? {
-        progress.status("Dropped branch-added scratch conflicts");
-        return finish_sync(repo, operation, &expected, options.push);
-    }
-
     Err(OpsError::SyncConflict {
         onto: options.onto.clone(),
         detail: conflict_detail(result.conflicts),
@@ -343,48 +319,6 @@ fn continue_reused_resolutions(repo: &Path, progress: &impl Progress) -> OpsResu
     Ok(continue_merge(repo, None)?.success)
 }
 
-/// Drop unmerged branch-added scratch paths that the integration target does
-/// not carry when no real conflict remains. Keeps scratch on disk whenever any
-/// non-scratch or target-owned path still needs `sync-conflicts`.
-fn continue_delivery_scratch_conflicts(
-    repo: &Path,
-    target_sha: &str,
-    progress: &impl Progress,
-) -> OpsResult<bool> {
-    let unmerged = crate::git::git_stdout(repo, &["diff", "--diff-filter=U", "--name-only", "-z"])?;
-    let conflicts: Vec<&str> = unmerged
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .collect();
-    if conflicts.is_empty() {
-        return Ok(false);
-    }
-    let merge_base = crate::git::merge_base(repo, "HEAD", target_sha)?;
-    let added = crate::git::scratch::added(repo, &merge_base, "HEAD")?;
-    for path in &conflicts {
-        if !added.iter().any(|candidate| candidate == path)
-            || path_exists_in_tree(repo, target_sha, path)?
-        {
-            return Ok(false);
-        }
-    }
-    crate::git::scratch::remove(repo, &conflicts)?;
-    progress.status("Completing merge after dropping branch-added scratch conflicts...");
-    Ok(continue_merge(repo, None)?.success)
-}
-
-fn path_exists_in_tree(repo: &Path, rev: &str, path: &str) -> OpsResult<bool> {
-    let spec = format!("{rev}:{path}");
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["cat-file", "-e", &spec])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()?;
-    Ok(status.success())
-}
-
 fn finish_sync(
     repo: &Path,
     operation: SyncOperation,
@@ -403,8 +337,9 @@ fn finish_sync(
         // Sync owns a force-push path rather than the ordinary commit helper,
         // but it must cross the same Task settlement fence first.
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
-        crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false, &|_| {})?;
+        crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false)?;
         push_synced_branch(repo, &verification.branch, &verification.head)?;
+        crate::git::scratch::back_up(repo);
         crate::ops::commit::verify_remote_branch_head(
             repo,
             &verification.branch,
@@ -434,7 +369,7 @@ fn verify_sync(
         )));
     }
     if expected.delivery {
-        crate::ops::scratch::clear_for_delivery(repo, target_sha)?;
+        require_authored_changes(repo, target_sha)?;
     }
     Ok(SyncVerification {
         branch: owner.branch.clone(),
@@ -442,6 +377,15 @@ fn verify_sync(
         target_sha: target_sha.to_string(),
         unique_commits: count_unique_commits(repo, target_sha)?,
     })
+}
+
+pub(super) fn require_authored_changes(repo: &Path, base: &str) -> OpsResult<()> {
+    if rev_parse(repo, "HEAD^{tree}")? == rev_parse(repo, &format!("{base}^{{tree}}"))? {
+        return Err(OpsError::Message(
+            "no authored changes remain after integration; refusing to publish an empty PR".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn verify_control_completion(repo: &Path, owner: &GitOperationOwner) -> OpsResult<()> {
@@ -500,7 +444,7 @@ fn record_control_task_state(repo: &Path, owner: &GitOperationOwner) -> OpsResul
             stacked.parent == crate::ops::task::StackParentPr::Merged || onto_default;
         if clear_parent {
             let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false, &|_| {})?;
+            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false)?;
         }
         crate::ops::task::record_stack_sync(&stacked, target_sha, clear_parent)?;
     } else {
@@ -739,33 +683,11 @@ pub(crate) fn restart_landed_branch(repo: &Path) -> OpsResult<bool> {
 }
 
 fn reset_to_base(repo: &Path, plan: &SyncPlan, progress: &impl Progress) -> OpsResult<()> {
-    let base = crate::git::merge_base(repo, "HEAD", &plan.base_ref)?;
-    let added = crate::git::scratch::added(repo, &base, "HEAD")?;
-    let notes = added
-        .iter()
-        .filter_map(|path| {
-            let file = repo.join(path);
-            match std::fs::read(&file) {
-                Ok(bytes) => Some(Ok((file, bytes))),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => Some(Err(error)),
-            }
-        })
-        .collect::<Result<Vec<_>, _>>()?;
     progress.status(&format!(
         "Resetting {} to {} while preserving local edits...",
         plan.branch, plan.base_ref
     ));
     git(repo, &["reset", "--keep", &plan.base_ref])?;
-    for (file, bytes) in notes {
-        // Do not overwrite content introduced by the target branch.
-        if !file.exists() {
-            if let Some(parent) = file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(file, bytes)?;
-        }
-    }
     Ok(())
 }
 
@@ -782,7 +704,7 @@ fn diff_names(repo: &Path, base_ref: &str) -> OpsResult<Vec<PathBuf>> {
     // Three-dot: diff from the merge-base, so we see only what this branch
     // authored — not files the base advanced past us. A stale branch (the whole
     // reason to sync) would otherwise report the base's new files as its own,
-    // misclassifying a scratch-only branch as clean_authored.
+    // misclassifying a stale empty branch as clean_authored.
     let stdout = git(
         repo,
         &["diff", "--name-only", &format!("{base_ref}...HEAD")],
@@ -837,7 +759,6 @@ fn is_protected_path(path: &Path) -> bool {
 pub fn sync_class_name(class: &SyncClass) -> &'static str {
     match class {
         SyncClass::StaleEmpty => "stale_empty",
-        SyncClass::ScratchOnly => "scratch_only",
         SyncClass::CleanAuthored => "clean_authored",
         SyncClass::Protected => "protected",
     }
@@ -872,8 +793,7 @@ mod tests {
         std::fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
         crate::ops::commit_selected(&persistent.path, &["memory.md".into()], Some("Memory"))
             .unwrap();
-        std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-        std::fs::write(persistent.path.join("scratch/plan.md"), "private\n").unwrap();
+        std::fs::write(persistent.path.join(".lf/scratch/plan.md"), "private\n").unwrap();
 
         // Unmerged commits: the checkout is left alone.
         let before = git(&persistent.path, &["rev-parse", "HEAD"]);
@@ -894,7 +814,7 @@ mod tests {
             std::fs::read_to_string(persistent.path.join("memory.md")).unwrap(),
             "followup\n"
         );
-        assert!(persistent.path.join("scratch/plan.md").exists());
+        assert!(persistent.path.join(".lf/scratch/plan.md").exists());
     }
 
     #[test]
@@ -982,8 +902,7 @@ mod tests {
         repo.stage_all();
         repo.commit("Upstream document");
         repo.push();
-        std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-        std::fs::write(persistent.path.join("scratch/plan.md"), "local plan\n").unwrap();
+        std::fs::write(persistent.path.join(".lf/scratch/plan.md"), "local plan\n").unwrap();
 
         assert!(restart_landed_branch(&persistent.path).unwrap());
         assert_eq!(
@@ -1006,7 +925,7 @@ mod tests {
             "upstream.md\n"
         );
         assert_eq!(
-            std::fs::read_to_string(persistent.path.join("scratch/plan.md")).unwrap(),
+            std::fs::read_to_string(persistent.path.join(".lf/scratch/plan.md")).unwrap(),
             "local plan\n"
         );
     }
@@ -1045,7 +964,6 @@ mod tests {
                         ..crate::ops::CommitOptions::for_task("commit")
                     },
                     &crate::ops::NullProgress,
-                    &|_| {},
                 )
                 .unwrap();
             }
@@ -1067,7 +985,6 @@ mod tests {
     #[test]
     fn delivery_keeps_scratch_and_stops_when_binary_conflict_exists() {
         let repo = loopflow_test_support::TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
         std::fs::write(repo.path().join("asset.bin"), b"\x00\x01\x02base").unwrap();
         repo.stage_all();
         repo.commit("base binary");

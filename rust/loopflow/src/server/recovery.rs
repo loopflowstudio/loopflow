@@ -2,7 +2,7 @@
 //! started, come back. One watcher reads
 //! the store when its planning, Session or process revisions move, and at
 //! least every minute for backoffs and deaths nothing recorded. Each due
-//! conversation is started the way `session.continue` starts one, in a held
+//! conversation is started the way `session.open` starts one, in a held
 //! terminal, one at a time. The store counts each start, so a server restart
 //! forgets nothing and one death never starts two providers.
 
@@ -22,9 +22,6 @@ const UNREAD: Duration = Duration::from_secs(60);
 /// The shortest time between two settlements: each one writes what it
 /// settles, which moves the revisions the watcher reads.
 const SETTLE_EVERY: Duration = Duration::from_secs(10);
-/// The longest one start holds the next: after a reboot, conversations come
-/// back one at a time rather than all at once.
-const PACE: Duration = Duration::from_secs(3);
 /// How soon the watcher reads again after a due conversation still had a
 /// terminal: the registry forgets an ended terminal just after the store
 /// records its end, and nothing writes after that.
@@ -135,6 +132,11 @@ impl Watcher {
         if self.settles(now) {
             self.settled = Some(now);
             self.runs_due = loopflow_execution::ops::recovery::settle().map(time_at);
+            if let Err(error) =
+                loopflow_execution::rental::recovery::check(super::plan_sync::drain_rental)
+            {
+                tracing::warn!("Rentals: {error:#}");
+            }
         } else if self.seen.is_some_and(|(seen, _)| {
             (seen.planning, seen.processes) != (revisions.planning, revisions.processes)
         }) {
@@ -149,15 +151,11 @@ impl Watcher {
         self.seen = Some((revisions, now));
         let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         let start = |conversation: &TaskConversation, request: String| {
-            let launch = super::service::recovery_launch(&conversation.session, &request)?;
-            terminals.start_unless_held(loopflow_execution::transport::registry::Start {
-                session: Some(conversation.session.clone()),
-                request,
-                launch,
-                rows: 0,
-                cols: 0,
-            })?;
-            pace(store, conversation);
+            super::session_runtime::start(
+                terminals,
+                super::session_runtime::Start::new(conversation.session.clone(), request),
+                &|_| {},
+            )?;
             Ok(())
         };
         let refresh = due(self.agents_checked_at, now, UNREAD);
@@ -186,24 +184,6 @@ impl Watcher {
                 tracing::warn!(error = %format!("{error:#}"), "recovery pass failed; it runs again at the next change");
             }
         }
-    }
-}
-
-/// Hold the next start until this one's agent has attached, or [`PACE`].
-fn pace(store: &SqliteStore, conversation: &TaskConversation) {
-    let deadline = std::time::Instant::now() + PACE;
-    while std::time::Instant::now() < deadline {
-        let attached = store
-            .session_attachment(conversation.session.as_str())
-            .is_ok_and(|attachment| {
-                attachment.is_some_and(|attachment| {
-                    Some(&attachment.agent_process_id) != conversation.agent.as_ref()
-                })
-            });
-        if attached {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -683,11 +663,15 @@ mod tests {
             "LF_HOME",
             fixture.home.path().to_str().unwrap(),
         );
-        let binary = std::env::current_exe().unwrap();
-        let _binary = loopflow_execution::config::environment::EnvVarGuard::set(
-            "LF_BIN",
-            binary.to_str().unwrap(),
-        );
+        let shared = std::sync::Arc::new(loopflow_execution::store::Store {
+            sqlite: fixture.store.clone(),
+        });
+        let admit = |session: &LfSessionId| -> anyhow::Result<_> {
+            let record = fixture.store.session(session)?.unwrap();
+            loopflow_execution::runtime::block_on(
+                loopflow_execution::ops::human_session::primary::admit_workspace(&shared, record),
+            )
+        };
         let session_dir = fixture
             .repo
             .create_named_worktree("research")
@@ -712,35 +696,25 @@ mod tests {
                     request,
                     format!("recover:{}:{}:1", fixture.session, fixture.agent)
                 );
-                let launch =
-                    crate::server::service::recovery_launch(&conversation.session, &request)?;
-                assert_eq!(
-                    &launch.argv[1..],
-                    [
-                        "session",
-                        "resume",
-                        "--request-id",
-                        &request,
-                        "--",
-                        conversation.session.as_str()
-                    ]
-                );
-                started_cwds.borrow_mut().push(launch.cwd);
+                started_cwds
+                    .borrow_mut()
+                    .push(admit(&conversation.session)?.cwd);
                 Ok(())
             },
         )
         .unwrap();
         assert_eq!(started_cwds.into_inner(), [session_dir]);
 
-        // The holder must start lf before resume can relocate a missing worktree.
+        // The server relocates a missing checkout before opening the provider.
         let retired = fixture.repo.path().join("retired");
         fixture.execute(
             "UPDATE agent_sessions SET cwd=?2 WHERE id=?1",
             params![fixture.session.as_str(), retired.to_str().unwrap()],
         );
-        let launch =
-            crate::server::service::recovery_launch(&fixture.session, "recover-retired").unwrap();
-        assert_eq!(launch.cwd, fixture.repo.path().canonicalize().unwrap());
+        assert_eq!(
+            admit(&fixture.session).unwrap().cwd,
+            fixture.repo.path().canonicalize().unwrap()
+        );
 
         // Without a local checkout row for the Task, recovery leaves it down.
         fixture.execute(

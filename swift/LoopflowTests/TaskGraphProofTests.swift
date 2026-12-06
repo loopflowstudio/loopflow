@@ -276,7 +276,7 @@ struct TaskGraphTests {
         model.bindWorkspaces(registry, repository: "fixture-repository")
         model.select(.task(id: task.id))
         let key = model.workspaceKey(for: .task(id: task.id), repository: "fixture-repository")
-        let panes = registry.workspace(for: key, title: task.task.name, location: identity).multiplexer
+        let panes = registry.workspace(for: key, title: task.task.title, location: identity).multiplexer
         try await eventually("Task navigation reveals its existing conversation") { panes.focusedPane.sessionId == record.id }
         #expect(await calls.calls.allSatisfy { !$0.starts(with: ["task", "run"]) })
 
@@ -445,7 +445,7 @@ struct TaskGraphProofTests {
         session["terminal_ids"] = [shells[0]]
         session["open_argv"] = ["must-not-launch"]
         let source = try GraphSource(session: JSONSerialization.data(withJSONObject: [session]))
-        let query = RegistryQuery { args, _ in try await source.respond(args) }
+        let query = RegistryQuery(waveInventory: { "[]" }) { args, _ in try await source.respond(args) }
         let model = WorkModel(query: query, repoPath: repo)
         await model.refresh()
         model.navigation.content = .terminals
@@ -714,7 +714,6 @@ private actor GraphSource {
         switch (args.first, args.dropFirst().first) {
         case ("plan", "list"):
             return String(decoding: try JSONSerialization.data(withJSONObject: roadmap), as: UTF8.self)
-        case ("wave", "list"): return "[]"
         case ("session", "history"): return #"{"truncated":false,"items":[]}"#
         case ("session", "list"): return #"{"entries":\#(session),"next":null}"#
         case ("graph", "list"): return catalog

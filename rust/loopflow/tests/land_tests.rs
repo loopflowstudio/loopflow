@@ -4,13 +4,12 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 
-use loopflow_execution::git::worktrees::create_named_worktree;
+use loopflow_execution::git::scratch;
 use loopflow_execution::ops::{
     arm as land, create_or_update_pr, submit, LandOptions, NullProgress, OpsError, PrOptions,
 };
 use loopflow_execution::work::task::PrMergeMode;
 use loopflow_test_support::TestRepo;
-use rusqlite::OptionalExtension;
 use support::{
     codex_app_server_script, counting_open_script, presentation_attempts, register_task_with_pr,
     EnvGuard,
@@ -21,16 +20,6 @@ fn push_branch(repo: &TestRepo, name: &str) {
         .args(["push", "-u", "origin", name])
         .current_dir(repo.path())
         .status();
-}
-
-fn local_branch_exists(repo: &TestRepo, name: &str) -> bool {
-    Command::new("git")
-        .args(["show-ref", "--verify", &format!("refs/heads/{name}")])
-        .current_dir(repo.path())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
 }
 
 fn remote_branch_exists(repo: &TestRepo, name: &str) -> bool {
@@ -293,174 +282,6 @@ fn agent_script() -> String {
 }
 
 #[test]
-fn land_local_squash_merges_to_main() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_branch("feature");
-    repo.create_file("feature.txt", "feature");
-    repo.stage_all();
-    repo.commit("feature work");
-    push_branch(&repo, "feature");
-
-    land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            wait_and_fix: false,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    )
-    .expect("land");
-
-    let output = Command::new("git")
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(repo.path())
-        .output()
-        .expect("git rev-parse");
-    let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    assert_eq!(branch, "main");
-    assert!(!local_branch_exists(&repo, "feature"));
-    assert!(repo.path().join("feature.txt").exists());
-}
-
-#[test]
-fn land_preserves_main_on_failure() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_branch("feature");
-    repo.create_file("conflict.txt", "feature");
-    repo.stage_all();
-    repo.commit("feature work");
-    push_branch(&repo, "feature");
-
-    repo.checkout("main");
-    repo.create_file("conflict.txt", "main");
-    repo.stage_all();
-    repo.commit("main work");
-    repo.push();
-    let main_head = repo.head_sha();
-
-    repo.checkout("feature");
-    let result = land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            wait_and_fix: false,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    );
-
-    assert!(result.is_err());
-    let _ = Command::new("git")
-        .args(["merge", "--abort"])
-        .current_dir(repo.path())
-        .status();
-    let _ = Command::new("git")
-        .args(["reset", "--hard"])
-        .current_dir(repo.path())
-        .status();
-    repo.checkout("main");
-    assert_eq!(repo.head_sha(), main_head);
-}
-
-#[test]
-fn land_cleans_up_remote_branch() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_branch("feature");
-    repo.create_file("feature.txt", "feature");
-    repo.stage_all();
-    repo.commit("feature work");
-    push_branch(&repo, "feature");
-
-    land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            wait_and_fix: false,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    )
-    .expect("land");
-
-    assert!(!remote_branch_exists(&repo, "feature"));
-}
-
-#[test]
-fn land_cleans_added_scratch_and_retains_existing_edits() {
-    let _env = EnvGuard::new(&[]);
-    let repo = TestRepo::new();
-    repo.create_file("scratch/research.md", "original research");
-    repo.create_file("scratch/untouched.md", "keep this");
-    repo.create_file("scratch/renamed.md", "renamed research");
-    repo.create_file("scratch/.gitkeep", "");
-    repo.stage_all();
-    repo.commit("Existing repository research");
-    repo.push();
-    repo.create_branch("feature");
-    repo.create_file("feature.txt", "feature");
-    repo.create_file("scratch/research.md", "updated research");
-    fs::rename(
-        repo.path().join("scratch/renamed.md"),
-        repo.path().join("scratch/new-name.md"),
-    )
-    .unwrap();
-    repo.create_file("scratch/notes.md", "review notes");
-    repo.create_file("scratch/nested/new [notes].md", "temporary notes");
-    repo.stage_all();
-    repo.commit("Feature and notes");
-    push_branch(&repo, "feature");
-    land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: true,
-            wait_and_fix: false,
-            worktree: None,
-            commit_message: None,
-            pr_title: None,
-            pr_body: None,
-            agent: None,
-        },
-        &NullProgress,
-    )
-    .unwrap();
-    assert_eq!(
-        fs::read_to_string(repo.path().join("scratch/research.md")).unwrap(),
-        "updated research"
-    );
-    assert_eq!(
-        fs::read_to_string(repo.path().join("scratch/untouched.md")).unwrap(),
-        "keep this"
-    );
-    assert_eq!(
-        fs::read_to_string(repo.path().join("scratch/new-name.md")).unwrap(),
-        "renamed research"
-    );
-    assert!(repo.path().join("scratch/.gitkeep").exists());
-    assert!(!repo.path().join("scratch/notes.md").exists());
-    assert!(!repo.path().join("scratch/nested/new [notes].md").exists());
-}
-
-#[test]
 fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() {
     // (manual merge, main advanced, GitHub reports the PR conflicting)
     for (manual_merge, advance_base, conflicting) in [
@@ -472,10 +293,6 @@ fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() 
     ] {
         let home = tempfile::TempDir::new().unwrap();
         let repo = TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
-        repo.stage_all();
-        repo.commit("track empty scratch");
-        repo.push();
         repo.create_branch("feature");
         repo.create_file("feature.txt", "reviewed change");
         repo.stage_all();
@@ -502,9 +319,6 @@ fn final_preparation_keeps_published_history_and_merges_main_only_on_conflict() 
         let _env = EnvGuard::with_lf_home(&[("gh", script.as_str())], home.path());
         let options = LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("reviewed change".to_string()),
             pr_body: Some("ready".to_string()),
@@ -557,10 +371,6 @@ fn final_preparation_preserves_published_copy_only_for_the_same_head() {
     ] {
         let home = tempfile::TempDir::new().unwrap();
         let repo = TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
-        repo.stage_all();
-        repo.commit("track empty scratch");
-        repo.push();
         repo.create_branch("feature");
         repo.create_file("feature.txt", "reviewed change");
         repo.stage_all();
@@ -611,21 +421,17 @@ fi
         support::seed_store(&home.path().join(".lf"));
         let options = LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: None,
             pr_body: body_override.map(str::to_string),
             agent: Some("codex".to_string()),
         };
         let _directory = support::InDirectory::enter(repo.path());
-        let result = if manual_merge {
-            submit(repo.path(), &options, &NullProgress)
+        if manual_merge {
+            submit(repo.path(), &options, &NullProgress).unwrap();
         } else {
-            land(repo.path(), &options, &NullProgress)
-        };
-        result.unwrap();
+            land(repo.path(), &options, &NullProgress).unwrap();
+        }
         assert_eq!(
             fs::read_to_string(title_path).unwrap(),
             if changed_head {
@@ -656,17 +462,14 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     repo.create_file("first.txt", "first");
     repo.stage_all();
     repo.commit("checkpoint: first slice");
+    push_branch(&repo, "feature");
     repo.create_file("second.txt", "second");
     repo.stage_all();
     repo.commit("feature behavior");
-    let scratch = repo.path().join("scratch");
-    fs::create_dir_all(&scratch).expect("create scratch");
-    fs::write(scratch.join("working.md"), "discard me").expect("write scratch");
-    repo.stage_all();
-    repo.commit("checkpoint: notes");
-    push_branch(&repo, "feature");
+    scratch::ensure(repo.path()).unwrap();
+    repo.create_file(".lf/scratch/working.md", "Working notes");
 
-    let push_log = repo.path().join("push.log");
+    let push_log = repo.bare_path().join("push.log");
     let hook = repo.bare_path().join("hooks/update");
     fs::write(
         &hook,
@@ -687,9 +490,6 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("merged change".to_string()),
             pr_body: Some("proof".to_string()),
@@ -723,7 +523,8 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
     );
     assert!(repo.path().join("first.txt").exists());
     assert!(repo.path().join("second.txt").exists());
-    assert!(!repo.path().join("scratch/working.md").exists());
+    assert!(repo.path().join(".lf/scratch/working.md").exists());
+    assert_eq!(output(&["ls-tree", "-r", "HEAD", "--", ".lf/scratch"]), "");
     assert_eq!(
         fs::read_to_string(&push_log)
             .expect("one final push receipt")
@@ -746,75 +547,8 @@ fn land_preserves_checkpoint_history_and_pushes_the_final_tree_once() {
 }
 
 #[test]
-fn land_refuses_when_clearing_scratch_leaves_no_authored_change() {
-    let repo = TestRepo::new();
-    repo.push();
-    repo.create_file("scratch/.gitkeep", "");
-    repo.stage_all();
-    repo.commit("track scratch");
-    repo.push();
-    repo.create_branch("feature");
-    repo.create_file("scratch/notes.md", "notes only");
-    repo.stage_all();
-    repo.commit("checkpoint: notes");
-    push_branch(&repo, "feature");
-    let remote_head = repo.head_sha();
-    let gh_log = repo.bare_path().join("gh.log");
-    let script = gh_land_script(gh_log.to_string_lossy().as_ref());
-    let _env = EnvGuard::new(&[("gh", script.as_str())]);
-
-    let result = land(
-        repo.path(),
-        &LandOptions {
-            strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
-            commit_message: None,
-            pr_title: Some("notes only".to_string()),
-            pr_body: Some("proof".to_string()),
-            agent: None,
-        },
-        &NullProgress,
-    );
-
-    assert!(
-        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no authored changes remain")),
-        "scratch-only finalization must refuse actionably: {result:?}"
-    );
-    assert_eq!(
-        Command::new("git")
-            .arg("--git-dir")
-            .arg(repo.bare_path())
-            .args(["rev-parse", "refs/heads/feature"])
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
-            .expect("read untouched remote"),
-        remote_head,
-        "empty finalization must not push"
-    );
-    assert!(
-        !fs::read_to_string(gh_log)
-            .unwrap_or_default()
-            .contains("pr create"),
-        "empty finalization must not create a PR"
-    );
-    assert_eq!(
-        repo.head_sha(),
-        remote_head,
-        "empty refusal must not leave a local clear commit"
-    );
-    assert_eq!(
-        fs::read_to_string(repo.path().join("scratch/notes.md")).unwrap(),
-        "notes only",
-        "empty refusal must keep notes intact on disk"
-    );
-}
-
-#[test]
 fn land_does_not_push_when_target_already_contains_the_authored_patch() {
     let repo = TestRepo::new();
-    repo.create_file("scratch/.gitkeep", "");
     repo.create_file("shared.txt", "base\n");
     repo.stage_all();
     repo.commit("shared base");
@@ -840,9 +574,6 @@ fn land_does_not_push_when_target_already_contains_the_authored_patch() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("already upstream".to_string()),
             pr_body: Some("proof".to_string()),
@@ -898,9 +629,6 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("cached title".to_string()),
             pr_body: Some("cached body".to_string()),
@@ -909,7 +637,7 @@ fn land_creates_missing_pr_without_an_extra_flag() {
         &NullProgress,
     );
 
-    assert_eq!(result.unwrap().unwrap().number, 1);
+    assert_eq!(result.unwrap().pr.number, 1);
 }
 
 #[test]
@@ -937,9 +665,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             submit_repo.path(),
             &LandOptions {
                 strict: true,
-                local: false,
-                wait_and_fix: false,
-                worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
                 pr_body: Some("test body".to_string()),
@@ -974,9 +699,6 @@ fn submit_and_land_make_no_presentation_attempt() {
             land_repo.path(),
             &LandOptions {
                 strict: true,
-                local: false,
-                wait_and_fix: false,
-                worktree: None,
                 commit_message: None,
                 pr_title: Some("test title".to_string()),
                 pr_body: Some("test body".to_string()),
@@ -994,10 +716,12 @@ fn submit_and_land_make_no_presentation_attempt() {
 }
 
 #[test]
-fn submit_preserves_assignments_and_skips_auto_merge() {
+fn submit_readies_a_pr_with_an_ordinary_scratch_catalog() {
     let repo = TestRepo::new();
     repo.create_branch("feature");
-    repo.create_file("feature.txt", "feature");
+    scratch::ensure(repo.path()).unwrap();
+    repo.create_file("scratch/catalog.md", "Project catalog");
+    repo.create_file(".lf/scratch/plan.md", "Working notes");
     repo.stage_all();
     repo.commit("feature work");
     push_branch(&repo, "feature");
@@ -1010,9 +734,6 @@ fn submit_preserves_assignments_and_skips_auto_merge() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1021,6 +742,16 @@ fn submit_preserves_assignments_and_skips_auto_merge() {
         &NullProgress,
     )
     .expect("submit");
+
+    assert_eq!(
+        remote_scratch_files_at(repo.bare_path(), "feature", "scratch"),
+        ["scratch/catalog.md"],
+    );
+    assert!(remote_scratch_files_at(repo.bare_path(), "feature", ".lf/scratch").is_empty());
+    assert_eq!(
+        fs::read_to_string(repo.path().join(".lf/scratch/plan.md")).unwrap(),
+        "Working notes"
+    );
 
     // submit prepares but never merges — that click belongs to the reviewer.
     let log = fs::read_to_string(&log_path).expect("read gh log");
@@ -1075,9 +806,6 @@ fn auto_merge_follows_repository_methods_and_queue_policy() {
             repo.path(),
             &LandOptions {
                 strict: true,
-                local: false,
-                wait_and_fix: false,
-                worktree: None,
                 commit_message: None,
                 pr_title: Some("Feature".into()),
                 pr_body: Some("Useful work".into()),
@@ -1125,9 +853,6 @@ fn submit_records_user_merge_for_a_managed_task() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1176,9 +901,6 @@ fn land_clears_the_durable_request_when_auto_arm_fails() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1226,9 +948,6 @@ fn same_head_publication_preserves_the_armed_merge_request() {
         repo.path(),
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1242,7 +961,6 @@ fn same_head_publication_preserves_the_armed_merge_request() {
     create_or_update_pr(
         repo.path(),
         &PrOptions {
-            draft: false,
             title: Some("refresh published PR".to_string()),
             body: Some("same head".to_string()),
             agent: None,
@@ -1291,9 +1009,6 @@ fn repeated_identical_land_preserves_the_armed_task_request() {
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let options = LandOptions {
         strict: true,
-        local: false,
-        wait_and_fix: false,
-        worktree: None,
         commit_message: None,
         pr_title: Some("test title".to_string()),
         pr_body: Some("test body".to_string()),
@@ -1380,9 +1095,6 @@ fi
 
     let mut options = LandOptions {
         strict: true,
-        local: false,
-        wait_and_fix: false,
-        worktree: None,
         commit_message: None,
         pr_title: Some("revised title".to_string()),
         pr_body: None,
@@ -1467,9 +1179,6 @@ fn assert_non_task_land_publishes_changed_source(committed: bool) {
         repo.path(),
         &LandOptions {
             strict: committed,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1505,30 +1214,26 @@ fn submit_does_not_rotate_worktree() {
     let script = gh_land_script(log_path.to_string_lossy().as_ref());
     let _env = EnvGuard::new(&[("gh", script.as_str()), ("open", noop_open_script())]);
 
-    let worktree =
-        create_named_worktree(repo.path(), "sub", None, &|_| {}).expect("create worktree");
-    fs::write(worktree.path.join("feature.txt"), "feature").expect("write feature file");
+    let worktree = repo.create_named_worktree("sub");
+    fs::write(worktree.join("feature.txt"), "feature").expect("write feature file");
     let status = Command::new("git")
         .args(["add", "."])
-        .current_dir(&worktree.path)
+        .current_dir(&worktree)
         .status()
         .expect("git add");
     assert!(status.success(), "git add should succeed");
     let status = Command::new("git")
         .args(["commit", "-m", "feature work"])
-        .current_dir(&worktree.path)
+        .current_dir(&worktree)
         .status()
         .expect("git commit");
     assert!(status.success(), "git commit should succeed");
-    push_branch(&repo, &worktree.branch);
+    push_branch(&repo, "sub");
 
     submit(
-        &worktree.path,
+        &worktree,
         &LandOptions {
             strict: true,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("test title".to_string()),
             pr_body: Some("test body".to_string()),
@@ -1539,11 +1244,11 @@ fn submit_does_not_rotate_worktree() {
     .expect("submit from worktree");
 
     // The worktree stays put — no preserve, no next-item rotation.
-    assert!(worktree.path.exists());
+    assert!(worktree.exists());
 }
 
 #[test]
-fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
+fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let repo = TestRepo::new();
     let log_path = repo.bare_path().join("gh.log");
     let script = gh_land_script(log_path.to_string_lossy().as_ref());
@@ -1573,8 +1278,8 @@ fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
     let directive_path = repo.path().join("directive.txt");
     let status = Command::new(env!("CARGO_BIN_EXE_lf"))
         .args([
-            "pr",
-            "arm",
+            "land",
+            "--no-wait",
             "--strict",
             "--title",
             "test title",
@@ -1586,16 +1291,16 @@ fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
         .env_remove("LF_PROCESS_ID")
         .env("LOOPFLOW_DIRECTIVE_FILE", &directive_path)
         .status()
-        .expect("run lf pr arm");
-    assert!(status.success(), "lf pr arm should succeed");
+        .expect("run lf land --no-wait");
+    assert!(status.success(), "lf land --no-wait should succeed");
     assert!(
         remote_branch_exists(&repo, branch),
-        "lf pr arm should push its branch"
+        "lf land --no-wait should push its branch"
     );
     let gh_log = fs::read_to_string(&log_path).expect("read gh log");
     assert!(
         gh_log.lines().any(|line| line.starts_with("pr create ")),
-        "lf pr arm should create its missing PR, got: {gh_log}"
+        "lf land --no-wait should create its missing PR, got: {gh_log}"
     );
 
     // The wave home is permanent: arm never rotates the worktree or cds away.
@@ -1611,8 +1316,8 @@ fn pr_arm_publishes_without_create_flag_and_leaves_worktree_in_place() {
 }
 
 #[test]
-fn lf_pr_land_returns_before_a_later_check_observes_merge() {
-    for (merge_race, graph) in [(true, false), (false, false), (false, true)] {
+fn nonwaiting_land_returns_and_lets_its_graph_finish() {
+    for graph in [false, true] {
         let repo = TestRepo::new();
         let github_remote = "https://github.com/loopflowstudio/loopflow.git";
         let local_remote = repo.bare_path().to_string_lossy().to_string();
@@ -1633,7 +1338,7 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
             .unwrap();
         assert!(status.success());
         let log_path = repo.bare_path().join("watched-gh.log");
-        let script = gh_finite_land_script(log_path.to_string_lossy().as_ref(), merge_race);
+        let script = gh_finite_land_script(log_path.to_string_lossy().as_ref(), false);
         let _env = EnvGuard::new(&[("gh", script.as_str()), ("open", noop_open_script())]);
         let worktree = repo.create_named_worktree("watched-land");
         fs::write(worktree.join("feature.txt"), "feature").unwrap();
@@ -1645,7 +1350,7 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
             fs::create_dir_all(worktree.join(".lf/graphs")).unwrap();
             fs::write(
                 worktree.join(".lf/graphs/repair-proof.yaml"),
-                "- cmd: pr land --strict --title watched-landing --body Observe-GitHub-before-returning.\n",
+                "- cmd: land --no-wait --strict --title watched-landing --body Observe-GitHub-before-returning.\n",
             )
             .unwrap();
         }
@@ -1670,7 +1375,7 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
                 .env("LF_HOME", &lf_home);
             command
         };
-        let handed_off = if graph {
+        let output = if graph {
             command()
                 .args(["graph", "repair-proof", "--batch"])
                 .output()
@@ -1678,84 +1383,44 @@ fn lf_pr_land_returns_before_a_later_check_observes_merge() {
         } else {
             command()
                 .args([
-                    "pr",
                     "land",
+                    "--no-wait",
                     "--strict",
                     "--title",
                     "finite landing",
                     "--body",
-                    "Retain delivery for later checks.",
+                    "Arm the PR and return.",
                 ])
                 .output()
                 .unwrap()
         };
-        assert_eq!(
-            handed_off.status.success(),
-            !graph,
-            "{}",
-            String::from_utf8_lossy(&handed_off.stderr)
-        );
-        if graph {
-            assert!(String::from_utf8_lossy(&handed_off.stderr).contains("still being watched"));
-        }
-        let conn = rusqlite::Connection::open(&database).unwrap();
-        let initial: Option<i64> = conn
-            .query_row("SELECT exit_code FROM graph_processes", [], |row| {
-                row.get(0)
-            })
-            .optional()
-            .unwrap()
-            .flatten();
-        // A Graph stopped short of its end exits 3, which no caller retries.
-        // A direct land records no Graph run.
-        assert_eq!(initial, graph.then_some(3));
-        let state: String = conn
-            .query_row("SELECT state FROM pr_landings", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(state, "watching");
-        // A later check observes delivery; only a waiting landing repairs.
-        let output = command().args(["pr", "reconcile"]).output().unwrap();
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let repairs: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM ci_incidents WHERE repair_lf_process_id IS NOT NULL",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            repairs, 0,
-            "a delivery check records failures without repairing"
-        );
+        if !graph {
+            assert!(String::from_utf8_lossy(&output.stdout)
+                .contains("nothing is watching. Run `lf land` to watch and repair CI."));
+        }
+        let conn = rusqlite::Connection::open(&database).unwrap();
+        if graph {
+            let exit_code: i64 = conn
+                .query_row("SELECT exit_code FROM graph_processes", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(exit_code, 0);
+        }
         let state: String = conn
             .query_row("SELECT state FROM pr_landings", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(state, "merged");
-        if graph {
-            // The Graph stopped at its watched landing: the step's command
-            // handed off and returned, and its Graph run exited without running
-            // further steps. The merge resumes nothing.
-            let exits: (i64, i64) = conn
-                .query_row(
-                    "SELECT step.exit_code,run.exit_code FROM graph_process_steps step
-                     JOIN graph_processes run ON run.lf_process_id=step.graph_lf_process_id",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .unwrap();
-            assert_eq!(exits, (0, 3));
-        }
-        assert!(
-            !worktree.exists(),
-            "graph={graph}, merge_race={merge_race}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(!local_branch_exists(&repo, "watched-land"));
-        assert!(!remote_branch_exists(&repo, "watched-land"));
+        assert_eq!(state, "watching");
+        let repairs: i64 = conn
+            .query_row("SELECT COUNT(*) FROM ci_incidents", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(repairs, 0);
+        assert!(worktree.exists());
     }
 }
 
@@ -1776,16 +1441,17 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
         Some("Memory"),
     )
     .unwrap();
-    fs::create_dir_all(persistent.path.join("scratch/nested")).unwrap();
-    fs::write(persistent.path.join("scratch/nested/plan.md"), "private\n").unwrap();
+    fs::create_dir_all(persistent.path.join(".lf/scratch/nested")).unwrap();
+    fs::write(
+        persistent.path.join(".lf/scratch/nested/plan.md"),
+        "private\n",
+    )
+    .unwrap();
     fs::write(persistent.path.join("memory.md"), "next decision\n").unwrap();
     submit(
         &persistent.path,
         &LandOptions {
             strict: false,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
             commit_message: None,
             pr_title: Some("Document memory".into()),
             pr_body: Some("Accepted decisions".into()),
@@ -1796,7 +1462,7 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
     .unwrap();
     assert!(persistent.path.is_dir());
     assert_eq!(
-        fs::read_to_string(persistent.path.join("scratch/nested/plan.md")).unwrap(),
+        fs::read_to_string(persistent.path.join(".lf/scratch/nested/plan.md")).unwrap(),
         "private\n"
     );
     assert_eq!(
@@ -1857,7 +1523,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
     repo.create_branch("waited-repair");
     let worktree = repo.path().canonicalize().unwrap();
     // The graph lands, then reaches a breakpoint or its end.
-    let mut graph = "- cmd: graph show deliver\n- cmd: pr land --wait-and-fix --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
+    let mut graph = "- cmd: graph show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
         graph.push_str("- breakpoint: review\n");
     }
@@ -1900,7 +1566,7 @@ echo repair >> "$LF_TEST_REPAIR_LAUNCHES"
 sleep 12
 printf 'repaired feature\n' > feature.txt
 git add feature.txt && git commit -m 'Repair CI failure' >/dev/null || exit 1
-"$LF_TEST_BIN" arm --strict --title waited-repair --body Repair-without-Desktop >/dev/null 2>&1 || exit 1
+"$LF_TEST_BIN" land --no-wait --strict --title waited-repair --body Repair-without-Desktop >/dev/null 2>&1 || exit 1
 git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
 "#;
     let codex = codex_app_server_script(
@@ -2215,8 +1881,7 @@ fn waited_land_retains_intent_on_interrupt_and_finishes_only_after_merge() {
     }
     let branch = "waited-land";
     let worktree = repo.create_named_worktree(branch);
-    fs::create_dir_all(worktree.join("scratch")).unwrap();
-    fs::write(worktree.join("scratch/.gitkeep"), "").unwrap();
+    scratch::ensure(&worktree).unwrap();
     fs::write(worktree.join("feature.txt"), "retain until completion\n").unwrap();
     for args in [
         vec!["add", "."],
@@ -2311,7 +1976,6 @@ esac
     };
     let wait_args = [
         "land",
-        "--wait-and-fix",
         "--strict",
         "--title",
         "Waited landing",
@@ -2405,14 +2069,6 @@ esac
     );
     pending();
 
-    // A later observer can run after interruption, without arming or completing.
-    let reconcile = command().args(["pr", "reconcile"]).output().unwrap();
-    assert!(
-        reconcile.status.success(),
-        "{}",
-        String::from_utf8_lossy(&reconcile.stderr)
-    );
-    pending();
     let generation: i64 = database
         .query_row("SELECT generation FROM pr_landings", [], |row| row.get(0))
         .unwrap();
@@ -2443,11 +2099,11 @@ esac
     pending();
     let mut failures = Vec::new();
     fs::write(
-        worktree.join("scratch/retained.md"),
+        worktree.join(".lf/scratch/retained.md"),
         "keep the finishing notes",
     )
     .unwrap();
-    for args in [&["pr", "reconcile"][..], &wait_args, &["land"]] {
+    for args in [&wait_args[..], &["land"]] {
         let output = command().args(args).output().unwrap();
         if !output.status.success() {
             failures.push(format!(
@@ -2459,7 +2115,7 @@ esac
         pending();
     }
     assert_eq!(
-        fs::read_to_string(worktree.join("scratch/retained.md")).unwrap(),
+        fs::read_to_string(worktree.join(".lf/scratch/retained.md")).unwrap(),
         "keep the finishing notes"
     );
     let selected = command()
@@ -2501,14 +2157,14 @@ esac
     let (phase, due_at, _) = read_retirement();
     assert_eq!(phase, "waiting");
     assert!(due_at.unwrap() > time::OffsetDateTime::now_utc().unix_timestamp());
-    assert!(worktree.join("scratch/retained.md").exists());
+    assert!(worktree.join(".lf/scratch/retained.md").exists());
     assert_eq!(
         runtime
             .block_on(fixture.store.task_state(&fixture.task.id))
             .unwrap(),
         loopflow_execution::durable::TaskState::Done
     );
-    for args in [&["land"][..], &["land", "--wait-and-fix"]] {
+    for args in [&["land"][..], &["land", "--no-wait"]] {
         let output = command().args(args).output().unwrap();
         assert!(
             output.status.success(),
@@ -2595,7 +2251,7 @@ fn install_push_log_hook(bare: &std::path::Path, push_log: &std::path::Path) {
     fs::set_permissions(&hook, permissions).expect("make hook executable");
 }
 
-fn remote_scratch_files(bare: &std::path::Path, branch: &str) -> Vec<String> {
+fn remote_scratch_files_at(bare: &std::path::Path, branch: &str, path: &str) -> Vec<String> {
     let output = Command::new("git")
         .arg("--git-dir")
         .arg(bare)
@@ -2604,7 +2260,7 @@ fn remote_scratch_files(bare: &std::path::Path, branch: &str) -> Vec<String> {
             "-r",
             "--name-only",
             &format!("refs/heads/{branch}"),
-            "scratch/",
+            path,
         ])
         .output()
         .expect("list remote scratch files");
@@ -2647,11 +2303,10 @@ fn run_lf_isolated(
 }
 
 #[test]
-fn delivery_clears_scratch_after_conflict_resolution_and_pushes_once() {
+fn delivery_keeps_scratch_local_through_conflict_resolution() {
     for mode in ["submit", "land"] {
         let home = tempfile::tempdir().unwrap();
         let repo = TestRepo::new();
-        repo.create_file("scratch/.gitkeep", "");
         repo.create_file("conflict.txt", "base\n");
         repo.create_file(".lf/config.yaml", "agent: claude\n");
         repo.create_file(".gitignore", ".lf/prompts/\n.lf/tmp/\n");
@@ -2661,9 +2316,8 @@ fn delivery_clears_scratch_after_conflict_resolution_and_pushes_once() {
 
         repo.create_branch("feature");
         repo.create_file("conflict.txt", "feature line\n");
-        repo.create_file("scratch/plan.md", "plan readable during conflict\n");
         repo.stage_all();
-        repo.commit("feature work and plan");
+        repo.commit("feature work");
         push_branch(&repo, "feature");
 
         repo.checkout("main");
@@ -2671,8 +2325,23 @@ fn delivery_clears_scratch_after_conflict_resolution_and_pushes_once() {
         repo.stage_all();
         repo.commit("main work");
         repo.push();
-        repo.checkout("feature");
+        let target_dir = tempfile::tempdir().unwrap();
+        let target = target_dir.path().join("feature");
+        assert!(Command::new("git")
+            .args(["worktree", "add"])
+            .arg(&target)
+            .arg("feature")
+            .current_dir(repo.path())
+            .status()
+            .unwrap()
+            .success());
 
+        scratch::ensure(&target).unwrap();
+        fs::write(
+            target.join(".lf/scratch/plan.md"),
+            "plan readable during conflict\n",
+        )
+        .unwrap();
         let push_log = repo.bare_path().join(format!("push-{mode}.log"));
         install_push_log_hook(repo.bare_path(), &push_log);
 
@@ -2683,11 +2352,11 @@ if '--version' in sys.argv:
     sys.exit(0)
 _ = json.loads(sys.stdin.readline())
 print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'fixture-thread'}), flush=True)
-plan = pathlib.Path('scratch/plan.md')
-assert plan.is_file() and plan.read_text() == 'plan readable during conflict\n', 'scratch/plan.md must remain readable during conflict resolution'
+plan = pathlib.Path('.lf/scratch/plan.md')
+assert plan.is_file() and plan.read_text() == 'plan readable during conflict\n', '.lf/scratch/plan.md must remain readable during conflict resolution'
 pathlib.Path('conflict.txt').write_text('feature and main\n')
-pathlib.Path('scratch/notes.md').write_text('resolver scratch note\n')
-subprocess.run(['git', 'add', 'conflict.txt', 'scratch/notes.md'], check=True)
+pathlib.Path('.lf/scratch/notes.md').write_text('resolver scratch note\n')
+subprocess.run(['git', 'add', 'conflict.txt'], check=True)
 subprocess.run(['git', '-c', 'core.editor=true', 'commit', '--no-edit'], check=True, stdout=sys.stderr)
 print(json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'resolved'}]}}), flush=True)
 print(json.dumps({'type': 'result', 'uuid': 'fixture-result', 'session_id': 'fixture-thread', 'subtype': 'success', 'is_error': False, 'result': 'resolved'}), flush=True)
@@ -2705,27 +2374,18 @@ for _ in sys.stdin:
             home.path(),
         );
 
-        let args: &[&str] = if mode == "submit" {
-            &[
-                "pr",
-                "submit",
-                "--strict",
-                "--title",
-                "Resolved conflict",
-                "--body",
-                "Cleared after conflict resolution",
-            ]
-        } else {
-            &[
-                "land",
-                "--strict",
-                "--title",
-                "Resolved conflict",
-                "--body",
-                "Cleared after conflict resolution",
-            ]
-        };
-        let output = run_lf_isolated(repo.path(), home.path(), args);
+        let mut args = vec![mode, "--worktree", target.to_str().unwrap()];
+        if mode == "land" {
+            args.push("--no-wait");
+        }
+        args.extend([
+            "--strict",
+            "--title",
+            "Resolved conflict",
+            "--body",
+            "Working notes stay local through conflict resolution",
+        ]);
+        let output = run_lf_isolated(repo.path(), home.path(), &args);
         assert!(
             output.status.success(),
             "{mode} failed:\nstdout: {}\nstderr: {}",
@@ -2733,9 +2393,12 @@ for _ in sys.stdin:
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(
-            remote_scratch_files(repo.bare_path(), "feature"),
-            vec!["scratch/.gitkeep"],
-            "{mode}: remote head must have neither plan.md nor notes.md"
+            fs::read_to_string(target.join(".lf/scratch/notes.md")).unwrap(),
+            "resolver scratch note\n"
+        );
+        assert!(
+            remote_scratch_files_at(repo.bare_path(), "feature", ".lf/scratch").is_empty(),
+            "{mode}: published head must omit the working notes"
         );
         let merged_conflict = Command::new("git")
             .arg("--git-dir")
@@ -2756,7 +2419,7 @@ for _ in sys.stdin:
 }
 
 #[test]
-fn stacked_child_land_drops_inherited_scratch_conflict_without_agent_and_pushes_once() {
+fn stacked_child_lands_after_recorded_parent_squash() {
     land_stacked_child_after_parent_squash(true);
 }
 
@@ -2770,7 +2433,6 @@ fn stacked_child_lands_when_parent_merge_is_not_yet_recorded() {
 fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
     let home = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
-    repo.create_file("scratch/.gitkeep", "");
     repo.create_file(".lf/config.yaml", "agent: claude\n");
     repo.create_file(".gitignore", ".lf/prompts/\n.lf/tmp/\n");
     repo.stage_all();
@@ -2816,9 +2478,10 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
 
     let parent_path = repo.create_named_worktree("parent");
     fs::write(parent_path.join("parent.txt"), "parent work\n").unwrap();
-    fs::write(parent_path.join("scratch/plan.md"), "parent plan\n").unwrap();
+    scratch::ensure(&parent_path).unwrap();
+    fs::write(parent_path.join(".lf/scratch/plan.md"), "parent plan\n").unwrap();
     git_in(&parent_path, &["add", "."]);
-    git_in(&parent_path, &["commit", "-m", "parent work and plan"]);
+    git_in(&parent_path, &["commit", "-m", "parent work"]);
     git_in(&parent_path, &["push", "-u", "origin", "parent"]);
     let parent_head = git_in(&parent_path, &["rev-parse", "HEAD"]);
 
@@ -2835,20 +2498,22 @@ fn land_stacked_child_after_parent_squash(parent_merge_recorded: bool) {
             &parent_head,
         ],
     );
-    fs::write(child_path.join("scratch/plan.md"), "child edited plan\n").unwrap();
-    fs::write(child_path.join("scratch/child.md"), "child own note\n").unwrap();
+    scratch::ensure(&child_path).unwrap();
+    fs::write(
+        child_path.join(".lf/scratch/plan.md"),
+        "child edited plan\n",
+    )
+    .unwrap();
+    fs::write(child_path.join(".lf/scratch/child.md"), "child own note\n").unwrap();
     fs::write(child_path.join("child.txt"), "child work\n").unwrap();
     git_in(&child_path, &["add", "."]);
-    git_in(
-        &child_path,
-        &["commit", "-m", "child edits plan and adds work"],
-    );
+    git_in(&child_path, &["commit", "-m", "child work"]);
     git_in(&child_path, &["push", "-u", "origin", "child"]);
 
-    // Parent squash-lands onto main without scratch/plan.md.
+    // Parent squash-lands onto main.
     repo.create_file("parent.txt", "parent work\n");
     repo.stage_all();
-    repo.commit("Squash parent without scratch");
+    repo.commit("Squash parent");
     let target_sha = repo.head_sha();
     repo.push();
     if !parent_merge_recorded {
@@ -2928,11 +2593,12 @@ fi
         home.path(),
         &[
             "land",
+            "--no-wait",
             "--strict",
             "--title",
             "Stacked child",
             "--body",
-            "Drops inherited scratch conflict mechanically",
+            "Integrates the squashed parent",
         ],
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -2945,84 +2611,22 @@ fi
         !agent_canary.exists()
             && !stdout.contains("Launching sync agent")
             && !stderr.contains("Launching sync agent"),
-        "stacked scratch conflict must resolve without launching an agent"
+        "stacked delivery must finish without launching an agent"
+    );
+    assert!(remote_scratch_files_at(repo.bare_path(), "child", ".lf/scratch").is_empty());
+    assert_eq!(recorded_pushes(&push_log), vec!["refs/heads/child"]);
+    assert_eq!(
+        fs::read_to_string(child_path.join(".lf/scratch/plan.md")).unwrap(),
+        "child edited plan\n"
     );
     assert_eq!(
-        remote_scratch_files(repo.bare_path(), "child"),
-        vec!["scratch/.gitkeep"]
+        fs::read_to_string(child_path.join(".lf/scratch/child.md")).unwrap(),
+        "child own note\n"
     );
-    assert_eq!(recorded_pushes(&push_log), vec!["refs/heads/child"]);
     let updated_child = runtime
         .block_on(parent.store.get_task(&child.id))
         .unwrap()
         .unwrap();
     assert_eq!(updated_child.base_commit, target_sha);
     assert_eq!(updated_child.parent_pr_id, None);
-}
-
-#[test]
-fn noop_delivery_clears_committed_scratch_and_pushes_once() {
-    let gh = gh_no_pr_script();
-    let _env = EnvGuard::new(&[("gh", &gh)]);
-    let repo = TestRepo::new();
-    repo.create_file("scratch/.gitkeep", "");
-    repo.stage_all();
-    repo.commit("track scratch");
-    repo.push();
-
-    let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
-        repo.path(),
-        loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
-    )
-    .unwrap();
-    fs::write(persistent.path.join("memory.md"), "accepted\n").unwrap();
-    fs::write(
-        persistent.path.join("scratch/committed-note.md"),
-        "clear before push\n",
-    )
-    .unwrap();
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["memory.md".into(), "scratch/committed-note.md".into()],
-        Some("Memory and committed note"),
-    )
-    .unwrap();
-    fs::write(
-        persistent.path.join("scratch/private.md"),
-        "untracked local note\n",
-    )
-    .unwrap();
-
-    let push_log = repo.bare_path().join("push-noop.log");
-    install_push_log_hook(repo.bare_path(), &push_log);
-
-    submit(
-        &persistent.path,
-        &LandOptions {
-            strict: false,
-            local: false,
-            wait_and_fix: false,
-            worktree: None,
-            commit_message: None,
-            pr_title: Some("Persistent memory".into()),
-            pr_body: Some("Noop delivery clears committed scratch".into()),
-            agent: None,
-        },
-        &NullProgress,
-    )
-    .unwrap();
-
-    assert_eq!(
-        remote_scratch_files(repo.bare_path(), &persistent.branch),
-        vec!["scratch/.gitkeep"]
-    );
-    assert!(!persistent.path.join("scratch/committed-note.md").exists());
-    assert_eq!(
-        fs::read_to_string(persistent.path.join("scratch/private.md")).unwrap(),
-        "untracked local note\n"
-    );
-    assert_eq!(
-        recorded_pushes(&push_log),
-        vec![format!("refs/heads/{}", persistent.branch)]
-    );
 }

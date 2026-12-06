@@ -1,10 +1,7 @@
 [
   {
     "id": "task_00000000000000000000000000000001:task-design:review_kickoff:0",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "Simplify cross-Work questions",
     "title_source": "human",
     "detail": "review-design",
@@ -61,10 +58,7 @@
   },
   {
     "id": "run_00000000000000000000000000000002",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "Release outcomes",
     "title_source": "generated",
     "detail": "claude",
@@ -135,10 +129,7 @@
   },
   {
     "id": "run_00000000000000000000000000000003",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "Verification cases",
     "title_source": "human",
     "detail": "claude",
@@ -187,10 +178,7 @@
   },
   {
     "id": "run_00000000000000000000000000000004",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "lyric-cadenza",
     "title_source": "generated",
     "detail": "claude",
@@ -251,10 +239,7 @@
   },
   {
     "id": "run_00000000000000000000000000000006",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "Before restart",
     "title_source": "generated",
     "detail": "claude",
@@ -325,10 +310,7 @@
   },
   {
     "id": "run_00000000000000000000000000000007",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "Older capture",
     "title_source": "generated",
     "detail": "claude",
@@ -391,10 +373,7 @@
   },
   {
     "id": "task_00000000000000000000000000000001:feature:demo:0",
-    "work": {
-      "kind": "task",
-      "id": "task_00000000000000000000000000000001"
-    },
+    "work": "task_00000000000000000000000000000001",
     "title": "demo",
     "title_source": "unavailable",
     "detail": "demo",

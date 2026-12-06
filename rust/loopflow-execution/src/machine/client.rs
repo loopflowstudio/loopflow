@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -238,9 +238,14 @@ impl Connection {
 
     /// An SSH connection shared by requests that each name their sender.
     pub fn open_peer(machine: &Machine, until: Option<Instant>) -> Result<Self> {
+        Self::open_peer_named(machine, "lf", until)
+    }
+
+    /// Give a held Machine connection a name in `lf server status`.
+    pub fn open_peer_named(machine: &Machine, name: &str, until: Option<Instant>) -> Result<Self> {
         let connection = Self::start(
             Carrier::Ssh(machine.clone()),
-            identity(super::wire::MACHINE_CLIENT, "lf"),
+            identity(super::wire::MACHINE_CLIENT, name),
             left(until).min(HANDSHAKE),
         )
         .map_err(|error| unavailable_on(machine, error))?;
@@ -296,7 +301,16 @@ impl Connection {
     /// [`Self::request`] or [`Self::reading`]. A request over the control limit
     /// travels on a ticketed connection and is answered here like any other.
     pub fn send(&mut self, operation: impl serde::Serialize) -> Result<String> {
-        self.send_as(operation, None, None, None)
+        self.send_until(operation, None)
+    }
+
+    /// Send one operation with a deadline for writing its bytes.
+    pub fn send_until(
+        &mut self,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<String> {
+        self.send_as(operation, None, None, until)
             .map_err(RequestError::into_error)
     }
 
@@ -426,6 +440,29 @@ impl Connection {
             .map_err(RequestError::into_error)
     }
 
+    /// Rental bootstrap can take minutes. Wait for the hub's answer while SSH
+    /// is connected so an accepted rental request is never retried as a read.
+    pub fn rental<T: serde::de::DeserializeOwned>(
+        &mut self,
+        operation: ServerOperation,
+    ) -> Result<T> {
+        let answer = match self.request_on(
+            operation,
+            None,
+            None,
+            ErrorCode::OutcomeUnknown,
+            None,
+            &mut |_| {},
+        ) {
+            Ok(answer) => answer,
+            Err(RequestError::Refused(error)) => return Err(error.into()),
+            Err(error) => return Err(Error::outcome_unknown(&error.into_error()).into()),
+        };
+        serde_json::from_value(answer.result)
+            .context("decode the hub's rental answer")
+            .map_err(|error| Error::outcome_unknown(&error).into())
+    }
+
     /// A read has no effect to recover if the Machine loses the connection.
     pub fn query(&mut self, operation: impl serde::Serialize) -> Result<Response> {
         self.query_until(operation, None)
@@ -453,18 +490,58 @@ impl Connection {
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<Response, RequestError> {
-        let within = left(until);
+        self.request_reporting(
+            operation,
+            sender,
+            request_id,
+            disconnected,
+            until,
+            &mut |_| {},
+        )
+    }
+
+    /// Deliver updates for this request as they arrive, before its final answer.
+    pub fn request_reporting(
+        &mut self,
+        operation: impl serde::Serialize,
+        sender: Option<Sender>,
+        request_id: Option<String>,
+        disconnected: ErrorCode,
+        until: Option<Instant>,
+        progress: &mut dyn FnMut(String),
+    ) -> Result<Response, RequestError> {
         let answer_deadline = Instant::now() + ANSWER;
         let until = match self.carrier {
             Carrier::Ssh(_) => Some(until.unwrap_or(answer_deadline).min(answer_deadline)),
             Carrier::Socket(_) => until,
         };
+        self.request_on(operation, sender, request_id, disconnected, until, progress)
+    }
+
+    fn request_on(
+        &mut self,
+        operation: impl serde::Serialize,
+        sender: Option<Sender>,
+        request_id: Option<String>,
+        disconnected: ErrorCode,
+        until: Option<Instant>,
+        progress: &mut dyn FnMut(String),
+    ) -> Result<Response, RequestError> {
+        let within = left(until);
         let sent = self.send_as(operation, sender, request_id, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
-            self.set_read_timeout(Some(left(until)))?;
+            self.set_read_timeout(until.map(|until| left(Some(until))))?;
         }
-        let exchange =
-            sent.and_then(|id| self.wait(disconnected, until, |message| answers(message, &id)));
+        let exchange = sent.and_then(|id| loop {
+            let reply = self.wait(disconnected, until, |message| {
+                answers(message, &id)
+                    || matches!(message, ServerMessage::Progress { id: of, .. } if of == &id)
+            })?;
+            match reply {
+                ServerMessage::Progress { step, .. } => progress(step),
+                answer => break Ok(answer),
+            }
+        });
         let answer = match &self.carrier {
             Carrier::Socket(_) => exchange?,
             Carrier::Ssh(machine) => {
@@ -561,6 +638,26 @@ impl Connection {
             Some(message) => Ok(Some(message)),
             None => self.socket.receive(),
         }
+    }
+
+    /// Duplicate the input descriptor for a readiness watcher. Only the
+    /// connection may read from it.
+    pub fn receive_descriptor(&self) -> io::Result<OwnedFd> {
+        self.socket.reader.get_ref().as_fd().try_clone_to_owned()
+    }
+
+    /// Read an available frame, bounding the rest of a partial frame by
+    /// `until`. An idle connection is distinct from one that has closed.
+    pub fn receive_ready(&mut self, until: Instant) -> Result<Option<ServerMessage>> {
+        if self.pending.is_empty() && !self.socket.readable()? {
+            return Ok(None);
+        }
+        self.set_read_timeout(Some(left(Some(until))))?;
+        let message = self.receive();
+        self.set_read_timeout(None)?;
+        Ok(Some(
+            message?.context("Loopflow server closed the connection")?,
+        ))
     }
 
     /// The next reading of subscription `id`, or `None` once it ended after
@@ -844,6 +941,15 @@ enum Stream {
     },
 }
 
+impl AsFd for Stream {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Local(stream) => stream.as_fd(),
+            Self::Ssh { output, .. } => output.as_fd(),
+        }
+    }
+}
+
 impl Read for Stream {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         match self {
@@ -895,6 +1001,22 @@ impl Socket {
             }
         }
         Ok(())
+    }
+
+    fn readable(&self) -> io::Result<bool> {
+        if !self.reader.buffer().is_empty() {
+            return Ok(true);
+        }
+        let mut fd = libc::pollfd {
+            fd: self.reader.get_ref().as_fd().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: fd describes a descriptor owned by the reader during this call.
+        match unsafe { libc::poll(&mut fd, 1, 0) } {
+            -1 => Err(io::Error::last_os_error()),
+            ready => Ok(ready != 0),
+        }
     }
 
     /// Why the server closed before answering: SSH says, the socket cannot.

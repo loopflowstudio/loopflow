@@ -4,7 +4,9 @@
 
 use super::planning_write::{self, WriteOrigin};
 use super::tracker_actions::{self, ActionKind, ActionOwner};
-use crate::work::edit::WorkValue as Edit;
+use super::work_records::PROJECT_DESTINATION;
+use crate::work::ancestry::{nearest_area, nearest_project_link, placement_subtree};
+use loopflow_model::plan::WorkValue as Edit;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 
@@ -13,7 +15,8 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::durable::ProjectId;
 
 pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResult<()> {
-    let mut order = siblings_in(conn, task)?;
+    let (work, provider) = scope_for_work(conn, task.id.as_str())?;
+    let mut order = members_in(conn, &work, provider.as_deref())?;
     let from = order
         .iter()
         .position(|id| id == task.id.as_str())
@@ -22,33 +25,54 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
     if from != to {
         let moved = order.remove(from);
         order.insert(to, moved);
-        if let Some(project) = &task.project_id {
-            enqueue_order(conn, project, &order)?;
+        if let (Some(_), Ok(wave)) = (provider, loopflow_model::id::WaveId::parse(&work)) {
+            if let Some(project) = super::children::held_wave_project_in(conn, &wave)? {
+                enqueue_order(conn, &project, &order)?;
+            }
         }
         apply_order(conn, &order, WriteOrigin::Local)?;
     }
     Ok(())
 }
 
+pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
+    let (work, provider) = scope_for_work(conn, parent)?;
+    let placement = placement_subtree("?1", "?2");
+    Ok(conn
+        .prepare_cached(&format!(
+            "{placement} SELECT COALESCE(max(t.planning_rank)+1,0)
+         FROM placement member CROSS JOIN tasks t ON t.id=member.id
+         WHERE {ORDER_MEMBER}"
+        ))?
+        .query_row(params![work, provider], |row| row.get(0))?)
+}
+
+fn scope_for_work(conn: &Connection, id: &str) -> StoreResult<(String, Option<String>)> {
+    let link = nearest_project_link("t.id", "NULL");
+    let area = nearest_area("t.id");
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT COALESCE(l.work_id,{area},t.repository_id),l.provider
+             FROM tasks t LEFT JOIN work_links l ON l.id={link} WHERE t.id=?1",
+        ))?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))?)
+}
+
 /// Queue a newly bound Project's local order, which its Tasks may have taken
 /// while no tracker held it. One Task has no order to send.
 pub(super) fn send_local_order_in(conn: &Connection, project: &ProjectId) -> StoreResult<()> {
-    let order = conn
-        .prepare_cached(
-            "SELECT id FROM tasks WHERE project_id=?1 AND planning_deleted_at IS NULL
-             ORDER BY planning_rank,id",
-        )?
-        .query_map([project.as_str()], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    if order.len() > 1 {
-        enqueue_order(conn, project, &order)?;
+    if let Some((work, provider)) = project_scope(conn, project)? {
+        let order = members_in(conn, &work, Some(&provider))?;
+        if order.len() > 1 {
+            enqueue_order(conn, project, &order)?;
+        }
     }
     Ok(())
 }
 
 /// Queue `order` as `project`'s desired order, against the tracker's.
 fn enqueue_order(conn: &Connection, project: &ProjectId, order: &[String]) -> StoreResult<()> {
-    let base = observed_order(conn, project)?.map(|value| json!({"value":value}));
+    let base = observed_order(conn, project)?.map(|value| json!({"value": value}));
     tracker_actions::enqueue(
         conn,
         &ActionOwner::Project(project.clone()),
@@ -60,19 +84,33 @@ fn enqueue_order(conn: &Connection, project: &ProjectId, order: &[String]) -> St
     Ok(())
 }
 
-/// The Tasks `task` is ranked among, in rank order, with id breaking ties.
-fn siblings_in(conn: &Connection, task: &Task) -> StoreResult<Vec<String>> {
-    let mut query = conn.prepare_cached(
-        "SELECT id FROM tasks WHERE repository_id=?1 AND project_id IS ?2
-         AND planning_deleted_at IS NULL ORDER BY planning_rank,id",
-    )?;
-    let rows = query.query_map(
-        params![
-            task.repository_id.as_str(),
-            task.project_id.as_ref().map(ProjectId::as_str)
-        ],
-        |row| row.get::<_, String>(0),
-    )?;
+fn project_scope(conn: &Connection, project: &ProjectId) -> StoreResult<Option<(String, String)>> {
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT l.work_id,l.provider {PROJECT_DESTINATION}"
+        ))?
+        .query_row(params![project.as_str(), Option::<String>::None], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?)
+}
+
+const ORDER_MEMBER: &str = "t.planning_deleted_at IS NULL AND t.id<>t.repository_id
+    AND (t.short_name IS NULL OR t.external_issue_id IS NOT NULL)";
+
+/// The members in rank order, with id breaking ties.
+pub(super) fn members_in(
+    conn: &Connection,
+    work: &str,
+    provider: Option<&str>,
+) -> StoreResult<Vec<String>> {
+    let placement = placement_subtree("?1", "?2");
+    let mut query = conn.prepare_cached(&format!(
+        "{placement} SELECT t.id FROM placement member CROSS JOIN tasks t ON t.id=member.id
+         WHERE {ORDER_MEMBER}
+         ORDER BY t.planning_rank,t.id",
+    ))?;
+    let rows = query.query_map(params![work, provider], |row| row.get(0))?;
     rows.collect::<Result<_, _>>().map_err(Into::into)
 }
 
@@ -82,25 +120,27 @@ pub(super) fn observed_order(
     conn: &Connection,
     project: &ProjectId,
 ) -> StoreResult<Option<Vec<String>>> {
-    let bound: Option<(String, String, String)> = conn
-        .query_row(
-            "SELECT o.repo,o.tracker,o.id FROM projects p JOIN waves w ON w.id=p.wave_id
-             JOIN tracker_projects o ON o.id=p.external_project_id AND o.repo=w.repo AND o.tracker IN ('linear','asana')
-             WHERE p.id=?1",
-            [project.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
+    let bound: Option<(String, String, String, String)> = conn
+        .prepare_cached(&format!(
+            "WITH binding AS (SELECT l.repo_id,l.provider,l.external_id,l.work_id {PROJECT_DESTINATION})
+             SELECT o.repo,o.tracker,o.id,b.work_id FROM binding b
+             JOIN repository_plans r ON r.id=b.repo_id
+             JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,b.provider,b.external_id)"
+        ))?
+        .query_row(params![project.as_str(), Option::<String>::None], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
         .optional()?;
-    let Some((repo, tracker, external)) = bound else {
+    let Some((repo, tracker, external, work)) = bound else {
         return Ok(None);
     };
-    let mut query = conn.prepare_cached(
-        "SELECT t.id FROM tracker_items i JOIN tasks t ON t.external_issue_id=i.id
-         WHERE i.repo=?1 AND i.tracker=?2 AND i.project_id=?3
-         AND t.project_id=?4 AND t.planning_deleted_at IS NULL
-         ORDER BY i.rank,i.id",
-    )?;
-    let rows = query.query_map(params![repo, tracker, external, project.as_str()], |row| {
+    let placement = placement_subtree("?4", "?2");
+    let mut query = conn.prepare_cached(&format!(
+        "{placement} SELECT t.id FROM placement member CROSS JOIN tasks t ON t.id=member.id
+         JOIN tracker_items i ON (i.repo,i.tracker,i.id)=(?1,?2,t.external_issue_id)
+         WHERE i.project_id=?3 AND t.planning_deleted_at IS NULL ORDER BY i.rank,i.id",
+    ))?;
+    let rows = query.query_map(params![repo, tracker, external, work], |row| {
         row.get::<_, String>(0)
     })?;
     Ok(Some(rows.collect::<Result<_, _>>()?))
@@ -125,7 +165,8 @@ pub fn include_members(desired: &[String], observed: &[String]) -> Vec<String> {
 pub(crate) fn observe_in(
     conn: &Connection,
     project: &ProjectId,
-    observed: Vec<String>,
+    external: &str,
+    observed: &[String],
 ) -> StoreResult<bool> {
     if let Some(previous) = observed_order(conn, project)? {
         // List omission proves neither deletion nor a completed membership move.
@@ -141,9 +182,15 @@ pub(crate) fn observe_in(
         if action.kind != ActionKind::Order {
             continue;
         }
+        if action
+            .project_destination()
+            .is_some_and(|destination| destination != external)
+        {
+            continue;
+        }
         if action.phase == tracker_actions::ActionPhase::Sent {
             let seen = crate::planning::rules::Observed {
-                order: Some(observed.clone()),
+                order: Some(observed.to_vec()),
                 ..Default::default()
             };
             if let crate::planning::rules::Decision::Resolve(resolution) =
@@ -155,14 +202,16 @@ pub(crate) fn observe_in(
         }
         pending = Some(action);
     }
-    let order = match pending {
-        Some(action) => include_members(
-            &current_members(conn, project, serde_json::from_value(action.value)?)?,
-            &observed,
-        ),
-        None => observed,
-    };
-    apply_order(conn, &order, WriteOrigin::Tracker)?;
+    if let Some(action) = pending {
+        let desired = current_members(conn, project, serde_json::from_value(action.value)?)?;
+        apply_order(
+            conn,
+            &include_members(&desired, observed),
+            WriteOrigin::Tracker,
+        )?;
+    } else {
+        apply_order(conn, observed, WriteOrigin::Tracker)?;
+    }
     Ok(true)
 }
 
@@ -171,12 +220,12 @@ fn current_members(
     project: &ProjectId,
     mut desired: Vec<String>,
 ) -> StoreResult<Vec<String>> {
-    let mut query = conn.prepare_cached(
-        "SELECT id FROM tasks WHERE project_id=?1 AND planning_deleted_at IS NULL",
-    )?;
-    let members = query
-        .query_map([project.as_str()], |row| row.get(0))?
-        .collect::<rusqlite::Result<std::collections::HashSet<String>>>()?;
+    let members = match project_scope(conn, project)? {
+        Some((work, provider)) => members_in(conn, &work, Some(&provider))?,
+        None => Vec::new(),
+    }
+    .into_iter()
+    .collect::<std::collections::HashSet<_>>();
     desired.retain(|id| members.contains(id));
     Ok(desired)
 }
@@ -184,10 +233,15 @@ fn current_members(
 // Both the sibling list and the accepted tracker list select current members
 // inside the transaction that writes their ranks.
 fn apply_order(conn: &Connection, order: &[String], origin: WriteOrigin) -> StoreResult<()> {
+    let mut unchanged = conn.prepare_cached("SELECT planning_rank = ?2 FROM tasks WHERE id=?1")?;
     for (rank, id) in order.iter().enumerate() {
+        let rank = rank as u32;
+        if unchanged.query_row(params![id, rank], |row| row.get::<_, bool>(0))? {
+            continue;
+        }
         planning_write::write(
             conn,
-            &crate::work::edit::WorkEdit::for_target(id, &[Edit::TaskRank(rank as u32)]),
+            &crate::work::edit::WorkEdit::for_target(id, &[Edit::TaskRank(rank)]),
             origin,
         )?;
     }

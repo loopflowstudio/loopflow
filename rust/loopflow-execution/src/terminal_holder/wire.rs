@@ -3,18 +3,18 @@
 //! payload`); a `write` turns it into raw input bytes.
 //!
 //! A holder is never restarted for an upgrade, so a newer server speaks this
-//! to every older holder still alive. Nothing here has a default: a field is
-//! present or the line does not parse.
+//! to every older holder still alive. Fields added after the original
+//! protocol may be absent on older holders.
 
-use std::path::PathBuf;
+use crate::os_process::ProviderLaunch;
+
+use crate::terminal_frame::{self, FrameDecoder};
 
 use serde::{Deserialize, Serialize};
 
-pub const REVISION: u32 = CYCLE_STATE_REVISION;
-/// Revision 3 can replace a child inside its existing PTY.
-pub const CYCLE_REVISION: u32 = 3;
-/// Revision 4 lets the server check whether a replacement is already armed.
-pub const CYCLE_STATE_REVISION: u32 = 4;
+pub const REVISION: u32 = 5;
+/// Revision 5 can end a child and start another on the same PTY.
+pub const END_REVISION: u32 = 5;
 /// The largest stream frame a holder emits.
 pub const CHUNK: usize = 64 * 1024;
 /// The largest request line a holder accepts; a `start` carries a whole environment.
@@ -31,19 +31,12 @@ pub enum Request {
         terminal: String,
     },
     Start(Start),
-    /// Read the replacement state of exactly this child.
-    CycleState {
+    /// End exactly this child. Keep its PTY while the connection stays open.
+    End {
         terminal: String,
         pid: u32,
     },
-    /// Replace exactly this child. The answer arrives after its replacement
-    /// starts, or after the cycle fails.
-    Cycle {
-        terminal: String,
-        pid: u32,
-        launch: Launch,
-    },
-    /// Cancel a cycle and end the current child and its process group.
+    /// End this terminal and its process group.
     Retire {
         terminal: String,
     },
@@ -86,10 +79,8 @@ pub struct Start {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launch {
-    pub argv: Vec<String>,
-    pub cwd: PathBuf,
-    /// The child's whole environment; nothing is inherited from the holder.
-    pub env: Vec<(String, String)>,
+    #[serde(flatten)]
+    pub command: ProviderLaunch,
     /// A Desktop pane the child continues. The child gets `LF_TERMINAL_ID`
     /// and its PTY's name as `LF_TERMINAL_TTY` for departure reporting.
     pub placement: Option<String>,
@@ -111,16 +102,12 @@ pub enum Answer {
     Terminals {
         terminals: Vec<Held>,
     },
-    Started {
-        pid: u32,
+    Started(ChildIdentity),
+    Ended {
+        exit: Exit,
     },
     /// The selected child or its input changed before it could be signalled.
-    CycleSkipped,
-    /// SIGTERM was sent and the holder is still waiting to replace the child.
-    CyclePending,
-    CycleState {
-        state: CycleState,
-    },
+    Skipped,
     Child {
         pid: u32,
     },
@@ -134,12 +121,12 @@ pub enum Answer {
     },
 }
 
+/// The holder samples the child's birth time before waiting for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CycleState {
-    Ready,
-    Cycling,
-    Unavailable,
+pub struct ChildIdentity {
+    pub pid: u32,
+    /// Holders before revision 5 omit this field.
+    pub started_at: Option<i64>,
 }
 
 /// One PTY as `list` reports it.
@@ -147,7 +134,8 @@ pub enum CycleState {
 pub struct Held {
     pub terminal: String,
     pub request: String,
-    pub pid: u32,
+    #[serde(flatten)]
+    pub child: ChildIdentity,
     pub rows: u16,
     pub cols: u16,
     /// Bytes the terminal's children have written since the terminal started.
@@ -228,9 +216,7 @@ pub struct Mode {
 }
 
 pub fn encode(tag: Tag, payload: &[u8], into: &mut impl Extend<u8>) {
-    into.extend([tag as u8]);
-    into.extend((payload.len() as u32).to_be_bytes());
-    into.extend(payload.iter().copied());
+    terminal_frame::encode(tag as u8, payload, into);
 }
 
 pub fn line(value: &impl Serialize) -> Vec<u8> {
@@ -251,34 +237,17 @@ pub enum Frame {
 
 /// Reassemble a `read` stream's frames.
 #[derive(Debug, Default)]
-pub struct Decoder {
-    buffer: Vec<u8>,
-}
+pub struct Decoder(FrameDecoder);
 
 impl Decoder {
     pub fn extend(&mut self, bytes: &[u8]) {
-        self.buffer.extend_from_slice(bytes);
+        self.0.extend(bytes);
     }
 
     pub fn frame(&mut self) -> std::io::Result<Option<Frame>> {
-        let invalid = |message| std::io::Error::new(std::io::ErrorKind::InvalidData, message);
-        if self.buffer.len() < 5 {
+        let Some((tag, payload)) = self.0.next(Tag::parse, CHUNK, "holder")? else {
             return Ok(None);
-        }
-        let tag = Tag::parse(self.buffer[0]).ok_or_else(|| invalid("unknown holder frame"))?;
-        let length = u32::from_be_bytes(
-            self.buffer[1..5]
-                .try_into()
-                .expect("header holds four length bytes"),
-        ) as usize;
-        if length > CHUNK {
-            return Err(invalid("holder frame too large"));
-        }
-        if self.buffer.len() < 5 + length {
-            return Ok(None);
-        }
-        let payload = self.buffer[5..5 + length].to_vec();
-        self.buffer.drain(..5 + length);
+        };
         Ok(Some(match tag {
             Tag::Out => Frame::Out(payload),
             Tag::Gap => Frame::Gap(serde_json::from_slice(&payload)?),

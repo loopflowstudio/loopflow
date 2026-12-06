@@ -534,6 +534,10 @@ impl SqliteStore {
         held_terminal: Option<&loopflow_model::id::TerminalId>,
         continuation: Option<GraphContinuation<'_>>,
     ) -> StoreResult<()> {
+        let carrier = match continuation {
+            Some(GraphContinuation::TaskCarrier(carrier)) => Some(carrier),
+            _ => None,
+        };
         let compiled_json = serde_json::to_string(compiled)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let task = super::task_work::starting_task_in(
@@ -574,9 +578,12 @@ impl SqliteStore {
                 )?;
             }
         }
-        tx.execute(
-            "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        let written = tx.execute(
+            "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id,task_carrier_id)
+             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12
+             WHERE ?12 IS NULL OR EXISTS(
+                 SELECT 1 FROM task_graphs WHERE task_id=?4 AND lf_process_id=?12
+             )",
             params![
                 graph_process,
                 compiled.name,
@@ -589,8 +596,14 @@ impl SqliteStore {
                 cwd,
                 held_terminal,
                 start.caller_session.as_ref(),
+                carrier,
             ],
         )?;
+        if written == 0 {
+            return Err(StoreError::Stale(
+                "The Work's Run now has another carrier".into(),
+            ));
+        }
         tx.commit()?;
         Ok(())
     }

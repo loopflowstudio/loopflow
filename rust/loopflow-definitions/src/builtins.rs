@@ -5,8 +5,11 @@
 
 use crate::name::portable_name;
 
-/// Launcher guidance every launch carries: how to work, Tasks and notes.
+/// Launcher guidance every launch carries: driving lf, Tasks, delegation and notes.
 pub const LOOPFLOW_DOC: &str = include_str!("builtins/LOOPFLOW.md");
+
+/// Default engineering principles and voice; repositories and homes may replace or extend it via SOUL.md.
+pub const SOUL_DOC: &str = include_str!("builtins/SOUL.md");
 
 /// What a headless launch is told: nobody is in the conversation.
 pub const MODE_HEADLESS: &str = include_str!("builtins/modes/headless.md");
@@ -196,7 +199,7 @@ mod tests {
             .contains("cmd: sync"));
         assert!(get_builtin_graph("deliver")
             .expect("Task final graph")
-            .contains("- cmd: land --wait-and-fix"));
+            .contains("- cmd: land"));
         assert!(get_builtin_graph("finish-delivery").is_none());
         assert!(get_builtin_skill("follow-through").is_none());
 
@@ -206,12 +209,15 @@ mod tests {
     }
 
     #[test]
-    fn builtin_skills_do_not_name_retired_child_controls() {
+    fn builtin_skills_do_not_name_retired_commands() {
         let retired = [
             "lf session ready",
             "lf session complete",
             "lf handoff",
             "lf reviews",
+            "lf pr ",
+            "lf arm",
+            "--wait-and-fix",
             "lf task receipt",
             "lf task acknowledge",
             "lf task decide",
@@ -312,27 +318,72 @@ mod tests {
     fn optimize_is_a_subroutine_that_leaves_delivery_to_its_caller() {
         let graph = get_builtin_graph("optimize").expect("optimize graph");
         let steps: Vec<_> = graph.lines().filter(|l| !l.starts_with('#')).collect();
-        for delivery in ["deliver", "pr-publish", "land", "interactive:"] {
+        for delivery in ["deliver", "review-and-publish", "land", "interactive:"] {
             assert!(!steps.iter().any(|s| s.contains(delivery)), "{delivery}");
         }
     }
 
     #[test]
-    fn release_run_names_its_durable_restart_contract() {
-        let skill = get_builtin_skill("release-run").expect("release-run skill");
-        let skill = skill.split_whitespace().collect::<Vec<_>>().join(" ");
+    fn release_notes_names_its_standalone_contract() {
+        let skill = get_builtin_skill("release-notes").expect("release-notes skill");
+
+        let mut range = skill;
+        for target in [
+            "supplied commit",
+            "published final tag",
+            "newest `vX.Y.Z-rc.N`",
+            "in numeric order",
+            "default branch tip",
+        ] {
+            let (_, rest) = range
+                .split_once(target)
+                .unwrap_or_else(|| panic!("release-notes omits or misorders {target:?}"));
+            range = rest;
+        }
 
         for contract in [
-            "Process death does not make generated release state temporary",
-            "release-candidate/<target>/<tag>/<commit>",
-            "prepare-<target>-<tag>-<commit>",
-            "publish-<target>-<tag>",
-            ".lf/releases/<tag>/<commit>-<workflow-run-id>",
-            "observe → classify → converge or refuse",
-            "Mismatched, dirty, differently registered, or live-owned state fails closed",
-            "must not manually remove a stale generated worktree, ref, or artifact directory",
+            "git log --first-parent",
+            "gh pr list",
+            "gh pr view",
+            "lf task list --closed --json",
+            "lf task status <ID> --json",
+            "release/vX.Y.Z/NOTES.md",
+            "`release/unreleased/` at the target commit",
+            "Operational notes",
+            "Delete the files you folded in",
+            "later history or local edits",
+        ] {
+            assert!(skill.contains(contract), "release-notes omits {contract:?}");
+        }
+
+        assert!(!skill.contains("LF_RELEASE_NOTES_"));
+    }
+
+    #[test]
+    fn release_run_follows_the_repository_workflow() {
+        let skill = get_builtin_skill("release-run").expect("release-run skill");
+
+        for contract in [
+            ".github/workflows/release*.yml",
+            "stop before dispatching",
+            "planned commit",
+            "lf wt create",
+            "lf release-notes VERSION SHA",
+            "source-commit input",
+            "release/README.md",
+            "inbox deletions",
+            "env -u LF_AS lf land",
+            "landed commit",
+            "gh release edit TAG --notes-file release/TAG/NOTES.md",
+            "gh workflow run",
+            "gh run list",
+            "gh run watch ID --exit-status",
         ] {
             assert!(skill.contains(contract), "release-run omits {contract:?}");
+        }
+
+        for repo_specific in ["candidate=", "promote=", "final=", "ref="] {
+            assert!(!skill.contains(repo_specific), "{repo_specific}");
         }
     }
 
@@ -389,17 +440,29 @@ mod tests {
     }
 
     #[test]
-    fn review_page_skills_build_and_open_with_lf_page() {
-        for name in ["explore", "concept-review", "qa", "demo", "ship-review"] {
-            let skill = get_builtin_skill(name).unwrap_or_else(|| panic!("missing skill {name}"));
-            assert!(
-                skill.contains(&format!("lf page build scratch/{name}.page.html")),
-                "{name} must compile `scratch/{name}.page.html`"
-            );
-            assert!(
-                skill.contains(&format!("lf page open scratch/{name}.html")),
-                "{name} must open `scratch/{name}.html` with `lf page open`"
-            );
+    fn builtin_skills_omit_identity_framing_and_the_user() {
+        for (name, content) in BUILTIN_SKILLS.iter() {
+            for (index, line) in content.lines().enumerate() {
+                let trimmed = line.trim();
+                assert!(
+                    !trimmed.starts_with("You are a ")
+                        && !trimmed.starts_with("This prompt helps with"),
+                    "builtin skill `{name}` line {} uses identity/preamble framing: {trimmed}",
+                    index + 1
+                );
+                let lower = trimmed.to_ascii_lowercase();
+                if let Some(pos) = lower.find("the user") {
+                    let tail = &lower[pos..];
+                    let allowed = tail.starts_with("the user docs")
+                        || tail.starts_with("the user guide")
+                        || tail.starts_with("the user-facing");
+                    assert!(
+                        allowed,
+                        "builtin skill `{name}` line {} refers to 'the user': {trimmed}",
+                        index + 1
+                    );
+                }
+            }
         }
     }
 }

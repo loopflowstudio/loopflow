@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 16] = [
+const GROWING: [&str; 17] = [
     "agent_sessions",
     "processes",
     "session_activity",
@@ -21,6 +21,7 @@ const GROWING: [&str; 16] = [
     "steer_delivered",
     "steers",
     "task_checkouts",
+    "task_completion_requests",
     "task_events",
     "task_moves",
     "task_pauses",
@@ -53,6 +54,8 @@ const GROWING: [&str; 16] = [
 /// inputs with an ended turn, rarely two per Session thread.
 /// `session_activity` counts November 18's 20,732 readings, one per Session
 /// of 22,643, on a store where 37 agents had not ended.
+/// The Work name indexes count 58 open names and 14 retired names after the
+/// December 4 upgrade.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','tasks','steer_delivered',
          'steer_adapters','projects','waves',
@@ -137,6 +140,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('task_checkouts','task_checkouts_root','838 1'),
          ('task_checkouts','task_checkouts_branch','838 2'),
          ('task_checkouts','task_checkouts_parent_pr','11 2'),
+         ('task_checkouts','task_checkouts_workspace_id','838 1'),
          ('task_ownership','idx_task_ownership_task','895 1'),
          ('task_ownership','sqlite_autoindex_task_ownership_1','895 1'),
          ('task_primary_sessions','sqlite_autoindex_task_primary_sessions_1','319 1'),
@@ -156,7 +160,10 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('tasks','tasks_checkout_root','858 401 1'),
          ('tasks','tasks_parent_pr','11 2'),
          ('tasks','tasks_primary_session','319 1'),
+         ('tasks','tasks_repository_work_name','72 2 1'),
+         ('tasks','tasks_retired_names_by_parent','14 4'),
          ('tasks','tasks_ship_process','168 1'),
+         ('tasks','tasks_sibling_work_name','58 2 1'),
          ('waves','idx_waves_active_locator','61 2 2 1'),
          ('waves','idx_waves_parent','61 61'),
          ('waves','idx_waves_superseded_by','0 0'),
@@ -523,13 +530,38 @@ mod tests {
     }
 
     #[test]
-    fn a_wave_lists_its_own_tasks_by_index() {
-        let (_home, store, _task, _viewer) = fixture();
-        let wave = loopflow_model::id::WaveId::new();
+    fn a_wave_lists_tasks_and_sessions_by_index() {
+        let (_home, store, task, _) = crate::test_fixture::task();
+        let wave = task.wave_id.as_ref().unwrap();
         let traced = statements(&store, || {
-            store.open_task_count(&wave).unwrap();
-            store.task_ids_in_wave(&wave).unwrap();
+            store.open_task_count(wave).unwrap();
+            store.task_ids_in_wave(wave).unwrap();
+            store
+                .work_list(
+                    &store.repository_path(&task.repository_id).unwrap().unwrap(),
+                    &crate::sqlite::children::WorkListQuery {
+                        scope: Some(wave.as_str()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            store
+                .projected_sessions(
+                    &crate::session::SessionFilter {
+                        wave: Some(wave.clone()),
+                        ..Default::default()
+                    },
+                    None,
+                    1,
+                    "[]",
+                )
+                .unwrap();
         });
+        // The list also names every Task once to disambiguate short IDs.
+        let traced = traced
+            .into_iter()
+            .filter(|sql| sql.contains("p.wave_id") || sql.contains("subtree"))
+            .collect::<Vec<_>>();
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
     }
@@ -568,14 +600,10 @@ mod tests {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;
         let traced = statements(&store, || {
-            assert_eq!(
-                store.repository_task_id(&repository, "PLAN-1").unwrap(),
-                Some(task.clone())
-            );
-            assert!(store
-                .repository_task_id(&loopflow_model::durable::RepositoryId::new(), "PLAN-1")
-                .unwrap()
-                .is_none());
+            assert!(store.repository_has_task(&repository, &task).unwrap());
+            assert!(!store
+                .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)
+                .unwrap());
             assert_eq!(
                 store.resolve_task_id(task.as_str(), None).unwrap(),
                 Some(task)
@@ -628,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn local_planning_writes_take_the_clock_by_index() {
+    fn local_planning_writes_read_the_task_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = store.home_dir().unwrap();
@@ -668,13 +696,80 @@ mod tests {
     }
 
     #[test]
-    fn stamps_and_unsent_records_are_read_by_index() {
+    fn work_name_and_link_selectors_resolve_by_index() {
+        let (_home, store, task_id) = crate::test_fixture::store_with_task();
+        let task = store.task(&task_id).unwrap().expect("fixture task");
+        let repo = store
+            .repository_path(&task.repository_id)
+            .unwrap()
+            .expect("fixture repository path");
+        let traced = statements(&store, || {
+            let _ = store.work_at(&repo, "LOO-999999").unwrap();
+            let _ = store.work_at(&repo, "platform/sync").unwrap();
+            let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
+            let _ = store.work_links(&work_id).unwrap();
+            let _ = store.work_settings_lineage(&repo, None).unwrap();
+        });
+        assert!(
+            traced
+                .iter()
+                .any(|sql| sql.contains("lower(w.short_name)=lower(?2)") && sql.contains("NOT (")),
+            "expected ended-name lookup in traced SQL"
+        );
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+
+        // Verify the ended-name pass uses tasks_repository_work_name rather than scanning
+        // every row in idx_tasks_repository on bare ticket misses like LOO-999999.
+        let ended_sql = traced
+            .iter()
+            .find(|sql| sql.contains("lower(w.short_name)=lower(?2)") && sql.contains("NOT ("))
+            .expect("ended-name lookup");
+        let conn = store.conn.lock().unwrap();
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {ended_sql}"))
+            .unwrap()
+            .query_map(rusqlite::params!["r", "LOO-999999", "r"], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("USING INDEX tasks_repository_work_name")),
+            "ended-name lookup missed tasks_repository_work_name:\n{}",
+            plan.join("\n")
+        );
+    }
+
+    #[test]
+    fn hub_changes_and_unsent_fields_are_read_by_index() {
         let (_home, store, _task) = crate::test_fixture::store_with_task();
         let conn = store.conn.lock().unwrap();
+        let mut query = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN
+             SELECT r.repo, EXISTS(SELECT 1 FROM plan_unsent u WHERE u.repo=r.repo)
+             FROM repository_plans r WHERE r.selected=1",
+            )
+            .unwrap();
+        let plan: Vec<String> = query
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
+            "{plan:?}"
+        );
         for (sql, index) in [
-            ("SELECT COALESCE(MAX(at),0) FROM plan_stamps", "plan_stamps_at"),
             (
-                "SELECT field,at,machine_id FROM plan_stamps WHERE owner_id='t'",
+                "SELECT field FROM plan_unsent WHERE repo='r' AND owner_table='tasks' AND owner_id='t'",
+                "PRIMARY KEY",
+            ),
+            (
+                "SELECT DISTINCT owner_table,owner_id FROM plan_unsent WHERE repo='r'
+                   AND (owner_table,owner_id)>('tasks','t') ORDER BY owner_table,owner_id",
                 "PRIMARY KEY",
             ),
             (
@@ -684,6 +779,14 @@ mod tests {
             (
                 "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo='r' AND seq>0 ORDER BY seq",
                 "plan_changes_repo",
+            ),
+            (
+                "SELECT seq,page FROM plan_outgoing WHERE repository_id='r' AND hub_id='h' AND page IS NOT NULL",
+                "PRIMARY KEY",
+            ),
+            (
+                "SELECT seq,not_taken FROM plan_received WHERE repository_id='r' AND sender_machine='m' AND seq>=1",
+                "PRIMARY KEY",
             ),
         ] {
             let plan: Vec<String> = conn

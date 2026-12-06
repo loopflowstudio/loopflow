@@ -21,7 +21,7 @@ use super::graph_inventory;
 use super::machine::machines;
 use super::memory::{self, ListArgs};
 use super::usage;
-use super::waves::list as list_waves;
+use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -54,11 +54,11 @@ pub(crate) fn destination_argv(
     let repository = destination.repository();
     let wave = destination.wave();
     let flag = if destination.is_shared() {
-        Some("--shared")
+        "--shared"
     } else if repository.is_none() {
-        Some("--global")
+        "--global"
     } else {
-        None
+        "--local"
     };
     let mut argv = match repository {
         Some(repository) => at(repository, command),
@@ -67,7 +67,7 @@ pub(crate) fn destination_argv(
     if let Some(wave) = wave {
         argv.splice(0..0, ["--wave".to_owned(), wave.to_owned()]);
     }
-    argv.extend(flag.map(str::to_owned));
+    argv.push(flag.to_owned());
     argv
 }
 
@@ -143,6 +143,10 @@ pub enum Read {
     #[serde(rename = "task.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
     TaskGet { directory: PathBuf, issue: String },
+    /// `lf --cwd <directory> work get <work> --json`: saved planning and local spend.
+    #[serde(rename = "work.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
+    WorkGet { directory: PathBuf, work: String },
     /// `lf --cwd <directory> task status <issue> --json`: one Task's status
     /// and its planning.
     #[serde(rename = "task.status")]
@@ -217,7 +221,7 @@ pub enum Read {
     #[serde(rename = "task.files.watch")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::TaskFilesRevision>()))]
     TaskFilesWatch { issue: String },
-    /// `lf wave list --all`: every Wave on this Machine that is not removed.
+    /// The Machine-wide Desktop Wave inventory, excluding removed areas.
     #[serde(rename = "wave.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
     WaveList,
@@ -273,10 +277,6 @@ pub enum Read {
     #[serde(rename = "desktop.layout")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_storage::work::selection::Dashboard>()))]
     DesktopLayout { directory: PathBuf, work: String },
-    /// `lf --cwd <directory> repo people`: who owns the repository's Tasks.
-    #[serde(rename = "repo.people")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::ops::people::RepoPerson>>()))]
-    RepoPeople { directory: PathBuf },
     /// `lf --cwd <directory> graph list`: every Graph a Task there can take up.
     #[serde(rename = "graph.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_execution::graph::compiled::GraphCatalogEntry>>()))]
@@ -317,8 +317,7 @@ pub enum Read {
     #[serde(rename = "task.context")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::context_usage::ContextReport>()))]
     TaskContext { task: String },
-    /// `lf --cwd <directory> wave plan <wave>`: one Wave's Project and
-    /// Tasks, after syncing its repository with the tracker.
+    /// One Wave's saved planning and execution evidence for Desktop.
     #[serde(rename = "wave.plan")]
     #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::lf::commands::waves::WaveDetailSnapshot>>()))]
     WavePlan { directory: PathBuf, wave: String },
@@ -376,8 +375,7 @@ pub enum Read {
     #[serde(rename = "repo.path")]
     #[schemars(extend("x-result" = generator.subschema_for::<String>()))]
     RepoPath { id: RepositoryId },
-    /// `lf --cwd <directory> wave graph show <wave>|--no-wave`: the graph a
-    /// new Task there would take up.
+    /// The graph a new Task in the selected Wave or repository would take up.
     #[serde(rename = "wave.graph")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::ops::task::WaveGraph>()))]
     WaveGraph {
@@ -409,19 +407,6 @@ pub enum Read {
         directory: PathBuf,
         path: Vec<String>,
     },
-    /// `lf --cwd <directory> pr checks [--required] --json`: the branch's
-    /// check report as the provider prints it, with its state.
-    #[serde(rename = "pr.checks")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::pr::Checks>()))]
-    PrChecks { directory: PathBuf, required: bool },
-    /// `lf --cwd <directory> pr reviews [<pr>] --json`: requested reviews
-    /// and review submissions, each with the commit it reviewed.
-    #[serde(rename = "pr.reviews")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::pr::Reviews>()))]
-    PrReviews {
-        directory: PathBuf,
-        pr: Option<String>,
-    },
     /// `lf task wait <issue> --until <until> --timeout 0s --json`: the Task now
     /// and whether it reached `until`. Wake, it reads on each change and
     /// ends after the reading that reached it.
@@ -434,10 +419,10 @@ pub enum Read {
 }
 
 impl Read {
-    /// The `lf` command that prints this read, `--json` included where the
-    /// command takes it. Its subscription is this argv with `--subscribe`.
-    pub fn argv(&self) -> Vec<String> {
-        match self {
+    /// The equivalent CLI read where one exists, including `--json`.
+    pub fn argv(&self) -> Option<Vec<String>> {
+        Some(match self {
+            Self::WaveList | Self::WavePlan { .. } | Self::WaveGraph { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::CreationGet { request_id, task } => {
                 let mut argv = words(&["server", "receipt", request_id]);
@@ -492,6 +477,7 @@ impl Read {
                 argv
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "show", issue, "--json"]),
+            Self::WorkGet { directory, work } => at(directory, &["work", "get", work, "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
             }
@@ -568,7 +554,6 @@ impl Read {
             }
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
-            Self::WaveList => words(&["wave", "list", "--all", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
@@ -614,7 +599,6 @@ impl Read {
             }
             // `desktop layout` always prints JSON.
             Self::DesktopLayout { directory, work } => at(directory, &["desktop", "layout", work]),
-            Self::RepoPeople { directory } => at(directory, &["repo", "people", "--json"]),
             Self::GraphList { directory } => at(directory, &["graph", "list", "--json"]),
             Self::DesktopViewGet {
                 directory,
@@ -650,7 +634,6 @@ impl Read {
                 argv
             }
             Self::TaskContext { task } => words(&["task", "context", task, "--json"]),
-            Self::WavePlan { directory, wave } => at(directory, &["wave", "plan", wave, "--json"]),
             Self::TaskList {
                 directory,
                 wave,
@@ -659,7 +642,7 @@ impl Read {
             } => {
                 let mut argv = at(
                     directory,
-                    &["task", "list", "--closed", "--wave", wave, "--json"],
+                    &["work", "list", "--closed", "--work", wave, "--json"],
                 );
                 argv.extend(optional("--after", after.as_ref()));
                 argv
@@ -704,12 +687,6 @@ impl Read {
                 at(directory, &["open", url, "--link", "--json"])
             }
             Self::RepoPath { id } => words(&["--repo-id", &id.to_string(), "repo", "path"]),
-            Self::WaveGraph { directory, wave } => {
-                let mut argv = at(directory, &["wave", "graph", "show"]);
-                argv.push(wave.clone().unwrap_or_else(|| "--no-wave".into()));
-                argv.push("--json".into());
-                argv
-            }
             Self::SessionRetention => words(&["session", "retention", "--json"]),
             Self::MachineDoctor => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
@@ -726,23 +703,6 @@ impl Read {
             Self::SkillList { directory, path } => {
                 let mut argv = at(directory, &["list"]);
                 argv.extend(path.iter().cloned());
-                argv.push("--json".into());
-                argv
-            }
-            Self::PrChecks {
-                directory,
-                required,
-            } => {
-                let mut argv = at(directory, &["pr", "checks"]);
-                if *required {
-                    argv.push("--required".into());
-                }
-                argv.push("--json".into());
-                argv
-            }
-            Self::PrReviews { directory, pr } => {
-                let mut argv = at(directory, &["pr", "reviews"]);
-                argv.extend(pr.clone());
                 argv.push("--json".into());
                 argv
             }
@@ -763,7 +723,7 @@ impl Read {
                     "--json",
                 ])
             }
-        }
+        })
     }
 
     /// What the command reads from stdin.
@@ -802,7 +762,7 @@ impl Read {
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
-    /// Task by this Machine's ID and repository checkout, the owner by this
+    /// Task by this Machine's repository checkout, the owner by this
     /// Machine's label for it, and Sessions opened with this Machine's
     /// `lf open`. The owner's checkout path stays: it is where the files are.
     /// `reading` may be a selected one; keys it lacks stay absent.
@@ -812,16 +772,12 @@ impl Read {
         machine: &Machine,
         route: &loopflow_execution::durable::TaskExecutionRoute,
     ) -> anyhow::Result<()> {
-        let task = serde_json::Value::from(route.task_id.to_string());
         let label = serde_json::Value::from(machine.label.clone());
         match self {
             Self::SessionList { .. } => {
                 super::ssh::localize_remote_sessions(reading, machine, route)?;
             }
             Self::TaskGet { .. } | Self::TaskStatus { .. } | Self::TaskDetail { .. } => {
-                for pointer in ["/task/id", "/row/task/id", "/row/runtime/work_id"] {
-                    replace_present(reading, pointer, &task);
-                }
                 // Unbound here, the owner's path is the only one there is.
                 if let Ok(repo) = super::work_route::repository_path(&route.repository_id) {
                     let repo = serde_json::Value::from(repo.display().to_string());
@@ -844,9 +800,6 @@ impl Read {
                 }
             }
             Self::CreationGet { .. } => {
-                if let Some(id) = reading.get_mut("task_id").filter(|id| !id.is_null()) {
-                    *id = task;
-                }
                 // A Reset's receipt carries the Session as the direct answer did.
                 let reset = reading["kind"] == "session.new";
                 if let Some(session) = reading.get_mut("result").filter(|r| reset && r.is_object())
@@ -855,7 +808,6 @@ impl Read {
                 }
             }
             Self::TaskFilesWatch { .. } => {
-                replace_present(reading, "/task_id", &task);
                 replace_present(reading, "/machine_label", &label);
             }
             _ => {}
@@ -919,7 +871,7 @@ impl Read {
         let (machine, sender) = peer_of(&route)?;
         *self
             .workspace_task_mut()
-            .expect("only Task reads have peer routes") = route.peer_selector;
+            .expect("only Task reads have peer routes") = route.task_id.to_string();
         Ok((machine, sender))
     }
 
@@ -977,6 +929,17 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
+            Self::WorkGet { directory, work } => {
+                let repo = loopflow_execution::repository::discover(directory)?;
+                let detail =
+                    loopflow_execution::ops::work::detail(&repo, work)?.ok_or_else(|| {
+                        not_found(
+                            format!("Work {work:?} was not found"),
+                            serde_json::json!({ "work": work }),
+                        )
+                    })?;
+                value(&detail)
+            }
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
             }
@@ -1022,7 +985,7 @@ impl Read {
                 Err(invalid("task.files.watch requires a subscription").into())
             }
             Self::WaveList => {
-                let waves = block_on(list_waves(true))??;
+                let waves = block_on(desktop_waves())??;
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
@@ -1047,6 +1010,7 @@ impl Read {
             } => value(&loopflow_execution::engine::config::scope(
                 directory.as_deref(),
                 wave.as_deref(),
+                None,
                 target,
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
@@ -1059,7 +1023,6 @@ impl Read {
             Self::DesktopLayout { directory, work } => {
                 super::desktop::saved_layout(None, directory, work)
             }
-            Self::RepoPeople { directory } => value(&super::people::people(directory)?.0),
             Self::GraphList { directory } => {
                 value(&loopflow_execution::graph::compiled::graph_catalog(
                     &loopflow_execution::repo::working_directory_in(directory)?,
@@ -1105,6 +1068,7 @@ impl Read {
                     wave: wave.as_deref(),
                     project: project.as_deref(),
                     task: task.as_deref(),
+                    ..Default::default()
                 },
                 None,
             )?),
@@ -1113,6 +1077,7 @@ impl Read {
                     wave: None,
                     project: None,
                     task: Some(task),
+                    ..Default::default()
                 };
                 value(&usage::context_report(&usage::sessions(0, filter, None)?)?)
             }
@@ -1196,16 +1161,6 @@ impl Read {
                     .map_err(|error| Error::refused(&error, ErrorCode::Unavailable))?;
                 value(&entries)
             }
-            Self::PrChecks {
-                directory,
-                required,
-            } => value(&loopflow_execution::engine::pr::checks(
-                directory, *required,
-            )?),
-            Self::PrReviews { directory, pr } => value(&loopflow_execution::engine::pr::reviews(
-                directory,
-                pr.as_deref(),
-            )?),
             Self::TaskWait { issue, until } => value(&loopflow_execution::engine::task::waited(
                 issue,
                 *until,
@@ -1223,10 +1178,10 @@ impl Read {
             | Self::PlanBoard { directory, .. }
             | Self::TaskDetail { directory, .. }
             | Self::TaskGet { directory, .. }
+            | Self::WorkGet { directory, .. }
             | Self::TaskStatus { directory, .. }
             | Self::ConfigSettings { directory, .. }
             | Self::DesktopLayout { directory, .. }
-            | Self::RepoPeople { directory }
             | Self::GraphList { directory }
             | Self::DesktopViewGet { directory, .. }
             | Self::TaskRuns { directory, .. }
@@ -1237,9 +1192,7 @@ impl Read {
             | Self::MemoryList { directory, .. }
             | Self::WorkResolve { directory, .. }
             | Self::WaveGraph { directory, .. }
-            | Self::SkillList { directory, .. }
-            | Self::PrChecks { directory, .. }
-            | Self::PrReviews { directory, .. } => Some(directory),
+            | Self::SkillList { directory, .. } => Some(directory),
             Self::ConfigScope { directory, .. } => directory.as_mut(),
             Self::SessionHistoryGet { .. }
             | Self::CreationGet { .. }
@@ -1305,7 +1258,7 @@ impl Read {
                 directory,
                 wave,
                 target,
-            } => super::setting::subscribe_scope(directory, wave, target, transport),
+            } => super::setting::subscribe_scope(directory, wave, None, target, transport),
             Self::DesktopViewList { directory } => {
                 super::desktop::subscribe_plans(None, directory, transport)
             }
@@ -1349,11 +1302,11 @@ impl Read {
                 transport,
             ),
             other => {
-                return Err(loopflow_execution::engine::Error::new(
-                    loopflow_execution::engine::ErrorCode::Invalid,
-                    format!("`lf {}` has no --subscribe", other.argv().join(" ")),
-                )
-                .into())
+                let message = match other.argv() {
+                    Some(argv) => format!("`lf {}` has no --subscribe", argv.join(" ")),
+                    None => "This Desktop read does not support subscriptions".into(),
+                };
+                return Err(invalid(&message).into());
             }
         }?;
         Ok(subscription.expect("a pulled subscription returns its handle"))
@@ -1377,7 +1330,12 @@ impl Read {
     /// as the command parses them, defaults included.
     fn session_filter(&self, directory: &Path) -> anyhow::Result<SessionFilter> {
         // Past `--cwd <directory> session list`.
-        let flags = std::iter::once("sessions".to_owned()).chain(self.argv().into_iter().skip(4));
+        let flags = std::iter::once("sessions".to_owned()).chain(
+            self.argv()
+                .expect("session list has a CLI spelling")
+                .into_iter()
+                .skip(4),
+        );
         let command = SessionListArgs::augment_args(clap::Command::new("sessions"));
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
@@ -1496,7 +1454,7 @@ mod tests {
     /// The JSON Desktop's `ServedRead` encodes.
     #[test]
     fn desktop_encodings_name_their_reads() {
-        let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv();
+        let read = |json: &str| serde_json::from_str::<Read>(json).unwrap().argv().unwrap();
         assert_eq!(
             read(
                 r#"{"kind":"session.history","since":"7d","limit":50,"wave":null,"project":"p","task":null}"#
@@ -1649,7 +1607,6 @@ mod tests {
         fn route_on(machine: &Machine) -> TaskExecutionRoute {
             TaskExecutionRoute {
                 task_id: TaskId::new(),
-                peer_selector: "LOO-7".into(),
                 checkout: None,
                 // Bound on no Machine this test can see.
                 repository_id: RepositoryId::from_raw("github.com/acme/unbound"),
@@ -1670,11 +1627,11 @@ mod tests {
             let machine = mini();
             let route = route_on(&machine);
             let mut pane = json!({
-                "task": { "id": "TASK_PEER", "identifier": "LOO-7" },
+                "task": { "id": route.task_id.as_str(), "identifier": "LOO-7" },
                 "row": {
-                    "task": { "id": "TASK_PEER", "repo": "/workspace/app" },
+                    "task": { "id": route.task_id.as_str(), "repo": "/workspace/app" },
                     "runtime": {
-                        "work_id": "TASK_PEER",
+                        "work_id": route.task_id.as_str(),
                         "owner": { "machine": { "id": machine.id.as_str(), "label": "self" } },
                     },
                     "reference": { "workspace": { "machine_label": "self", "worktree": "/workspace/app.loo-7" } },
@@ -1732,11 +1689,21 @@ mod tests {
                 .collect();
             assert_eq!(
                 argv[1..],
-                ["open", "--task", "LOO-7", "--session", "abc123", "--here"]
+                [
+                    "open",
+                    "--task",
+                    route.task_id.as_str(),
+                    "--session",
+                    "abc123",
+                    "--here"
+                ]
             );
             assert_eq!(
                 receipt["result"]["action"]["help"],
-                "Continue with: lf open --task LOO-7 --session abc123"
+                format!(
+                    "Continue with: lf open --task {} --session abc123",
+                    route.task_id
+                )
             );
         }
 
@@ -1760,10 +1727,10 @@ mod tests {
             let machine = mini();
             let route = route_on(&machine);
             let mut detail = json!({
-                "task": { "id": "TASK_PEER" },
+                "task": { "id": route.task_id.as_str() },
                 "current_session": {
                     "id": "session_1",
-                    "task_ids": ["TASK_PEER"],
+                    "task_ids": [route.task_id.as_str()],
                     "outlook": { "command": "lf resume --task LOO-7" },
                 },
             });
@@ -1777,7 +1744,7 @@ mod tests {
             assert_eq!(detail["task"]["id"], local.as_str());
             assert_eq!(
                 detail["current_session"]["outlook"]["command"],
-                "lf open --task LOO-7"
+                format!("lf open --task {}", route.task_id)
             );
             assert_eq!(detail["current_session"]["task_ids"][0], local.as_str());
         }
@@ -1786,7 +1753,7 @@ mod tests {
         fn a_files_watch_names_the_owner_by_this_machines_label() {
             let machine = mini();
             let route = route_on(&machine);
-            let mut files = json!({ "task_id": "TASK_PEER", "machine_label": null, "root": "/workspace/app.loo-7" });
+            let mut files = json!({ "task_id": route.task_id.as_str(), "machine_label": null, "root": "/workspace/app.loo-7" });
             Read::TaskFilesWatch {
                 issue: "LOO-7".into(),
             }

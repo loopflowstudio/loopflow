@@ -729,7 +729,10 @@ fn session_metadata_keeps_unknown_position_visible() {
     let wave = summary.wave_id.clone().unwrap();
     let row = surfaced(&summary);
     assert_eq!(row.id, summary.id);
-    assert_eq!(row.work, Some(loopflow_model::durable::WorkRef::Task(task)));
+    assert_eq!(
+        row.work,
+        Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap())
+    );
     assert_eq!(row.wave_id, Some(wave));
     assert_eq!(row.work_path.as_deref(), Some("Infrastructure / INF-123"));
     assert_eq!(row.state, super::SessionState::Unknown);
@@ -959,6 +962,24 @@ fn session_wire_names_the_conversation_without_a_run_reference() {
 }
 
 #[test]
+fn named_work_session_wire_preserves_owner_without_task_membership() {
+    let fixture = include_str!("../../../../../tests/fixtures/dto/session_named_work.json");
+    let record: super::SessionRecord = serde_json::from_str(fixture).unwrap();
+    assert_eq!(record.primary_scope.as_deref(), Some("wave"));
+    assert_eq!(
+        record.work.as_ref().unwrap().as_str(),
+        "task_1407a53897ee4efa8cc2fb6d374dcdf6"
+    );
+    assert!(record.task_ids.is_empty() && record.wave_id.is_none());
+    let wire = serde_json::to_value(&record).unwrap();
+    assert_eq!(wire["work"], record.work.unwrap().as_str());
+    assert_eq!(
+        wire,
+        serde_json::from_str::<serde_json::Value>(fixture).unwrap()
+    );
+}
+
+#[test]
 fn canonical_ids_session_wire_decodes_structured_ids_and_keeps_native_bytes() {
     let fixture = include_str!("../../../../../tests/fixtures/dto/canonical_ids_session.json");
     let session: super::SessionRecord = serde_json::from_str(fixture).unwrap();
@@ -1126,7 +1147,7 @@ fn membership_wire_ids_are_derived_from_their_captures() {
     }));
     current.extend([
         skill("loop-or-next", false),
-        skill("pr-publish", false),
+        skill("review-and-publish", false),
         skill("demo", true),
     ]);
     let expected = std::collections::BTreeMap::from([
@@ -1996,26 +2017,35 @@ impl ListFilters {
         let home = SessionHome::new();
         let store = home.store().await;
         let repo = loopflow_test_support::TestRepo::new();
-        let wave = loopflow_model::id::WaveId::new();
+        let path = crate::repository::discover(repo.path())
+            .unwrap()
+            .to_string();
+        let repository =
+            crate::repository::location::ensure_repository(&store.sqlite, &path).unwrap();
+        let wave = loopflow_model::id::WorkId::new();
+        let root = loopflow_model::id::WorkId::parse(repository.as_str()).unwrap();
+        store
+            .sqlite
+            .save_work(
+                &path,
+                &wave,
+                &[
+                    loopflow_model::plan::PlanField::Parent(Some(root)),
+                    loopflow_model::plan::PlanField::ShortName(Some("craft".into())),
+                ],
+                None,
+            )
+            .unwrap();
+        let wave = loopflow_model::id::WaveId::parse(wave.as_str()).unwrap();
         let project = loopflow_storage::work::project::ProjectId::new();
         let task = loopflow_model::durable::TaskId::new();
         let db = rusqlite::Connection::open(home.home.path().join("loopflow.db")).unwrap();
-        db.execute(
-            "INSERT INTO waves(id,name,repo,created_at) VALUES(?1,'craft',?2,1)",
-            rusqlite::params![wave, repo.path().to_str().unwrap()],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000000000000000000000001',?1,1)",
-            [repo.path().to_str().unwrap()],
-        )
-        .unwrap();
         db.execute(
             "INSERT INTO projects(id,wave_id,created_at) VALUES(?1,?2,1)",
             rusqlite::params![project.as_str(), wave],
         )
         .unwrap();
-        db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at) VALUES(?1,'repo_00000000000000000000000000000001',?2,'TEST-1',1)", rusqlite::params![task.as_str(), project.as_str()]).unwrap();
+        db.execute("INSERT INTO tasks(id,repository_id,project_id,issue_identifier,created_at) VALUES(?1,?2,?3,'TEST-1',1)", rusqlite::params![task.as_str(), repository.as_str(), project.as_str()]).unwrap();
         db.execute(
             "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,?2)",
             rusqlite::params![task.as_str(), repo.path().to_str().unwrap()],
@@ -2085,12 +2115,43 @@ impl ListFilters {
 }
 
 #[test]
-fn list_wave_includes_attribution_and_raw_checkout_conversations_before_paging() {
+fn list_nested_wave_includes_attribution_and_raw_checkout_conversations_before_paging() {
     let _lock = crate::journal::test_env_lock();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let fixture = runtime.block_on(ListFilters::new());
+    use loopflow_model::{id::WorkId, plan::PlanField};
+    let path = crate::repository::discover(fixture.repo.path())
+        .unwrap()
+        .to_string();
+    let parent = WorkId::new();
+    let root = fixture.store.sqlite.repository_id(&path).unwrap().unwrap();
+    fixture
+        .store
+        .sqlite
+        .save_work(
+            &path,
+            &parent,
+            &[
+                PlanField::Parent(Some(WorkId::parse(root.as_str()).unwrap())),
+                PlanField::ShortName(Some("platform".into())),
+            ],
+            None,
+        )
+        .unwrap();
+    let wave = WorkId::parse(fixture.wave.as_str()).unwrap();
+    fixture
+        .store
+        .sqlite
+        .save_work(
+            &path,
+            &wave,
+            &[PlanField::Parent(Some(parent.clone()))],
+            None,
+        )
+        .unwrap();
+    let parent = loopflow_model::id::WaveId::parse(parent.as_str()).unwrap();
     let filter = crate::session::SessionFilter {
-        wave: Some(fixture.wave.clone()),
+        wave: Some(parent),
         ..Default::default()
     };
     let raw = crate::observe::Cache::with_raw_conversations(vec![

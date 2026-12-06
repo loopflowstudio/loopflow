@@ -7,11 +7,6 @@ use loopflow_storage::pr_landing::{LandingSupervisor, PrLanding, PrLandingId};
 use super::{run_sqlite, Store, StoreResult};
 
 impl Store {
-    pub async fn pending_pr_landings(&self, repo: &str) -> StoreResult<Vec<PrLanding>> {
-        let repo = repo.to_owned();
-        run_sqlite(&self.sqlite, move |store| store.pending_pr_landings(&repo)).await
-    }
-
     pub async fn release_pr_landing(&self, landing: &PrLanding) -> StoreResult<()> {
         let landing = landing.clone();
         run_sqlite(&self.sqlite, move |store| {
@@ -44,19 +39,6 @@ impl Store {
         let claim = claim.clone();
         run_sqlite(&self.sqlite, move |store| {
             store.claim_pr_landing(&landing_id, expected_generation, &claim, stale_before)
-        })
-        .await
-    }
-
-    pub async fn heartbeat_pr_landing(
-        &self,
-        landing_id: &PrLandingId,
-        expected_generation: u64,
-        now: OffsetDateTime,
-    ) -> StoreResult<bool> {
-        let landing_id = landing_id.clone();
-        run_sqlite(&self.sqlite, move |store| {
-            store.heartbeat_pr_landing(&landing_id, expected_generation, now)
         })
         .await
     }

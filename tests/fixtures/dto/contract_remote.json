@@ -1,0 +1,74 @@
+{
+  "overlays": [
+    {
+      "kind": "live",
+      "value": {
+        "machine": {
+          "id": "home_00000000000000000000000000000002",
+          "label": "Laptop"
+        },
+        "observed_at": 1796507000,
+        "works": [],
+        "unbound_workspaces": [],
+        "unbound_sessions": []
+      }
+    },
+    {
+      "kind": "cached",
+      "at": 1796506980,
+      "value": {
+        "machine": {
+          "id": "home_00000000000000000000000000000002",
+          "label": "Laptop"
+        },
+        "observed_at": 1796506979,
+        "works": [],
+        "unbound_workspaces": [],
+        "unbound_sessions": []
+      }
+    },
+    {
+      "kind": "unreachable",
+      "machine": {
+        "id": "home_00000000000000000000000000000001",
+        "label": "Mini"
+      },
+      "last_seen_at": 1796506970,
+      "reason": "Machine did not answer"
+    }
+  ],
+  "attention": [
+    {
+      "kind": "live",
+      "value": {
+        "machine": {
+          "id": "home_00000000000000000000000000000002",
+          "label": "Laptop"
+        },
+        "observed_at": 1796507000,
+        "items": []
+      }
+    },
+    {
+      "kind": "cached",
+      "at": 1796506980,
+      "value": {
+        "machine": {
+          "id": "home_00000000000000000000000000000002",
+          "label": "Laptop"
+        },
+        "observed_at": 1796506979,
+        "items": []
+      }
+    },
+    {
+      "kind": "unreachable",
+      "machine": {
+        "id": "home_00000000000000000000000000000003",
+        "label": null
+      },
+      "last_seen_at": null,
+      "reason": "Machine did not answer"
+    }
+  ]
+}

@@ -46,7 +46,7 @@ fn commit_stages_and_commits() {
 
     let options = commit_options("test commit");
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(result.committed);
     assert_eq!(last_commit_message(&repo), "test commit");
 }
@@ -129,7 +129,7 @@ fn commit_with_push() {
         ..commit_options("push commit")
     };
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(result.committed);
     assert_eq!(repo.head_sha(), repo.bare_head_sha());
 }
@@ -141,40 +141,61 @@ fn commit_skips_empty() {
 
     let options = commit_options("skip");
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(!result.committed);
     assert_eq!(before, repo.head_sha());
+    assert!(!repo.path().join(".lf/scratch").exists());
 }
 
 #[test]
-fn selected_commit_saves_untracked_scratch_without_unrelated_staged_work() {
+fn selected_commit_saves_tracked_scratch_without_unrelated_staged_work() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
+    repo.create_file(".lf/scratch/design.md", "existing design\n");
+    repo.create_file(".lf/scratch/questions.md", "questions\n");
+    repo.stage_all();
+    repo.commit("Existing scratch files");
     repo.create_file("other.md", "staged\n");
     repo.stage_all();
     repo.create_file("other.md", "later edit\n");
-    repo.create_file("scratch/design.md", "design\n");
-    repo.create_file("scratch/questions.md", "questions\n");
+    repo.create_file(".lf/scratch/design.md", "design\n");
+    std::fs::remove_file(repo.path().join(".lf/scratch/questions.md")).unwrap();
+    repo.create_file(".lf/scratch/private.md", "local notes\n");
+    repo.create_file("new.md", "new content\n");
 
     commit_selected(
         repo.path(),
-        &["scratch/design.md".into(), "scratch/questions.md".into()],
+        &[
+            ".lf/scratch/design.md".into(),
+            ".lf/scratch/questions.md".into(),
+            "new.md".into(),
+        ],
         Some("Save design"),
     )
     .unwrap();
 
     assert_eq!(
-        git_output(repo.path(), &["show", "HEAD:scratch/design.md"]),
+        git_output(repo.path(), &["show", "HEAD:.lf/scratch/design.md"]),
         "design\n"
     );
     assert_eq!(
-        git_output(repo.path(), &["show", "HEAD:scratch/questions.md"]),
-        "questions\n"
+        git_output(repo.path(), &["ls-files", "--", ".lf/scratch/questions.md"]),
+        ""
+    );
+    assert_eq!(
+        git_output(repo.path(), &["show", "HEAD:new.md"]),
+        "new content\n"
     );
     assert_eq!(
         git_output(repo.path(), &["diff", "--cached", "--name-only"]),
         "other.md\n"
     );
+    assert!(commit_selected(
+        repo.path(),
+        &[".lf/scratch/private.md".into()],
+        Some("Save notes"),
+    )
+    .is_err());
     assert_eq!(git_output(repo.path(), &["show", ":other.md"]), "staged\n");
     assert_eq!(
         std::fs::read_to_string(repo.path().join("other.md")).unwrap(),
@@ -187,13 +208,7 @@ fn whole_and_selected_commits_save_a_whitespace_filename() {
     let repo = TestRepo::new();
     let name = " ";
     repo.create_file(name, "first");
-    let result = commit_workflow(
-        repo.path(),
-        &commit_options("First"),
-        &NullProgress,
-        &|_| {},
-    )
-    .unwrap();
+    let result = commit_workflow(repo.path(), &commit_options("First"), &NullProgress).unwrap();
     assert!(result.committed);
     assert_eq!(git_output(repo.path(), &["show", "HEAD: "]), "first");
 
@@ -251,13 +266,8 @@ fn commit_failures_report_hook_output_or_exit_status() {
             let error = if selected {
                 commit_selected(repo.path(), &["notes.md".into()], Some("Save notes")).unwrap_err()
             } else {
-                commit_workflow(
-                    repo.path(),
-                    &commit_options("Save notes"),
-                    &NullProgress,
-                    &|_| {},
-                )
-                .unwrap_err()
+                commit_workflow(repo.path(), &commit_options("Save notes"), &NullProgress)
+                    .unwrap_err()
             }
             .to_string();
             assert!(error.contains("git commit"), "{error}");
@@ -278,7 +288,7 @@ fn commit_generates_message_when_none() {
     };
 
     // Without an agent available, generation fails and falls back to prefix-only.
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
     assert!(result.committed);
     let message = last_commit_message(&repo);
     assert!(
@@ -317,7 +327,7 @@ fn a_commit_message_comes_from_the_next_agent_when_codex_is_out_of_quota() {
         ..CommitOptions::for_task("implement")
     };
 
-    let result = commit_workflow(repo.path(), &options, &NullProgress, &|_| {}).expect("commit");
+    let result = commit_workflow(repo.path(), &options, &NullProgress).expect("commit");
 
     assert!(result.committed);
     assert!(
@@ -369,7 +379,6 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
     repo.create_file("scratch/design.md", "private design\n");
-    repo.create_file("scratch/.gitkeep", "");
     repo.stage_all();
     repo.commit("existing scratch");
     repo.push();
@@ -404,7 +413,7 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
             "scratch",
             "other.md"
         ]),
-        "scratch/.gitkeep\nscratch/design.md\n"
+        "scratch/design.md\n"
     );
     assert_eq!(git(&["show", ":other.md"]), "staged\n");
     assert_eq!(
@@ -430,12 +439,11 @@ fn persistent_selection_preserves_scratch_and_unrelated_index() {
         &persistent.path,
         &commit_options("Checkpoint durable changes"),
         &NullProgress,
-        &|_| {},
     )
     .unwrap();
     assert_eq!(
         git(&["ls-tree", "-r", "--name-only", "HEAD", "--", "scratch"]),
-        "scratch/.gitkeep\nscratch/design.md\n"
+        "scratch/design.md\n"
     );
     assert!(persistent.path.join("scratch/design.md").exists());
 }
@@ -458,7 +466,6 @@ fn rejected_push_does_not_rewrite_remote_history() {
             ..commit_options("replacement")
         },
         &NullProgress,
-        &|_| {},
     );
     assert!(
         result.is_err(),
@@ -469,37 +476,46 @@ fn rejected_push_does_not_rewrite_remote_history() {
 }
 
 #[test]
-fn persistent_workspace_checkpoints_added_scratch_until_explicit_cleanup() {
+fn new_loopflow_worktrees_keep_scratch_out_of_raw_git_commits() {
     let _env = EnvGuard::new(&[]);
     let repo = TestRepo::new();
+    repo.create_file(".gitignore", "/generated/\n");
+    repo.create_file(".lf/scratch/existing.md", "existing\n");
+    repo.stage_all();
+    repo.commit("Track existing note");
+    repo.push();
     let persistent = loopflow_execution::git::worktrees::ensure_agent_worktree(
         repo.path(),
         loopflow_execution::git::worktrees::WorktreeSegment::parse("repo").unwrap(),
     )
     .unwrap();
-    std::fs::create_dir_all(persistent.path.join("scratch")).unwrap();
-    std::fs::write(
-        persistent.path.join("scratch/design.md"),
-        "repository content",
-    )
-    .unwrap();
-    loopflow_execution::ops::commit_selected(
-        &persistent.path,
-        &["scratch/design.md".into()],
-        Some("Save design"),
-    )
-    .unwrap();
+    let checkout = &persistent.path;
     assert_eq!(
-        std::fs::read_to_string(persistent.path.join("scratch/design.md")).unwrap(),
-        "repository content"
+        std::fs::read_to_string(checkout.join(".gitignore")).unwrap(),
+        "/generated/\n"
+    );
+    std::fs::create_dir_all(checkout.join("sub/scratch")).unwrap();
+    std::fs::create_dir_all(checkout.join("scratch")).unwrap();
+    std::fs::write(checkout.join("scratch/catalog.md"), "project catalog\n").unwrap();
+    std::fs::write(checkout.join(".lf/scratch/design.md"), "working notes\n").unwrap();
+    std::fs::write(checkout.join(".lf/scratch/existing.md"), "edited\n").unwrap();
+    std::fs::write(checkout.join("sub/scratch/keep.md"), "project file\n").unwrap();
+    git_output(checkout, &["add", "-A"]);
+    git_output(checkout, &["commit", "-m", "Save changes"]);
+    assert_eq!(
+        git_output(
+            checkout,
+            &["ls-files", "--", ".lf/scratch", "scratch", "sub/scratch"]
+        ),
+        ".lf/scratch/existing.md\nscratch/catalog.md\nsub/scratch/keep.md\n"
     );
     assert_eq!(
-        git_output(&persistent.path, &["show", "HEAD:scratch/design.md"]),
-        "repository content"
+        git_output(checkout, &["show", "HEAD:.lf/scratch/existing.md"]),
+        "edited\n"
     );
     assert_eq!(
-        loopflow_execution::ops::scratch::clear(&persistent.path).unwrap(),
-        1
+        std::fs::read_to_string(checkout.join(".lf/scratch/design.md")).unwrap(),
+        "working notes\n"
     );
-    assert!(!persistent.path.join("scratch/design.md").exists());
+    assert_eq!(git_output(checkout, &["status", "--porcelain"]), "");
 }

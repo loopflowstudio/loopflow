@@ -46,16 +46,19 @@ impl TaskPeer {
         until: Option<Instant>,
     ) -> Result<loopflow_execution::machine::client::Connection> {
         use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-        let machine = self
-            .registered
-            .as_ref()
-            .ok_or_else(|| anyhow!("{} is not registered here", self.runs_on.machine.name()))?;
         let sender = Sender {
             repository: task.repository_id.clone(),
             selection: Selection::capture(repo, None)?,
             secrets: Secrets::default(),
         };
-        loopflow_execution::machine::client::Connection::open_on(machine, sender, until)
+        let machine =
+            match &self.registered {
+                Some(machine) => machine.clone(),
+                None => owner_machine(self.runs_on.machine.id.as_ref().ok_or_else(|| {
+                    anyhow!("{} has no Machine ID", self.runs_on.machine.name())
+                })?)?,
+            };
+        loopflow_execution::machine::client::Connection::open_on(&machine, sender, until)
     }
 
     pub fn deadline() -> Instant {
@@ -63,12 +66,22 @@ impl TaskPeer {
     }
 }
 
-/// Tracker peers can retain different local Task IDs for the same issue.
-pub(super) fn peer_issue(task: &Task) -> String {
-    task.tracker_id
-        .as_ref()
-        .map_or(task.id.as_str(), |id| id.as_str())
-        .to_owned()
+/// Resolve an execution owner using the local registry first, then the hub
+/// for rentals. The returned rental route lives only in OpenSSH's config.
+pub(super) fn owner_machine(id: &MachineId) -> Result<Machine> {
+    if let Some(store) = read_registry()? {
+        if let Some(machine) = loopflow_execution::store::machines::machine_by_id(&store, id)?
+            .filter(|machine| !machine.route.is_empty())
+        {
+            return Ok(machine);
+        }
+        if let Some(rental) = super::rental::route_from_hub(&store, id)? {
+            return Ok(rental);
+        }
+    }
+    Err(anyhow!(
+        "machine {id} is not added; run `lf machine add {id}` first"
+    ))
 }
 
 pub fn identity(
@@ -123,19 +136,20 @@ pub fn repository_path(id: &RepositoryId) -> Result<std::path::PathBuf> {
     Ok(path.into())
 }
 
-/// Translate a peer's portable Task selector to this repository's local Task ID.
-pub(crate) fn peer_task_id(repository: &RepositoryId, issue: &str) -> Result<String> {
+/// Check the peer's Task ID belongs to the repository it addressed.
+pub(crate) fn require_peer_task(repository: &RepositoryId, task: &str) -> Result<()> {
     let missing = || {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Task {issue} was not found in repository {repository}"),
+            format!("Work {task} was not found in repository {repository}"),
         )
     };
+    let id = TaskId::parse(task).map_err(|_| missing())?;
     let store = read_registry()?.ok_or_else(missing)?;
-    let id = store
-        .repository_task_id(repository, issue)?
-        .ok_or_else(missing)?;
-    Ok(id.to_string())
+    if !store.repository_has_task(repository, &id)? {
+        return Err(missing().into());
+    }
+    Ok(())
 }
 
 /// Resolve scoped selectors once, carrying exact IDs to downstream consumers.
@@ -143,6 +157,8 @@ pub(crate) fn peer_task_id(repository: &RepositoryId, issue: &str) -> Result<Str
 /// belong to the operation that takes up Work, and that command fetches
 /// unknown Tasks from the repository's tracker.
 pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
+    let directory = loopflow_execution::repo::working_directory()?;
+    resolve_navigation(cli, &directory)?;
     if matches!(
         cli.command,
         Some(Commands::Task {
@@ -152,7 +168,13 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
         return Ok(()); // Keep the requested portable ID in the reply envelope.
     }
     let explicit_repository = cli.selects_repository();
-    let (command_task, parent_task) = match &mut cli.command {
+    let takes_checkout = matches!(
+        cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. },
+        })
+    );
+    let (command_task, parent_task, listed_work) = match &mut cli.command {
         Some(Commands::Task {
             cmd:
                 TaskCommand::Run {
@@ -161,59 +183,211 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
                 | TaskCommand::Checkout {
                     issue, stack_on, ..
                 },
-        }) => (issue.as_mut(), stack_on.as_mut()),
-        Some(Commands::Task { cmd }) => (cmd.selector_mut(), None),
-        Some(Commands::Context { task, .. }) => (task.as_mut(), None),
-        _ => (None, None),
+        }) => (issue.as_mut(), stack_on.as_mut(), None),
+        Some(Commands::Task {
+            cmd: TaskCommand::Create { parent, .. },
+        }) => (None, parent.as_mut(), None),
+        Some(Commands::Task {
+            cmd: TaskCommand::Update { issue, parent, .. },
+        }) => (Some(issue), parent.as_mut(), None),
+        Some(Commands::Task {
+            cmd: TaskCommand::List { work, .. },
+        }) => (None, None, work.as_mut()),
+        Some(Commands::Task { cmd }) => (cmd.selector_mut(), None, None),
+        Some(Commands::Session {
+            cmd:
+                SessionCommand::Bind { task, .. }
+                | SessionCommand::Send {
+                    task: Some(task), ..
+                },
+        }) => (Some(task), None, None),
+        _ => (None, None, None),
     };
-    if cli.task.is_none() && command_task.is_none() {
+    if cli.task.is_none()
+        && command_task.is_none()
+        && parent_task.is_none()
+        && listed_work.is_none()
+        && cli.work.is_none()
+    {
         return Ok(());
     }
-    // Compare simultaneous selectors by identity, not spelling, even without
-    // --repo. Keep single unscoped selectors on their ordinary resolution path.
-    if !explicit_repository && (cli.task.is_none() || command_task.is_none()) {
-        return Ok(());
-    }
-    let repo = if explicit_repository {
-        Some(
-            loopflow_execution::repository::current()?
-                .ok_or_else(|| anyhow!("selected repository is unavailable"))?
-                .to_string(),
-        )
-    } else {
-        None
-    };
     let Some(store) = read_registry()? else {
         return Ok(());
     };
+    let repository = loopflow_execution::repository::current()?.map(|repo| repo.to_string());
+    let scope = if repository.is_some() {
+        checkout_owner(&store, &directory)?
+    } else {
+        None
+    };
+    let compare = cli.task.is_some() && command_task.is_some();
     for selector in cli
         .task
         .as_mut()
         .into_iter()
         .chain(command_task)
-        .chain(parent_task)
+        .chain(parent_task.filter(|parent| parent.as_str() != "none"))
+        .chain(listed_work)
+        .chain(cli.work.as_mut())
     {
-        if let Some(id) = resolve_task_id(&store, selector, repo.as_deref())? {
-            *selector = id.to_string();
+        if let Some(repo) = &repository {
+            if let Some(work) = store.work_at_from(repo, selector, scope.as_ref())? {
+                anyhow::ensure!(
+                    !takes_checkout || work.parent_id.is_some(),
+                    "the repository root has no Work checkout; select a child to run"
+                );
+                *selector = work.id.to_string();
+                continue;
+            }
         }
+        if explicit_repository || compare {
+            if let Some(id) = resolve_task_id(&store, selector, repository.as_deref())? {
+                *selector = id.to_string();
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn checkout_owner(store: &SqliteStore, directory: &Path) -> Result<Option<TaskId>> {
+    let Ok(root) = loopflow_execution::git::worktree_root(directory) else {
+        return Ok(None);
+    };
+    Ok(store.task_checkout_owner(&root)?)
+}
+
+/// Select the existing conversation or execution role from the Work row.
+pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> {
+    let connects = matches!(
+        &cli.command,
+        Some(Commands::Session {
+            cmd: SessionCommand::Resume { .. } | SessionCommand::New { .. }
+        })
+    );
+    if connects && !(cli.task.is_some() && cli.wave.is_some()) {
+        cli.work = cli.work.take().or(cli.task.take()).or(cli.wave.take());
+    }
+    let Some(address) = cli.work.as_deref() else {
+        return Ok(());
+    };
+    let execution = matches!(
+        &cli.command,
+        Some(Commands::Task {
+            cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. } | TaskCommand::Auto { .. }
+        })
+    );
+    if !connects
+        && !execution
+        && !cli.may_launch_agent()
+        && !matches!(
+            &cli.command,
+            Some(
+                Commands::Open(_)
+                    | Commands::Context { .. }
+                    | Commands::Steer { .. }
+                    | Commands::Wt { .. }
+            )
+        )
+    {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        !matches!(
+            &cli.command,
+            Some(Commands::Steer {
+                target: Some(_),
+                ..
+            })
+        ),
+        "select Work with either --work or a positional target"
+    );
+    let exact_session = matches!(
+        &cli.command,
+        Some(Commands::Session {
+            cmd: SessionCommand::Resume { id: Some(_), .. }
+                | SessionCommand::New { id: Some(_), .. }
+        })
+    );
+    let Some(store) = read_registry()? else {
+        if exact_session {
+            cli.work = None;
+            return Ok(());
+        }
+        if cli.explain && connects {
+            cli.task = cli.work.take();
+            return Ok(());
+        }
+        anyhow::bail!("cannot resolve Work {address:?}: planning registry unavailable");
+    };
+    let selected = super::work::select(&store, directory, address, !cli.selects_repository())?;
+    let Some(work) = selected else {
+        // Run and checkout can take up a tracker issue that is not saved here yet.
+        if exact_session {
+            cli.work = None;
+            return Ok(());
+        }
+        if execution || (connects && cli.explain) {
+            cli.task = cli.work.take();
+            return Ok(());
+        }
+        anyhow::bail!("unknown Work {address:?}");
+    };
+    if work.parent_id.is_none() {
+        cli.work = None;
+        anyhow::ensure!(
+            !execution,
+            "the repository root has no Work checkout; select a child to run"
+        );
+        cli.repository = Some(RepositoryId::from_raw(work.id.to_string()));
+        return Ok(());
+    }
+    let id = work.id.to_string();
+    if let Some(task) = &cli.task {
+        let other = super::work::select(&store, directory, task, !cli.selects_repository())?;
+        anyhow::ensure!(
+            other.as_ref().is_some_and(|other| other.id == work.id),
+            "conflicting Work selections: {task} and {address}"
+        );
+    }
+    cli.work = None;
+    let overview = matches!(&cli.command, Some(Commands::Open(args)) if args.workspace);
+    if !execution
+        && work.short_name.is_some()
+        && (connects
+            || (matches!(&cli.command, Some(Commands::Open(_))) && !overview)
+            || loopflow_model::id::WaveId::parse(&id).is_ok())
+        && (overview
+            || (store.task_checkout(&TaskId::from_raw(&id))?.is_none()
+                && TaskPeer::resolve(&store, &TaskId::from_raw(&id))?.is_none()))
+    {
+        if !connects && cli.may_launch_agent() {
+            cli.work = Some(id.clone());
+        }
+        cli.wave = Some(id);
+    } else {
+        anyhow::ensure!(
+            cli.wt.is_none(),
+            "--work selects a checkout; use --cwd to choose a directory"
+        );
+        cli.task = Some(id);
     }
     Ok(())
 }
 
 fn launch_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
-        Some(Commands::Desktop { .. } | Commands::Open(_) | Commands::Page { .. })
+        Some(
+            Commands::Desktop { .. }
+            | Commands::Open(_)
+            | Commands::Page { .. }
+            | Commands::Eval { .. },
+        )
         | Some(Commands::Task {
-            cmd: TaskCommand::Location { .. },
+            cmd: TaskCommand::Get { .. } | TaskCommand::Location { .. },
         }) => None,
         Some(Commands::Task {
             cmd: TaskCommand::Run { issue, .. } | TaskCommand::Checkout { issue, .. },
         }) => issue.as_deref().or(cli.task.as_deref()),
-        // `resume [<session>] --task X` opens the Task's conversation where
-        // the Task runs, wherever that Session last moved.
-        Some(Commands::Session {
-            cmd: SessionCommand::Resume { connection, .. },
-        }) if connection.task.is_some() => connection.task.as_deref(),
         Some(Commands::Task {
             cmd:
                 TaskCommand::Find { issue, .. }
@@ -324,7 +498,10 @@ pub fn dispatch(cli: &Cli, args: &[String]) -> Result<bool> {
     );
     if task_run {
         // The laptop waited for the run; a rented machine whose work drained goes back now.
-        loopflow_execution::rental::recovery::settle(&forward.machine);
+        loopflow_execution::rental::recovery::settle(
+            &forward.machine,
+            crate::server::plan_sync::drain_rental,
+        );
     }
     result?;
     Ok(true)
@@ -386,13 +563,19 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
         if forwarded[i] == "--" {
             break;
         }
-        if forwarded[i] == "--task" && i + 1 < forwarded.len() {
-            forwarded[i + 1] = route.task_id.to_string();
-            found = true;
-            i += 1;
-        } else if forwarded[i].starts_with("--task=") {
-            forwarded[i] = format!("--task={}", route.task_id);
-            found = true;
+        let (name, attached) = forwarded[i]
+            .split_once('=')
+            .map_or((forwarded[i].as_str(), false), |(name, _)| (name, true));
+        if matches!(name, "--work" | "--task") || (name == "--wave" && cli.wave.is_none()) {
+            if attached {
+                forwarded[i] = format!("--task={}", route.task_id);
+                found = true;
+            } else if i + 1 < forwarded.len() {
+                forwarded[i] = "--task".into();
+                forwarded[i + 1] = route.task_id.to_string();
+                found = true;
+                i += 1;
+            }
         }
         i += 1;
     }
@@ -431,13 +614,8 @@ pub(super) fn resumed_session(cli: &Cli) -> Option<&str> {
 pub(super) fn resumed_task(cli: &Cli) -> Option<&str> {
     match &cli.command {
         Some(Commands::Session {
-            cmd:
-                SessionCommand::Resume {
-                    id: None,
-                    connection,
-                    ..
-                },
-        }) => connection.task.as_deref(),
+            cmd: SessionCommand::Resume { id: None, .. },
+        }) => cli.task.as_deref(),
         _ => None,
     }
 }
@@ -495,9 +673,7 @@ pub(crate) fn terminal_machine(
             None => None,
         },
     };
-    runs_on
-        .map(|machine| super::write::find_machine(machine.as_str()))
-        .transpose()
+    runs_on.as_ref().map(owner_machine).transpose()
 }
 
 /// `lf task run`'s `--pool`, `--rent` and `--quote`, removed before `--`.
@@ -545,51 +721,52 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     };
     let registry: loopflow_execution::store::SharedStore = std::sync::Arc::new(registry);
     let store = &registry.sqlite;
-    let repo = loopflow_execution::repository::containing(directory)?.map(|repo| repo.to_string());
-    let repository = match (&cli.repository, repo.as_deref()) {
-        (Some(repository), _) => Some(repository.clone()),
-        (None, Some(repo)) => store.repository_id(repo)?,
-        (None, None) => None,
+    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    use loopflow_execution::session::PrimaryScope;
+
+    let target = match cli.wave.as_deref() {
+        Some(work) => SessionTarget::Wave(work),
+        None if cli.selects_repository() => SessionTarget::Repository,
+        None => SessionTarget::Context,
     };
-    let wave = match cli.wave.clone() {
-        Some(wave) => Some(wave),
-        None if cli.selects_repository() => None,
-        None => match context_scope(&registry, repo.as_deref(), directory)? {
-            Some(ContextScope::Wave(name)) => Some(name),
-            Some(ContextScope::Repository) => None,
-            // A Task's Session follows its claim; unresolved context stays local.
-            _ => return Ok(None),
-        },
-    };
-    let (machine, scope) = match wave.as_deref() {
-        Some(wave) => {
-            let Some(wave_id) = store.resolve_wave_id(wave, repo.as_deref())? else {
-                return Ok(None);
-            };
+    let scope =
+        match loopflow_execution::runtime::block_on(connection_scope(&registry, directory, target))
+        {
+            Ok(scope) => scope,
+            Err(_) if matches!(target, SessionTarget::Context) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+    let (machine, repository, wave) = match scope {
+        PrimaryScope::Named(id) => {
+            let task = store
+                .task(&TaskId::from_raw(id.as_str()))?
+                .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
             (
-                loopflow_execution::store::placement::wave_owning_machine(
-                    store,
-                    &wave_id,
-                    loopflow_model::durable::MachineSetting::Session,
-                )?
-                .0,
-                format!("Wave {wave}"),
+                loopflow_execution::store::placement::work_session_machine(store, &id)?,
+                task.repository_id,
+                Some(id.to_string()),
             )
         }
-        None => {
-            let Some(repository) = &repository else {
+        PrimaryScope::Repository(repo) => {
+            let repository = cli
+                .repository
+                .clone()
+                .or(store.repository_id(&repo.to_string())?);
+            let Some(repository) = repository else {
                 return Ok(None);
             };
             (
                 loopflow_execution::store::placement::repository_owning_machine(
                     store,
-                    repository,
+                    &repository,
                     loopflow_model::durable::MachineSetting::Session,
                 )?
                 .0,
-                "this repository".to_string(),
+                repository,
+                None,
             )
         }
+        _ => return Ok(None), // Task conversations follow their claim.
     };
     if machine == loopflow_execution::store::machines::local_machine(store)?.id {
         return Ok(None);
@@ -598,22 +775,22 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     let mut forwarded = Vec::new();
     let mut iter = args[1..].iter();
     while let Some(arg) = iter.next() {
-        if arg == "--repo" {
+        if matches!(
+            arg.as_str(),
+            "--repo" | "--repo-id" | "--work" | "--wave" | "--task"
+        ) {
             iter.next();
-        } else if !arg.starts_with("--repo=") {
+        } else if !["--repo=", "--repo-id=", "--work=", "--wave=", "--task="]
+            .iter()
+            .any(|flag| arg.starts_with(flag))
+        {
             forwarded.push(arg.clone());
         }
     }
-    if cli.wave.is_none() {
-        if let Some(wave) = &wave {
-            forwarded.splice(0..0, ["--wave".into(), wave.clone()]);
-        }
+    if let Some(wave) = &wave {
+        forwarded.splice(0..0, ["--work".into(), wave.clone()]);
     }
-    let repository = repository
-        .ok_or_else(|| anyhow!("{scope} runs on Machine {machine}; run `lf repo` here so it can address the repository"))?;
-    if cli.repository.is_none() {
-        forwarded.splice(0..0, ["--repo-id".into(), repository.to_string()]);
-    }
+    forwarded.splice(0..0, ["--repo-id".into(), repository.to_string()]);
     Ok(Some(Forward {
         machine,
         args: forwarded,
@@ -621,42 +798,6 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
         wave,
         repository: Some(repository),
     }))
-}
-
-/// The scope a bare connect here opens, when it is a Wave or the repository.
-#[derive(Debug)]
-enum ContextScope {
-    Wave(String),
-    Repository,
-}
-
-/// Resolve as the local connect does. Task worktrees and unassociated ones are
-/// `None`: a Task routes by its claim, and an error belongs to the local connect.
-fn context_scope(
-    store: &loopflow_execution::store::SharedStore,
-    repo: Option<&str>,
-    cwd: &Path,
-) -> Result<Option<ContextScope>> {
-    let Some(repo) = repo else {
-        return Ok(None);
-    };
-    loopflow_execution::runtime::block_on(async {
-        use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
-        use loopflow_execution::session::PrimaryScope;
-        Ok(
-            match connection_scope(store, cwd, SessionTarget::Context).await {
-                Ok(PrimaryScope::Wave(id)) => store
-                    .list_waves(Some(repo))
-                    .await?
-                    .into_iter()
-                    .find(|wave| wave.id() == &id)
-                    .map(|wave| ContextScope::Wave(wave.name().to_string())),
-                Ok(PrimaryScope::Repository(_)) => Some(ContextScope::Repository),
-                Ok(PrimaryScope::Task(_)) | Err(_) => None,
-                Ok(_) => None,
-            },
-        )
-    })
 }
 
 /// Inspect known Work only. Tracker fetches and plan exchange have their
@@ -728,9 +869,8 @@ pub fn location(
         (repository, Some(repo))
     };
     // A full unknown Task ID remains an unavailable observation, not creation input.
-    let task = TaskId::parse(selector)
-        .ok()
-        .or(resolve_task_id(&store, selector, repo.as_deref())?)
+    let task = resolve_task_id(&store, selector, repo.as_deref())?
+        .or_else(|| TaskId::parse(selector).ok())
         .ok_or_else(|| anyhow!("Task {selector} is unavailable"))?;
     if let Some(global) = cli.task.as_deref() {
         anyhow::ensure!(

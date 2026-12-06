@@ -112,7 +112,7 @@
         {
           "key": 8,
           "id": null,
-          "label": "pr land -c",
+          "label": "land",
           "kind": "op",
           "returns_to": null,
           "sources": [

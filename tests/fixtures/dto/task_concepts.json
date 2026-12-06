@@ -47,10 +47,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -104,10 +101,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -159,10 +153,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -214,10 +205,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -269,10 +257,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -307,7 +292,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -316,7 +301,7 @@
         "latest_graph_process": null,
         "lifecycle": "active",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
@@ -334,6 +319,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -345,9 +331,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -362,7 +348,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "active",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_22222222222222222222222222222222"
@@ -376,18 +362,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_22222222222222222222222222222222",
           "identifier": "FIX-2",
-          "name": "Idle",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 2,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "unstarted",
           "sync": {
             "actions": []
           },
@@ -396,7 +378,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Idle",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -424,7 +424,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -433,19 +433,20 @@
         "latest_graph_process": null,
         "lifecycle": "unstarted",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": null
+          "unavailable": null,
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -460,7 +461,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "unstarted",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_11111111111111111111111111111111"
@@ -474,18 +475,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_11111111111111111111111111111111",
           "identifier": "FIX-1",
-          "name": "Started, no checkout",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 1,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": null,
           "sync": {
             "actions": []
           },
@@ -494,7 +491,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Started, no checkout",
+          "status": null,
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -522,7 +537,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -531,26 +546,27 @@
         "latest_graph_process": null,
         "lifecycle": "abandoned",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
           "completion_pending": null,
           "owner": null,
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "unstarted",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_33333333333333333333333333333333"
@@ -562,18 +578,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_33333333333333333333333333333333",
           "identifier": "FIX-3",
-          "name": "Backlog",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 3,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "canceled",
           "sync": {
             "actions": []
           },
@@ -582,7 +594,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Backlog",
+          "status": "canceled",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -610,7 +640,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -619,19 +649,20 @@
         "latest_graph_process": null,
         "lifecycle": "done",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -658,18 +689,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_44444444444444444444444444444444",
           "identifier": "FIX-4",
-          "name": "Done",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 4,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "completed",
           "sync": {
             "actions": []
           },
@@ -678,7 +705,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Done",
+          "status": "completed",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       }
@@ -745,10 +790,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -802,10 +844,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -857,10 +896,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -912,10 +948,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -967,10 +1000,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1005,7 +1035,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1014,13 +1044,14 @@
         "latest_graph_process": null,
         "lifecycle": "idle",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -1032,9 +1063,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1049,7 +1080,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "idle",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_11111111111111111111111111111111"
@@ -1063,18 +1094,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_11111111111111111111111111111111",
           "identifier": "FIX-1",
-          "name": "Started, no checkout",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 1,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": null,
           "sync": {
             "actions": []
           },
@@ -1083,7 +1110,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Started, no checkout",
+          "status": null,
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -1111,7 +1156,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1120,7 +1165,7 @@
         "latest_graph_process": null,
         "lifecycle": "active",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
@@ -1138,6 +1183,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -1149,9 +1195,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1166,7 +1212,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "active",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_22222222222222222222222222222222"
@@ -1181,18 +1227,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_22222222222222222222222222222222",
           "identifier": "FIX-2",
-          "name": "Idle",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 2,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "unstarted",
           "sync": {
             "actions": []
           },
@@ -1201,7 +1243,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Idle",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -1229,7 +1289,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1238,26 +1298,27 @@
         "latest_graph_process": null,
         "lifecycle": "abandoned",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
           "completion_pending": null,
           "owner": null,
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "unstarted",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_33333333333333333333333333333333"
@@ -1269,18 +1330,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_33333333333333333333333333333333",
           "identifier": "FIX-3",
-          "name": "Backlog",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 3,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "canceled",
           "sync": {
             "actions": []
           },
@@ -1289,7 +1346,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Backlog",
+          "status": "canceled",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -1317,7 +1392,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1326,19 +1401,20 @@
         "latest_graph_process": null,
         "lifecycle": "done",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1365,18 +1441,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_44444444444444444444444444444444",
           "identifier": "FIX-4",
-          "name": "Done",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 4,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "completed",
           "sync": {
             "actions": []
           },
@@ -1385,7 +1457,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Done",
+          "status": "completed",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       }
@@ -1461,10 +1551,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1518,10 +1605,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1573,10 +1657,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1628,10 +1709,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1683,10 +1761,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -1721,7 +1796,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1730,13 +1805,14 @@
         "latest_graph_process": null,
         "lifecycle": "idle",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -1748,9 +1824,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1765,7 +1841,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "idle",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_11111111111111111111111111111111"
@@ -1779,18 +1855,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_11111111111111111111111111111111",
           "identifier": "FIX-1",
-          "name": "Started, no checkout",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 1,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": null,
           "sync": {
             "actions": []
           },
@@ -1799,7 +1871,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Started, no checkout",
+          "status": null,
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -1827,7 +1917,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1836,7 +1926,7 @@
         "latest_graph_process": null,
         "lifecycle": "active",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
@@ -1854,6 +1944,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -1865,9 +1956,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1882,7 +1973,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "active",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_22222222222222222222222222222222"
@@ -1897,18 +1988,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_22222222222222222222222222222222",
           "identifier": "FIX-2",
-          "name": "Idle",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 2,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "unstarted",
           "sync": {
             "actions": []
           },
@@ -1917,7 +2004,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Idle",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -1945,7 +2050,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -1954,26 +2059,27 @@
         "latest_graph_process": null,
         "lifecycle": "abandoned",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
           "completion_pending": null,
           "owner": null,
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "unstarted",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_33333333333333333333333333333333"
@@ -1985,18 +2091,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_33333333333333333333333333333333",
           "identifier": "FIX-3",
-          "name": "Backlog",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 3,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "canceled",
           "sync": {
             "actions": []
           },
@@ -2005,7 +2107,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Backlog",
+          "status": "canceled",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -2033,7 +2153,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -2042,19 +2162,20 @@
         "latest_graph_process": null,
         "lifecycle": "done",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2081,18 +2202,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_44444444444444444444444444444444",
           "identifier": "FIX-4",
-          "name": "Done",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 4,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "completed",
           "sync": {
             "actions": []
           },
@@ -2101,7 +2218,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Done",
+          "status": "completed",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       }
@@ -2177,10 +2312,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2234,10 +2366,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2289,10 +2418,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2344,10 +2470,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2399,10 +2522,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2437,7 +2557,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -2446,13 +2566,14 @@
         "latest_graph_process": null,
         "lifecycle": "idle",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -2464,9 +2585,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2481,7 +2602,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "idle",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_11111111111111111111111111111111"
@@ -2495,18 +2616,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_11111111111111111111111111111111",
           "identifier": "FIX-1",
-          "name": "Started, no checkout",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 1,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": null,
           "sync": {
             "actions": []
           },
@@ -2515,7 +2632,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Started, no checkout",
+          "status": null,
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -2543,7 +2678,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -2570,6 +2705,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -2581,16 +2717,16 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
           "completion_pending": null,
           "owner": null,
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "active",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_22222222222222222222222222222222"
@@ -2604,18 +2740,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_22222222222222222222222222222222",
           "identifier": "FIX-2",
-          "name": "Idle",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 2,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "unstarted",
           "sync": {
             "actions": []
           },
@@ -2624,7 +2756,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Idle",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -2652,7 +2802,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -2661,26 +2811,27 @@
         "latest_graph_process": null,
         "lifecycle": "abandoned",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
           "completion_pending": null,
           "owner": null,
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "unstarted",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_33333333333333333333333333333333"
@@ -2692,18 +2843,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_33333333333333333333333333333333",
           "identifier": "FIX-3",
-          "name": "Backlog",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 3,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "canceled",
           "sync": {
             "actions": []
           },
@@ -2712,7 +2859,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Backlog",
+          "status": "canceled",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -2740,7 +2905,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -2749,19 +2914,20 @@
         "latest_graph_process": null,
         "lifecycle": "done",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2788,18 +2954,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_44444444444444444444444444444444",
           "identifier": "FIX-4",
-          "name": "Done",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 4,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "completed",
           "sync": {
             "actions": []
           },
@@ -2808,7 +2970,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Done",
+          "status": "completed",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       }
@@ -2884,10 +3064,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2941,10 +3118,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -2996,10 +3170,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -3051,10 +3222,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "11111111-1111-1111-1111-111111111111",
-          "kind": "wave"
-        },
+        "work": "11111111-1111-1111-1111-111111111111",
         "work_path": "Product",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -3106,10 +3274,7 @@
         "transition": null,
         "turn": null,
         "wave_id": "11111111-1111-1111-1111-111111111111",
-        "work": {
-          "id": "task_22222222222222222222222222222222",
-          "kind": "task"
-        },
+        "work": "task_22222222222222222222222222222222",
         "work_path": "Product / FIX-2",
         "workspace": {
           "machine_id": "home_1d3e7f28193354d359b29b6b290300a4",
@@ -3144,7 +3309,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -3153,7 +3318,7 @@
         "latest_graph_process": null,
         "lifecycle": "active",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
@@ -3171,6 +3336,7 @@
         },
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "base",
             "branch": "fix-2",
@@ -3182,9 +3348,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3199,7 +3365,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "active",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_22222222222222222222222222222222"
@@ -3216,18 +3382,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_22222222222222222222222222222222",
           "identifier": "FIX-2",
-          "name": "Idle",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 2,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "unstarted",
           "sync": {
             "actions": []
           },
@@ -3236,7 +3398,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Idle",
+          "status": "unstarted",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -3264,7 +3444,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -3273,13 +3453,14 @@
         "latest_graph_process": null,
         "lifecycle": "idle",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": {
             "base_commit": "",
             "branch": "",
@@ -3291,9 +3472,9 @@
           }
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3308,7 +3489,7 @@
             "person_key": null
           },
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "idle",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_11111111111111111111111111111111"
@@ -3322,18 +3503,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_11111111111111111111111111111111",
           "identifier": "FIX-1",
-          "name": "Started, no checkout",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 1,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": null,
           "sync": {
             "actions": []
           },
@@ -3342,7 +3519,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Started, no checkout",
+          "status": null,
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -3370,7 +3565,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -3379,26 +3574,27 @@
         "latest_graph_process": null,
         "lifecycle": "abandoned",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "ready"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
           "completion_pending": null,
           "owner": null,
           "provider": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "status": "unstarted",
           "updated_at": "1970-01-01T00:00:01Z",
           "work_id": "task_33333333333333333333333333333333"
@@ -3410,18 +3606,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_33333333333333333333333333333333",
           "identifier": "FIX-3",
-          "name": "Backlog",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 3,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "canceled",
           "sync": {
             "actions": []
           },
@@ -3430,7 +3622,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Backlog",
+          "status": "canceled",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       },
@@ -3458,7 +3668,7 @@
           "captured": null,
           "died": null,
           "outlook": null,
-          "reason": "No Task Graph has run; independent Sessions may still be active",
+          "reason": "No Work Graph has run. Independent Sessions may still be active.",
           "state": "idle",
           "step": null
         },
@@ -3467,19 +3677,20 @@
         "latest_graph_process": null,
         "lifecycle": "done",
         "next_move": {
-          "owner": "wave",
+          "owner": "work",
           "reason": "done"
         },
         "owned_by_you": false,
         "pr": null,
         "reference": {
           "issue_url": null,
+          "pull_request": null,
           "workspace": null
         },
         "run_control": {
-          "held": false,
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3506,18 +3717,14 @@
         ],
         "task": {
           "assignee": null,
-          "completed_at": null,
           "description": "",
           "due_date": null,
           "id": "task_44444444444444444444444444444444",
           "identifier": "FIX-4",
-          "name": "Done",
-          "parent_id": null,
-          "project_id": "proj_11111111111111111111111111111111",
+          "parent_id": "11111111-1111-1111-1111-111111111111",
           "rank": 4,
           "repo": "/repo",
           "repo_id": "repo_11111111111111111111111111111111",
-          "state": "completed",
           "sync": {
             "actions": []
           },
@@ -3526,7 +3733,25 @@
             "state": "available",
             "synced_at": null
           },
-          "wave_id": "11111111-1111-1111-1111-111111111111"
+          "area_id": "11111111-1111-1111-1111-111111111111",
+          "rank_area_id": "11111111-1111-1111-1111-111111111111",
+          "short_name": null,
+          "pinned": false,
+          "links": [
+            {
+              "work_id": "11111111-1111-1111-1111-111111111111",
+              "domain": "tracker",
+              "provider": "linear",
+              "kind": "project",
+              "external_id": "external-11111111-1111-1111-1111-111111111111",
+              "identifier": null,
+              "url": null
+            }
+          ],
+          "title": "Done",
+          "status": "completed",
+          "ended_at": null,
+          "end_reason": null
         },
         "breakpoint_arrival": null
       }

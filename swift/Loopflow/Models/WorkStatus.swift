@@ -64,6 +64,7 @@ public enum TaskState: String, Codable, Sendable, Hashable {
 
 public struct WorkReference: Codable, Sendable, Hashable {
     public enum Kind: String, Codable, Sendable, Hashable {
+        case repository
         case wave
         case project
         case task
@@ -75,9 +76,10 @@ public struct WorkReference: Codable, Sendable, Hashable {
     public init(kind: Kind, id: String) {
         self.kind = kind
         self.id = switch kind {
+        case .repository: StructuredIdentity.prefixed(id, "repo_")
         case .wave: StructuredIdentity.uuid(id)
         case .project: StructuredIdentity.prefixed(id, "proj_")
-        case .task: StructuredIdentity.prefixed(id, "task_")
+        case .task: WorkId(id).rawValue
         }
     }
 

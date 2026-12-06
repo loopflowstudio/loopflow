@@ -83,7 +83,7 @@ struct WorkMemoryView: View {
             }
             if let value = reading.value {
                 deliveryStatus(value)
-                if let editing = Binding($draft) { editor(editing, plan: value.plan) }
+                if let editing = Binding($draft) { editor(editing, reading: value) }
                 SearchBox {
                     TextField("Search notes", text: $filter).textFieldStyle(.plain)
                         .accessibilityIdentifier("work-memory-search")
@@ -142,38 +142,26 @@ struct WorkMemoryView: View {
             if let error = value.planError {
                 FailureLine("Memory delivery status did not load.", machine: error)
             }
-            if let git = value.plan?.git, needsAttention(git.standing) {
-                carrierStatus(git.standing, name: "Git \(git.remote)")
-            }
-            if let hub = value.plan?.hub, needsAttention(hub.standing) {
-                carrierStatus(hub.standing, name: "Hub \(hub.machine)")
+            if let hub = value.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
+                Text(hub.line)
+                    .help(hub.error ?? hub.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
             }
         }
         .font(Typography.meta)
         .foregroundStyle(palette.textSecondary)
     }
 
-    private func needsAttention(_ standing: CarrierStanding) -> Bool {
-        standing.unsent > 0 || standing.error != nil || standing.notTaken != nil
-    }
-
-    private func carrierStatus(_ standing: CarrierStanding, name: String) -> some View {
-        Text(standing.line(name))
-            .help(standing.error ?? standing.notTaken?.reason ?? "Changes are saved on this Machine and waiting to sync.")
-    }
-
-    private func sharing(_ plan: PlanCarriers?) -> String {
-        let destinations = [plan?.git.map { "Git \($0.remote)" }, plan?.hub.map { "hub \($0.machine)" }].compactMap { $0 }
-        if plan == nil {
-            return "Notes travel through the repository’s Git remote and hub when configured, and enter descendant agents’ prompts."
+    private func sharing(_ reading: WorkMemoryReading) -> String {
+        if let hub = reading.hub {
+            return "Notes travel through hub \(hub.machine) and enter descendant agents’ prompts."
         }
-        if destinations.isEmpty {
-            return "Notes stay on this Machine and enter descendant agents’ prompts."
+        if reading.selected == nil || reading.planError != nil {
+            return "Notes travel through the configured hub and enter descendant agents’ prompts."
         }
-        return "Notes travel through \(destinations.joined(separator: " and ")) and enter descendant agents’ prompts."
+        return "Notes stay on this Machine and enter descendant agents’ prompts."
     }
 
-    private func editor(_ editing: Binding<Draft>, plan: PlanCarriers?) -> some View {
+    private func editor(_ editing: Binding<Draft>, reading: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             TextEditor(text: editing.body)
                 .font(Typography.text)
@@ -182,7 +170,7 @@ struct WorkMemoryView: View {
                 .padding(Spacing.xs)
                 .background(fieldBackground)
                 .accessibilityLabel("Note")
-            Text(sharing(plan) + " Keep secrets out of memory.")
+            Text(sharing(reading) + " Keep secrets out of memory.")
                 .foregroundStyle(palette.textSecondary)
                 .font(Typography.meta)
             HStack {
@@ -207,19 +195,21 @@ struct WorkMemoryView: View {
                 (text.isEmpty || entry.body.localizedCaseInsensitiveContains(text))
         }
         if entries.isEmpty {
-            Text(text.isEmpty ? "No notes on this Work or its ancestors." : "No matching notes.").emptyLine()
+            let empty = value.selected == nil ? "No notes in this repository." : "No notes on this Work or its ancestors."
+            Text(text.isEmpty ? empty : "No matching notes.").emptyLine()
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
-                        Text("\(value.isLocal(entry) ? "Local" : "Inherited") · \(entry.ownerName)")
+                        let relation = value.isLocal(entry) ? "Local" : "Inherited"
+                        Text(value.selected == nil ? entry.ownerName : "\(relation) · \(entry.ownerName)")
                             .font(Typography.meta)
                             .foregroundStyle(palette.textSecondary)
                         Spacer()
                         Menu("Actions") {
                             Button("Edit") { draft = Draft(entry) }
-                            if entry.owner != .repository {
+                            if !entry.owner.isRepository {
                                 Button("Promote to parent") {
                                     write(.memoryPromote(directory: directory, id: entry.id, target: .ambient),
                                           id: entry.id, verb: "promoted")

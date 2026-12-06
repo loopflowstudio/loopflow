@@ -8,8 +8,8 @@ use grep_searcher::{sinks::UTF8, SearcherBuilder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::checkout_file::{open_file, parent_directory};
 use super::{file_context, file_store, task_error, TaskFileInventory, MAX_FILE_BYTES};
+use crate::machine::files::{open_file, parent_directory};
 use crate::ops::OpsResult;
 
 pub(super) const MAX_HITS: usize = 100;
@@ -194,6 +194,24 @@ fn skip_search_error(error: &io::Error) -> bool {
 mod tests {
     use super::{search, TaskFileInventory, EXCERPT_BYTES, MAX_FILE_BYTES};
     use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn scratch_search_includes_ignored_notes_and_repository_source() {
+        let repo = loopflow_test_support::TestRepo::new();
+        crate::git::scratch::ensure(repo.path()).unwrap();
+        repo.create_file(".lf/scratch/nested/plan.md", "shared phrase\n");
+        repo.create_file("scratch/catalog.md", "shared phrase\n");
+
+        let inventory = TaskFileInventory::scan(repo.path()).unwrap();
+        assert_eq!(inventory.scratch, [".lf/scratch/nested/plan.md"]);
+        assert_eq!(
+            inventory.latest_scratch_page.as_deref(),
+            Some(".lf/scratch/nested/plan.md")
+        );
+        let matches = search(repo.path(), &inventory, "shared phrase", false, &|| false).unwrap();
+        let paths: Vec<_> = matches.hits.iter().map(|hit| hit.path.as_str()).collect();
+        assert_eq!(paths, [".lf/scratch/nested/plan.md", "scratch/catalog.md"]);
+    }
 
     #[test]
     fn literal_search_counts_occurrences_and_skips_binary_large_and_retargeted_files() {

@@ -383,9 +383,7 @@ fn sidebar_step_follows_the_captured_cursor_and_disappears_without_a_graph() {
             )
             .unwrap();
     };
-    store
-        .set_task_graph_step(&id, "land --wait-and-fix")
-        .unwrap();
+    store.set_task_graph_step(&id, "land").unwrap();
     assert_eq!(row().working_group, Some(Shipping));
     mark(loopflow_storage::sqlite::AutoState::Off);
     assert_eq!(row().working_group, Some(Active));
@@ -654,7 +652,7 @@ fn repository_queries_include_tasks_without_a_wave() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE tasks SET project_id=NULL WHERE issue_identifier='FIX-2'",
+            "UPDATE tasks SET project_id=NULL, parent_task_id=repository_id WHERE issue_identifier='FIX-2'",
             [],
         )
         .unwrap();
@@ -1045,8 +1043,12 @@ fn released_work_upgrades_to_saved_intent_without_rewriting_work() {
     );
     let conn = store.conn.lock().unwrap();
     assert_eq!(
-        conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT count(*) FROM tasks WHERE id<>repository_id AND short_name IS NULL",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
         4
     );
     loopflow_storage::test_fixture::validate_persisted_json(&conn).unwrap();

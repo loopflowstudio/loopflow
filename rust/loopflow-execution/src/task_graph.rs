@@ -80,8 +80,7 @@ fn names(step: &ConcreteStep) -> impl Iterator<Item = &str> {
         .chain(step.sources().get(1).map(String::as_str))
 }
 
-/// The name a Task waits at before a step that merges: `lf land` or `lf pr
-/// arm` however the graph spells it, or the `pr-land` skill.
+/// The name a Task waits at before a command that merges, such as `lf land`.
 pub fn landing_name(
     step: &ConcreteStep,
     mut merges: impl FnMut(&[String]) -> bool,
@@ -89,9 +88,6 @@ pub fn landing_name(
     match step {
         ConcreteStep::Command(command) => {
             merges(&command.item.argv()).then(|| command.item.display_name())
-        }
-        ConcreteStep::Skill(skill) if skill.skill.name == "pr-land" => {
-            Some(skill.navigation_name().to_owned())
         }
         _ => None,
     }
@@ -579,7 +575,7 @@ pub enum TaskGraphPosition {
     },
     /// `lf task run` (`lf_process_id`) carries the Task on from `step`, and
     /// runs `at`. `running` is read from that Process: a run that ended
-    /// without arriving stopped, and the next `lf task run` starts it again
+    /// without arriving stopped, and the next `lf work run` starts it again
     /// at `at`; the steps before it stay done.
     Run {
         step: String,
@@ -921,7 +917,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             graph.find("write-docs").unwrap().cursor().index,
-            next.cursor().index + 3
+            next.cursor().index + 2
         );
         assert_eq!(graph.find("start").unwrap().cursor().index, 0);
         assert!(graph.find("no-such-step").is_none());
@@ -1022,9 +1018,9 @@ pub(crate) mod tests {
             stopped.sentence,
             "Stopped in build at implement. `lf task run` starts it again."
         );
-        let merge_wait = read("land --wait-and-fix", None, None);
+        let merge_wait = read("land", None, None);
         assert_eq!(merge_wait.current_step, Some(4));
-        assert_eq!(merge_wait.sentence, "Waiting at land --wait-and-fix.");
+        assert_eq!(merge_wait.sentence, "Waiting at land.");
         assert_eq!(merge_wait.waiting_step(), None);
 
         let arrival = crate::store::task_work::BreakpointArrival {
@@ -1150,12 +1146,12 @@ pub(crate) mod tests {
                 "Run: build · implement",
             ),
             (
-                "land --wait-and-fix",
+                "land",
                 PauseStage::Held,
                 true,
-                "Pausing at deliver (land --wait-and-fix is finishing).",
+                "Pausing at deliver (land is finishing).",
                 Pausing,
-                "Pausing: deliver · land --wait-and-fix",
+                "Pausing: deliver · land",
             ),
         ] {
             let cursor = graph.find(step).unwrap().cursor();
@@ -1207,7 +1203,7 @@ pub(crate) mod tests {
 
         let repo = tempfile::tempdir().unwrap();
         let code = CapturedGraph::load("code", repo.path()).unwrap().unwrap();
-        let land = code.find("land --wait-and-fix").unwrap().cursor();
+        let land = code.find("land").unwrap().cursor();
         let implement = code.find("implement").unwrap().cursor();
         let read = |cursor: &crate::graph::runner::ExecutionCursor, auto| {
             TaskGraph::read(
@@ -1230,19 +1226,19 @@ pub(crate) mod tests {
                 &land,
                 Some(AutoState::On),
                 Run,
-                "Paused in deliver at land --wait-and-fix. `lf task run` continues it.",
+                "Paused in deliver at land. `lf task run` continues it.",
             ),
             (
                 &land,
                 None,
                 Run,
-                "Paused in deliver at land --wait-and-fix. `lf task run` continues it.",
+                "Paused in deliver at land. `lf task run` continues it.",
             ),
             (
                 &land,
                 Some(AutoState::Off),
                 Run,
-                "Paused in deliver at land --wait-and-fix. Auto is off.",
+                "Paused in deliver at land. Auto is off.",
             ),
             (
                 &implement,
@@ -1379,22 +1375,12 @@ pub(crate) mod tests {
         assert!(!post_merge.reaches_landing(&post_stop, false, test_merges));
         assert!(!post_merge.reaches_landing(&post_stop, true, test_merges));
 
-        // A leading breakpoint also gates a merging skill.
-        write(
-            repo.path(),
-            ".lf/graphs/review-before-land.yaml",
-            "- breakpoint: review\n- pr-land\n",
-        );
-        let review_before_land = load("review-before-land");
-        let start = review_before_land.find("start").unwrap();
-        assert!(!review_before_land.reaches_landing(&start, false, test_merges));
-        assert!(review_before_land.reaches_landing(&start, true, test_merges));
-
         // XOR: any branch reaching land returns true; a trailing land is only blocked when every branch stops.
+        write(repo.path(), ".lf/graphs/ship.yaml", "- cmd: land\n");
         write(
             repo.path(),
             ".lf/graphs/xor-merge.yaml",
-            "- xor:\n    paths:\n      ship:\n        description: Land it\n        steps:\n          - pr-land\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
+            "- xor:\n    paths:\n      ship:\n        description: Land it\n        graph: ship\n      hold:\n        description: Wait\n        steps:\n          - interactive: demo\n",
         );
         let xor_merge = load("xor-merge");
         assert!(xor_merge.reaches_landing(&xor_merge.find("start").unwrap(), false, test_merges));

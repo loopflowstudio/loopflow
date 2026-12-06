@@ -50,12 +50,6 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
         .flatten())
 }
 
-/// SQL: directory `cwd` is `root` or below it. Whole path components:
-/// `/repo.task` does not hold `/repo.task-other`.
-fn within(cwd: &str, root: &str) -> String {
-    format!("({cwd}=rtrim({root},'/') OR instr({cwd},rtrim({root},'/')||'/')=1)")
-}
-
 /// SQL for the Task whose checkout is exactly `root`, lower id on a shared root.
 fn checkout_at(root: &str) -> String {
     format!(
@@ -158,8 +152,9 @@ pub enum PauseStage {
 /// The Task's Graph row: the graph it took up, the step it stands at or its
 /// run left, and that run with the cursor its next attempt sets out from: where
 /// it began, then the step after the last one it finished.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedTaskGraphRow {
+    pub run_id: loopflow_model::id::RunId,
     pub breakpoint: Option<String>,
     pub graph: String,
     pub step: String,
@@ -180,16 +175,16 @@ pub struct SavedTaskGraphRecord {
     pub run_start: Option<String>,
 }
 
-fn task_graph_row(
+pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
     task: &TaskId,
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(
         "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
-                (SELECT stopping_sessions IS NOT NULL FROM task_pauses WHERE task_id=?1), breakpoint
+                (SELECT stopping_sessions IS NOT NULL FROM task_pauses WHERE task_id=?1), breakpoint, run_id
          FROM task_graphs WHERE task_id=?1",
     )?;
-    let Some((graph, step, start, carrier, stopping, breakpoint)) = query
+    let Some((graph, step, start, carrier, stopping, breakpoint, run_id)) = query
         .query_row([task.as_str()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -207,6 +202,7 @@ fn task_graph_row(
                     .transpose()?,
                 row.get::<_, Option<bool>>(7)?,
                 row.get(8)?,
+                row.get::<_, String>(9)?,
             ))
         })
         .optional()?
@@ -216,6 +212,7 @@ fn task_graph_row(
     let run = start.zip(carrier);
     let auto = auto_in(conn, task)?.map(|mark| mark.state);
     Ok(Some(SavedTaskGraphRow {
+        run_id: loopflow_model::id::RunId::from_raw(run_id),
         breakpoint,
         graph,
         step,
@@ -243,7 +240,7 @@ pub struct TaskGraphClaim<'a> {
 /// Put the Task on a run from `cursor`, carried by `by` as it started at
 /// `start`, if it still stands where the caller read it: at `step`, with `stopped` the run that last left
 /// it, if any.
-fn start_run_in(
+pub(super) fn start_run_in(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
     from: TaskGraphClaim<'_>,
@@ -270,6 +267,42 @@ fn start_run_in(
         ],
     )?;
     Ok(left > 0)
+}
+
+/// Apply the released interactive-step conversion without minting a new Run.
+pub(super) fn rewrite_capture_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    graph: &str,
+) -> StoreResult<()> {
+    tx.execute(
+                "INSERT OR REPLACE INTO task_graphs
+                 (task_id,graph,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,run_id,restarts,restarted_at,continuing_from)
+                 SELECT task_id,?2,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,run_id,restarts,restarted_at,continuing_from
+                 FROM task_graphs WHERE task_id=?1",
+                rusqlite::params![task.as_str(), graph],
+            )?;
+    Ok(())
+}
+
+/// Take up a new Graph at `step`. Replacing the row also replaces its Run ID.
+pub(super) fn admit_run_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    graph: &str,
+    step: &str,
+    replace: bool,
+) -> StoreResult<bool> {
+    let sql = if replace {
+        "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)"
+    } else {
+        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(task_id) DO NOTHING"
+    };
+    Ok(conn.execute(
+        sql,
+        rusqlite::params![task.as_str(), graph, step, crate::rows::now_unix()],
+    )? > 0)
 }
 
 /// How many times a Task's run was carried again after its carrier died, since
@@ -382,6 +415,28 @@ pub(super) fn auto_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult
     }))
 }
 
+pub(super) fn set_task_auto_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    mark: &Auto,
+    unset_only: bool,
+) -> StoreResult<Option<Auto>> {
+    let before = auto_in(conn, task)?;
+    if unset_only && before.is_some() {
+        return Ok(before);
+    }
+    write_auto_in(conn, task, mark, "REPLACE")?;
+    if before.as_ref().map(|before| before.state) != Some(mark.state) {
+        let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
+        super::children::insert_task_event_in(
+            conn,
+            task,
+            &crate::work::task::TaskEventKind::Progress { summary },
+        )?;
+    }
+    Ok(before)
+}
+
 /// The run `carrier` started stopped at `step`, or reached `end`: put the
 /// Task there. A Task another run or a person moved meanwhile stays put.
 /// Returns whether this put the Task at `end`, which requests completion
@@ -429,7 +484,11 @@ fn arrive_in(
     Ok(ended)
 }
 
-fn set_step_in(tx: &rusqlite::Transaction<'_>, task: &TaskId, step: &str) -> StoreResult<bool> {
+pub(super) fn set_step_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    step: &str,
+) -> StoreResult<bool> {
     Ok(tx.execute(
         "UPDATE task_graphs SET breakpoint=NULL,continuing_from=NULL,step=?2,run_start=NULL,lf_process_id=NULL,run_pid=NULL,run_os_started_at=NULL,
              run_died_at=NULL,
@@ -609,14 +668,25 @@ impl SqliteStore {
         Ok(terminals)
     }
 
+    pub fn task_ids_in_work(
+        &self,
+        work: &loopflow_model::id::WorkId,
+    ) -> StoreResult<std::collections::HashSet<TaskId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let subtree = crate::work::ancestry::subtree("?1");
+        let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
+        let rows = query.query_map([work], |row| row.get::<_, String>(0).map(TaskId::from_raw))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn task_ids_in_wave(
         &self,
         wave: &loopflow_model::id::WaveId,
     ) -> StoreResult<std::collections::HashSet<TaskId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut statement = conn.prepare_cached(
-            "SELECT t.id FROM projects p JOIN tasks t ON t.project_id=p.id WHERE p.wave_id=?1",
-        )?;
+        let subtree = crate::work::ancestry::wave_work_subtree("?1");
+        let mut statement =
+            conn.prepare_cached(&format!("SELECT id FROM ({subtree}) WHERE is_task"))?;
         let rows = statement.query_map([wave], |row| row.get::<_, String>(0))?;
         rows.map(|id| {
             TaskId::parse(&id?).map_err(|error| crate::StoreError::InvalidData(error.to_string()))
@@ -732,18 +802,6 @@ impl SqliteStore {
         )
     }
 
-    /// What runs in `worktree` or below it, for a checkout no Task holds.
-    pub fn checkout_open_work(&self, worktree: &std::path::Path) -> StoreResult<Vec<OpenWork>> {
-        let mut connection = self.conn.lock().expect("store mutex poisoned");
-        let conn = connection.savepoint()?;
-        open_work_in(
-            &conn,
-            &within("a.cwd", "?1"),
-            &within("g.cwd", "?1"),
-            &[&worktree.to_string_lossy()],
-        )
-    }
-
     /// The Task's Graph as captured, for running it.
     pub fn task_graph_row(&self, task: &TaskId) -> StoreResult<Option<SavedTaskGraphRow>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -817,28 +875,17 @@ impl SqliteStore {
 
     /// Take up `graph` for the Task as it is defined now, at `start`. It
     /// replaces the Task's earlier Graph.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_up_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)",
-            rusqlite::params![task.as_str(), graph, START, crate::rows::now_unix()],
-        )?;
+        admit_run_in(&conn, task, graph, START, true)?;
         Ok(())
-    }
-
-    /// Take `graph` up for a Task that has none. Returns false, writing
-    /// nothing, when it has one: another run took its Graph up first.
-    pub fn take_up_first_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.execute(
-            "INSERT OR IGNORE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)",
-            rusqlite::params![task.as_str(), graph, START, crate::rows::now_unix()],
-        )? > 0)
     }
 
     /// Put the Task on a run from `cursor`, carried by `by`. Returns false,
     /// writing nothing, when the Task no longer stands where `row` read it, so
     /// two runs cannot both set out.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_task_graph_run(
         &self,
         task: &TaskId,
@@ -853,15 +900,7 @@ impl SqliteStore {
             super::task_pause::clear_in(&tx, task)?;
         }
         if let Some(graph) = converted.filter(|_| started) {
-            // A capture is immutable. Replace the claimed row in this transaction,
-            // retaining its checkpoint, carrier identity and recovery history.
-            tx.execute(
-                "INSERT OR REPLACE INTO task_graphs
-                 (task_id,graph,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,restarts,restarted_at,continuing_from)
-                 SELECT task_id,?2,step,run_start,lf_process_id,updated_at,run_pid,run_os_started_at,restarts,restarted_at,continuing_from
-                 FROM task_graphs WHERE task_id=?1",
-                rusqlite::params![task.as_str(), graph],
-            )?;
+            rewrite_capture_in(&tx, task, graph)?;
         }
         tx.commit()?;
         Ok(started)
@@ -961,19 +1000,7 @@ impl SqliteStore {
     ) -> StoreResult<Option<Auto>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let before = auto_in(&tx, task)?;
-        let on_conflict = if unset_only { "IGNORE" } else { "REPLACE" };
-        if write_auto_in(&tx, task, mark, on_conflict)? == 0 {
-            return Ok(before);
-        }
-        if before.as_ref().map(|before| before.state) != Some(mark.state) {
-            let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
-            super::children::insert_task_event_in(
-                &tx,
-                task,
-                &crate::work::task::TaskEventKind::Progress { summary },
-            )?;
-        }
+        let before = set_task_auto_in(&tx, task, mark, unset_only)?;
         tx.commit()?;
         Ok(before)
     }
@@ -1312,11 +1339,6 @@ mod tests {
             .open_graphs
             .is_empty());
         assert!(store.task_open_work(&outer).unwrap().is_empty());
-        assert!(store
-            .checkout_open_work(&outer_root)
-            .unwrap()
-            .iter()
-            .any(|work| matches!(work, OpenWork::Graph { .. })));
 
         // A directory that is gone is its own root.
         assert_eq!(owner(&base.join("gone")), None);
@@ -1515,8 +1537,7 @@ mod tests {
             .unwrap();
             conn.execute("INSERT INTO projects(id,wave_id,external_project_id,created_at) VALUES(?1,?2,'project',1)",params![project.as_str(),wave]).unwrap();
             conn.execute("INSERT INTO repository_plans(id,repo,selected) SELECT 'repo_'||lower(hex(randomblob(16))),w.repo,1 FROM waves w WHERE NOT EXISTS(SELECT 1 FROM repository_plans r WHERE r.repo=w.repo AND r.selected=1) GROUP BY w.repo", []).unwrap();
-            conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,workspace_slug,created_at,updated_at,issue_title,issue_description,pm_snapshot_synced_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?1),?2,?1,'issue','PROOF-1','proof',1,1,'Findings','Accepted findings',1)",params![project.as_str(),task.as_str()]).unwrap();
-            conn.execute("INSERT INTO task_checkouts(task_id,worktree,branch,base_commit) VALUES(?1,'/repo','proof','head')",params![task.as_str()]).unwrap();
+            conn.execute("INSERT INTO tasks(repository_id,id,project_id,external_issue_id,issue_identifier,created_at,updated_at,issue_title,issue_description,pm_snapshot_synced_at) VALUES((SELECT r.id FROM projects p JOIN waves w ON w.id=p.wave_id JOIN repository_plans r ON r.repo=w.repo AND r.selected=1 WHERE p.id=?1),?2,?1,'issue','PROOF-1',1,1,'Findings','Accepted findings',1)",params![project.as_str(),task.as_str()]).unwrap();
             let carrier = LfProcessId::new();
             conn.execute(
                 "INSERT INTO processes(id,trace_id,cwd,started_at) VALUES(?1,?2,'/repo',1)",

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -6,8 +7,8 @@ use serde::Deserialize;
 use crate::agent::{run_agent, AgentConfig, ProcessConfig};
 use crate::config::load_config;
 use crate::git::{
-    commit, current_branch, git_stdout, git_stdout_inheriting, has_staged_changes, is_clean, push,
-    push_with_upstream, stage_all,
+    commit, current_branch, git_mutation, git_stdout, git_stdout_inheriting, has_staged_changes,
+    is_clean, push_with_upstream, stage_all,
 };
 use crate::graph::load_skill;
 
@@ -46,37 +47,38 @@ impl<'a> CommitOptions<'a> {
 }
 
 /// Commit an explicit document selection using an independent index. The real
-/// index retains unrelated staged work, and scratch remains on disk.
+/// index retains unrelated staged work.
 pub fn commit_selected(repo: &Path, paths: &[String], message: Option<&str>) -> OpsResult<()> {
-    commit_selected_with(repo, paths, message, &|_| {})
-}
-
-fn commit_selected_with(
-    repo: &Path,
-    paths: &[String],
-    message: Option<&str>,
-    inherit_git: &impl Fn(&mut Command),
-) -> OpsResult<()> {
     let message =
         message.ok_or_else(|| OpsError::Message("selected-path commits require -m".into()))?;
     let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
     restart_landed_persistent(repo)?;
+    crate::git::scratch::exclude(repo)?;
     let directory = tempfile::tempdir()?;
     let index = directory.path().join("index");
     let inherit_index = |command: &mut Command| {
-        inherit_git(command);
         command.env("GIT_INDEX_FILE", &index);
     };
     let run = |args: &[&str]| git_stdout_inheriting(repo, args, &inherit_index);
     run(&["read-tree", "HEAD"])?;
-    let selected = paths
-        .iter()
-        .map(|path| format!(":(literal){path}"))
-        .collect::<Vec<_>>();
+    let paths: Vec<_> = paths.iter().map(String::as_str).collect();
     if !paths.is_empty() {
-        let mut args = vec!["add", "-A", "--"];
-        args.extend(selected.iter().map(String::as_str));
-        run(&args)?;
+        let mut args = vec!["--literal-pathspecs", "ls-files", "-z", "--"];
+        args.extend_from_slice(&paths);
+        let tracked = run(&args)?;
+        let tracked: HashSet<_> = tracked.split_terminator('\0').collect();
+        let (tracked, untracked): (Vec<_>, Vec<_>) = paths
+            .iter()
+            .copied()
+            .partition(|path| tracked.contains(path));
+        // Git's add -A refuses even tracked selections inside an ignored directory.
+        for (flag, paths) in [("-u", tracked), ("-A", untracked)] {
+            if !paths.is_empty() {
+                let mut args = vec!["--literal-pathspecs", "add", flag, "--"];
+                args.extend(paths);
+                run(&args)?;
+            }
+        }
     }
     if !has_staged_changes(repo, &inherit_index)? {
         return Err(OpsError::Message(
@@ -84,9 +86,9 @@ fn commit_selected_with(
         ));
     }
     commit(repo, message, &inherit_index)?;
-    let mut reset = vec!["reset", "-q", "HEAD", "--"];
-    reset.extend(selected.iter().map(String::as_str));
-    git_stdout_inheriting(repo, &reset, inherit_git).map_err(|error| {
+    let mut reset = vec!["--literal-pathspecs", "reset", "-q", "HEAD", "--"];
+    reset.extend(paths);
+    git_mutation(repo, &reset).map_err(|error| {
         OpsError::Message(format!("commit saved; index refresh failed: {error}"))
     })?;
     Ok(())
@@ -114,7 +116,6 @@ pub fn commit_workflow(
     repo: &Path,
     options: &CommitOptions<'_>,
     progress: &impl Progress,
-    inherit_git: &impl Fn(&mut Command),
 ) -> OpsResult<CommitResult> {
     let finish = |committed| -> OpsResult<CommitResult> {
         let pushed = match options.push {
@@ -124,27 +125,23 @@ pub fn commit_workflow(
         };
         if pushed {
             progress.status("Pushing...");
-            push_with_upstream_if_needed(repo, inherit_git)
+            push_with_upstream_if_needed(repo)
                 .map_err(|error| OpsError::PushFailed(error.to_string().trim_end().to_string()))?;
         }
         Ok(CommitResult { committed, pushed })
     };
     if !options.paths.is_empty() {
-        commit_selected_with(repo, options.paths, options.message, inherit_git)?;
+        commit_selected(repo, options.paths, options.message)?;
         return finish(true);
     }
 
     restart_landed_persistent(repo)?;
     if options.add {
-        if is_clean(repo)? {
-            progress.status("Nothing to commit");
-            return finish(false);
-        }
         progress.status("Staging changes...");
-        stage_all(repo, inherit_git)?;
+        stage_all(repo)?;
     }
 
-    if !has_staged_changes(repo, inherit_git)? {
+    if !has_staged_changes(repo, &|_| {})? {
         // Staging a working-tree reversal can restore HEAD's tree. A clean
         // checkout can still have a local checkpoint to publish.
         if is_clean(repo)? {
@@ -176,7 +173,7 @@ pub fn commit_workflow(
     };
 
     progress.status("Committing...");
-    commit(repo, &message, inherit_git)?;
+    commit(repo, &message, &|_| {})?;
     finish(true)
 }
 
@@ -209,7 +206,12 @@ pub fn commit_step(
     agent: Option<&str>,
     progress: &impl Progress,
 ) -> OpsResult<bool> {
-    stage_all(repo, &|_| {})?;
+    // A skill can finish beside a paused merge. Staging here would resolve
+    // its conflicts with whatever bytes the resolver currently has on disk.
+    if crate::git::intervention_state(repo)? == Some("merge") {
+        return Ok(false);
+    }
+    stage_all(repo)?;
     // The index can change while the agent writes. commit_workflow reads it again.
     let written = if has_staged_changes(repo, &|_| {})? {
         progress.status("Writing the commit message...");
@@ -227,7 +229,6 @@ pub fn commit_step(
             ..CommitOptions::for_task(step)
         },
         progress,
-        &|_| {},
     )
     .map(|result| result.committed)
 }
@@ -353,23 +354,19 @@ fn parse_commit_message(raw: &str) -> Option<CommitMessage> {
     serde_json::from_str::<CommitMessage>(&trimmed[start..=end]).ok()
 }
 
-pub(crate) fn push_with_upstream_if_needed(
-    repo: &Path,
-    inherit_git: &impl Fn(&mut Command),
-) -> OpsResult<()> {
+pub(crate) fn push_with_upstream_if_needed(repo: &Path) -> OpsResult<()> {
     // Every ordinary Loopflow branch push shares the Task settlement fence.
     // After a commit, a changed HEAD clears a head-pinned merge request (and
     // revokes Auto remotely) before Git can expose the new head. Same-head
     // publication remains a no-op and preserves the request.
     let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
-    crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false, inherit_git)?;
-    push_with_upstream_if_needed_locked(repo, inherit_git)
+    crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false)?;
+    push_with_upstream_if_needed_locked(repo)?;
+    crate::git::scratch::back_up(repo);
+    Ok(())
 }
 
-fn push_with_upstream_if_needed_locked(
-    repo: &Path,
-    inherit_git: &impl Fn(&mut Command),
-) -> OpsResult<()> {
+fn push_with_upstream_if_needed_locked(repo: &Path) -> OpsResult<()> {
     let branch =
         current_branch(repo)?.ok_or_else(|| OpsError::Message("not on a branch".into()))?;
     let remote_ref = format!("refs/remotes/origin/{branch}");
@@ -385,13 +382,8 @@ fn push_with_upstream_if_needed_locked(
                     // Replace only the exact head delivered to a base retained
                     // in HEAD. Divergent rewrites and concurrent pushes survive.
                     let lease = format!("--force-with-lease={reference}:{previous}");
-                    return git_stdout_inheriting(
-                        repo,
-                        &["push", &lease, "-u", "origin", &reference],
-                        inherit_git,
-                    )
-                    .map(|_| ())
-                    .map_err(OpsError::from);
+                    return git_mutation(repo, &["push", &lease, "-u", "origin", &reference])
+                        .map_err(OpsError::from);
                 }
             }
         }
@@ -405,11 +397,10 @@ fn push_with_upstream_if_needed_locked(
         .output()?;
 
     if output.status.success() {
-        push(repo, false, inherit_git)?;
-        return Ok(());
+        git_mutation(repo, &["push"])?;
+    } else {
+        push_with_upstream(repo, "origin", &branch)?;
     }
-
-    push_with_upstream(repo, "origin", &branch, inherit_git)?;
     Ok(())
 }
 

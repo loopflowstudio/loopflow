@@ -10,12 +10,18 @@ relaunch and next stop.
 
 ## Scope added mid-run
 
-**Cap a moving Task instead of growing it.** When substantial new work comes
-up while a Task is already building, propose capping this Task and filing the
-addition as its own Task rather than steering it into the live run.
+Keep setup needed for the Task's promised demo with the feature. Propose a
+separate Task when the addition delivers an independent outcome. If someone
+chooses to include it here, update the brief and steer the run.
+
+## Review answers that ask for building
+
+When answers to a blocked `realign` or a `ship-review` call for code changes,
+record them in the plan and run `lf work run <issue> --at-arrival <arrival> --decision iterate --reason "<direction>"` at the breakpoint after `ship-review`. Plain Run takes the worker’s proposed continuation.
 
 ## Asking for a decision
 
-Describe what each choice changes for someone using the product. When asking
-only some of a review page's questions in chat, label them with their page
-numbers and option letters (`Q3b`, `Q7a`) so a short reply works in both places.
+Describe what each choice changes for someone using the product. For questions
+about common practice, check the public peers named in the Task and say what
+each does. Keep the review page's question numbers and letters in chat
+(`Q3b`, `Q7a`).

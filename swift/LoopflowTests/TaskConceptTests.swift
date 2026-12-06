@@ -34,7 +34,7 @@ struct TaskConceptTests {
                          "items": try #require(source.first { $0["name"] as? String == phase.name }?["tasks"])]
         var waves = try #require(wire["waves"] as? [[String: Any]])
         var wave = try #require(waves[0]["wave"] as? [String: Any])
-        wave["id"] = try #require(phase.tasks.first?.task.waveId)
+        wave["id"] = try #require(phase.tasks.first?.task.areaId)
         wave["repo"] = "/repo"
         waves[0]["wave"] = wave
         wire["waves"] = [waves[0]]
@@ -87,7 +87,7 @@ struct TaskConceptTests {
         ]))
         model.applyFixture(roadmap: .available(snapshot), waves: .available([]), workActivity: .loading, repos: [])
         let key = WorkWorkspaceKey(repository: row.task.repositoryId, kind: .task, id: row.id)
-        let member = WorkViewPlan.Content(work: key, title: row.task.name, states: [.open, .idle, .working],
+        let member = WorkViewPlan.Content(work: key, title: row.task.title, states: [.open, .idle, .working],
                                           identifier: row.task.identifier, workingGroup: .active, graphStep: nil, primarySession: nil, location: nil, argv: nil, unavailable: [], openChildren: nil)
         let plan = fixtureViewPlan(owner: .init(repository: key.repository, kind: .repository, id: key.repository), members: [member])
         model.applyTaskList(plan, wave: nil, reason: "")
@@ -99,7 +99,7 @@ struct TaskConceptTests {
         #expect(row.opensConversationAutomatically)
         let registry = SessionsWorkspaceRegistry(localMachineId: "local")
         model.bindWorkspaces(registry, repository: key.repository)
-        registry.open(key, title: row.task.name, location: .init(machineId: "local", worktree: "/tmp/task"))
+        registry.open(key, title: row.task.title, location: .init(machineId: "local", worktree: "/tmp/task"))
         #expect(registry.selectedWork == key && registry.warmWork.contains(key))
         let view = try TaskWorkflowBar(model: model, task: row, work: .available(
             TaskOverview(sessions: [], graphProcesses: [], graph: nil))).inspect()
@@ -265,7 +265,7 @@ struct TaskConceptTests {
         let conversation = try #require(phase.sessions.first { $0.id == "bound" })
         #expect(task.selectionStates.contains(.busy))
         let status = SessionProgramStatus(sessions: [conversation], unavailable: nil)
-        let row = TaskRow(id: task.id, presentation: .init(title: task.task.name, identifier: task.task.identifier, context: nil),
+        let row = TaskRow(id: task.id, presentation: .init(title: task.task.title, identifier: task.task.identifier, context: nil),
                           task: task, status: status)
         #expect(try row.inspect().find(text: "Blocked").string() == "Blocked")
         let programStatus = try #require(conversation.programStatus)
@@ -278,7 +278,7 @@ struct TaskConceptTests {
         var row = try activeTaskWire()
         row["runtime"] = NSNull()
         var planning = try #require(row["task"] as? [String: Any])
-        planning["wave_id"] = NSNull()
+        planning["area_id"] = NSNull()
         row["task"] = planning
         let task = try JSONDecoder().decode(RoadmapTask.self, from: JSONSerialization.data(withJSONObject: row))
         let phase = try #require(self.phases().first)

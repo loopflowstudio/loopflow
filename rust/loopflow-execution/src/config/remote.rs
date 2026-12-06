@@ -202,7 +202,7 @@ fn _read_preferences(path: &Path, scope: SettingScope) -> Result<Value> {
                     &mut settings,
                     &PathBuf::from(format!("{}#waves.{id}", path.display())),
                     ConfigSource::Personal,
-                    SettingScope::Wave,
+                    SettingScope::Work,
                 );
                 kept.insert(id.into(), settings);
             }
@@ -239,7 +239,7 @@ fn validate_document(value: &Value, scope: SettingScope) -> Result<()> {
         {
             loopflow_model::id::WaveId::parse(id.as_str().context("Wave selector must be an ID")?)
                 .map_err(anyhow::Error::msg)?;
-            validate_document(value, SettingScope::Wave)?;
+            validate_document(value, SettingScope::Work)?;
         }
     }
     Ok(())
@@ -525,12 +525,14 @@ pub(super) fn layers(
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
+            depth: 0,
             path: global.clone(),
             value: local,
         },
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
+            depth: 0,
             path: PathBuf::from(format!(
                 "{}:{}",
                 profile.origin,
@@ -547,6 +549,7 @@ pub(super) fn layers(
     }) {
         let path = super::files::private_path(repo)?;
         let mut local = super::files::read(&path)?;
+        super::files::filter_scratch_backup(&path, &mut local);
         let portable = project(&local);
         remove_projection(&mut local, &portable);
         let mut value = profile.repository_values.clone();
@@ -562,6 +565,7 @@ pub(super) fn layers(
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: SettingScope::Repository,
+                depth: 0,
                 path: source.clone(),
                 value: value.clone(),
             });

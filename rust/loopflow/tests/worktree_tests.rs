@@ -1,18 +1,36 @@
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
-use std::{fs, path::PathBuf};
 
 use loopflow_execution::git::worktrees::{
-    create_named_worktree, list_worktrees, main_repo_root, plan_placement, prune_worktrees,
-    push_branch_with_upstream, schedule_upstream_sync, sibling_worktree_name_with_main,
-    PlacementStrategy, WorktreeKeepReason, WorktreeOwnership, WorktreePruneReason,
-    WorktreePruneReport, WorktreePruneTarget, WorktreeSegment,
+    list_worktrees, main_repo_root, plan_placement, prune_worktrees, push_branch_with_upstream,
+    schedule_upstream_sync, sibling_worktree_name_with_main, PlacementStrategy, Worktree,
+    WorktreeKeepReason, WorktreeOwnership, WorktreePruneReason, WorktreePruneReport,
+    WorktreePruneTarget, WorktreeSegment,
 };
 use loopflow_execution::git::{
     is_clean, origin_branch, worktree_add, worktree_remove, WorktreeBranch,
 };
 use loopflow_test_support::TestRepo;
+
+fn new_worktree(repo: &Path, name: &str, base: Option<&str>) -> Worktree {
+    let plan = plan_placement(repo, WorktreeSegment::parse(name).unwrap()).unwrap();
+    worktree_add(
+        repo,
+        &plan.worktree_path,
+        &plan.branch,
+        WorktreeBranch::New {
+            start_point: base.unwrap_or(&plan.base_ref),
+        },
+    )
+    .unwrap();
+    Worktree {
+        path: plan.worktree_path,
+        branch: plan.branch,
+    }
+}
 
 #[test]
 fn placement_keeps_the_current_repo_prefix_after_renames() {
@@ -145,17 +163,10 @@ fn placement_follows_existing_layout_without_configuration() {
 
         let plan = plan_placement(repo.path(), WorktreeSegment::parse("next").unwrap()).unwrap();
         assert_eq!(plan.worktree_path, directory.join("next"));
-        let created = create_named_worktree(repo.path(), "next", None, &|_| {}).unwrap();
-        assert_eq!(created.path, plan.worktree_path);
-        let reused =
-            plan_placement(&created.path, WorktreeSegment::parse("next").unwrap()).unwrap();
-        assert_eq!(reused.strategy, PlacementStrategy::UseExistingWorktree);
-        assert_eq!(reused.worktree_path, created.path);
-
         let home = tempfile::tempdir().unwrap();
         let output = lf_command(home.path())
             .current_dir(repo.path())
-            .args(["wt", "create", "cli-example"])
+            .args(["wt", "create", "next"])
             .output()
             .unwrap();
         assert!(
@@ -163,7 +174,11 @@ fn placement_follows_existing_layout_without_configuration() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(directory.join("cli-example").join(".git").is_file());
+        let created = plan.worktree_path;
+        assert!(created.join(".git").is_file());
+        let reused = plan_placement(&created, WorktreeSegment::parse("next").unwrap()).unwrap();
+        assert_eq!(reused.strategy, PlacementStrategy::UseExistingWorktree);
+        assert_eq!(reused.worktree_path, created);
         let output = lf_command(home.path())
             .current_dir(repo.path())
             .args(["wt", "switch", "next"])
@@ -174,11 +189,11 @@ fn placement_follows_existing_layout_without_configuration() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(String::from_utf8_lossy(&output.stdout).contains(created.path.to_str().unwrap()));
+        assert!(String::from_utf8_lossy(&output.stdout).contains(created.to_str().unwrap()));
         assert!(list_worktrees(repo.path())
             .unwrap()
             .iter()
-            .any(|wt| wt.path == created.path));
+            .any(|wt| wt.path == created));
     }
 }
 
@@ -210,8 +225,6 @@ fn placement_uses_host_directory_independently_of_branch_names() {
         }
         let plan = plan_placement(repo.path(), WorktreeSegment::parse("next").unwrap()).unwrap();
         assert_eq!(plan.worktree_path, directory.join("next"));
-        let created = create_named_worktree(repo.path(), "next", None, &|_| {}).unwrap();
-        assert_eq!(created.path, plan.worktree_path);
     }
 }
 
@@ -306,6 +319,16 @@ fn lf_command(home: &std::path::Path) -> Command {
     command
 }
 
+fn lf_stdout(home: &Path, checkout: &Path, args: &[&str]) -> String {
+    let output = lf_command(home)
+        .current_dir(checkout)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "lf {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
 fn git_stdout(repo: &std::path::Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .args(args)
@@ -347,7 +370,7 @@ fn commit_worktree_at_age(path: &std::path::Path, age: Duration) {
 #[test]
 fn worktree_add_creates_directory() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "feature", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "feature", None);
     assert!(result.path.exists());
     assert!(
         result.branch.contains("feature"),
@@ -359,7 +382,7 @@ fn worktree_add_creates_directory() {
 #[test]
 fn worktree_add_is_on_correct_branch() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "feature", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "feature", None);
 
     let output = Command::new("git")
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
@@ -427,7 +450,7 @@ fn upstream_sync_replaces_base_tracking_with_the_own_remote_branch() {
 #[test]
 fn worktree_remove_deletes_directory() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "feature", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "feature", None);
     worktree_remove(repo.path(), &result.path, false).expect("remove");
     assert!(!result.path.exists());
 }
@@ -435,7 +458,7 @@ fn worktree_remove_deletes_directory() {
 #[test]
 fn worktree_list_includes_created() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "feature", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "feature", None);
     let worktrees = list_worktrees(repo.path()).expect("list");
     assert!(worktrees
         .iter()
@@ -445,7 +468,7 @@ fn worktree_list_includes_created() {
 #[test]
 fn worktree_state_detects_dirty() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "feature", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "feature", None);
     std::fs::write(result.path.join("dirty.txt"), "dirty").expect("write");
     assert!(!is_clean(&result.path).expect("is_clean"));
 }
@@ -495,9 +518,14 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     let path = repo.create_named_worktree("prune-notes");
     commit_worktree_at_age(&path, EIGHT_DAYS);
     git_stdout(&path, &["push", "-u", "origin", "prune-notes"]);
-    for dir in ["scratch", ".lf"] {
-        fs::create_dir_all(path.join(dir)).expect("create notes dir");
-        fs::write(path.join(dir).join("notes.md"), "unsaved").expect("write notes");
+    loopflow_execution::git::scratch::ensure(&path).unwrap();
+    for dir in [".lf/scratch", ".lf"] {
+        let note = path.join(dir).join("notes.md");
+        fs::write(&note, "unsaved").expect("write notes");
+        fs::File::open(note)
+            .expect("open note")
+            .set_modified(SystemTime::now() - EIGHT_DAYS)
+            .expect("age note");
     }
 
     let report = prune(&repo, &WorktreeOwnership::default(), false);
@@ -505,6 +533,24 @@ fn prune_removes_old_checkout_whose_only_changes_are_notes() {
     let target = removed(&report, &path);
     assert_eq!(target.reason, WorktreePruneReason::Stale { days: 8 });
     assert_eq!(target.saved_ref, None);
+}
+
+#[test]
+fn prune_keeps_an_old_checkout_with_a_recent_note() {
+    let repo = TestRepo::new();
+    let path = repo.create_named_worktree("prune-recent-note");
+    commit_worktree_at_age(&path, EIGHT_DAYS);
+    loopflow_execution::git::scratch::ensure(&path).unwrap();
+    fs::write(path.join(".lf/scratch/plan.md"), "new plan").unwrap();
+    assert!(is_clean(&path).unwrap());
+
+    let report = prune(&repo, &WorktreeOwnership::default(), false);
+
+    assert_eq!(kept(&report, &path), WorktreeKeepReason::Recent { days: 0 });
+    assert_eq!(
+        fs::read_to_string(path.join(".lf/scratch/plan.md")).unwrap(),
+        "new plan"
+    );
 }
 
 #[test]
@@ -583,7 +629,8 @@ fn prune_all_saves_source_changes_before_removing() {
     let repo = TestRepo::new();
     let path = repo.create_named_worktree("prune-all");
     commit_worktree_at_age(&path, Duration::ZERO);
-    fs::write(path.join("draft.rs"), "half done").expect("write source");
+    fs::create_dir_all(path.join("scratch")).unwrap();
+    fs::write(path.join("scratch/catalog.md"), "half done").expect("write source");
 
     let dry = prune_worktrees(
         repo.path(),
@@ -600,13 +647,16 @@ fn prune_all_saves_source_changes_before_removing() {
 
     let saved = removed(&report, &path).saved_ref.expect("saved ref");
     assert_eq!(
-        git_stdout(repo.path(), &["show", &format!("{saved}:draft.rs")]),
+        git_stdout(
+            repo.path(),
+            &["show", &format!("{saved}:scratch/catalog.md")]
+        ),
         "half done"
     );
 }
 
 #[test]
-fn create_named_worktree_preserves_caller_and_uses_selected_source() {
+fn worktree_add_preserves_caller_and_uses_selected_source() {
     let repo = TestRepo::new();
     let clone_dir = tempfile::TempDir::new().expect("temp clone dir");
     git_stdout(
@@ -637,8 +687,8 @@ fn create_named_worktree_preserves_caller_and_uses_selected_source() {
     fs::write(repo.path().join("untracked.txt"), "untracked work").unwrap();
     let index = fs::read(repo.path().join(".git/index")).unwrap();
 
-    let selected = create_named_worktree(repo.path(), "selected", Some(&source), &|_| {}).unwrap();
-    let local = create_named_worktree(repo.path(), "local", None, &|_| {}).unwrap();
+    let selected = new_worktree(repo.path(), "selected", Some(&source));
+    let local = new_worktree(repo.path(), "local", None);
     assert_eq!(git_stdout(&selected.path, &["rev-parse", "HEAD"]), source);
     assert_eq!(git_stdout(&local.path, &["rev-parse", "HEAD"]), caller_head);
     assert_eq!(git_stdout(repo.path(), &["rev-parse", "HEAD"]), caller_head);
@@ -660,7 +710,7 @@ fn create_named_worktree_preserves_caller_and_uses_selected_source() {
 #[test]
 fn wt_switch_finds_worktree_by_sibling_name() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "docs", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "docs", None);
 
     let worktrees = list_worktrees(repo.path()).expect("list");
     let name = sibling_worktree_name_with_main(&result.path, repo.path()).expect("sibling name");
@@ -821,7 +871,7 @@ fn nested_worktree_not_recognized_as_wave() {
 fn branch_at_main_not_detected_as_squash_merged() {
     let repo = TestRepo::new();
     // Create a worktree whose branch points to the same commit as main.
-    let result = create_named_worktree(repo.path(), "fresh", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "fresh", None);
     // Make the worktree dirty (simulates lf ingest writing to scratch/).
     std::fs::write(result.path.join("scratch.txt"), "notes").expect("write");
 
@@ -844,7 +894,7 @@ fn branch_at_main_not_detected_as_squash_merged() {
 #[test]
 fn fresh_worktree_is_identified() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "newwave", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "newwave", None);
 
     let states = list_worktrees(repo.path()).expect("list");
     let wt = states
@@ -859,7 +909,7 @@ fn fresh_worktree_is_identified() {
 #[test]
 fn fresh_dirty_worktree_is_identified() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "wip", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "wip", None);
     std::fs::write(result.path.join("work.txt"), "in progress").expect("write");
 
     let states = list_worktrees(repo.path()).expect("list");
@@ -875,7 +925,7 @@ fn fresh_dirty_worktree_is_identified() {
 #[test]
 fn worktree_with_commits_is_active_not_fresh() {
     let repo = TestRepo::new();
-    let result = create_named_worktree(repo.path(), "active", None, &|_| {}).expect("create");
+    let result = new_worktree(repo.path(), "active", None);
     std::fs::write(result.path.join("feature.txt"), "work").expect("write");
     git_stdout(&result.path, &["add", "."]);
     git_stdout(&result.path, &["commit", "-m", "feature work"]);
@@ -894,8 +944,7 @@ fn worktree_with_commits_is_active_not_fresh() {
 fn branch_from_squash_merged_parent_stays_fresh() {
     let repo = TestRepo::new();
 
-    let landed =
-        create_named_worktree(repo.path(), "rules-old", None, &|_| {}).expect("create landed");
+    let landed = new_worktree(repo.path(), "rules-old", None);
     std::fs::write(landed.path.join("rules.txt"), "rule").expect("write");
     git_stdout(&landed.path, &["add", "."]);
     git_stdout(&landed.path, &["commit", "-m", "add rule"]);
@@ -906,13 +955,7 @@ fn branch_from_squash_merged_parent_stays_fresh() {
     git_stdout(repo.path(), &["push", "origin", "main"]);
 
     // Create the next branch from the landed branch tip (land rotation behavior).
-    let fresh = create_named_worktree(
-        repo.path(),
-        "rules-new",
-        Some(landed.branch.as_str()),
-        &|_| {},
-    )
-    .expect("create fresh from landed");
+    let fresh = new_worktree(repo.path(), "rules-new", Some(landed.branch.as_str()));
 
     let states = list_worktrees(repo.path()).expect("list");
     let wt = states
@@ -1089,9 +1132,191 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
     let main = directory.path().join("main");
     worktree_add(repo.bare_path(), &main, "main", WorktreeBranch::Existing).unwrap();
     assert_eq!(main_repo_root(&main).unwrap(), main.canonicalize().unwrap());
-    let created = create_named_worktree(&main, "next", None, &|_| {}).unwrap();
+    let created = new_worktree(&main, "next", None);
     assert!(created.path.join(".git").is_file());
     assert_ne!(created.path.parent(), repo.bare_path().parent());
+}
+
+#[test]
+fn cli_restores_published_scratch_when_replacing_a_worktree() {
+    let repo = TestRepo::new();
+    let planned = plan_placement(repo.path(), WorktreeSegment::parse("notes").unwrap()).unwrap();
+    let branch = &planned.branch;
+    let checkout = &planned.worktree_path;
+    worktree_add(
+        repo.path(),
+        checkout,
+        branch,
+        WorktreeBranch::New {
+            start_point: "main",
+        },
+    )
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    lf_stdout(home.path(), checkout, &["set", "scratch.backup", "true"]);
+    let settings = lf_stdout(home.path(), checkout, &["config", "settings"]);
+
+    assert!(
+        settings.lines().any(|line| line.contains("scratch.backup")
+            && line.contains("true")
+            && line.contains("Synced Work")),
+        "{settings}"
+    );
+    // Notes can contain mixed line endings even when Git normalizes source files.
+    let notes = b"working notes\r\nsecond line\n";
+    let attributes = repo.path().join(".git/info/attributes");
+    fs::write(&attributes, "plan.md text eol=lf\n").unwrap();
+    fs::write(checkout.join(".lf/scratch/plan.md"), notes).unwrap();
+    fs::write(checkout.join("work.txt"), "feature work").unwrap();
+    lf_stdout(home.path(), checkout, &["commit", "-m", "Feature work"]);
+    let reference = format!("refs/lf/scratch/{branch}");
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
+        "working notes\r\nsecond line"
+    );
+    assert_eq!(git_stdout(checkout, &["status", "--porcelain"]), "");
+
+    worktree_remove(repo.path(), checkout, true).unwrap();
+    git_stdout(repo.path(), &["branch", "-D", branch]);
+    // Require the new checkout to read origin rather than a previously cached tip.
+    git_stdout(repo.path(), &["update-ref", "-d", &reference]);
+    lf_stdout(home.path(), repo.path(), &["unset", "scratch.backup"]);
+    fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
+    lf_stdout(home.path(), repo.path(), &["wt", "create", "notes"]);
+    assert_eq!(
+        fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
+        notes
+    );
+    assert_eq!(
+        git_stdout(checkout, &["diff", "--name-only", "main...HEAD"]),
+        "work.txt"
+    );
+    assert_eq!(git_stdout(checkout, &["status", "--porcelain"]), "");
+    assert_eq!(
+        git_stdout(repo.path(), &["config", "--get-all", "remote.origin.fetch"]),
+        "+refs/heads/*:refs/remotes/origin/*"
+    );
+    assert!(!git_stdout(repo.path(), &["branch", "-r"]).contains("scratch"));
+
+    lf_stdout(
+        home.path(),
+        checkout,
+        &["set", "--global", "scratch.backup", "true"],
+    );
+    let head = git_stdout(checkout, &["rev-parse", "HEAD"]);
+    fs::write(checkout.join(".lf/scratch/plan.md"), "notes after sync").unwrap();
+    lf_stdout(home.path(), checkout, &["wt", "sync"]);
+    assert_eq!(git_stdout(checkout, &["rev-parse", "HEAD"]), head);
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["show", &format!("{reference}:plan.md")]),
+        "notes after sync"
+    );
+
+    git_stdout(
+        repo.bare_path(),
+        &["update-ref", "-d", &format!("refs/heads/{branch}")],
+    );
+    lf_stdout(home.path(), repo.path(), &["wt", "delete", branch]);
+    assert!(!checkout.exists());
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["for-each-ref", &reference]),
+        ""
+    );
+    assert_eq!(git_stdout(repo.path(), &["for-each-ref", &reference]), "");
+}
+
+#[test]
+fn task_placement_restores_scratch_from_the_branch_fetch() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let created = lf_stdout(
+        home.path(),
+        repo.path(),
+        &["task", "create", "--title", "Recover notes", "--json"],
+    );
+    let created: serde_json::Value = serde_json::from_str(&created).unwrap();
+    let label = created["task"]["identifier"].as_str().unwrap();
+    let branch = format!("jack/{}-notes", label.to_ascii_lowercase());
+    let reference = format!("refs/lf/scratch/{branch}");
+    repo.create_branch("saved-notes");
+    repo.create_file("plan.md", "survived checkout removal\n");
+    repo.stage_all();
+    repo.commit("Snapshot notes");
+    git_stdout(
+        repo.path(),
+        &["push", "origin", &format!("HEAD:{reference}")],
+    );
+    repo.checkout("main");
+
+    let trace = home.path().join("git.jsonl");
+    let placed = lf_command(home.path())
+        .current_dir(repo.path())
+        .args(["task", "checkout", label, "--name", "notes", "--json"])
+        .env("GIT_TRACE2_EVENT", &trace)
+        .output()
+        .unwrap();
+    assert!(placed.status.success(), "{placed:?}");
+    let placed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
+    let checkout = std::path::Path::new(placed["worktree"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(checkout.join(".lf/scratch/plan.md")).unwrap(),
+        "survived checkout removal\n"
+    );
+
+    let trace = fs::read_to_string(trace).unwrap();
+    let scratch_fetches = trace
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|event| event["event"] == "start")
+        .filter(|event| {
+            event["argv"].as_array().is_some_and(|argv| {
+                argv.iter().any(|arg| arg == "fetch")
+                    && argv.iter().any(|arg| {
+                        arg.as_str()
+                            .is_some_and(|arg| arg.starts_with("+refs/lf/scratch/"))
+                    })
+            })
+        })
+        .count();
+    assert_eq!(scratch_fetches, 1);
+}
+
+#[test]
+fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TestRepo::new();
+    let branch = "rejected-notes";
+    repo.create_branch(branch);
+    repo.push_new_branch(branch);
+    let old_head = repo.head_sha();
+    let home = tempfile::tempdir().unwrap();
+    lf_stdout(home.path(), repo.path(), &["set", "scratch.backup", "true"]);
+    let hook = repo.bare_path().join("hooks/pre-receive");
+    fs::write(
+        &hook,
+        "#!/bin/sh\nwhile read old new ref; do\n  case \"$ref\" in refs/lf/scratch/*) exit 1;; esac\ndone\n",
+    )
+    .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+    repo.create_file(".lf/scratch/plan.md", "working notes");
+    repo.create_file("work.txt", "feature work");
+
+    lf_stdout(
+        home.path(),
+        repo.path(),
+        &["wt", "commit", "-m", "Feature work"],
+    );
+    let head = git_stdout(repo.bare_path(), &["rev-parse", branch]);
+    assert_ne!(head, old_head);
+    assert_eq!(head, repo.head_sha());
+    assert_eq!(
+        git_stdout(repo.bare_path(), &["for-each-ref", "refs/lf/scratch"]),
+        ""
+    );
+    let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
+    assert_eq!(log.matches("scratch backup failed").count(), 1, "{log}");
 }
 
 #[test]
@@ -1134,7 +1359,7 @@ fn cli_creates_from_local_master_without_a_remote_or_lf_config() {
 #[test]
 fn cli_reuses_dirty_worktree_when_origin_is_unavailable() {
     let repo = TestRepo::new();
-    let created = create_named_worktree(repo.path(), "existing", None, &|_| {}).unwrap();
+    let created = new_worktree(repo.path(), "existing", None);
     fs::write(created.path.join("unfinished.txt"), "keep my work").unwrap();
     git_stdout(
         repo.path(),

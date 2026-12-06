@@ -86,13 +86,13 @@ pub fn task_abandon(repo: &Path, selector: Option<&str>, force: bool) -> OpsResu
     let selector = match selector {
         Some(selector) => selector.to_string(),
         None => {
-            current_branch(repo)?.ok_or_else(|| task_error("no Task selector or current branch"))?
+            current_branch(repo)?.ok_or_else(|| task_error("no Work selector or current branch"))?
         }
     };
     let repo = task_repository(repo, Some(&selector))?;
     block_on_task(abandon(&repo, &selector, force)).map_err(|error| {
         task_error(format!(
-            "{error}. Abandonment is incomplete; retry `lf task abandon {selector}`."
+            "{error}. Abandonment is incomplete; retry `lf work abandon {selector}`."
         ))
     })
 }
@@ -107,6 +107,8 @@ async fn abandon(repo: &Path, selector: &str, force: bool) -> OpsResult<String> 
                 .1
         }
     };
+    // Read before ending: an ended Work's name is free, so its path falls back to the ID.
+    let label = store.sqlite.work_label(&task.id).map_err(task_error)?;
     store
         .abandon(&WorkRef::Task(task.id.clone()), "explicit Task abandonment")
         .await
@@ -115,11 +117,10 @@ async fn abandon(repo: &Path, selector: &str, force: bool) -> OpsResult<String> 
     let cleanup = finish_abandon(&store, &task, force).await;
     if let Err(error) = cleanup {
         crate::journal::request::diagnostic(format_args!(
-            "{} is canceled; retained checkout/PR: {error}",
-            task.identifier
+            "{label} is canceled; retained checkout/PR: {error}"
         ));
     }
-    Ok(task.identifier)
+    Ok(label)
 }
 
 pub(super) async fn cleanup_abandoned(
@@ -207,7 +208,7 @@ async fn prepare_abandon(
         return Err(task_error("completed Tasks cannot be abandoned"));
     }
     require_idle(store, task)?;
-    if pr.is_some() {
+    if pr.is_some() && super::super::tracker::local_tracker(&store.sqlite, repo).is_some() {
         if let Some(issue) = &task.tracker_id {
             require_known_prs(repo, pr.as_ref(), issue.as_str()).await?;
         }
@@ -229,7 +230,7 @@ async fn prepare_abandon(
 }
 
 async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> OpsResult<()> {
-    for attachment in crate::ops::linear::issue_client()
+    for attachment in crate::ops::linear::issue_client(repo)
         .await?
         .item_attachments(issue)
         .await
@@ -307,5 +308,5 @@ pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<st
             return main_repo_root(&repo).map_err(Into::into);
         }
     }
-    current.ok_or_else(|| task_error("unplaced Task needs a repository; run from its repository"))
+    current.ok_or_else(|| task_error("unplaced Work needs a repository. Run from its repository."))
 }

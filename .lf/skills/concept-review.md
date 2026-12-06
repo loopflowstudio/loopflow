@@ -3,20 +3,21 @@ extends: builtin
 ---
 ## Keeping the page current
 
-**Rewrite the whole page when answers or code change.** Don't append quotes onto
-an older draft or patch one section: replace every superseded table row,
-preview, proposal and answered question so the page matches current `HEAD` and
-shows only what is still open. Say plainly what has already been built and
-committed versus what still waits for a decision.
+Refresh the whole page against `HEAD` as answers land. Retire superseded
+previews and questions. Show what is committed and what still needs a decision.
 
-**Write each question so it can be answered without the code.** Say what a
-person would see or do under each option, in product words, and why it
-matters. If a question is answered "explain" or "i dont understand", it was
-written for whoever wrote the code: rewrite it before asking anything else.
+Describe what someone would see or do under each option. If they ask for an
+explanation, rewrite the question in product terms before asking another.
+Carry delegated choices to the agreed review with the recommendation.
 
 ## Scope
 
-**Design for the product as it is used today.** Before raising a question about
-old records, history, nesting or two Machines holding the same record, check
-that it happens now. If it doesn't, choose the model that drops it and say so;
-don't ask a person to rule on a case nobody has.
+Before asking about old records, nesting or copies across Machines, find a
+real case.
+
+When concepts merge, follow one real example from creation through reporting.
+For each old command, type or table that survives, name the distinct behavior
+it supports or mark it for removal. Show migration-only pieces separately.
+
+Group ordinary CLI actions by what lf manages. Publish worktrees with
+`lf wt publish` and read PR reviews with `gh`.

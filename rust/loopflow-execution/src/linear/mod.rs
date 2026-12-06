@@ -197,7 +197,7 @@ pub(crate) mod test_server {
 }
 
 const LINEAR_BASE_URL: &str = "https://api.linear.app/graphql";
-const LIST_ITEMS_PAGE_SIZE: u32 = 50;
+const LIST_ITEMS_PAGE_SIZE: u32 = 250;
 const LIST_PROJECTS_PAGE_SIZE: u32 = 50;
 const COMPLETED_STATE_TYPE: &str = "completed";
 const REPOSITORY_CLAIM_PREFIX: &str = "<!-- loopflow-repository:";
@@ -460,17 +460,18 @@ const OBSERVATION_COMMENT_PAGE: u32 = 50;
 
 #[derive(Debug, Clone)]
 pub struct LinearClient {
-    client: reqwest::Client,
     token: String,
     team_id: Option<String>,
     base_url: String,
     repository: Option<std::path::PathBuf>,
 }
 
+static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
+    std::sync::LazyLock::new(crate::ops::tracker::http_client);
+
 impl LinearClient {
     pub fn new(token: String, team_id: Option<String>) -> Self {
         Self {
-            client: reqwest::Client::new(),
             token,
             team_id,
             base_url: LINEAR_BASE_URL.to_string(),
@@ -481,7 +482,6 @@ impl LinearClient {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn with_base_url(token: String, team_id: Option<String>, base_url: String) -> Self {
         Self {
-            client: reqwest::Client::new(),
             token,
             team_id,
             base_url,
@@ -608,14 +608,14 @@ impl LinearClient {
         if let Some(name) = expected_name.filter(|name| !team.name.eq_ignore_ascii_case(name)) {
             return Err(LinearError::Message(format!(
                 "repository {repository} is already bound to Linear Team {} ({}, key {}); \
-                 it cannot rebind through --team-name {name:?}. Run repository-wide `lf reteam` instead.",
+                 it cannot rebind through --team-name {name:?}. A Team migration must include all the repository's tracker items.",
                 team.name, team.id, team.key
             )));
         }
         if let Some(key) = expected_key.filter(|key| !team.key.eq_ignore_ascii_case(key.trim())) {
             return Err(LinearError::Message(format!(
                 "repository {repository} is already bound to Linear Team {} ({}, key {}); \
-                 it cannot rebind through --team-key {key:?}. Run repository-wide `lf reteam` instead.",
+                 it cannot rebind through --team-key {key:?}. A Team migration must include all the repository's tracker items.",
                 team.name, team.id, team.key
             )));
         }
@@ -648,8 +648,8 @@ impl LinearClient {
             ))),
             None => Err(LinearError::Message(format!(
                 "Linear team {} ({}, key {}) has no Loopflow repository claim; \
-                 run `lf wave plan connect --team-key {}` to claim it for {repository}",
-                team.name, team.id, team.key, team.key
+                 select a Team claimed for {repository} with `lf config set --shared repo.tracker.linear.team <TEAM-ID>`",
+                team.name, team.id, team.key
             ))),
         }
     }
@@ -658,7 +658,7 @@ impl LinearClient {
         self.team_id.clone().ok_or_else(|| {
             LinearError::Message(
                 "Linear write requires `repo.tracker.linear.team` in .lf/config.yaml; \
-                 run `lf wave plan connect <wave> --team-key <KEY>`"
+                 run `lf config set --shared repo.tracker.linear.team <TEAM-ID>`"
                     .to_string(),
             )
         })
@@ -710,8 +710,7 @@ impl LinearClient {
                 return unanswered(RequestOutcome::Deferred, error);
             }
         }
-        let response = match self
-            .client
+        let response = match HTTP_CLIENT
             .post(&self.base_url)
             .bearer_auth(&self.token)
             .json(request)
@@ -720,7 +719,10 @@ impl LinearClient {
         {
             Ok(response) => response,
             Err(err) => {
-                let error = LinearError::Message(format!("linear request failed: {err}"));
+                let error = LinearError::Message(crate::ops::tracker::http_error(
+                    "Linear request failed",
+                    err,
+                ));
                 return unanswered(RequestOutcome::Failed, error);
             }
         };
@@ -734,7 +736,10 @@ impl LinearClient {
         let body = match response.bytes().await {
             Ok(body) => body,
             Err(err) => {
-                let error = LinearError::Message(format!("failed to read Linear response: {err}"));
+                let error = LinearError::Message(crate::ops::tracker::http_error(
+                    "failed to read Linear response",
+                    err,
+                ));
                 return (answered(RequestOutcome::Failed), Err(error));
             }
         };
@@ -793,7 +798,7 @@ impl LinearClient {
 
     async fn project_status_id(
         &self,
-        status: loopflow_storage::work::project::ProjectStatus,
+        status: loopflow_model::plan::ProjectStatus,
     ) -> LinearResult<String> {
         let team = self.require_team_id()?;
         self.project_statuses()
@@ -846,7 +851,7 @@ impl LinearClient {
         }
     }
 
-    pub(crate) async fn ordered_items(&self, project: &str) -> LinearResult<Vec<OrderedIssue>> {
+    async fn ordered_items(&self, project: &str) -> LinearResult<Vec<OrderedIssue>> {
         self.list_issue_nodes(project)
             .await?
             .into_iter()
@@ -1154,7 +1159,7 @@ impl LinearClient {
             .graphql(
                 r#"query FindProject($id: ID!) {
                 projects(filter: { id: { eq: $id } }, first: 2, includeArchived: true) {
-                    nodes { id name updatedAt archivedAt description content status { type }
+                    nodes { id name updatedAt archivedAt description content url status { type }
                         teams(first: 50) { nodes { id } }
                     }
                     pageInfo { hasNextPage endCursor }
@@ -1195,7 +1200,7 @@ impl LinearClient {
             .graphql(
                 r#"query NamedProject($slugId: String!, $name: String!) {
                 projects(filter: { or: [{ slugId: { eq: $slugId } }, { name: { eqIgnoreCase: $name } }] }, first: 3) {
-                    nodes { id name updatedAt archivedAt description content status { type }
+                    nodes { id name updatedAt archivedAt description content url status { type }
                         teams(first: 50) { nodes { id } }
                     }
                     pageInfo { hasNextPage endCursor }
@@ -1249,66 +1254,67 @@ impl LinearClient {
         self.issue_ownership(id).await
     }
 
-    pub(crate) async fn deliver_planning_creation(
-        &self,
-        project: bool,
-        input: Value,
-    ) -> LinearResult<PlanningResponse> {
-        let (name, operation, input_type, object, fields) = if project {
-            (
-                "DeliverProjectCreation",
-                "projectCreate",
-                "ProjectCreateInput",
-                "project",
-                PROJECT_RESPONSE_FIELDS,
-            )
-        } else {
-            (
-                "DeliverTaskCreation",
-                "issueCreate",
-                "IssueCreateInput",
-                "issue",
-                ISSUE_RESPONSE_FIELDS,
-            )
-        };
-        let query = format!("mutation {name}($input: {input_type}!) {{ {operation}(input: $input) {{ success {object} {{ {fields} }} }} }}");
-        let response: Value = self.graphql(&query, json!({"input":input})).await?;
-        planning_response(
-            &response[operation],
-            project,
-            input["id"]
-                .as_str()
-                .ok_or_else(|| LinearError::Message("creation identity is missing".into()))?,
-        )
-    }
-
-    /// The mutation's own response supplies confirmation; no follow-up read.
-    pub(crate) async fn deliver_planning_field(
+    async fn issue_create(
         &self,
         id: &str,
-        project: bool,
         input: Value,
-    ) -> LinearResult<PlanningResponse> {
-        let (name, operation, input_type, object, fields) = if project {
-            (
-                "DeliverProjectField",
-                "projectUpdate",
-                "ProjectUpdateInput",
-                "project",
-                PROJECT_RESPONSE_FIELDS,
-            )
-        } else {
-            (
-                "DeliverTaskField",
-                "issueUpdate",
-                "IssueUpdateInput",
-                "issue",
-                ISSUE_RESPONSE_FIELDS,
-            )
-        };
-        let query = format!("mutation {name}($id: String!, $input: {input_type}!) {{ {operation}(id: $id,input: $input) {{ success {object} {{ {fields} }} }} }}");
+    ) -> LinearResult<(TrackerItem, Option<TrackerProject>)> {
+        let query = format!(
+            "mutation DeliverTaskCreation($input: IssueCreateInput!) {{
+                issueCreate(input: $input) {{ success issue {{ {ISSUE_RESPONSE_FIELDS} }} }}
+            }}"
+        );
+        let response: Value = self.graphql(&query, json!({"input":input})).await?;
+        acknowledged_node::<IssueNode<ProjectNode>>(&response["issueCreate"], "issue", id)?
+            .into_ownership()
+    }
+
+    async fn project_create(&self, id: &str, input: Value) -> LinearResult<TrackerProject> {
+        let query = format!(
+            "mutation DeliverProjectCreation($input: ProjectCreateInput!) {{
+                projectCreate(input: $input) {{ success project {{ {PROJECT_RESPONSE_FIELDS} }} }}
+            }}"
+        );
+        let response: Value = self.graphql(&query, json!({"input":input})).await?;
+        acknowledged_node::<ProjectNode>(&response["projectCreate"], "project", id)?
+            .into_tracker_project()
+    }
+
+    async fn issue_update(
+        &self,
+        id: &str,
+        input: Value,
+    ) -> LinearResult<(OrderedIssue, Option<TrackerProject>)> {
+        let query = format!(
+            "mutation DeliverTaskField($id: String!, $input: IssueUpdateInput!) {{
+                issueUpdate(id: $id, input: $input) {{ success issue {{ {ISSUE_RESPONSE_FIELDS} }} }}
+            }}"
+        );
         let response: Value = self.graphql(&query, json!({"id":id,"input":input})).await?;
-        planning_response(&response[operation], project, id)
+        let node: IssueNode<ProjectNode> =
+            acknowledged_node(&response["issueUpdate"], "issue", id)?;
+        let priority_sort_order = node.fields.priority_sort_order;
+        let sort_order = node.fields.sort_order;
+        let (item, project) = node.into_ownership()?;
+        Ok((
+            OrderedIssue {
+                item,
+                priority_sort_order,
+                sort_order,
+            },
+            project,
+        ))
+    }
+
+    async fn project_update(&self, id: &str, input: Value) -> LinearResult<TrackerProject> {
+        let query = format!(
+            "mutation DeliverProjectField($id: String!, $input: ProjectUpdateInput!) {{
+                projectUpdate(id: $id, input: $input) {{ success project {{ {PROJECT_RESPONSE_FIELDS} }} }}
+            }}"
+        );
+        let response: Value = self.graphql(&query, json!({"id":id,"input":input})).await?;
+        acknowledged_node::<ProjectNode>(&response["projectUpdate"], "project", id)?
+            .into_tracker_project()
     }
 
     async fn project_node(&self, project_id: &str) -> LinearResult<ProjectNode> {
@@ -1332,10 +1338,9 @@ impl LinearClient {
         let response: Value = self
             .graphql(&query, json!({"id":item_id,"stateId":state_id}))
             .await?;
-        match planning_response(&response["issueUpdate"], false, item_id)? {
-            PlanningResponse::Task { issue, .. } => Ok(issue.item),
-            PlanningResponse::Project { .. } => unreachable!("issue mutation returns an issue"),
-        }
+        let node: IssueNode<ProjectNode> =
+            acknowledged_node(&response["issueUpdate"], "issue", item_id)?;
+        Ok(node.into_ownership()?.0)
     }
 
     /// Post a new comment and return its Linear id so callers can update it in
@@ -1355,6 +1360,21 @@ impl LinearClient {
 
     /// Deliver the caller's UUID. An uncertain reply is resolved by exact identity.
     pub async fn sync_comment(&self, id: &str, issue: &str, body: &str) -> LinearResult<()> {
+        self.deliver_comment(id, issue, body, false).await
+    }
+
+    /// A PR's managed comment can carry its previous state on the first send here.
+    async fn sync_managed_comment(&self, id: &str, issue: &str, body: &str) -> LinearResult<()> {
+        self.deliver_comment(id, issue, body, true).await
+    }
+
+    async fn deliver_comment(
+        &self,
+        id: &str,
+        issue: &str,
+        body: &str,
+        managed: bool,
+    ) -> LinearResult<()> {
         let id = comment_delivery_id(id)?;
         let id = id.as_str();
         let response: LinearResult<CommentData> = self
@@ -1392,10 +1412,14 @@ impl LinearClient {
                 };
                 let comment = &read["comment"];
                 if comment["id"].as_str() == Some(id)
-                    && comment["body"].as_str() == Some(body)
                     && comment["issue"]["id"].as_str() == Some(issue)
                 {
-                    return Ok(());
+                    if comment["body"].as_str() == Some(body) {
+                        return Ok(());
+                    }
+                    if managed {
+                        return self.update_comment(id, body).await;
+                    }
                 }
                 Err(LinearError::Message(match result {
                     Err(error) => format!("Comment {id} is pending sync: {error}"),
@@ -1567,18 +1591,6 @@ impl LinearClient {
     }
 }
 
-#[derive(Debug)]
-pub enum PlanningResponse {
-    Task {
-        issue: Box<OrderedIssue>,
-        project: Option<Box<TrackerProject>>,
-    },
-    Project {
-        project: Box<TrackerProject>,
-        content: String,
-    },
-}
-
 /// Historical filing comments use name-derived UUIDs. Linear accepts the v4
 /// version bits only; keep the same 122 identity bits and retain the local receipt.
 pub(crate) fn comment_delivery_id(id: &str) -> LinearResult<String> {
@@ -1592,36 +1604,18 @@ pub(crate) fn comment_delivery_id(id: &str) -> LinearResult<String> {
     Ok(uuid::Uuid::from_bytes(bytes).to_string())
 }
 
-fn planning_response(payload: &Value, project: bool, id: &str) -> LinearResult<PlanningResponse> {
-    let object = if project { "project" } else { "issue" };
+/// A mutation receipt only confirms the object that was sent.
+fn acknowledged_node<T: DeserializeOwned>(
+    payload: &Value,
+    object: &str,
+    id: &str,
+) -> LinearResult<T> {
     if payload["success"] != true || payload[object]["id"] != id {
         return Err(LinearError::Message(
             "Linear mutation lacks an exact acknowledgement; receipt retained".into(),
         ));
     }
-    if project {
-        let node: ProjectNode = serde_json::from_value(payload[object].clone())
-            .map_err(|error| LinearError::Message(error.to_string()))?;
-        let content = node.content.clone().unwrap_or_default();
-        Ok(PlanningResponse::Project {
-            project: Box::new(node.into_tracker_project()?),
-            content,
-        })
-    } else {
-        let node: IssueNode<ProjectNode> = serde_json::from_value(payload[object].clone())
-            .map_err(|error| LinearError::Message(error.to_string()))?;
-        let priority_sort_order = node.fields.priority_sort_order;
-        let sort_order = node.fields.sort_order;
-        let (item, project) = node.into_ownership()?;
-        Ok(PlanningResponse::Task {
-            issue: Box::new(OrderedIssue {
-                item,
-                priority_sort_order,
-                sort_order,
-            }),
-            project: project.map(Box::new),
-        })
-    }
+    T::deserialize(&payload[object]).map_err(|error| LinearError::Message(error.to_string()))
 }
 
 #[derive(Serialize)]
@@ -1810,10 +1804,10 @@ struct IssueNode<P = IdNode> {
 }
 
 #[derive(Debug)]
-pub struct OrderedIssue {
-    pub item: TrackerItem,
-    pub priority_sort_order: f64,
-    pub sort_order: f64,
+struct OrderedIssue {
+    item: TrackerItem,
+    priority_sort_order: f64,
+    sort_order: f64,
 }
 
 // List and detail observations require the same complete issue fields.
@@ -2016,7 +2010,7 @@ struct TeamCreatePayload {
 #[derive(Deserialize)]
 struct ProjectStatusNode {
     #[serde(rename = "type")]
-    type_: loopflow_storage::work::project::ProjectStatus,
+    type_: loopflow_model::plan::ProjectStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2024,7 +2018,7 @@ struct ProjectStatusChoice {
     #[serde(deserialize_with = "loopflow_model::id::deserialize_uuid")]
     id: String,
     #[serde(rename = "type")]
-    type_: loopflow_storage::work::project::ProjectStatus,
+    type_: loopflow_model::plan::ProjectStatus,
     position: f64,
     #[serde(rename = "teamId")]
     team_id: Option<String>,
@@ -2611,7 +2605,7 @@ mod tests {
             let client = LinearClient::with_base_url("fixture".into(), Some(team.into()), base_url);
             assert_eq!(
                 client
-                    .project_status_id(loopflow_storage::work::project::ProjectStatus::Completed)
+                    .project_status_id(loopflow_model::plan::ProjectStatus::Completed)
                     .await
                     .unwrap(),
                 preferred
@@ -2636,7 +2630,7 @@ mod tests {
             let client =
                 LinearClient::with_base_url("fixture".into(), Some("selected".into()), base_url);
             let error = client
-                .project_status_id(loopflow_storage::work::project::ProjectStatus::Completed)
+                .project_status_id(loopflow_model::plan::ProjectStatus::Completed)
                 .await
                 .unwrap_err();
             assert!(error.to_string().contains("cursor"));
@@ -2930,7 +2924,7 @@ mod tests {
             .unwrap_err();
 
         assert!(error.to_string().contains("already bound"));
-        assert!(error.to_string().contains("lf reteam"));
+        assert!(error.to_string().contains("Team migration"));
         assert_eq!(requests.lock().await.len(), 1);
     }
 

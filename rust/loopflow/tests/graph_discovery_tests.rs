@@ -186,8 +186,8 @@ fn graph_inventory_flags_do_not_select_task_launch_context() {
 }
 
 #[test]
-fn graph_catalog_and_wave_selection_read_the_same_graphs() {
-    let repo = tempfile::tempdir().unwrap();
+fn graph_catalog_and_work_selection_read_the_same_graphs() {
+    let repo = loopflow_test_support::TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
         let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_lf"));
@@ -221,40 +221,31 @@ fn graph_catalog_and_wave_selection_read_the_same_graphs() {
     );
     let customized = run(&["graph", "customize", "feature"]);
     assert!(customized.status.success());
-    let shown = run(&["wave", "graph", "show", "--no-wave", "--json"]);
-    assert!(
-        shown.status.success(),
-        "{}",
-        String::from_utf8_lossy(&shown.stderr)
-    );
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&shown.stdout).unwrap()["default"]["name"],
-        "code"
-    );
-    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
-        &store,
-        repo.path().canonicalize().unwrap().to_str().unwrap(),
-        "proof",
-    )
-    .unwrap();
-    // A Wave selects a graph by name; its definition is the committed graph.
+    let default = |address: Option<&str>| {
+        let mut args = Vec::new();
+        if let Some(address) = address {
+            args.extend(["--work", address]);
+        }
+        args.extend(["config", "scope", "--json"]);
+        let output = run(&args);
+        assert!(output.status.success(), "{output:?}");
+        let scope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        scope["settings"]["wave.graph"]["value"].clone()
+    };
+    assert_eq!(default(None), "code");
+    let created = run(&["work", "create", "--name", "proof"]);
+    assert!(created.status.success(), "{created:?}");
     let definition = repo.path().join(".lf/graphs/feature.yaml");
-    let selected = run(&["--wave", "proof", "set", "graph", "feature"]);
-    assert!(
-        selected.status.success(),
-        "{}",
-        String::from_utf8_lossy(&selected.stderr)
-    );
-    let shown = run(&["wave", "graph", "show", "proof", "--json"]);
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&shown.stdout).unwrap()["default"]["name"],
-        "feature"
-    );
+    let selected = run(&["--work", "proof", "config", "set", "graph", "feature"]);
+    assert!(selected.status.success(), "{selected:?}");
+    assert_eq!(default(Some("proof")), "feature");
+    assert_eq!(default(None), "code");
     std::fs::write(&definition, "invalid: true\n").unwrap();
-    assert!(!run(&["--wave", "proof", "set", "graph", "feature"])
-        .status
-        .success());
+    assert!(
+        !run(&["--work", "proof", "config", "set", "graph", "feature"])
+            .status
+            .success()
+    );
     assert!(entry(&run(&["graph", "list", "--json"]))["unavailable"].is_string());
 }
 

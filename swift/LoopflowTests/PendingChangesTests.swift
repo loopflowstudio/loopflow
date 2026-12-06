@@ -89,7 +89,7 @@ struct PendingChangesTests {
         var plan = try #require(row["task"] as? [String: Any])
         plan["id"] = id
         plan["identifier"] = id
-        plan["wave_id"] = wave.map { $0 as Any } ?? NSNull()
+        plan["area_id"] = wave.map { $0 as Any } ?? NSNull()
         row["task"] = plan
         row["section"] = section
         row["lifecycle"] = "idle"
@@ -302,7 +302,7 @@ struct PendingChangesTests {
         #expect(product.first { $0.task.identifier == "LOO-1" }?.section == .done)
         #expect(product.first { $0.task.identifier == "LOO-2" }?.runtime?.owner == nil)
         #expect(product.first { $0.task.identifier == "LOO-3" }?.runtime?.owner == ada)
-        #expect(product.first { $0.task.identifier == "LOO-4" }?.task.waveId == "product")
+        #expect(product.first { $0.task.identifier == "LOO-4" }?.task.areaId == "product")
         #expect(changes.apply(to: [rows[3]], readAt: at(4), wave: "other").isEmpty)
     }
 

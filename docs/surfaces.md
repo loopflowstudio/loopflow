@@ -11,11 +11,11 @@ For presentation modes, sibling tabs, and workspace layouts, see
 
 ```bash
 lf open loopflow://loopflow/task/LOO-12       # attach LOO-12's conversation here
-lf open --task LOO-12 --tab                   # attach in a sibling tab
-lf open --task LOO-12 --focus                 # reveal its existing view
-lf open --wave product                        # open the Wave's conversation
-lf open --wave product --workspace            # open the Wave's Task overview
-lf open --task LOO-12 --host desktop          # open in Loopflow Desktop
+lf open --work LOO-12 --tab                   # attach in a sibling tab
+lf open --work LOO-12 --focus                 # reveal its existing view
+lf open --work product                        # open the Wave's conversation
+lf open --work product --workspace            # open the Wave's Task overview
+lf open --work LOO-12 --host desktop          # open in Loopflow Desktop
 ```
 
 - Direct CLI calls attach in the current terminal (including inside Rex). Agent
@@ -28,7 +28,7 @@ lf open --task LOO-12 --host desktop          # open in Loopflow Desktop
   failure never silently falls back to another host.
 - `loopflow://<repo>/task/<ID>` links carry no local path or hostname, so they
   work on any machine that has the repo. Generate a Markdown link with
-  `lf --task LOO-12 open --link --format markdown` (paste into PRs, Slack, or
+  `lf --work LOO-12 open --link --format markdown` (paste into PRs, Slack, or
   notes; installing `lf` registers the `loopflow:` URL handler).
 
 The Desktop presentation command opens a source file or selects lines for review
@@ -54,20 +54,20 @@ own settings.
 ## Review pages
 
 Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) compile
-a self-contained HTML page under `scratch/` that you can annotate and answer
+a self-contained HTML page under the scratch directory that you can annotate and answer
 from any host:
 
 ```bash
-lf page open scratch/ship-review.html                  # opens in your browser or Desktop Files
-lf page open scratch/ship-review.html --print          # print the local URL without opening a window
-lf page open scratch/ship-review.html --host browser   # force browser (or --host desktop)
+lf page open .lf/scratch/ship-review.html                  # opens in your browser or Desktop Files
+lf page open .lf/scratch/ship-review.html --print          # print the local URL without opening a window
+lf page open .lf/scratch/ship-review.html --host browser   # force browser (or --host desktop)
 ```
 
 | Where you work | `lf page open` does | `⌘↩` sends |
 |---|---|---|
 | Browser beside Rex or any terminal | Opens `http://127.0.0.1:<port>/<token>/f/<path>` and prints it | `task.steer` (Task pages) or `session.steer` (Wave, standalone Session, repo) through `lf server`; the dock prints the server's delivery line |
 | Loopflow Desktop | Opens the page in **Files** quietly (`lf desktop files`) | Notes, choices, and answers join **Diff** line comments in Desktop's shared comments strip and insert into the conversation input |
-| Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's `scratch/` watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
+| Headless Graph step (`lf -b` / auto) | Prints the local URL and exits without popping a browser window | Desktop's file watcher shows a quiet **Updated** notice if the Task is open; open the URL or file when ready |
 | Offline (`file://` or stopped server) | Double-click the file | Copies the same one-line message to the clipboard |
 
 On the page:
@@ -87,7 +87,7 @@ On the page:
   fields. Every selection queues into one reply.
 - **Send once (`⌘↩`).** All queued notes, line ranges, choices, and answers
   format onto one line identically across hosts:
-  ``(1) `scratch/ship-review.html` § <section> › "<quote>" <words> (2) …``
+  ``(1) `.lf/scratch/ship-review.html` § <section> › "<quote>" <words> (2) …``
   In a browser, the bottom composer dock shows each queued item as a removable
   chip (click to jump, `×` to remove), an optional overall direction input, a
   toggleable steer preview, and the server's delivery sentence, clearing the
@@ -114,7 +114,7 @@ page is open in a browser (or a stale URL fails to reconnect), the page shows a
 banner (`Loopflow server disconnected — run lf page open <path>`) and `⌘↩`
 falls back to copying. Browser loopback serves checkouts
 on this Machine; for peer-owned Tasks, open the page in Desktop. Hand-written
-`scratch/*.html` files without the page kit keep opening as plain pages with no
+`.lf/scratch/*.html` files without the page kit keep opening as plain pages with no
 dock. Passing a raw `*.page.html` source to `lf page open` exits with the
 `lf page build` command instead of serving uncompiled tags.
 
@@ -128,18 +128,20 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
 
 - **Sidebar (⌘1–9):** your [Working Tasks](#working-tasks-in-the-sidebar) in
   shared order (dragging reorders them for Wave views and CLI lists too).
-- **Paused Tasks:** opening an idle Task on Mac or iPhone opens its conversation.
-  Tap ▶ to continue from the saved step or accept a breakpoint's decision.
-  At **Waiting: land**, turn on Auto to land or choose a step from **Start from**.
-  The chip beside ▶ shows **Pausing…** while the worker stops.
-  The Auto switch can be turned off while paused.
+- **Paused Tasks:** opening a paused Task on Mac or iPhone opens its conversation.
+  Tap ▶ to resume the interrupted step. At review, at a landing stop with Auto off,
+  or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
+  turn on Auto to land or choose a step from **Start from**.
+  The chip beside ▶ shows **Pausing…** or **Unpausing…** while the Machine answers.
+  `lf work run` resumes from the saved position.
+  The Auto switch can be turned off during a hold.
 - **Task workspace:** three resizable panes: `session` (conversation), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
   log, local dev URLs). **Files** opens files read-only by default with one-key
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
   in-file find, **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
   history, line and review-page comments shared with **Diff** (⌘↩), and quiet
-  update notices for `scratch/` writes.
+  update notices for writes in the scratch directory.
 - **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
   tile is headed by the Task's sidebar row, with the sentence saying where its
   workflow stands.
@@ -201,7 +203,7 @@ strip hidden or while a disconnected terminal shows its last screen.
 | Link | Opens in |
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Default browser or mail app |
-| A `loopflow://` Work address from `lf open --task LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
+| A `loopflow://` Work address from `lf open --work LOO-12 --link` | The repository's Desktop window, after Desktop resolves the address |
 | A file in the Task's active checkout, such as `file:///…/scripts/test.py#L42` or `#L42-L50` | **Files** in Read mode at the linked line or range |
 | Local folder or local document outside the pane’s active Task checkout | Revealed in Finder on this Mac |
 | Another URL scheme, such as `slack://…` | A confirmation sheet shows the target before opening it |
@@ -265,7 +267,7 @@ In the default order, open the second Working Task and send a prompt. Its row
 stays second as the conversation turns Busy and then Available again.
 
 Drag a row in the repository sidebar or the Working Tasks grid to save its
-position on this Machine. Wave views, `lf task list`, `lf wave show`, and the
+position on this Machine. Wave views, `lf work list`, and the
 phone feed follow the same relative order. Working Tasks start newest first,
 with canonical Task ID breaking ties. New arrivals appear above rows you’ve
 arranged. Sidebar and phone rows show the current Graph step beside the status
@@ -319,8 +321,8 @@ stands: the status word its sidebar row would show, then its step and its PR.
 A Task that is blocked or waiting adds a line with the reason. The backlog
 doesn't run a started Task: its button reads **Open**.
 
-**Objective ›** expands the Wave's objective and shows its Project's name,
-status and tracker sync, as on the Portfolio page.
+**Objective ›** expands the Wave's objective and shows its linked tracker
+Project, status, and sync, as on the Portfolio page.
 
 - **Find.** Search matches titles and briefs. **Mine** is what you've claimed;
   **Available** is everything not claimed by someone else. Changing the filter
@@ -336,7 +338,7 @@ status and tracker sync, as on the Portfolio page.
   Abandon…. Abandon lists the Tasks it will remove and names the ones with a
   PR before it writes. The narrowest window drops the position and ↑↓ first.
 - **Order.** Drag rows, press ⌘↑↓, or use Move ▾ › To top. The order is the
-  Task's rank in its Wave, the same one `lf task list --wave product` prints and
+  Task's rank in its area, the same one `lf work list --work product` prints and
   Linear shows. Over a whole repository, order belongs to each Wave, so
   reordering is off there.
 - **Claim without starting.** Claim makes a Task yours so nobody else takes it;
@@ -382,7 +384,7 @@ the finished work. The sentence below names those stops. A workflow with no
 breakpoints reads “Runs on its own.” Change the menu and both lines update.
 
 - **Start** (⌘↩) files the Task and runs it.
-- **File** runs `lf task create` without `--run`: the Task lands in that
+- **File** runs `lf work create` without `--run`: the Task lands in that
   Wave's backlog, selected, and nothing starts.
 - **Cancel** (Esc) closes the sheet.
 
@@ -437,7 +439,7 @@ Several Tasks whose workflows differ show the split,
 workflow"; clicking Start runs each on its own. Pick a workflow below it to run
 all of them on that one. Workflows under "Run without stopping" never wait for
 you; one that lands the PR before any stop, like `quick`, reads **merges without
-asking** (`lf task auto off` still holds before `land`). **More ›** holds the pieces other
+asking** (`lf work auto off` still holds before `land`). **More ›** holds the pieces other
 Graphs include, such as `build` and `deliver`, and Graphs with no
 `description:` ([describe a Graph](orchestration.md#describe-a-graph)). A
 Graph that runs for a Wave is not offered for a Task. The
@@ -589,9 +591,8 @@ same `--subscribe --json` streams (NDJSON, one line on every change until stdin
 closes):
 
 ```bash
-lf wave show --all --subscribe --json
-lf task list --subscribe --json
-lf task status LOO-12 --subscribe --json
+lf work list --subscribe --json
+lf work status LOO-12 --subscribe --json
 lf memory list --subscribe --json
 lf session list --subscribe --json
 lf session history --since 7d --subscribe --json
@@ -603,10 +604,10 @@ Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where
 `body` matches `--json` alone (send `{"id": 1, "args": {…}}` on stdin to update
 filters; see [Work](work.md#see-where-everything-stands)).
 
-**Task record shape** (shared by `lf task list`, `lf wave show`, `lf wave status`, `lf plan list`):
+**Work list row** from `lf work list --json`.
 
 ```json
-{"task": {"id": "task_…", "identifier": "LOO-12", "name": "Search transcripts", "wave_id": "…"},
+{"task": {"id": "task_…", "identifier": "LOO-12", "name": "Search transcripts", "parent_id": "…"},
  "runtime": {"status": "active", "reason": "…"},
  "next_move": {"owner": "task", "reason": "…"},
  "condition": {"state": "clear", "reason": "…"},
@@ -618,7 +619,7 @@ filters; see [Work](work.md#see-where-everything-stands)).
 
 ```json
 {"id": "session_…", "title": "Search transcripts", "provider": "claude", "interactive": true,
- "state": "active", "availability": "available", "work": {"kind": "task", "id": "task_…"},
+ "state": "active", "availability": "available", "work": "task_…",
  "cwd": "/src/loopflow.loo-12",
  "turn": {"id": "5b0c…", "state": "ended", "started_at": "2026-11-10T16:25:37Z",
           "ended_at": "2026-11-10T16:27:51Z", "model": "claude-opus-5-5",
@@ -633,7 +634,7 @@ One-shot helpers for custom hosts (these work without macOS or Desktop):
 
 ```bash
 lf desktop view show 'wave:product'       # resolve a Dashboard query for your own host
-lf --task LOO-12 open --link --json       # target, fallback command, and route
+lf --work LOO-12 open --link --json       # target, fallback command, and route
 lf desktop events --json                  # stream Desktop window and pane changes
 lf help desktop --all --json              # full schema of every Desktop command
 ```

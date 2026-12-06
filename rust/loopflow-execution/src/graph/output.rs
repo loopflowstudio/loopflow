@@ -143,7 +143,7 @@ mod tests {
     fn compiled_loops_defer_to_their_skills_rules() {
         let repo = tempfile::tempdir().unwrap();
         for (graph, decider) in [
-            ("build", "realign"),
+            ("build", "concept-review"),
             ("optimize", "optimize-plan"),
             ("research", "research"),
         ] {

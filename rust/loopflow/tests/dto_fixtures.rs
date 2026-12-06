@@ -106,7 +106,10 @@ fn wave_detail_preserves_graph_and_machine() {
     assert_eq!(tasks[0].task.id, tasks[0].runtime.as_ref().unwrap().work_id);
     assert!(tasks[0].runtime.as_ref().unwrap().provider.is_none());
     assert_eq!(tasks[0].task.tracker_id.as_deref(), Some("issue-1"));
-    assert_eq!(tasks[0].task.parent_id, None);
+    assert_eq!(
+        tasks[0].task.parent_id.as_deref(),
+        Some(snapshot.wave.id.as_str())
+    );
     assert_eq!(tasks[1].task.parent_id.as_ref(), Some(&tasks[0].task.id));
     let Evidence::Ok { items: runs, .. } = &snapshot.history else {
         panic!("fixture contains recorded Runs");
@@ -123,10 +126,7 @@ fn wave_detail_preserves_graph_and_machine() {
     else {
         panic!("missing Project")
     };
-    assert_eq!(
-        project.status,
-        loopflow_execution::work::project::ProjectStatus::Started
-    );
+    assert_eq!(project.status, loopflow_model::plan::ProjectStatus::Started);
 
     let encoded = serde_json::to_string(&snapshot).unwrap();
     let decoded: WaveDetailSnapshot = serde_json::from_str(&encoded).unwrap();
@@ -179,6 +179,9 @@ fn status_and_roadmap_round_trip_and_keep_workspace_facts() {
         items[0].reference.workspace.as_ref().unwrap().local_exists,
         Some(false)
     );
+    let pr = items[1].reference.pull_request.as_ref().unwrap();
+    assert_eq!(pr.number, 899);
+    assert_eq!(pr.phase, loopflow_model::plan::PublishedPrPhase::Open);
     let Evidence::Ok {
         items: detail_tasks,
         ..
@@ -247,8 +250,8 @@ fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     assert_eq!(files.changes.files[0].changes, 1);
     assert_eq!(files.file.content.as_deref(), Some("\u{feff}notes\r\n"));
     assert_eq!(files.image.data.as_deref(), Some("iVBORw0KGgo="));
-    assert_eq!(files.watch.scratch_pages.len(), 1);
-    assert_eq!(files.watch.scratch_pages[0].path, "scratch/notes.md");
+    assert_eq!(files.watch.scratch_files.len(), 1);
+    assert_eq!(files.watch.scratch_files[0].path, ".lf/scratch/notes.md");
     assert_eq!(
         serde_json::to_value(files).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -285,16 +288,31 @@ fn session_input_history_retains_distinct_native_results_and_unknown_process() {
 }
 
 #[test]
+fn work_list_area_section_round_trips() {
+    use loopflow_storage::execution::TaskSection;
+    let fixture = include_str!("../../../tests/fixtures/dto/work_list_area_section.json");
+    let section: TaskSection = serde_json::from_str(fixture).unwrap();
+    assert_eq!(section, TaskSection::Area);
+    assert_eq!(serde_json::to_string(&section).unwrap(), fixture.trim());
+}
+
+#[test]
 fn task_detail_says_each_fact_once() {
     use loopflow::lf::commands::task_row::TaskDetail;
     let json = include_str!("../../../tests/fixtures/dto/task_detail.json");
     let detail: TaskDetail = serde_json::from_str(json).unwrap();
+    assert_eq!(detail.plan.spend_usd, Some(1.25));
     assert_eq!(
-        detail.task.state,
+        detail.task.parent_id.as_ref(),
+        detail.parent.as_ref().map(|row| &row.work.id)
+    );
+    assert!(detail.parent.as_ref().unwrap().work.parent_id.is_none());
+    assert_eq!(
+        detail.evidence.lifecycle,
         Some(loopflow_execution::durable::TaskState::Active)
     );
     assert_eq!(
-        detail.task.graph.as_ref().unwrap().step.as_deref(),
+        detail.evidence.position.as_ref().unwrap().step.as_deref(),
         Some("after-demo")
     );
     let graph = detail.graph.as_ref().unwrap();
@@ -335,22 +353,28 @@ fn task_detail_requires_where_it_runs_and_whose_reading_it_is() {
     missing.as_object_mut().unwrap().remove("reading");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
     let mut missing = wire.clone();
-    missing["task"].as_object_mut().unwrap().remove("runs_on");
+    missing.as_object_mut().unwrap().remove("runs_on");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
     let mut missing = wire.clone();
-    missing["task"].as_object_mut().unwrap().remove("state");
+    missing.as_object_mut().unwrap().remove("lifecycle");
+    assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
+    let mut missing = wire.clone();
+    missing["task"]
+        .as_object_mut()
+        .unwrap()
+        .remove("short_name");
     assert!(serde_json::from_value::<TaskDetail>(missing).is_err());
 
     let mut elsewhere = wire;
-    elsewhere["task"]["state"] = serde_json::Value::Null;
-    elsewhere["task"]["runs_on"] = serde_json::json!({
+    elsewhere["lifecycle"] = serde_json::Value::Null;
+    elsewhere["runs_on"] = serde_json::json!({
         "machine": {"id": "home_0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b", "label": "modal-3"},
         "since": 1_763_900_000
     });
     elsewhere["reading"] =
         serde_json::json!({"kind": "unobserved", "reason": "modal-3 is not registered here"});
     let detail: TaskDetail = serde_json::from_value(elsewhere.clone()).unwrap();
-    assert!(detail.task.state.is_none());
+    assert!(detail.evidence.lifecycle.is_none());
     assert_eq!(
         detail.reading,
         TaskReading::Unobserved {
@@ -358,7 +382,7 @@ fn task_detail_requires_where_it_runs_and_whose_reading_it_is() {
         }
     );
     assert_eq!(
-        detail.task.runs_on.as_ref().unwrap().machine.name(),
+        detail.evidence.runs_on.as_ref().unwrap().machine.name(),
         "modal-3"
     );
     assert_eq!(serde_json::to_value(&detail).unwrap(), elsewhere);
@@ -369,11 +393,7 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
     use loopflow::lf::commands::waves::DesktopTaskPane;
     let json = include_str!("../../../tests/fixtures/dto/task_status.json");
     let wire: serde_json::Value = serde_json::from_str(json).unwrap();
-    for (record, field) in [
-        ("tracker_state", "synced_at"),
-        ("task", "tracker_id"),
-        ("project", "tracker_id"),
-    ] {
+    for (record, field) in [("tracker_state", "synced_at"), ("task", "parent_id")] {
         let mut missing = wire.clone();
         missing[record].as_object_mut().unwrap().remove(field);
         assert!(
@@ -382,31 +402,29 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
         );
     }
     let pane: DesktopTaskPane = serde_json::from_value(wire).unwrap();
-    // A follow-up names the Task it was filed from and lists its own.
-    assert_eq!(pane.parent.as_ref().unwrap().identifier, "LOO-1");
-    assert_eq!(
-        pane.children[0].parent_id.as_deref(),
-        Some("task_11111111111111111111111111111111")
-    );
-    assert_eq!(pane.children[0].identifier, "LOO-3");
-    let status = &pane.status;
-    let task = status.task.as_ref().unwrap();
-    let project = status.project.as_ref().unwrap();
+    assert_eq!(pane.plan.spend_usd, None);
+    let parent = pane.parent.as_ref().unwrap();
+    let task = pane.task.as_ref().unwrap();
+    assert_eq!(parent.work.identifier, "LOO-1");
+    assert_eq!(task.parent_id.as_ref(), Some(&parent.work.id));
+    assert_eq!(pane.children[0].work.parent_id.as_ref(), Some(&task.id));
+    assert_eq!(pane.children[0].work.identifier, "LOO-3");
     assert_eq!(task.title, "Route incoming mail");
-    assert_eq!(task.project_id, Some(project.id.clone()));
-    assert_ne!(task.id.as_str(), task.tracker_id.as_ref().unwrap().as_str());
-    assert_eq!(project.description, "Retained authored prose.");
-    assert_eq!(status.tracker_state.synced_at, Some(1790683200));
+    let link = &pane.plan.links[0];
+    assert_eq!(link.kind, "project");
+    assert_eq!(link.external_id, "project-gmail");
+    assert_ne!(link.work_id.as_str(), task.id);
+    assert_eq!(pane.tracker_state.synced_at, Some(1790683200));
     assert_eq!(
-        status.tracker_state.state,
+        pane.tracker_state.state,
         loopflow_execution::store::PlanningState::Available
     );
-    assert!(!status.planning_stale);
-    assert!(status.planning_error.is_none());
-    assert!(status.execution.is_none());
-    assert_eq!(status.overview.as_ref().unwrap().sessions.len(), 1);
-    assert_eq!(status.comments.as_ref().unwrap().comments.len(), 1);
-    let ownership = status.ownership.as_ref().unwrap();
+    assert!(!pane.plan_stale);
+    assert!(pane.plan_error.is_none());
+    assert!(pane.execution.is_none());
+    assert_eq!(pane.overview.as_ref().unwrap().sessions.len(), 1);
+    assert_eq!(pane.comments.as_ref().unwrap().comments.len(), 1);
+    let ownership = pane.ownership.as_ref().unwrap();
     assert_eq!(
         ownership.owner.as_ref().unwrap().to_string(),
         "Jack Heart on mini"
@@ -714,15 +732,22 @@ fn subscribe_frames_carry_each_reads_json_result() {
             }
             "plan_home" => {
                 assert_eq!(body["tracker"], serde_json::Value::Null);
-                assert_eq!(body["plan"]["git"]["remote"], "origin");
-                assert_eq!(body["plan"]["hub"]["machine"], "mini");
-                assert_eq!(body["plan"]["hub"]["unsent"], 1);
-                assert_eq!(body["plan"]["git"]["not_taken"]["count"], 3);
-                assert!(body["plan"]["git"]["not_taken"]["reason"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("wave design from mini "));
-                assert_eq!(body["plan"]["hub"]["not_taken"], serde_json::Value::Null);
+                assert!(body.get("plan").is_none());
+                assert_eq!(body["hub"]["machine"], "mini");
+                assert_eq!(
+                    body["hub"]["machine_id"],
+                    "home_11111111111111111111111111111111"
+                );
+                assert_eq!(
+                    body["hub"]["line"],
+                    "Hub mini, failing since Nov 18 06:02, 1 unsent, 3 not taken."
+                );
+                assert_eq!(body["hub"]["unsent"], 1);
+                assert_eq!(body["hub"]["not_taken"]["count"], 3);
+                assert_eq!(
+                    body["hub"]["not_taken"]["reason"],
+                    "Task task_11111111111111111111111111111111 could not be written: invalid data: Work belongs to another repository"
+                );
             }
             other => panic!("unknown subscription {other}"),
         }
@@ -763,15 +788,14 @@ fn task_delivery_preserves_execution_and_due_unstarted_tasks() {
 
 #[test]
 fn composed_lifecycle_preserves_completion_before_graph_arrival() {
-    use loopflow::lf::commands::waves::RoadmapTask;
-    use loopflow_execution::ops::task::TaskStatus;
+    use loopflow::lf::commands::waves::{DesktopTaskPane, RoadmapTask};
     let captures: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/task_lifecycle.json"
     ))
     .unwrap();
     for phase in ["merged", "completed", "arrived"] {
         let capture = &captures[phase];
-        let status: TaskStatus = serde_json::from_value(capture["status"].clone()).unwrap();
+        let status: DesktopTaskPane = serde_json::from_value(capture["status"].clone()).unwrap();
         let row: RoadmapTask = serde_json::from_value(capture["row"].clone()).unwrap();
         let overview = status.overview.unwrap();
         assert_eq!(overview.graph_processes.len(), status.graph_processes.len());
@@ -800,7 +824,7 @@ fn composed_lifecycle_preserves_completion_before_graph_arrival() {
 }
 
 #[test]
-fn tracker_sync_preserves_sent_actions_and_losing_values() {
+fn tracker_sync_preserves_sent_actions_and_retirement_notices() {
     use loopflow_execution::store::planning_sync::{ActionOwnerKind, TrackerKind};
     use loopflow_execution::store::sqlite::tracker_actions::ActionPhase;
     let value: serde_json::Value = serde_json::from_str(include_str!(
@@ -812,16 +836,12 @@ fn tracker_sync_preserves_sent_actions_and_losing_values() {
     assert_eq!(sync.actions[1].phase, ActionPhase::Sent);
     assert_eq!(sync.actions[2].change, "title");
     assert_eq!(sync.actions[2].local_value, "Local title");
-    assert_eq!(
-        sync.actions[2].tracker_value,
-        Some(serde_json::json!("Linear title"))
-    );
+    assert_eq!(sync.actions[2].phase, ActionPhase::Retired);
     assert_eq!(serde_json::to_value(&sync).unwrap(), value);
     assert_eq!(
         sync.lines()[2],
-        r#"title · conflicted · lost: "Local title" · linear: "Linear title""#
+        "title · retired · the tracker kept a different value"
     );
-    assert!(sync.lines()[3].contains("linear: null"));
     assert_eq!(sync.actions[1].owner_kind, ActionOwnerKind::Project);
     assert_eq!(sync.actions[0].tracker, TrackerKind::Linear);
     let mut unknown = value;
@@ -1304,10 +1324,7 @@ fn closed_task_pages_round_trip_plan_rows_and_their_continuation() {
     use loopflow::lf::commands::waves::ClosedTaskPageSnapshot;
     let fixture = include_str!("../../../tests/fixtures/dto/closed_task_page.json");
     let page: ClosedTaskPageSnapshot = serde_json::from_str(fixture).unwrap();
-    assert_eq!(
-        page.tasks[0].task.completed_at.as_deref(),
-        Some("2026-07-14T18:30:00Z")
-    );
+    assert_eq!(page.tasks[0].task.ended_at, Some(1784053800));
     assert_eq!(page.next.as_deref(), Some(page.tasks[0].task.id.as_str()));
     assert_eq!(
         serde_json::to_value(&page).unwrap(),
@@ -1337,20 +1354,6 @@ fn retention_summary_keeps_states_expiries_and_policies_exactly() {
         .unwrap()
         .remove("unknown");
     assert!(serde_json::from_value::<RetentionSummary>(missing).is_err());
-}
-
-#[test]
-fn repo_people_keep_unresolved_github_identity_explicit() {
-    use loopflow_execution::ops::people::RepoPerson;
-    let json = include_str!("../../../tests/fixtures/dto/repo_people.json");
-    let value: serde_json::Value = serde_json::from_str(json).unwrap();
-    let people: Vec<RepoPerson> = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(people[1].github.as_ref().unwrap().name, None);
-    assert_eq!(people[2].github, None);
-    assert_eq!(serde_json::to_value(&people).unwrap(), value);
-    let mut missing = value[2].clone();
-    missing.as_object_mut().unwrap().remove("email");
-    assert!(serde_json::from_value::<RepoPerson>(missing).is_err());
 }
 
 #[test]
@@ -1399,18 +1402,21 @@ fn task_create_answers_with_the_conversation_record_and_row() {
     let admitted = &answers[0];
     assert_eq!(admitted.receipt.milestone, "admitted");
     assert_eq!(admitted.receipt.graph.as_deref(), Some("code"));
-    let session = admitted.session.as_ref().unwrap();
+    let session = admitted.receipt.session.as_ref().unwrap();
     assert_eq!(Some(&session.id), admitted.receipt.session_id.as_ref());
     assert!(!session.open_argv.is_empty());
     // The row a client selects before planning lists the Task.
-    assert_eq!(answers[0].row.task.id, admitted.receipt.task.id.as_str());
+    assert_eq!(
+        answers[0].row.task.id,
+        admitted.receipt.task.task.id.as_str()
+    );
     assert_eq!(
         answers[0].row.section,
         loopflow_execution::durable::TaskSection::Working
     );
     // A headless `-b` run has no conversation.
     assert_eq!(answers[1].receipt.session_id, None);
-    assert!(answers[1].session.is_none());
+    assert!(answers[1].receipt.session.is_none());
     for key in ["session", "row", "parent"] {
         let mut absent: serde_json::Value = serde_json::from_str(json).unwrap();
         absent[1].as_object_mut().unwrap().remove(key);
@@ -1418,6 +1424,22 @@ fn task_create_answers_with_the_conversation_record_and_row() {
     }
     assert_eq!(
         serde_json::to_value(&answers).unwrap(),
+        serde_json::from_str::<serde_json::Value>(json).unwrap()
+    );
+}
+
+#[test]
+fn work_creation_receipt_carries_one_work_row() {
+    use loopflow::lf::commands::task_create::WorkCreated;
+    let json = include_str!("../../../tests/fixtures/dto/work_create_receipt.json");
+    let created: WorkCreated = serde_json::from_str(json).unwrap();
+    assert_eq!(created.receipt.task.short_name.as_deref(), Some("sync"));
+    assert_eq!(
+        created.receipt.task.parent_id.as_ref(),
+        created.receipt.parent.as_ref().map(|row| &row.id)
+    );
+    assert_eq!(
+        serde_json::to_value(&created).unwrap(),
         serde_json::from_str::<serde_json::Value>(json).unwrap()
     );
 }

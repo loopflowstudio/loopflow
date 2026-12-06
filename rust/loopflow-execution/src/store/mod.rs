@@ -44,7 +44,6 @@ pub use loopflow_storage::transcript;
 pub use loopflow_storage::work;
 pub use opening::open_sqlite;
 pub mod ownership;
-pub use loopflow_storage::people;
 pub mod placement;
 mod planning_reads;
 pub use loopflow_storage::planning_sync;
@@ -540,12 +539,13 @@ impl Store {
             return Ok(Some(wave));
         }
 
-        let candidates = self.find_waves_by_slug(locator.slug()).await?;
+        let candidates = self.named_waves(None, locator.slug())?;
         let equivalent = candidates
             .into_iter()
             .filter(|wave| {
-                crate::repository::discover(Path::new(wave.repo()))
-                    .is_ok_and(|repo| &repo == locator.repo())
+                wave.slug() == locator.slug()
+                    && crate::repository::discover(Path::new(wave.repo()))
+                        .is_ok_and(|repo| &repo == locator.repo())
             })
             .collect::<Vec<_>>();
         let [wave] = equivalent.as_slice() else {
@@ -561,9 +561,31 @@ impl Store {
         Ok(Some(wave.clone()))
     }
 
-    pub async fn find_waves_by_slug(&self, slug: &str) -> StoreResult<Vec<Wave>> {
-        let slug = slug.to_string();
-        run_sqlite(&self.sqlite, move |store| store.find_waves_by_slug(&slug)).await
+    pub(crate) fn named_waves(
+        &self,
+        repo: Option<&crate::repository::CanonicalRepo>,
+        address: &str,
+    ) -> StoreResult<Vec<Wave>> {
+        let selector = loopflow_model::id::WorkSelector::parse(address);
+        if let Some(repo) = repo {
+            let waves = self
+                .sqlite
+                .named_waves(Some(&repo.to_string()), &selector)?;
+            if !waves.is_empty() {
+                return Ok(waves);
+            }
+        }
+        Ok(self
+            .sqlite
+            .named_waves(None, &selector)?
+            .into_iter()
+            .filter(|wave| {
+                repo.is_none_or(|repo| {
+                    crate::repository::discover(Path::new(wave.repo()))
+                        .is_ok_and(|stored| &stored == repo)
+                })
+            })
+            .collect())
     }
 
     pub async fn create_wave(&self, wave: &Wave) -> StoreResult<()> {
@@ -821,6 +843,30 @@ mod tests {
     }
 
     #[test]
+    fn named_work_keeps_its_checkout_when_only_its_tracker_is_done() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("unified.db");
+        released_registry(&path);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE tasks ADD COLUMN short_name TEXT;
+                 ALTER TABLE tasks ADD COLUMN external_issue_id TEXT;
+                 ALTER TABLE tasks ADD COLUMN planning_completed_at TEXT;
+                 UPDATE tasks SET short_name='named-work' WHERE id='done';",
+            )
+            .unwrap();
+
+        let checkouts = super::sqlite::read_task_worktree_ownership(&path).unwrap();
+        let named = checkouts.iter().find(|owner| owner.task == "done").unwrap();
+        assert!(named.unfinished);
+        assert!(!named.completed);
+        assert!(read_nonterminal_task_worktrees(&path)
+            .unwrap()
+            .contains(&named.path));
+    }
+
+    #[test]
     fn advancing_the_shared_frontier_is_exclusive_to_the_promotion_boundary() {
         use super::FrontierAdvance::{Authorized, Forbidden};
         let directory = tempfile::tempdir().unwrap();
@@ -845,7 +891,8 @@ mod tests {
     fn make_task(store: &crate::store::Store, wave: &Wave, project: &Project) -> Task {
         let now = OffsetDateTime::from_unix_timestamp(OffsetDateTime::now_utc().unix_timestamp())
             .expect("current unix time");
-        let id = TaskId::new();
+        let tracker_id = LinearIssueId::new(uuid::Uuid::new_v4().to_string()).unwrap();
+        let id = TaskId::from_issue(tracker_id.as_str());
         Task {
             parent_task_id: None,
             repository_id: crate::repository::location::ensure_repository(
@@ -856,7 +903,7 @@ mod tests {
             id: id.clone(),
 
             revision: 0,
-            tracker_id: Some(LinearIssueId::new("issue-uuid").unwrap()),
+            tracker_id: Some(tracker_id),
             identifier: "INF-123".to_string(),
             title: "Add hello world".to_string(),
             description: "Ship one command".to_string(),
@@ -910,7 +957,7 @@ mod tests {
             id: ProjectId::for_wave(wave.id()),
 
             summary: String::new(),
-            status: loopflow_storage::work::project::ProjectStatus::Started,
+            status: loopflow_model::plan::ProjectStatus::Started,
             tracker_id: Some(LinearProjectId::new("999bdbdd-c045-41a6-8ffc-a97c4a40b0b3").unwrap()),
             slug: "developer-efficiency".to_string(),
             name: "Developer Efficiency".to_string(),
@@ -1532,7 +1579,6 @@ mod tests {
         let mut snapshot = task_planning_snapshot(&wave, &project, &task);
         snapshot.synced_at = 10;
         let mut other = make_task(&store, &wave, &project);
-        other.tracker_id = Some(LinearIssueId::new("unobserved-issue").unwrap());
         other.identifier = "INF-124".into();
         other.worktree = Some(PathBuf::from("/repo.inf-124"));
         let other_pr = make_task_pr(&other);
@@ -2150,7 +2196,6 @@ mod tests {
         let target_prs = store.task_prs(&target.id).await.unwrap();
 
         let mut sibling = make_task(&store, &wave, &project);
-        sibling.tracker_id = Some(LinearIssueId::new("sibling-issue-uuid").unwrap());
         sibling.identifier = "INF-124".to_string();
         sibling.worktree = Some(PathBuf::from("/repo.inf-124"));
         store
@@ -2261,7 +2306,7 @@ mod tests {
         let mut observed = task_planning_snapshot(&wave, &project, &task)
             .snapshot
             .project;
-        observed.status = loopflow_storage::work::project::ProjectStatus::Completed;
+        observed.status = loopflow_model::plan::ProjectStatus::Completed;
         loopflow_storage::sqlite::linear_events::accept_linear_project_in(
             &store.sqlite,
             wave.id(),
@@ -2446,7 +2491,6 @@ mod tests {
         store.update_task_pr(&parent).await.unwrap();
 
         let mut child = make_task(&store, &wave, &project);
-        child.tracker_id = Some(LinearIssueId::new("issue-child").unwrap());
         child.identifier = "INF-124".to_string();
         child.worktree = Some(PathBuf::from("/repo.child-task"));
         let now = OffsetDateTime::now_utc();

@@ -6,17 +6,28 @@ on:
       release_tag:
         required: false
         type: string
-      # The main commit to package; empty packages the triggering ref.
       revision:
-        required: false
+        required: true
         type: string
+    secrets:
+      APPLE_CERTIFICATE_BASE64:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
+      NOTARY_KEY:
+        required: true
+      NOTARY_KEY_ID:
+        required: true
+      NOTARY_ISSUER:
+        required: true
 
 env:
   LOOPFLOW_BUILD_PROVENANCE: ${{ inputs.release_tag != '' && 'release' || 'development' }}
   LOOPFLOW_RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
-  release-acceptance:
+  acceptance:
+    if: inputs.release_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -29,8 +40,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Exercise revoked-token recovery
         run: >-
-          cargo test -p loopflow --test agent_tests
-          release_acceptance_recovers_from_a_revoked_selected_account -- --exact
+          cargo test -p loopflow-execution --lib
+          agent::tests::a_revoked_login_skips_its_providers_models_and_says_to_sign_in -- --exact
 
   native-packages:
     strategy:
@@ -61,7 +72,7 @@ jobs:
           shared-key: packages-${{ matrix.target }}
       - name: Build package binaries
         env:
-          LOOPFLOW_MAIN_PACKAGE_RUN: ${{ inputs.revision != '' && github.run_id || '' }}
+          LOOPFLOW_MAIN_PACKAGE_RUN: ${{ inputs.release_tag == '' && github.run_id || '' }}
         run: >-
           cargo build --release --target ${{ matrix.target }} -p loopflow
           --bin lf
@@ -94,3 +105,64 @@ jobs:
           name: lf-${{ matrix.target }}
           path: lf-${{ matrix.target }}.tar.gz
           retention-days: 14
+
+  # The app bundles the exact ARM64 `lf` bytes from this run.
+  desktop-app:
+    needs: native-packages
+    runs-on: macos-26
+    timeout-minutes: 60
+    # Only main can use this environment: .github/CI.md, "Signing secrets".
+    environment:
+      name: signing
+      deployment: false
+    steps:
+      # build.rs orders migrations by origin/main's first-parent history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lf-aarch64-apple-darwin
+          path: package
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain
+          rm "$RUNNER_TEMP/certificate.p12"
+      - name: Build, sign and notarize Loopflow.app
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          tar -xzf package/lf-aarch64-apple-darwin.tar.gz -C package
+          LF_RELEASE_BINARY="$PWD/package/lf" uv run --locked python scripts/release-loopflow.py
+      - name: Verify the stapled DMG
+        run: |
+          set -euo pipefail
+          xcrun stapler validate swift/dist/Loopflow.dmg
+          spctl --assess --type open --context context:primary-signature swift/dist/Loopflow.dmg
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Loopflow-dmg
+          path: swift/dist/Loopflow.dmg
+          retention-days: 14
+      - name: Remove the signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true

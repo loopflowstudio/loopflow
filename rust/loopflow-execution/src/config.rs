@@ -1,10 +1,9 @@
 //! Configuration loading for loopflow.
 //!
-//! Loads config from `~/.lf/config.yaml` (global), `.lf/config.yaml` (repo) and,
-//! for work in a Wave, `.lf/wave/<name>/config.yaml`. Settings resolve by source,
-//! then scope and target; see `settings` for precedence and provenance.
+//! Resolves committed defaults, personal settings, and declarations on Work
+//! and its ancestors. See `settings` for precedence and provenance.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -273,47 +272,6 @@ pub fn parse_duration(value: &str) -> anyhow::Result<std::time::Duration> {
     ))
 }
 
-/// Release configuration.
-#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct ReleaseConfig {
-    #[serde(default)]
-    pub targets: HashMap<String, ReleaseTargetConfig>,
-}
-
-#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-pub struct ReleaseTargetConfig {
-    #[serde(default)]
-    pub area: Vec<String>,
-    #[serde(default)]
-    pub tag_prefix: String,
-    /// Manifest files to bump version in (auto-detected if omitted).
-    #[serde(default)]
-    pub manifests: Vec<String>,
-    #[serde(default)]
-    pub workflow: Option<String>,
-    /// Commands that must pass before a release is prepared.
-    #[serde(default)]
-    pub verify: Vec<String>,
-    /// Commands that mutate the isolated release worktree after version bumps.
-    #[serde(default)]
-    pub prepare: Vec<String>,
-    #[serde(default)]
-    pub completion: Option<ReleaseCompletion>,
-    /// Repo-owned publisher command. Loopflow appends `check` or `publish` args.
-    #[serde(default)]
-    pub publisher: Vec<String>,
-}
-
-#[derive(schemars::JsonSchema, Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum ReleaseCompletion {
-    Tag,
-    Workflow,
-    GithubRelease,
-}
-
 /// `auto: on`: each Task turns auto on as it takes up its Graph, unless
 /// someone set it first. It has no other value; leave it out for none.
 #[derive(schemars::JsonSchema, Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -337,7 +295,7 @@ pub enum MergeMethod {
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(try_from = "RawTrackerConfig", into = "RawTrackerConfig")]
 pub enum TrackerConfig {
-    /// The Linear Team's ID; `lf wave plan connect` finds or creates it.
+    /// The ID of the repository's Linear Team.
     Linear { team: Option<String> },
     /// The Asana team's gid or URL. Tasks live in the team project named
     /// after the repository; Wave Projects are Asana projects in the team.
@@ -361,7 +319,7 @@ enum RawTrackerConfig {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         personal: bool,
     },
-    /// The Linear Team's ID; `lf wave plan connect` finds or creates it.
+    /// The ID of the repository's Linear Team.
     Linear {
         #[serde(
             default,
@@ -394,17 +352,6 @@ impl From<TrackerConfig> for RawTrackerConfig {
             },
             TrackerConfig::Linear { team } => Self::Linear { team },
             TrackerConfig::Asana { team } => Self::Asana { team },
-        }
-    }
-}
-
-impl TrackerConfig {
-    /// The tracker's product name.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Linear { .. } => "Linear",
-            Self::Asana { .. } => "Asana",
-            Self::ReleasedGit => unreachable!("planning_transport reads provider: git as None"),
         }
     }
 }
@@ -644,8 +591,8 @@ pub fn load_config(repo_root: Option<&Path>) -> Result<Option<Config>, LoadError
     load_wave_config(repo_root, None)
 }
 
-/// Load config for work in a Wave: global, then repo, then the Wave's
-/// `config.yaml`. With no Wave this is [`load_config`].
+/// Load config for work in a Wave, including each ancestor's settings.
+/// With no Wave this is [`load_config`].
 pub fn load_wave_config(
     repo_root: Option<&Path>,
     wave: Option<&str>,
@@ -685,19 +632,17 @@ pub(crate) fn resolved_with(
     wave: Option<&str>,
     outside: &settings::Outside,
 ) -> Result<Arc<settings::ResolvedSettings>, LoadError> {
-    // Resolving the ID observes Wave directories so a rename invalidates the reading.
-    let wave = selected_wave(repo_root, wave)?;
     let key = crate::observe::Derived::Settings {
         checkout: repo_root.map(Path::to_owned),
         repository: repository.map(Path::to_owned),
-        wave: wave.clone(),
+        wave: wave.map(str::to_owned),
         outside: outside.clone(),
     };
     outside.shared(key, || {
         let layers = file_layers(
             repo_root,
             repository,
-            wave.as_deref(),
+            wave,
             &outside.home,
             outside.remote.as_deref(),
         )?;
@@ -729,27 +674,26 @@ pub fn load_planning_transport(repo_root: &Path) -> Result<Option<TrackerConfig>
 pub struct ConfigDeclarations {
     pub source: ConfigSource,
     pub scope: settings::SettingScope,
+    pub(crate) depth: usize,
     pub path: PathBuf,
     pub value: serde_yaml_ng::Value,
 }
 
-/// Collect authored repository, Wave and personal-file declarations. The resolver orders them by source, scope and target.
+/// Collect authored declarations. The resolver orders them by source, scope and target.
 pub fn config_layers(
     repo_root: Option<&Path>,
     wave: Option<&str>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    let wave = selected_wave(repo_root, wave)?;
     file_layers(
         repo_root,
         repo_root,
-        wave.as_deref(),
+        wave,
         &crate::store::lf_home_dir(),
         remote::incoming_text().as_deref(),
     )
 }
 
-/// The checkout's `.lf/config.yaml`, the named Wave's own file, then your
-/// settings files under `home` and beside `repository`.
+/// Committed defaults, Work declarations, and personal files.
 fn file_layers(
     repo_root: Option<&Path>,
     repository: Option<&Path>,
@@ -757,32 +701,123 @@ fn file_layers(
     home: &Path,
     remote: Option<&str>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
+    let repository_path = repository.or(repo_root);
+    let mut work = repository_path
+        .map(|repo| settings::stored_lineage(repo, wave, home))
+        .transpose()?
+        .unwrap_or_default();
+    let fallback = if work.is_empty() {
+        selected_wave(repo_root, wave)?
+    } else {
+        None
+    };
+    if fallback.is_some() {
+        // Released checkouts can have an authored Wave before it has a Work row.
+        if let Some(repo) = repository_path {
+            work = settings::stored_lineage(repo, None, home)?;
+        }
+    }
+    layers_for_work(repo_root, repository, fallback, home, remote, &work)
+}
+
+/// Resolve one known Work using the settings already read for the planning pane.
+pub fn resolved_with_work_settings(
+    checkout: &Path,
+    repository: &Path,
+    work: &[loopflow_storage::sqlite::WorkSettings],
+) -> Result<settings::ResolvedSettings, LoadError> {
+    let outside = settings::outside()?;
+    let layers = layers_for_work(
+        Some(checkout),
+        Some(repository),
+        None,
+        &outside.home,
+        outside.remote.as_deref(),
+        work,
+    )?;
+    settings::resolve_with(&layers, None, &outside)
+}
+
+fn layers_for_work(
+    repo_root: Option<&Path>,
+    repository: Option<&Path>,
+    fallback: Option<String>,
+    home: &Path,
+    remote: Option<&str>,
+    work: &[loopflow_storage::sqlite::WorkSettings],
+) -> Result<Vec<ConfigDeclarations>, LoadError> {
     let mut layers = Vec::new();
+    let named: Vec<_> = work
+        .iter()
+        .filter(|item| item.short_name.is_some())
+        .collect();
+    let names: Vec<_> = named
+        .iter()
+        .filter_map(|item| item.short_name.as_deref())
+        .collect();
+    let wave = fallback.or_else(|| (!names.is_empty()).then(|| names.join("/")));
+    let imported: Vec<_> = named.iter().map(|item| item.legacy_imported).collect();
     if let Some(repo_root) = repo_root {
         let repo_path = repo_root.join(".lf/config.yaml");
         if let Some(value) = load_yaml_file(&repo_path)? {
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Repository,
                 scope: settings::SettingScope::Repository,
+                depth: 0,
                 path: repo_path,
                 value,
             });
         }
-        if let Some(wave) = wave {
-            if let Some((path, value)) = crate::work::wave::config::read_wave_layer(repo_root, wave)
-                .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
-            {
-                layers.push(ConfigDeclarations {
-                    source: ConfigSource::Repository,
-                    scope: settings::SettingScope::Wave,
-                    path,
-                    value,
-                });
+        if let Some(wave) = wave.as_deref() {
+            for (depth, name) in wave_paths(wave)?.enumerate() {
+                // task_ee98b54cfeb64fe1bff4d6812a9bc41a removes the file fallback.
+                if imported.get(depth) == Some(&true) {
+                    continue;
+                }
+                if let Some((path, value)) =
+                    crate::work::wave::config::read_wave_layer(repo_root, name)
+                        .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
+                {
+                    layers.push(ConfigDeclarations {
+                        source: ConfigSource::Repository,
+                        scope: settings::SettingScope::Work,
+                        depth,
+                        path,
+                        value,
+                    });
+                }
             }
         }
     }
-    layers.extend(personal_file_layers(repository, wave, home, remote)?);
+    for (depth, item) in work.iter().enumerate() {
+        if !item.values.is_empty() {
+            layers.push(ConfigDeclarations {
+                source: ConfigSource::Personal,
+                scope: if depth == 0 {
+                    settings::SettingScope::Repository
+                } else {
+                    settings::SettingScope::Work
+                },
+                depth: depth.saturating_sub(1),
+                path: settings::work_locator(&item.id),
+                value: serde_yaml_ng::to_value(&item.values)
+                    .map_err(|error| LoadError::InvalidSetting(error.to_string()))?,
+            });
+        }
+    }
+    layers.extend(personal_file_layers(
+        repository,
+        wave.as_deref(),
+        home,
+        remote,
+        work,
+    )?);
     Ok(layers)
+}
+
+fn wave_paths(wave: &str) -> Result<impl Iterator<Item = &str>, LoadError> {
+    loopflow_storage::work::wave::wave_path_prefixes(wave)
+        .ok_or_else(|| LoadError::InvalidGraph(format!("invalid Wave path {wave:?}")))
 }
 
 pub(crate) fn private_wave_layers(
@@ -795,30 +830,21 @@ pub(crate) fn private_wave_layers(
         return Ok(vec![]);
     };
     let mut layers = Vec::new();
-    let parts: Vec<_> = name.split('/').collect();
-    for end in 1..=parts.len() {
-        let selected = parts[..end].join("/");
-        let Some(id) = files::wave_key(repo, &selected)
+    for (depth, selected) in wave_paths(name)?.enumerate() {
+        let Some(id) = files::wave_key(repo, selected)
             .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
         else {
             continue;
         };
-        if let Some(mut value) = document
+        if let Some(value) = document
             .get("waves")
             .and_then(|waves| waves.get(&id))
             .cloned()
         {
-            if end < parts.len() {
-                if let Some(map) = value.as_mapping_mut() {
-                    map.retain(|key, _| {
-                        key.as_str()
-                            .is_some_and(|key| ["machine", "account"].contains(&key))
-                    });
-                }
-            }
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
-                scope: settings::SettingScope::Wave,
+                scope: settings::SettingScope::Work,
+                depth,
                 path: format!("{}#waves.{id}", path.display()).into(),
                 value,
             });
@@ -832,6 +858,7 @@ fn personal_file_layers(
     wave: Option<&str>,
     home: &Path,
     remote: Option<&str>,
+    work: &[loopflow_storage::sqlite::WorkSettings],
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
     if let Some(profile) = remote {
         return remote::layers(profile, home, repo_root, wave)
@@ -843,6 +870,7 @@ fn personal_file_layers(
         layers.push(ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: settings::SettingScope::Global,
+            depth: 0,
             path,
             value,
         });
@@ -854,13 +882,33 @@ fn personal_file_layers(
         let path = files::private_path(repo)
             .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
         if let Some(mut value) = load_yaml_file(&path)? {
-            let waves = private_wave_layers(repo, wave, &path, &value)?;
+            files::filter_scratch_backup(&path, &mut value);
+            let waves = if work.len() > 1 {
+                work.iter()
+                    .skip(1)
+                    .enumerate()
+                    .filter_map(|(depth, work)| {
+                        let id = work.id.as_str();
+                        let value = value.get("waves")?.get(id)?.clone();
+                        Some(ConfigDeclarations {
+                            source: ConfigSource::Personal,
+                            scope: settings::SettingScope::Work,
+                            depth,
+                            path: format!("{}#waves.{id}", path.display()).into(),
+                            value,
+                        })
+                    })
+                    .collect()
+            } else {
+                private_wave_layers(repo, wave, &path, &value)?
+            };
             if let Some(map) = value.as_mapping_mut() {
                 map.remove("waves");
             }
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: settings::SettingScope::Repository,
+                depth: 0,
                 path: path.clone(),
                 value,
             });
@@ -881,7 +929,7 @@ pub fn wave_config_keys() -> BTreeSet<String> {
         .filter(|definition| {
             definition.applies(
                 ConfigSource::Repository,
-                settings::SettingScope::Wave,
+                settings::SettingScope::Work,
                 false,
             )
         })
@@ -931,6 +979,55 @@ pub fn load_config_or_default(repo_root: Option<&Path>) -> Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nested_wave_settings_inherit_and_use_depth_across_keys() {
+        use super::settings::{resolve_layers, SettingScope};
+        use loopflow_model::id::WaveId;
+
+        let repo = loopflow_test_support::TestRepo::new();
+        let path = repo.path();
+        let home = tempfile::tempdir().unwrap();
+        let parent = WaveId::new();
+        let child = WaveId::new();
+        repo.create_file(
+            ".lf/wave/platform/config.yaml",
+            &format!("id: {parent}\ngraph: review\nyolo: true\n"),
+        );
+        repo.create_file(
+            ".lf/wave/platform/sync/config.yaml",
+            &format!("id: {child}\nyolo: false\n"),
+        );
+        repo.create_file(".lf/wave/platform/sync/retry/config.yaml", "");
+        repo.create_file(".lf/wave/platform/other/config.yaml", "agent: agy\n");
+        let preferences = super::files::private_path(path).unwrap();
+        std::fs::write(
+            preferences,
+            format!(
+                "waves:\n  {parent}:\n    agents: [claude, codex]\n    machine: {{capacity: on-demand}}\n  {child}:\n    default_agent: codex\n    machine: {{tasks: mini}}\n"
+            ),
+        )
+        .unwrap();
+
+        let name = "platform/sync/retry";
+        let layers =
+            super::file_layers(Some(path), Some(path), Some(name), home.path(), None).unwrap();
+        let resolved = resolve_layers(&layers, None).unwrap();
+        assert_eq!(resolved.config.machine.tasks.as_deref(), Some("mini"));
+        assert_eq!(resolved.config.machine.capacity, None);
+        assert_eq!(resolved.config.agent_order()[0].as_str(), "codex");
+        let source = resolved.settings["agent"].selected().unwrap();
+        assert_eq!(source.scope, SettingScope::Work);
+        assert!(source.locator.ends_with(&format!("#waves.{child}")));
+        assert_eq!(resolved.config.graph.as_deref(), Some("review"));
+        assert_eq!(resolved.settings["yolo"].value.as_bool(), Some(false));
+        assert_eq!(
+            crate::work::wave::config::wave_graph(path, name)
+                .unwrap()
+                .as_deref(),
+            Some("review")
+        );
+    }
+
     #[test]
     fn private_wave_reads_skip_malformed_entries_but_validate_authored_identity() {
         let repo = tempfile::tempdir().unwrap();
@@ -1116,7 +1213,6 @@ mod tests {
         assert!(!config.pr);
         assert_eq!(config.land, crate::config::catalog::LandMethod::Gh);
         assert!(config.context.exclude.is_empty());
-        assert!(config.release.targets.is_empty());
     }
 
     #[test]
@@ -1264,48 +1360,6 @@ summaries:
         assert_eq!(config.summaries[0].agent.as_deref(), Some("claude"));
         assert_eq!(config.summaries[1].path, "tests/");
         assert_eq!(config.summaries[1].agent, None);
-    }
-
-    #[test]
-    fn config_from_yaml_release_targets() {
-        let yaml = r#"
-release:
-  targets:
-    cli:
-      area:
-        - packages/cli/
-      tag_prefix: cli/
-      manifests:
-        - packages/cli/package.json
-      workflow: .github/workflows/release-cli.yml
-      verify:
-        - scripts/check-release
-      prepare:
-        - scripts/prepare-release {version}
-      completion: github-release
-      publisher:
-        - doppler
-        - run
-        - --
-        - python
-        - scripts/publish.py
-"#;
-        let config: Config = serde_yaml_ng::from_str(yaml).expect("parse config");
-        let target = config.release.targets.get("cli").expect("cli target");
-        assert_eq!(target.area, vec!["packages/cli/"]);
-        assert_eq!(target.tag_prefix, "cli/");
-        assert_eq!(target.manifests, vec!["packages/cli/package.json"]);
-        assert_eq!(
-            target.workflow.as_deref(),
-            Some(".github/workflows/release-cli.yml")
-        );
-        assert_eq!(target.verify, vec!["scripts/check-release"]);
-        assert_eq!(target.prepare, vec!["scripts/prepare-release {version}"]);
-        assert_eq!(target.completion, Some(ReleaseCompletion::GithubRelease));
-        assert_eq!(
-            target.publisher,
-            vec!["doppler", "run", "--", "python", "scripts/publish.py"]
-        );
     }
 
     // ==========================================================================

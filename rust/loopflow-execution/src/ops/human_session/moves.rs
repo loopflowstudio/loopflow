@@ -13,10 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
 use super::{provider_conversation, session_by_id, session_not_found};
+use crate::machine::files::MovedFile;
 use crate::process::Departure;
 use crate::provider_auth::Provider;
 use crate::repository::CanonicalRepo;
@@ -28,7 +28,7 @@ use crate::transcript::Located;
 use loopflow_harness::transcript::Source;
 use loopflow_harness::HarnessKind;
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId, TaskOwnershipEntry};
-use loopflow_model::id::{AgentSessionId, LfSessionId, WaveId};
+use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::graph_process::Execution;
 use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
@@ -46,6 +46,25 @@ pub struct Move {
     pub history: Option<MovedHistory>,
     /// Present when a Task moves, not only a conversation.
     pub task: Option<MovedTask>,
+}
+
+impl Move {
+    /// Read persisted moves and moves from released peers. Their working notes are on
+    /// the pushed branch, so receiving them leaves local untracked notes alone.
+    /// LOO-1233 removes this after those senders and persisted moves drain.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if let Ok(moved) = serde_json::from_slice(bytes) {
+            return Ok(moved);
+        }
+        let mut wire: serde_json::Value = serde_json::from_slice(bytes)?;
+        if let Some(checkout) = wire
+            .get_mut("checkout")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            checkout.entry("scratch").or_insert(serde_json::Value::Null);
+        }
+        Ok(serde_json::from_value(wire)?)
+    }
 }
 
 /// What a Task carries beyond its conversation and branch.
@@ -100,10 +119,10 @@ pub struct MovedSession {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MovedPrimary {
     Repository,
-    Wave { wave_id: WaveId },
+    Wave { wave_id: loopflow_model::id::WorkId },
 }
 
-/// Where the conversation's code is: a pushed commit on a branch.
+/// A pushed commit and the working notes Git leaves in its checkout.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedCheckout {
     pub repository_id: RepositoryId,
@@ -111,6 +130,9 @@ pub struct MovedCheckout {
     pub origin: String,
     pub branch: String,
     pub commit: String,
+    /// Null when a released sender carried its notes on the pushed branch. Paths are relative to scratch.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub scratch: Option<Vec<MovedFile>>,
 }
 
 /// The provider's own transcript, file by file. Claude's paths are relative to
@@ -122,13 +144,6 @@ pub struct MovedHistory {
     /// The conversation as plain text, for a Machine whose provider cannot
     /// read these files.
     pub log: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MovedFile {
-    pub path: String,
-    /// Base64 of the file's bytes.
-    pub content: String,
 }
 
 /// Commit and push the Session's branch, stop its agent, read its transcript
@@ -216,7 +231,7 @@ pub async fn send_task(
     }) = &moving
     {
         if to_machine_id == to {
-            let moved: Move = serde_json::from_str(payload).context("read the sent move")?;
+            let moved: Move = Move::decode(payload.as_bytes()).context("read the sent move")?;
             if let Some(session) = &moved.session {
                 store
                     .sqlite
@@ -404,14 +419,9 @@ fn take(
 ) -> Result<(MovedSession, Option<MovedHistory>)> {
     crate::harness::agent_process::stop_session_agent(&store.sqlite, &session.id, departure)?;
     let history = history(&store.sqlite, session)?;
-    let primary = match store.sqlite.session_primary_scope(&session.id)?.as_deref() {
-        Some("repository") => Some(MovedPrimary::Repository),
-        Some("wave") => Some(MovedPrimary::Wave {
-            wave_id: session
-                .wave_id
-                .clone()
-                .ok_or_else(|| anyhow!("Wave Session {} names no Wave", session.id))?,
-        }),
+    let primary = match store.sqlite.primary_scope(&session.id)? {
+        Some(PrimaryScope::Repository(_)) => Some(MovedPrimary::Repository),
+        Some(PrimaryScope::Named(work)) => Some(MovedPrimary::Wave { wave_id: work }),
         _ => None,
     };
     Ok((
@@ -525,6 +535,7 @@ fn checkpoint(
     let branch = crate::git::current_branch(root)?.ok_or_else(|| {
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
+    crate::git::scratch::exclude(root)?;
     let clean = crate::git::is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
@@ -533,25 +544,46 @@ fn checkpoint(
         );
     } else {
         if !clean {
-            crate::git::stage_all(root, &|_| {})?;
-            crate::git::commit(root, &format!("Move {name} to {to}"), &|_| {})?;
+            crate::git::stage_all(root)?;
+            if crate::git::has_staged_changes(root, &|_| {})? {
+                crate::git::commit(root, &format!("Move {name} to {to}"), &|_| {})?;
+            }
         }
-        crate::git::push_with_upstream(root, "origin", &branch, &|_| {})
+        crate::git::push_with_upstream(root, "origin", &branch)
             .with_context(|| format!("push {branch} before moving {name}"))?;
+        crate::git::scratch::back_up(root);
     }
     let canonical = crate::repository::discover(root)?;
-    Ok(MovedCheckout {
-        repository_id: store
-            .repository_id(&canonical.to_string())?
-            .ok_or_else(|| {
-                anyhow!("repository identity unavailable; run `lf repo identity` in {canonical}")
-            })?,
-        origin: crate::git::git_stdout(root, &["remote", "get-url", "origin"])?
-            .trim()
-            .to_string(),
+    let repository = store
+        .repository_id(&canonical.to_string())?
+        .ok_or_else(|| {
+            anyhow!("repository identity unavailable; run `lf repo identity` in {canonical}")
+        })?;
+    MovedCheckout::read(
+        root,
+        repository,
         branch,
-        commit: crate::git::rev_parse(root, "HEAD")?,
-    })
+        crate::git::scratch::read_scratch(root)?,
+    )
+}
+
+impl MovedCheckout {
+    pub(crate) fn read(
+        root: &Path,
+        repository_id: RepositoryId,
+        branch: String,
+        scratch: Vec<MovedFile>,
+    ) -> Result<Self> {
+        Ok(Self {
+            repository_id,
+            origin: crate::git::git_stdout(root, &["remote", "get-url", "origin"])?
+                .trim()
+                .to_string(),
+            branch,
+            commit: crate::git::rev_parse(root, "HEAD")?,
+            scratch: Some(scratch),
+        })
+    }
 }
 
 fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHistory>> {
@@ -590,7 +622,7 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
             .to_path_buf(),
         _ => home,
     };
-    let mut files = vec![read_file(&base, &path)?];
+    let mut files = vec![MovedFile::read(&base, &path)?];
     let sibling = path.with_extension("");
     if provider == Provider::Claude && sibling.is_dir() {
         read_tree(&base, &sibling, &mut files)?;
@@ -608,22 +640,10 @@ fn read_tree(base: &Path, dir: &Path, files: &mut Vec<MovedFile>) -> Result<()> 
         if path.is_dir() {
             read_tree(base, &path, files)?;
         } else {
-            files.push(read_file(base, &path)?);
+            files.push(MovedFile::read(base, &path)?);
         }
     }
     Ok(())
-}
-
-fn read_file(base: &Path, path: &Path) -> Result<MovedFile> {
-    let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    Ok(MovedFile {
-        path: path
-            .strip_prefix(base)
-            .expect("a transcript file is under its base")
-            .to_string_lossy()
-            .into_owned(),
-        content: base64::engine::general_purpose::STANDARD.encode(bytes),
-    })
 }
 
 /// The Task a move carries: saved here, else fetched from the tracker of
@@ -637,8 +657,7 @@ pub async fn arriving_task(
     if let Some(saved) = store.get_task(task).await? {
         return Ok(saved);
     }
-    let found =
-        crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier).await?;
+    let found = crate::ops::planning_sync::find_task(store, &main.to_string_lossy(), identifier)?;
     let arriving = match found {
         Some(task) => task,
         None => {
@@ -722,7 +741,7 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
         _ => home,
     };
     for file in &history.files {
-        write_file(&base, file)?;
+        file.write(&base)?;
     }
     if !readable(harness, &base, &history.files) {
         // This Machine's provider cannot read the transcript: a fresh
@@ -767,44 +786,7 @@ async fn repository(store: &SharedStore, moved: &Move) -> Result<PathBuf> {
         .checkout
         .as_ref()
         .map(|checkout| checkout.origin.as_str());
-    checkout_of(store, &repository, origin)
-}
-
-/// This Machine's checkout of `repository`, cloned from `origin` under
-/// `repo_root` when there is none. The pre-move check clones too, so a Machine
-/// that has never seen the repository can take its Task in before anything stops.
-pub fn checkout_of(
-    store: &SharedStore,
-    repository: &RepositoryId,
-    origin: Option<&str>,
-) -> Result<PathBuf> {
-    if let Some(path) = store.sqlite.repository_path(repository)? {
-        return Ok(PathBuf::from(path));
-    }
-    let origin =
-        origin.ok_or_else(|| anyhow!("repository {repository} has no checkout on this Machine"))?;
-    let name = origin
-        .trim_end_matches('/')
-        .rsplit(['/', ':'])
-        .next()
-        .map(|name| name.trim_end_matches(".git"))
-        .filter(|name| !name.is_empty())
-        .ok_or_else(|| anyhow!("cannot name a checkout for {origin}"))?;
-    let root = crate::repo::checkouts_root()?;
-    let path = root.join(name);
-    anyhow::ensure!(
-        !path.exists(),
-        "{} exists but is not repository {repository} here; run `lf config repo --bind {repository}` in it, then move again",
-        path.display()
-    );
-    fs::create_dir_all(&root)?;
-    crate::git::git_stdout(&root, &["clone", "-q", origin, &path.to_string_lossy()])?;
-    crate::repository::location::bind_repository(
-        &store.sqlite,
-        &path.canonicalize()?.to_string_lossy(),
-        repository,
-    )?;
-    Ok(path.canonicalize()?)
+    crate::repository::location::checkout_of(&store.sqlite, &repository, origin)
 }
 
 /// This Machine owns the Task from here: the move's claim, then its checkout of
@@ -844,16 +826,18 @@ async fn take_in_task(
             commit: checkout.commit.clone(),
             task_id: moved.task_id.clone(),
             identifier: moved.identifier.clone(),
-            issue_id: None,
         };
         let main = main.to_path_buf();
         // Task preparation runs its own runtime; it cannot nest in this one.
-        std::thread::scope(|scope| {
+        let placed = std::thread::scope(|scope| {
             scope
                 .spawn(|| crate::ops::task::check_out_moved_task(&main, source))
                 .join()
                 .expect("Task checkout thread panicked")
         })?;
+        if let Some(scratch) = &checkout.scratch {
+            crate::git::scratch::write_scratch(placed.worktree()?, scratch)?;
+        }
     }
     store
         .get_task(&moved.task_id)
@@ -870,32 +854,13 @@ fn readable(harness: HarnessKind, base: &Path, files: &[MovedFile]) -> bool {
     })
 }
 
-fn write_file(base: &Path, file: &MovedFile) -> Result<()> {
-    let relative = Path::new(&file.path);
-    anyhow::ensure!(
-        relative
-            .components()
-            .all(|part| matches!(part, std::path::Component::Normal(_))),
-        "moved transcript path {} leaves its directory",
-        file.path
-    );
-    let path = base.join(relative);
-    fs::create_dir_all(path.parent().expect("a joined path has a parent"))?;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&file.content)
-        .with_context(|| format!("decode moved transcript {}", file.path))?;
-    fs::write(&path, bytes).with_context(|| format!("write {}", path.display()))
-}
-
 /// The worktree holding `checkout.branch` at `checkout.commit` or later:
 /// the main checkout for the default branch, else the branch's worktree,
 /// created from origin when there is none.
-fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
+pub(crate) fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
     let branch = &checkout.branch;
     crate::git::fetch(main, "origin", branch)?;
-    let existing = crate::git::worktrees::list_porcelain(main)?
-        .into_iter()
-        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path));
+    let existing = crate::git::find_worktree_for_branch(main, branch)?;
     let path = match existing {
         Some(path) => path,
         None => {
@@ -910,6 +875,7 @@ fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
         }
     };
     if !crate::git::is_ancestor(&path, &checkout.commit, "HEAD")? {
+        crate::git::scratch::exclude(&path)?;
         anyhow::ensure!(
             crate::git::is_clean(&path)?
                 && crate::git::is_ancestor(&path, "HEAD", &checkout.commit)?,
@@ -918,6 +884,9 @@ fn check_out(main: &Path, checkout: &MovedCheckout) -> Result<PathBuf> {
             checkout.commit
         );
         crate::git::git_stdout(&path, &["merge", "--ff-only", &checkout.commit])?;
+    }
+    if let Some(scratch) = &checkout.scratch {
+        crate::git::scratch::write_scratch(&path, scratch)?;
     }
     Ok(path)
 }
@@ -952,7 +921,6 @@ async fn admit(
         iterations: None,
         task_id: task.map(|task| task.id.clone()),
         wave_id: match (&moved.primary, task) {
-            (Some(MovedPrimary::Wave { wave_id }), _) => Some(wave_id.clone()),
             (_, Some(task)) => task.wave_id.clone(),
             _ => None,
         },
@@ -972,7 +940,7 @@ async fn admit(
         (_, Some(task)) => PrimaryScope::Task(task.id.clone()),
         (None, None) => return Ok(store.create_session(session).await?),
         (Some(MovedPrimary::Repository), None) => PrimaryScope::Repository(repo.clone()),
-        (Some(MovedPrimary::Wave { wave_id }), None) => PrimaryScope::Wave(wave_id.clone()),
+        (Some(MovedPrimary::Wave { wave_id }), None) => PrimaryScope::Named(wave_id.clone()),
     };
     let admitted = store.ensure_primary_session(&scope, session).await?;
     anyhow::ensure!(
@@ -995,6 +963,18 @@ mod tests {
             serde_json::from_str::<Move>(&serde_json::to_string(&moved).unwrap()).unwrap(),
             moved
         );
+        let scratch = moved.checkout.as_ref().unwrap().scratch.as_ref().unwrap();
+        assert_eq!(scratch[0].path, "plan.md");
+        assert_eq!(scratch[0].bytes().unwrap(), b"# Plan\n");
+
+        let mut missing_scratch: serde_json::Value = serde_json::from_str(json).unwrap();
+        missing_scratch["checkout"]
+            .as_object_mut()
+            .unwrap()
+            .remove("scratch");
+        assert!(serde_json::from_value::<Move>(missing_scratch.clone()).is_err());
+        let old = Move::decode(&serde_json::to_vec(&missing_scratch).unwrap()).unwrap();
+        assert!(old.checkout.unwrap().scratch.is_none());
         let task = moved.task.unwrap();
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));

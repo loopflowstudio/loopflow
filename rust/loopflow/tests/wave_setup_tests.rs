@@ -1,4 +1,4 @@
-//! Set up each area of work once: a Wave's committed `config.yaml` and your
+//! Set up each area of work once: a Wave's imported or stored settings and your
 //! own `lf set` values choose how its work runs, with no flags.
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -51,24 +51,30 @@ impl Drop for Subscription {
 }
 
 #[test]
-fn configuration_edits_reach_an_open_wave_watch_without_store_writes() {
+fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     repo.create_file(".lf/config.yaml", "agent: claude\n");
-    repo.create_file(".lf/wave/infra/GOAL.md", "Keep it boring.\n");
     repo.create_file(".git/info/exclude", "/.lf/config.local.yaml\n");
-    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
-        &store,
-        repo.path().to_str().unwrap(),
-        "infra",
-    )
-    .unwrap();
+    for args in [
+        &["work", "create", "--name", "frontend"][..],
+        &["work", "create", "--name", "design", "--parent", "frontend"],
+    ] {
+        let created = command(repo.path(), home.path(), args).output().unwrap();
+        assert!(created.status.success(), "{created:?}");
+    }
     let mut subscription = Subscription(
         command(
             repo.path(),
             home.path(),
-            &["wave", "status", "infra", "--json", "--subscribe"],
+            &[
+                "--work",
+                "frontend/design",
+                "config",
+                "scope",
+                "--json",
+                "--subscribe",
+            ],
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -89,8 +95,18 @@ fn configuration_edits_reach_an_open_wave_watch_without_store_writes() {
     let agent = |value: &str, source: &str| {
         let frame = frames.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(frame["unavailable"].is_null(), "{frame}");
-        assert_eq!(frame["body"]["setup"]["agent"]["value"], value, "{frame}");
-        assert_eq!(frame["body"]["setup"]["agent"]["source"], source);
+        assert_eq!(
+            frame["body"]["settings"]["agent"]["value"], value,
+            "{frame}"
+        );
+        let candidates = frame["body"]["settings"]["agent"]["candidates"]
+            .as_array()
+            .unwrap();
+        let selected = candidates
+            .iter()
+            .find(|candidate| candidate["reason"] == "selected")
+            .unwrap();
+        assert_eq!(selected["source"], source);
     };
     agent("claude", "repository");
     let connection = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
@@ -109,6 +125,19 @@ fn configuration_edits_reach_an_open_wave_watch_without_store_writes() {
     std::fs::write(home.path().join("config.yaml"), "agent: opencode\n").unwrap();
     agent("opencode", "personal");
     assert_eq!(revision(), before);
+    let written = command(
+        repo.path(),
+        home.path(),
+        &["--work", "frontend", "config", "set", "agent", "codex"],
+    )
+    .output()
+    .unwrap();
+    assert!(
+        written.status.success(),
+        "{}",
+        String::from_utf8_lossy(&written.stderr)
+    );
+    agent("codex", "personal");
     drop(subscription);
     reader.join().unwrap();
 }
@@ -144,13 +173,11 @@ fn launch_agent(repo: &Path, home: &Path, wave: Option<&str>) -> String {
 fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    let wave = loopflow_model::id::WaveId::new();
     repo.create_file(
         ".lf/skills/design/SKILL.md",
         "---\ndefault_agent: claude\n---\nDesign.",
     );
     repo.create_file(".lf/skills/implement/SKILL.md", "Implement.");
-    repo.create_file(".lf/wave/frontend/config.yaml", &format!("id: {wave}\n"));
     repo.create_file(".lf/graphs/release.yaml", "- step: {name: implement, id: write-code}\n- step: {name: implement, id: fix-review, agent: claude}\n");
     let selected = |args: &[&str]| {
         json(lf(repo.path(), home.path(), args))[0]["settings"]["agent"]["value"].clone()
@@ -158,23 +185,13 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
     for args in [
         vec!["set", "--global", "default_agent", "codex"],
         vec!["set", "--global", "skills.design.agent", "claude"],
-        vec!["set", "skills.implement.agent", "codex"],
+        vec!["set", "--local", "skills.implement.agent", "codex"],
         vec![
-            "--wave",
-            "frontend",
             "set",
-            "skills.implement.agent",
+            "--local",
+            "graphs.release.steps.fix-review.agent",
             "claude",
         ],
-        vec![
-            "--wave",
-            "frontend",
-            "set",
-            "--shared",
-            "default_agent",
-            "claude",
-        ],
-        vec!["set", "graphs.release.steps.fix-review.agent", "claude"],
     ] {
         let output = lf(repo.path(), home.path(), &args);
         assert!(
@@ -212,29 +229,7 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
         "claude"
     );
     assert_eq!(
-        selected(&[
-            "--wave",
-            "frontend",
-            "config",
-            "show",
-            "--skill",
-            "implement",
-            "--json"
-        ]),
-        "claude"
-    );
-    assert_eq!(
-        selected(&[
-            "-a",
-            "codex",
-            "--wave",
-            "frontend",
-            "config",
-            "show",
-            "--skill",
-            "implement",
-            "--json"
-        ]),
+        selected(&["-a", "codex", "config", "settings", "--skill", "design", "--json"]),
         "codex"
     );
     let settings = json(lf(
@@ -309,19 +304,21 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
     );
     assert_eq!(launch_agent(repo.path(), home.path(), None), "codex");
 
+    let _env = crate::support::EnvGuard::with_lf_home(&[], home.path());
     let setup = |wave: &str| {
-        json(lf(
-            repo.path(),
-            home.path(),
-            &["wave", "status", wave, "--json"],
-        ))["setup"]
+        loopflow::lf::commands::read::Read::WavePlan {
+            directory: repo.path().into(),
+            wave: wave.into(),
+        }
+        .read()
+        .unwrap()["setup"]
             .clone()
     };
     let infra = setup("infra");
     assert_eq!(infra["graph"]["value"], "code");
-    assert_eq!(infra["graph"]["source"], "repository");
+    assert_eq!(infra["graph"]["source"], "personal");
     assert_eq!(infra["auto"]["value"], "on");
-    assert_eq!(infra["auto"]["scope"], "wave");
+    assert_eq!(infra["auto"]["scope"], "work");
     assert_eq!(infra["agent"]["value"], "claude");
     assert_eq!(infra["skill_agents"]["probe"]["value"], "claude:opus");
     assert_eq!(infra["tasks_machine"]["value"], here.as_str());
@@ -332,7 +329,7 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
     assert_eq!(research["graph"]["value"], "repo-flow");
     assert_eq!(research["graph"]["source"], "repository");
     assert_eq!(research["agent"]["value"], "codex:o3");
-    assert_eq!(research["agent"]["source"], "repository");
+    assert_eq!(research["agent"]["source"], "personal");
     assert_eq!(research["tasks_machine"]["source"], "builtin");
 
     let plain = setup("plain");
@@ -374,27 +371,65 @@ fn your_own_value_wins_for_you_until_you_unset_it() {
         json(lf(
             repo.path(),
             home.path(),
-            &["wave", "status", "research", "--json"],
-        ))["setup"]["agent"]
+            &["--work", "research", "config", "explain", "agent", "--json"],
+        ))["inspections"][0]["settings"]["agent"]
             .clone()
     };
     let shared_path = repo.path().join(".lf/wave/research/config.yaml");
     let shared = std::fs::read_to_string(&shared_path).unwrap();
 
-    ok(&["--wave", "research", "set", "agent", "claude:haiku"]);
+    ok(&[
+        "--work",
+        "research",
+        "config",
+        "set",
+        "agent",
+        "claude:haiku",
+        "--local",
+    ]);
     assert_eq!(
         launch_agent(repo.path(), home.path(), Some("research")),
         "claude:haiku"
     );
-    assert_eq!(agent()["source"], "personal");
+    assert_eq!(agent()["value"], "claude:haiku");
     assert_eq!(std::fs::read_to_string(&shared_path).unwrap(), shared);
 
-    ok(&["--wave", "research", "unset", "agent"]);
+    ok(&["--work", "research", "config", "unset", "agent", "--local"]);
     assert_eq!(agent()["value"], "codex:o3");
-    assert_eq!(agent()["source"], "repository");
-    assert!(!lf(repo.path(), home.path(), &["set", "release", "x"])
-        .status
-        .success());
+}
+
+#[test]
+fn a_legacy_release_block_loads_but_cannot_be_set() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.create_file(
+        ".lf/config.yaml",
+        "agent: codex\nrelease:\n  targets:\n    cli:\n      workflow: .github/workflows/release.yml\n",
+    );
+    repo.create_file(".lf/skills/probe.md", "Probe.");
+    let output = lf(
+        repo.path(),
+        home.path(),
+        &["config", "settings", "--skill", "probe", "--json"],
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("skipping release: unknown setting"),
+        "{output:?}"
+    );
+    let settings = json(output);
+    assert_eq!(settings[0]["settings"]["agent"]["value"], "codex");
+
+    for args in [
+        &["set", "release", "{}"][..],
+        &["--setting", "release={}", "config", "show", "--json"][..],
+    ] {
+        let output = lf(repo.path(), home.path(), args);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("unknown setting release"),
+            "{output:?}"
+        );
+    }
 }
 
 #[test]
@@ -403,19 +438,20 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
     let home = tempfile::tempdir().unwrap();
     repo.create_file(".lf/skills/probe.md", "Probe.");
     repo.create_file(".lf/wave/infra/GOAL.md", "Keep it boring.\n");
-    repo.create_file(
-        ".lf/wave/infra/config.yaml",
-        "agent: codex\nrelease:\n  targets: {}\n",
-    );
+    repo.create_file(".lf/wave/infra/config.yaml", "agent: codex\nland: local\n");
     repo.stage_all();
     repo.commit("Misplace a repository setting");
+    // A released Work row that has not imported its files can still resolve them.
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    loopflow_execution::work::wave::bootstrap::ensure_wave(
-        &store,
-        repo.path().to_str().unwrap(),
-        "infra",
-    )
-    .unwrap();
+    let repo_key = loopflow_execution::repository::discover(repo.path())
+        .unwrap()
+        .to_string();
+    let wave = loopflow_execution::work::wave::Wave::new(
+        loopflow_model::id::WaveId::new(),
+        "infra".into(),
+        repo_key,
+    );
+    loopflow_execution::work::wave::bootstrap::upsert_wave(&store, &wave).unwrap();
     drop(store);
     let output = lf(
         repo.path(),
@@ -431,7 +467,7 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
     );
     assert!(
         String::from_utf8_lossy(&output.stderr)
-            .contains("config.yaml:2: skipping release: setting does not apply here"),
+            .contains("config.yaml:2: skipping land: setting does not apply here"),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -440,7 +476,7 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
 }
 
 #[test]
-fn settings_scope_by_the_typed_wave_only() {
+fn settings_scope_by_the_explicit_work_only() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     repo.create_file(".lf/wave/research/GOAL.md", "Find out.\n");
@@ -471,26 +507,38 @@ fn settings_scope_by_the_typed_wave_only() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let typed = lf(
+    json(lf(
         repo.path(),
         home.path(),
-        &["--wave", "research", "set", "skills.probe.agent", "codex"],
-    );
-    assert!(typed.status.success());
-    let settings: serde_yaml_ng::Value = serde_yaml_ng::from_str(
-        &std::fs::read_to_string(
-            loopflow_execution::config::files::private_path(&checkout).unwrap(),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(settings["agent"].as_str(), Some("claude:haiku"));
-    // Written in the layout released `lf` reads: the Wave, then the skill.
+        &[
+            "--work",
+            "research",
+            "config",
+            "set",
+            "skills.probe.agent",
+            "codex",
+            "--json",
+        ],
+    ));
+    let declaration = |args: &[&str]| json(lf(repo.path(), home.path(), args))["value"].clone();
     assert_eq!(
-        settings["waves"][wave.as_str()]["skills"]["probe"]["agent"].as_str(),
-        Some("codex")
+        declaration(&["config", "get", "agent", "--json"]),
+        "claude:haiku"
     );
-    assert!(settings["waves"][wave.as_str()].get("agent").is_none());
+    assert_eq!(
+        declaration(&[
+            "--work",
+            "research",
+            "config",
+            "get",
+            "skills.probe.agent",
+            "--json"
+        ]),
+        "codex"
+    );
+    assert!(!loopflow_execution::config::files::private_path(&checkout)
+        .unwrap()
+        .exists());
 }
 
 #[test]

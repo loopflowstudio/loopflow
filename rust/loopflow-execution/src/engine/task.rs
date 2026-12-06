@@ -108,6 +108,43 @@ pub fn run(
     launch::start_with(directory, &request.argv(issue), environment)
 }
 
+/// Start the request's own carrier. Its report is sent after the Graph
+/// registers, or after the admission reaches a stop without launching.
+pub fn admit(
+    request: &loopflow_model::contract::RunAdmitRequest,
+    environment: &[(String, String)],
+) -> Result<loopflow_model::contract::RunAdmitResult> {
+    let loopflow_model::contract::RunAdmitRequest {
+        directory,
+        request_id,
+        work,
+        graph,
+        from,
+        agent,
+        approve,
+    } = request;
+    super::creation::validate_id(request_id)?;
+    let mut args = Vec::new();
+    if *approve {
+        args.push("-b".into());
+    }
+    if let Some(agent) = agent {
+        args.extend(["-a".into(), agent.clone()]);
+    }
+    args.extend([
+        "work".into(),
+        "admit".into(),
+        "--json".into(),
+        format!("--request-id={request_id}"),
+    ]);
+    if let Some(from) = from {
+        args.push(format!("--from={from}"));
+    }
+    args.extend(["--".into(), work.clone()]);
+    args.extend(graph.iter().cloned());
+    launch::start_with(directory, &args, environment)
+}
+
 /// `task.auto.on`: turn auto on and start the Task's run detached, as
 /// `lf task auto on <issue>` does: it returns what `task.run` returns, and the
 /// run passes each breakpoint until the PR lands. It is the one
@@ -120,13 +157,10 @@ pub fn auto_on(directory: &Path, issue: &str, environment: &[(String, String)]) 
 /// <issue>` does. Nothing is killed: the run waits at its next breakpoint or
 /// merging step until `task.auto.on` turns auto on again.
 pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
-    let was_on = crate::ops::task::auto::off(issue, reason)
+    let (issue, was_on) = crate::ops::task::auto::off(issue, reason)
         .map_err(written)?
         .ok_or_else(|| missing(issue))?;
-    Ok(AutoOff {
-        issue: issue.to_owned(),
-        was_on,
-    })
+    Ok(AutoOff { issue, was_on })
 }
 
 /// Save a direction once. When the owner could not be reached, wait for the
@@ -177,7 +211,6 @@ pub async fn steer(
                     let carrier = match carrier.as_str() {
                         "linear" => "Linear",
                         "asana" => "Asana",
-                        "git" => "Git",
                         "hub" => "the hub",
                         other => other,
                     };

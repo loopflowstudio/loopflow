@@ -4,6 +4,7 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -32,15 +33,178 @@ fn success(output: Output) {
 }
 
 #[test]
+fn private_install_promotes_only_the_cli_and_skips_global_commands() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = &fixture.path().canonicalize().unwrap();
+    let alternate_home = root.join("home");
+    let private_lf_home = root.join("machine");
+    let account_home = loopflow_execution::installation::account_home().unwrap();
+    let account_lf_home = account_home.join(".lf");
+    let app = root.join("Loopflow.app");
+    let app_lf = app.join("Contents/MacOS/lf");
+    fs::create_dir_all(app_lf.parent().unwrap()).unwrap();
+    fs::write(&app_lf, "old bundled CLI").unwrap();
+    let staged_app = root.join("staged/Loopflow.app");
+    let staged_lf = staged_app.join("Contents/MacOS/lf");
+    fs::create_dir_all(staged_lf.parent().unwrap()).unwrap();
+    fs::write(&staged_lf, "new bundled CLI").unwrap();
+    let legacy = root.join("Concerto.app");
+    fs::create_dir(&legacy).unwrap();
+
+    for (index, (home, lf_home, selected)) in [
+        (alternate_home.as_path(), None, alternate_home.join(".lf")),
+        (
+            alternate_home.as_path(),
+            Some(account_lf_home.as_path()),
+            alternate_home.join(".lf"),
+        ),
+        (
+            account_home.as_path(),
+            Some(private_lf_home.as_path()),
+            private_lf_home.clone(),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let cli = root.join(format!("bin-{index}/lf"));
+        fs::create_dir(cli.parent().unwrap()).unwrap();
+        symlink(&app_lf, &cli).unwrap();
+        let run = |args: &[&str]| {
+            let mut cli = command(home, root, args);
+            match lf_home {
+                Some(path) => {
+                    cli.env("LF_HOME", path);
+                }
+                None => {
+                    cli.env_remove("LF_HOME");
+                }
+            }
+            cli.env("LF_APPLICATIONS_DIR", root).output().unwrap()
+        };
+        let promote = [
+            "install",
+            "promote",
+            "--cli-target",
+            cli.to_str().unwrap(),
+            "--app-source",
+            staged_app.to_str().unwrap(),
+            "--app-target",
+            app.to_str().unwrap(),
+            "--legacy-app-target",
+            legacy.to_str().unwrap(),
+            "--sync-skills",
+        ];
+        let mut preview = promote.to_vec();
+        preview.push("--preview");
+        success(run(&preview));
+        assert_eq!(fs::read_link(&cli).unwrap(), app_lf);
+
+        let output = run(&promote);
+        assert!(String::from_utf8_lossy(&output.stdout)
+            .contains(&format!("Run it with LF_HOME={}", selected.display())));
+        success(output);
+        success(run(&["install", "recover-switch", "--switch", "missing"]));
+        success(run(&["install", "advance-switch", "--switch", "missing"]));
+        success(run(&["schedule"]));
+
+        assert!(fs::symlink_metadata(&cli).unwrap().is_file());
+        success(
+            Command::new("/usr/bin/cmp")
+                .arg(&cli)
+                .arg(env!("CARGO_BIN_EXE_lf"))
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(
+            fs::metadata(&cli).unwrap().permissions().mode() & 0o111,
+            0o111
+        );
+        assert_eq!(fs::read_to_string(&app_lf).unwrap(), "old bundled CLI");
+        assert_eq!(fs::read_to_string(&staged_lf).unwrap(), "new bundled CLI");
+        assert!(legacy.is_dir());
+        assert!(!selected.exists());
+    }
+}
+
+#[test]
+fn private_stream_install_copies_the_cli_and_records_only_a_successful_install() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = &fixture.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let account_home = loopflow_execution::installation::account_home().unwrap();
+    let stubs = root.join("stubs");
+    fs::create_dir(&stubs).unwrap();
+    let gh = stubs.join("gh");
+    fs::write(
+        &gh,
+        r#"#!/bin/sh
+case "$1 $2" in
+  'run list') printf '%s\n' '[{"databaseId":1,"headSha":"abc"}]' ;;
+  'run download')
+    [ "$7" = "$TEST_ARTIFACT" ] || exit 2
+    cp "$TEST_ARCHIVE" "$9/$TEST_ARTIFACT.tar.gz" ;;
+  *) exit 2 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let candidate = "#!/bin/sh\ntouch \"$TEST_EXECUTED\"\nexit 91\n";
+    fs::write(root.join("lf"), candidate).unwrap();
+    fs::set_permissions(root.join("lf"), fs::Permissions::from_mode(0o755)).unwrap();
+    let arch = std::env::consts::ARCH;
+    let platform = if cfg!(target_os = "macos") {
+        "apple-darwin"
+    } else {
+        "unknown-linux-gnu"
+    };
+    let archive = root.join("archive.tar.gz");
+    let stream = home.join("config.yaml");
+    let run = |args: &[&str]| {
+        command(&account_home, root, args)
+            .env("LF_HOME", &home)
+            .env("PATH", format!("{}:/usr/bin:/bin", stubs.display()))
+            .env("TEST_ARTIFACT", format!("lf-{arch}-{platform}"))
+            .env("TEST_ARCHIVE", &archive)
+            .env("TEST_EXECUTED", root.join("candidate-ran"))
+            .output()
+            .unwrap()
+    };
+
+    fs::create_dir(&home).unwrap();
+    fs::write(&stream, "stream: stable\n").unwrap();
+    assert!(!run(&["install", "--dev"]).status.success());
+    assert_eq!(fs::read_to_string(&stream).unwrap(), "stream: stable\n");
+    success(
+        Command::new("/usr/bin/tar")
+            .current_dir(root)
+            .args(["-czf", "archive.tar.gz", "lf"])
+            .output()
+            .unwrap(),
+    );
+    success(run(&["install", "--dev"]));
+    fs::remove_file(home.join("bin/lf")).unwrap();
+    let output = run(&["install"]);
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("recorded in"));
+    success(output);
+    assert_eq!(fs::read_to_string(home.join("bin/lf")).unwrap(), candidate);
+    assert_eq!(fs::read_to_string(&stream).unwrap(), "stream: dev\n");
+    assert!(!root.join("candidate-ran").exists());
+    assert!(!home.join("loopflow.db").exists());
+}
+
+#[test]
 fn custom_home_initializes_once_and_refuses_schema_repair() {
     let home = tempfile::tempdir().unwrap();
+    let repo = TestRepo::new();
     success(
-        command(home.path(), home.path(), &["wave", "list", "--json"])
+        command(home.path(), repo.path(), &["work", "list", "--json"])
             .output()
             .unwrap(),
     );
     success(
-        command(home.path(), home.path(), &["wave", "list", "--json"])
+        command(home.path(), repo.path(), &["work", "list", "--json"])
             .output()
             .unwrap(),
     );

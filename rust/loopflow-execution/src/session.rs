@@ -79,7 +79,11 @@ pub(crate) fn pending_agent(
         .flatten();
     Ok(conversation_agent(
         &session.cwd,
-        wave.as_ref().map(|wave| wave.slug()),
+        session
+            .task_id
+            .as_ref()
+            .map(|id| id.as_str())
+            .or_else(|| wave.as_ref().map(|wave| wave.slug())),
         &skill,
         select,
     )?)

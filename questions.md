@@ -12,8 +12,8 @@
 4. **A move after exhausted transient retries writes no `agent_limit_recoveries` row.**
    `lf machine login` reads every row there as a refusal and `lf machine login codex --refused` would pick a Machine that only lost its connection. The cost: `lf task status` does not say "went on under claude after: …" for a transient move; the graph log line and `lf.log` do. Giving status that sentence needs the row to say what kind of recovery it is (one column, one migration) — a separate outcome if wanted. Reversible.
 
-5. **A closed event stream is retried for every harness, not only Claude and Codex.**
-   Pi, OpenCode and Antigravity retry their own transient provider errors, but a driver whose stream closed is gone and retries nothing. Reversible.
+5. **Keep channel EOF as defensive transport failure.**
+   Real drivers retain a sender until shutdown, so this guard does not add an upstream retry path for Pi, OpenCode, or Antigravity.
 
 6. **Keep an unrouted typed Codex error distinct from an untyped one.**
    Use `codex_typed_error` for typed causes without a retry or fallback, including connection variants with HTTP 401. If both used `codex_error`, the observed phrase `stream disconnected` would send a typed 401 back to retry. Both keep the original message. Reversible.
@@ -28,3 +28,5 @@
    `MachineAgents::for_prompt` records a rejected initial selection before there is a driver or an `AgentFailure`. Keep that record for Graph status and share the bounded move line. Runtime transient moves never write it.
 
 10. **Use the real retry delays in one small Graph fixture.** A retry override would test a different path. Commit the fixture Graph and Skill before running it so Graph's post-step commit-message turn doesn't add a second set of provider launches.
+
+11. **Only the matching thread RPC response settles headless startup.** Codex's thread response contains `thread.id`. A separate `thread/started` notification still records the thread if it arrives first, but does not release startup before the request reports success or rejection.

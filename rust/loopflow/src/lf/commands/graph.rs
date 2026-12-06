@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use loopflow_execution::config::environment::EnvVarGuard;
 use loopflow_execution::engine::task::TaskRun;
+use loopflow_execution::git::scratch;
 use loopflow_execution::graph::compile_graph;
 use loopflow_execution::graph::compiled::{location, GraphPosition};
 use loopflow_execution::graph::output::GraphOutput;
@@ -1362,21 +1363,23 @@ impl RunningGraph<'_> {
     }
 }
 
-/// Resolve `scratch/...` artifact references mentioned in `text` on this
-/// execution Machine. When any referenced file is missing, report what is
-/// available under `scratch/`.
+/// Resolve scratch artifact references on the execution Machine.
+/// When a referenced file is missing, report what is available instead.
 fn resolve_artifact_links(cwd: &Path, text: &str) -> Vec<String> {
-    let referenced = extract_scratch_paths(text);
-    if referenced.is_empty() {
+    if !text.contains(scratch::DIRECTORY) {
         return Vec::new();
     }
     let root = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    let referenced = extract_scratch_paths(&root, text);
+    if referenced.is_empty() {
+        return Vec::new();
+    }
     let link = |rel: &str| format!("- {rel} ({})", root.join(rel).display());
     let mut existing = Vec::new();
     let mut missing = Vec::new();
     for rel in referenced {
-        if root.join(&rel).is_file() {
-            existing.push(link(&rel));
+        if root.join(rel).is_file() {
+            existing.push(link(rel));
         } else {
             missing.push(rel);
         }
@@ -1389,47 +1392,59 @@ fn resolve_artifact_links(cwd: &Path, text: &str) -> Vec<String> {
         sections.push(format!("Missing artifacts: {}", missing.join(", ")));
         let available = available_scratch_artifacts(&root, 20);
         if available.is_empty() {
-            sections.push("No artifacts exist under scratch/ yet.".into());
+            sections.push(format!(
+                "No artifacts exist under {}/ yet.",
+                scratch::DIRECTORY
+            ));
         } else {
             let listing = available
                 .into_iter()
                 .map(|rel| link(&rel))
                 .collect::<Vec<_>>()
                 .join("\n");
-            sections.push(format!("Available in scratch/:\n{listing}"));
+            sections.push(format!("Available in {}/:\n{listing}", scratch::DIRECTORY));
         }
     }
     sections
 }
 
-fn extract_scratch_paths(text: &str) -> Vec<String> {
+fn extract_scratch_paths<'a>(root: &Path, text: &'a str) -> Vec<&'a str> {
     let mut paths = Vec::new();
-    let mut cursor = text;
-    while let Some(offset) = cursor.find("scratch/") {
-        let candidate = &cursor[offset..];
-        let end = candidate
-            .find(|ch: char| {
-                ch.is_whitespace() || matches!(ch, '`' | '"' | '\'' | ')' | ']' | '>' | '<')
-            })
-            .unwrap_or(candidate.len());
-        let trimmed = candidate[..end].trim_end_matches(['.', ',', ';', ':']);
-        let path = Path::new(trimmed);
-        let safe = trimmed.len() > "scratch/".len()
-            && !trimmed.ends_with('/')
-            && path
+    for token in text.split(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '`' | '"' | '\'' | '(' | ')' | '[' | ']' | '<' | '>')
+    }) {
+        let token = token.trim_end_matches(['.', ',', ';', ':']);
+        let path = Path::new(token);
+        let path = if path.is_absolute() {
+            let Ok(relative) = path.strip_prefix(root) else {
+                continue;
+            };
+            relative
+        } else {
+            path.strip_prefix(".").unwrap_or(path)
+        };
+        let Ok(artifact) = path.strip_prefix(scratch::DIRECTORY) else {
+            continue;
+        };
+        let Some(relative) = path.to_str() else {
+            continue;
+        };
+        if !token.ends_with('/')
+            && artifact.file_name().is_some()
+            && artifact
                 .components()
-                .all(|component| matches!(component, std::path::Component::Normal(_)));
-        if safe && !paths.iter().any(|seen| seen == trimmed) {
-            paths.push(trimmed.to_owned());
+                .all(|component| matches!(component, std::path::Component::Normal(_)))
+            && !paths.contains(&relative)
+        {
+            paths.push(relative);
         }
-        cursor = &candidate["scratch/".len()..];
     }
     paths
 }
 
 fn available_scratch_artifacts(root: &Path, limit: usize) -> Vec<String> {
     // Scratch is normally gitignored. Follow artifact links while the walker skips cycles.
-    let mut found: Vec<_> = ignore::WalkBuilder::new(root.join("scratch"))
+    let mut found: Vec<_> = ignore::WalkBuilder::new(root.join(scratch::DIRECTORY))
         .standard_filters(false)
         .hidden(true)
         .follow_links(true)
@@ -2199,59 +2214,84 @@ mod tests {
         assert_eq!(review, "Breakpoint last\nContinuing finishes the Graph.");
 
         // 3. Artifact link resolution on the execution Machine + missing artifact fallback.
-        fs::create_dir_all(repo.path().join("scratch")).unwrap();
-        fs::write(repo.path().join("scratch/explore.html"), "<h1>Visions</h1>").unwrap();
-        fs::write(repo.path().join("scratch/notes.md"), "notes").unwrap();
-        fs::write(repo.path().join("scratch/.draft"), "draft").unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(
+            repo.path().join(".lf/scratch/explore.html"),
+            "<h1>Visions</h1>",
+        )
+        .unwrap();
+        fs::write(repo.path().join(".lf/scratch/notes.md"), "notes").unwrap();
+        fs::write(repo.path().join(".lf/scratch/.draft"), "draft").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(".", repo.path().join("scratch/again")).unwrap();
+        std::os::unix::fs::symlink(".", repo.path().join(".lf/scratch/again")).unwrap();
         let resolved_explore = repo
             .path()
             .canonicalize()
             .unwrap()
-            .join("scratch/explore.html");
-        let resolved_notes = repo.path().canonicalize().unwrap().join("scratch/notes.md");
+            .join(".lf/scratch/explore.html");
+        let resolved_notes = repo
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join(".lf/scratch/notes.md");
         let mut with_verdict = ExecutionCursor {
             index: 4,
             ..ExecutionCursor::default()
         };
         with_verdict.progress.verdict = Some(GraphVerdict {
             decision: GraphDecision::Advance,
-            summary: "See `scratch/explore.html` and scratch/missing.md.".into(),
+            summary: format!(
+                "See [the layouts](./.lf/scratch/explore.html), `{}`, and .lf/scratch/missing.md.",
+                resolved_explore.display()
+            ),
         });
         let review = running.breakpoint_review("last", &with_verdict).unwrap();
         assert!(
             review.contains(&format!(
-                "- scratch/explore.html ({})",
+                "- .lf/scratch/explore.html ({})",
                 resolved_explore.display()
             )),
             "{review}"
         );
         assert!(
-            review.contains("Missing artifacts: scratch/missing.md"),
+            review.contains("Missing artifacts: .lf/scratch/missing.md"),
             "{review}"
         );
         assert!(
             review.contains(&format!(
-                "- scratch/notes.md ({})",
+                "- .lf/scratch/notes.md ({})",
                 resolved_notes.display()
             )),
             "{review}"
         );
 
-        assert!(!review.contains("scratch/.draft"));
-        assert!(!review.contains("scratch/again"));
+        assert_eq!(
+            review
+                .split("Missing artifacts:")
+                .next()
+                .unwrap()
+                .matches("- .lf/scratch/explore.html")
+                .count(),
+            1
+        );
+        assert!(resolve_artifact_links(
+            repo.path(),
+            "Unrelated: scratch/explore.html, other/.lf/scratch/explore.html, .lf/scratch/../plan.md"
+        )
+        .is_empty());
+        assert!(!review.contains(".lf/scratch/.draft"));
+        assert!(!review.contains(".lf/scratch/again"));
 
         // A blocked verdict states its reason once, with its artifacts.
         with_verdict.progress.verdict = Some(GraphVerdict {
             decision: GraphDecision::Blocked,
-            summary: "Two migrations disagree; see scratch/notes.md".into(),
+            summary: "Two migrations disagree; see .lf/scratch/notes.md".into(),
         });
         let review = running.breakpoint_review("last", &with_verdict).unwrap();
         assert_eq!(
             review,
             format!(
-                "Breakpoint last\nBlocked: Two migrations disagree; see scratch/notes.md\nArtifacts:\n- scratch/notes.md ({})",
+                "Breakpoint last\nBlocked: Two migrations disagree; see .lf/scratch/notes.md\nArtifacts:\n- .lf/scratch/notes.md ({})",
                 resolved_notes.display()
             )
         );
@@ -2302,11 +2342,11 @@ mod tests {
             &session.id,
             &"missing-thread".into(),
             "turn-1",
-            "Retained summary in scratch/explore.html.",
+            "Retained summary in .lf/scratch/explore.html.",
         );
         let fallback = running.breakpoint_review("last", &missing_cursor).unwrap();
         assert!(
-            fallback.contains("Retained summary in scratch/explore.html."),
+            fallback.contains("Retained summary in .lf/scratch/explore.html."),
             "{fallback}"
         );
         assert!(

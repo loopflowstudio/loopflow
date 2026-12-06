@@ -37,9 +37,10 @@ Each Task carries:
   it. Open it in several terminals or Desktop at once; it outlives closed
   windows, `lf install` updates, crashes and reboots.
 - **A workflow (Graph).** Steps like `design`, `implement`, `qa`, `ship-review`,
-  and `deliver`, each running in the Task's own worktree and branch. `lf work run`
-  pauses at breakpoints to present the preceding step’s result and proposed continuation;
-  `lf -b work run` or `lf work auto on` runs every step autonomously.
+  and `deliver`, each running on its configured agent in the Task's worktree.
+  At a breakpoint, the Task conversation shows the finished work and the
+  proposed next step. Reply to choose a direction, or run `lf task run <ID>`
+  to take the recommendation. Batch and Auto take it without stopping.
 - **Its own pull request, branch and tracker issue,** kept together, through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
@@ -66,18 +67,18 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 
 ```yaml
 # .lf/graphs/ship-api.yaml
-- design                   # writes .lf/scratch/plan.md
-- breakpoint               # review the plan before implementation
-- implement                 # commits its work on the branch
-- audit                     # runs on Codex per its frontmatter
-- cmd: land                 # syncs, arms auto-merge, and repairs CI until merged
+- design                # writes a proposed plan in .lf/scratch/plan.md
+- breakpoint            # review the plan before implementation starts
+- implement             # commits its work on the branch
+- audit                 # runs on Codex per its frontmatter
+- cmd: land  # syncs and merges when CI passes
 ```
 
 ```bash
-lf audit                        # run one Skill right now
-lf graph ship-api               # design with you, then run the rest headless
-lf work run <ID> ship-api       # run a Task through it, pausing at design
-lf -b work run <ID> ship-api    # run every step headless to a merged PR
+lf design                       # work on a design together in this terminal
+lf graph ship-api               # review the finished plan at your terminal
+lf task run <ID> ship-api       # review the finished plan in the Task conversation
+lf -b task run <ID> ship-api    # carry the proposed plan straight into implementation
 ```
 
 Built-in Graphs (`feature`, `code`, `quick`, `research`, `optimize`) work out of

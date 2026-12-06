@@ -2241,7 +2241,7 @@ fn with_feature_task(test: impl FnOnce(&Path, &Path, &support::RegisteredTask)) 
 fn first_explore_review(
     home: &Path,
     task: &support::RegisteredTask,
-    result: &str,
+    expected: &[&str],
 ) -> loopflow_execution::store::task_work::BreakpointArrival {
     let presented = support::first_inputs(home, 1);
     let store = &task.store.sqlite;
@@ -2253,7 +2253,9 @@ fn first_explore_review(
         .steer_by_source(&format!("breakpoint:{}", task.task.id), stop.id.as_str())
         .unwrap()
         .unwrap();
-    assert!(review.text.contains(result), "{}", review.text);
+    for &expected in expected {
+        assert!(review.text.contains(expected), "{}", review.text);
+    }
     assert!(presented.contains(&review.text), "{presented}");
     stop
 }
@@ -2292,7 +2294,7 @@ fn breakpoint_runs_the_released_pending_worker_once() {
             );
         };
         resume();
-        assert_eq!(first_explore_review(home, task, result).cursor.index, 2);
+        assert_eq!(first_explore_review(home, task, &[result]).cursor.index, 2);
         let previous = lf_json(
             checkout,
             home,
@@ -2387,7 +2389,8 @@ fn breakpoint_feature_kickoff_receives_the_recommendation_on_auto() {
 fn run_layout_choice(choice: LayoutChoice) {
     let recommendation = "Plan the roomy layout so each row can show a preview.";
     let reply = "1b — use the compact layout and keep the keyboard shortcuts";
-    let result = format!("Compare scratch/explore.html. {recommendation} 1a Roomy. 1b Compact.");
+    let result =
+        format!("Compare .lf/scratch/explore.html. {recommendation} 1a Roomy. 1b Compact.");
     with_feature_task(|checkout, home, task| {
         let (_bin, path) = scripted_provider(home, &[&result, WORK]);
         // Explore writes its artifacts during its turn. Hold kickoff once it has
@@ -2396,16 +2399,14 @@ fn run_layout_choice(choice: LayoutChoice) {
             home.join("tool_turn.py"),
             format!(
                 r#"
-import json, os, pathlib, subprocess
+import json, os, pathlib
 home = pathlib.Path(os.environ["LF_HOME"])
 turn = json.loads((home / "prompts").read_text().splitlines()[-1])[1]["params"]["input"][0]["text"]
 if "<lf:skill:explore>" in turn:
-    scratch = pathlib.Path("scratch")
-    scratch.mkdir(exist_ok=True)
+    scratch = pathlib.Path(".lf/scratch")
+    scratch.mkdir(parents=True, exist_ok=True)
     (scratch / "explore.html").write_text("<h1>Task layouts</h1><p>1a Roomy. 1b Compact.</p>")
     (scratch / "direction.md").write_text("Recommendation: {recommendation}")
-    subprocess.run(["git", "add", "scratch/explore.html", "scratch/direction.md"], check=True)
-    subprocess.run(["git", "commit", "-qm", "Compare Task layouts"], check=True)
 elif "<lf:skill:kickoff>" in turn:
     (home / "hold-turn").touch()
 "#
@@ -2425,9 +2426,14 @@ elif "<lf:skill:kickoff>" in turn:
             check(&["task", "auto", "on", "INF-123", "--graph", "feature"]);
         } else {
             check(&["task", "run", "INF-123", "feature"]);
-            let stop = first_explore_review(home, task, &result);
+            let artifact = checkout.join(".lf/scratch/explore.html");
+            let link = format!(
+                "Artifacts:\n- .lf/scratch/explore.html ({})",
+                artifact.display()
+            );
+            let stop = first_explore_review(home, task, &[&result, &link]);
             assert_eq!(stop.cursor.index, 1);
-            assert!(checkout.join("scratch/explore.html").is_file());
+            assert!(artifact.is_file());
             assert_eq!(received_contexts(home).len(), 1);
             let status = run_lf(checkout, home, &["task", "status", "INF-123"], Some(&path));
             assert!(
@@ -2707,7 +2713,7 @@ fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
             "{}",
             String::from_utf8_lossy(&run.stderr)
         );
-        let stop = first_explore_review(home, task, result);
+        let stop = first_explore_review(home, task, &[result]);
 
         // Run a direct Graph with a breakpoint inside the Task checkout.
         let direct = run_lf(checkout, home, &["graph", "research"], Some(&path));

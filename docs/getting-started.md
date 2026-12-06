@@ -111,7 +111,7 @@ lf session list                  # live conversations, OS-confirmed
 
 At the breakpoint after `ship-review`, your Task conversation has the review
 ready, even if you closed its window while the build ran. Open
-`scratch/ship-review.html` from the conversation to see what ships, how to
+`.lf/scratch/ship-review.html` from the conversation to see what ships, how to
 try it and what the worker recommends doing about anything left out.
 
 ```bash
@@ -132,8 +132,8 @@ lf task auto off <ID>            # wait at the next breakpoint and disarm auto-m
 ```
 
 `lf task auto on` turns auto on and runs the Task: the Graph continues through the remaining breakpoints, then `deliver` runs `reflect` (folds your feedback
-into skill improvements) and `lf land` (syncs, clears `scratch/`
-notes, pushes once, and repairs failing CI until the PR merges). It returns once
+into skill improvements) and `lf land` (syncs, pushes, and repairs failing CI
+until the PR merges). It returns once
 the run starts, like `lf task run` (`-b` waits until merge). The Task completes
 when its PR merges, and `lf wt prune` cleans up finished worktrees later.
 

@@ -107,7 +107,7 @@ impl SqliteStore {
         let mut steps = HashMap::new();
         let mut breakpoints = HashMap::new();
         {
-            let need_graph = ids_json(inspect.into_iter());
+            let need_graph = ids_json(inspect);
             let mut query = snapshot.prepare(
                 "SELECT task_id,json_extract(graph,'$.name'),step,run_start,
                         CASE WHEN task_id IN (SELECT value FROM json_each(?2)) THEN graph END,breakpoint

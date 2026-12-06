@@ -40,7 +40,7 @@ Each Task carries:
   and `deliver`, each running on its configured agent in the Task's worktree.
   At a breakpoint, the Task conversation shows the finished work and the
   proposed next step. Reply to choose a direction, or run `lf task run <ID>`
-  to take the recommendation.
+  to take the recommendation. Batch and Auto take it without stopping.
 - **Its own pull request, branch and tracker issue,** kept together, through
   stacked Tasks (`lf sync <parent-ID>`) and CI repair (`lf land`).
 - **Its history.** Every conversation, Graph run and step, and what each cost.
@@ -67,11 +67,11 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 
 ```yaml
 # .lf/graphs/ship-api.yaml
-- design                # writes a proposed plan in scratch/plan.md
+- design                # writes a proposed plan in .lf/scratch/plan.md
 - breakpoint            # review the plan before implementation starts
 - implement             # commits its work on the branch
 - audit                 # runs on Codex per its frontmatter
-- cmd: land  # syncs, clears scratch, and merges when CI passes
+- cmd: land  # syncs and merges when CI passes
 ```
 
 ```bash

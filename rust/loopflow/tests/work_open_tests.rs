@@ -193,11 +193,11 @@ fn named_work_without_checkout_keeps_its_primary_after_rename() {
         .save_wave_steer(&parent, "Fixture", "Remember the parent decision")
         .unwrap();
     assert!(store.has_undelivered_steers(session_id).unwrap());
-    assert!(!store.has_undelivered_named_steers(session_id).unwrap());
+    assert!(!store.has_steers_to_wake(session_id, true).unwrap());
     store
         .save_session_steer(session_id, "Fixture", "Pick up the next decision")
         .unwrap();
-    assert!(store.has_undelivered_named_steers(session_id).unwrap());
+    assert!(store.has_steers_to_wake(session_id, true).unwrap());
 
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let released: i64 = db

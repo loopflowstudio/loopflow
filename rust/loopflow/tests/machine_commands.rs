@@ -7690,7 +7690,7 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
     let held = format!("Task is paused. `lf task run {issue}` continues it.");
     assert_eq!(receipt, format!("{issue} paused"));
     assert_eq!(status["lifecycle"], "idle");
-    assert_eq!(status["reason"], refusal);
+    assert_eq!(status["reason"], held);
     assert_eq!(
         status["graph"]["sentence"],
         "Paused in build at implement. `lf task run` continues it."

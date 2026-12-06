@@ -277,20 +277,25 @@ automatically prepares checkouts for repositories with an origin. See
 [Share the plan](work.md#share-the-plan-with-your-team).
 
 Group owned machines into a pool and fall back to on-demand rentals when none
-are free:
+have a free slot:
 
 ```bash
-lf pool add lab && lf machine add jack@mini --pool lab
+lf pool add lab && lf machine add jack@mini --pool lab --slots 2
+lf pool slots mini 3                                  # resize capacity without an SSH probe
 lf ondemand add code --provider daytona --vcpus 4 --memory-gb 8 --max 2 --max-usd-per-hour 0.40
 lf ondemand add modal --provider modal --vcpus 8 --memory-gb 16 --max 2 --max-usd-per-hour 1
 lf ondemand add gpu --provider runpod --vcpus 8 --memory-gb 32 --gpu A40 --max 1 --max-usd-per-hour 1
 lf work run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
-lf work run LOO-570 --pool lab --rent modal           # use a free lab machine, else rent one
+lf work run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
 lf --work infrastructure config set machine.capacity modal   # Wave Tasks rent from `modal`
 lf machine end modal-1                                # copy records home and return early
 ```
 
 ```text
+$ lf pool list
+lab
+  mini · $0.00 · never expires · 1/3 slots · holds task_a1b2c3
+
 $ lf work run LOO-570 --rent modal --quote
 would rent 8 vCPU 16 GB burst on modal at $0.95184/h ceiling, ≤ $3.80736 until 18:40; runs nothing
 
@@ -298,6 +303,24 @@ $ lf machine end modal-1
 Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
 ```
 
+- **Pool slots:** Each owned pool machine has a `slots` capacity (default `1`,
+  at least `1`) counting the unfinished Tasks this machine holds at once —
+  moving, paused at a breakpoint, or waiting on review alike, until completed,
+  abandoned, or unassigned. Placement picks the least-loaded unexpired machine
+  with a free slot and refuses (or falls back to `--rent`) when every machine is
+  full. Re-running `lf machine add` updates only the ownership flags you pass
+  (`--pool`, `--cost-usd`, `--expires-at`, `--slots`) and preserves the rest;
+  `lf pool slots <machine> <N>` (`lf machine pool slots`) changes capacity
+  without an SSH probe and leaves held Tasks in place. `lf pool list` shows
+  `<held>/<slots> slots` when `slots > 1`, and `--json` includes
+  `ownership.slots`.
+- **Base-revision Graphs and config:** A Task without a checkout resolves its
+  Graph, Skills, default Graph config, and `auto: on` setting from the Git
+  commit its checkout will hold (`origin/<base>`, `origin/<parent.branch>` when
+  stacked, or its existing branch), never from the Machine's default clone. A
+  stale default checkout on a pool machine does not break pooled runs, and
+  uncommitted or unpushed `.lf/` edits in a default checkout do not drive a new
+  Task. Once a Task has a checkout on disk, runs read from its working tree.
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal
   (`MODAL_TOKEN_ID`/`MODAL_TOKEN_SECRET` or `~/.modal.toml`), RunPod
   (`RUNPOD_API_KEY`), and AWS (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
@@ -329,9 +352,15 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
 - A rental receives the repository plan before it runs the Task. It can file
-  follow-ups in other Waves and Tasks with no Wave. If the launch connection
-  drops, repeat the placement command. It checks the recorded Machine and reports
-  a Graph that already started. Plain `lf work run` advances that Graph.
+  follow-ups in other Waves and Tasks with no Wave.
+- **Failed remote launches:** When a placement on a pool or rented Machine fails
+  before any Graph starts (for example, an unknown or invalid Graph), Loopflow
+  confirms with the remote server that nothing started and releases the claim —
+  restoring unowned or prior local ownership — so the Machine's slot opens
+  immediately. When a Graph started (even if it later stopped or failed) or the
+  remote Machine is unreachable (such as a dropped SSH connection), the claim
+  stays: repeat the placement command to check the recorded Machine, or use
+  plain `lf work run` to advance a Graph that already started.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
   release or dev package before signing in. For a local build or an
   expired CI artifact, set `LF_RENT_LINUX_BIN` to the Linux executable.

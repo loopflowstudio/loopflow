@@ -27,25 +27,62 @@ struct WorkspacePanesTests {
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Rendering cannot open work") }
         let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task-a"),
             title: "Task A", location: location, localMachineId: location.machineId)
-        let view = WorkspacePanesView(workspace: workspace, isFocused: true,
-            sessions: workspace.sessionStore(repoPath: location.worktree, query: query),
-            model: WorkModel(query: query, repoPath: location.worktree),
+        let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+        let model = WorkModel(query: query, repoPath: location.worktree)
+        let view = WorkspacePanesView(workspace: workspace, isFocused: true, sessions: sessions,
+            context: model.paneContext(in: workspace, sessions: sessions),
             onFocus: { id, _ in workspace.multiplexer.setFocusedPane(id) })
         return (workspace, view)
+    }
+
+    @Test("Contract Work and Workspace can mount split Session panes without a WorkModel")
+    func contractWorkspaceMountsSessionPanes() throws {
+        let query = RegistryQuery { _, _ in throw RegistryQueryError("Mounting panes does not open work") }
+        let key = SessionsWorkspace.Key.work(WorkId("scope"))
+        let unboundKey = SessionsWorkspace.Key.workspace(WorkspaceId(rawValue: "scope"))
+        #expect(key != unboundKey)
+        let main = try session("main")
+        let companion = try session("companion")
+        let first = PaneState(id: "first", content: .session(id: main.id, location: location))
+        let second = PaneState(id: "second", content: .session(id: companion.id, location: location))
+        for key in [key, unboundKey] {
+            let workspace = SessionsWorkspace(key: key, title: "Scope", location: location,
+                localMachineId: location.machineId, layout: .split(.vertical,
+                    first: .leaf(first), second: .leaf(second), ratio: 0.5))
+            let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+            sessions.reconcile([main, companion])
+            var selectedSession: String?
+            let notices = NoticeCenter()
+            let view = WorkspacePanesView(workspace: workspace, isFocused: true, sessions: sessions,
+                context: PaneContext(notices: { notices }), onFocus: { pane, session in
+                    workspace.multiplexer.setFocusedPane(pane)
+                    selectedSession = session
+                })
+            let rendered = try view.inspect().findAll(SessionPaneView.self)
+            #expect(try rendered.map { try $0.actualView().pane } == [first, second])
+            try view.inspect().find(viewWithAccessibilityIdentifier: "pane-strip-second").callOnTapGesture()
+            #expect(workspace.multiplexer.focusedPane == second)
+            #expect(selectedSession == companion.id)
+            workspace.closePane(second.id)
+            #expect(!workspace.conversationClosed)
+            #expect(workspace.multiplexer.visibleLayout?.allPanes == [first])
+        }
     }
 
     @Test("A restored Dev board tile leaves its saved shell unmounted")
     func devBoardRestoresShellWithoutMounting() throws {
         let registry = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
         let workspace = fixtureWork(registry, location)
-        let saved = MultiplexerStore(taskId: workspace.key.id)
+        let key = fixtureWorkKey(location)
+        let saved = MultiplexerStore(taskId: key.id)
         let shell = try #require(saved.newShell(location: location))
-        workspace.multiplexer.restore(saved.paneLayout(files: nil, drafts: []), taskId: workspace.key.id)
-        registry.present(open: [workspace.key], shown: [workspace.key])
+        workspace.multiplexer.restore(saved.paneLayout(files: nil, drafts: []), taskId: key.id)
+        registry.present(open: [key], shown: [key])
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Rendering cannot open work") }
-        let view = WorkspacePanesView(workspace: workspace, isFocused: true,
-            sessions: workspace.sessionStore(repoPath: location.worktree, query: query),
-            model: WorkModel(query: query, repoPath: location.worktree), onFocus: { _, _ in },
+        let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+        let model = WorkModel(query: query, repoPath: location.worktree)
+        let view = WorkspacePanesView(workspace: workspace, isFocused: true, sessions: sessions,
+            context: model.paneContext(in: workspace, sessions: sessions), onFocus: { _, _ in },
             face: workspace.multiplexer.layout.pane(for: shell.id))
         _ = try view.inspect().find(button: "Open shell")
         #expect(try view.inspect().findAll(GhosttyTerminalView.self).isEmpty)
@@ -176,7 +213,7 @@ struct WorkspacePanesTests {
         var focused: String?
         func view() -> WorkspacePanesView {
             WorkspacePanesView(workspace: workspace, isFocused: false, sessions: sessions,
-                model: model, onFocus: { id, _ in focused = id })
+                context: model.paneContext(in: workspace, sessions: sessions), onFocus: { id, _ in focused = id })
         }
         let rendered = try view().inspect().findAll(SessionPaneView.self)
             .first { try $0.actualView().pane.id == primaryPane.id }?.actualView()
@@ -201,7 +238,7 @@ struct WorkspacePanesTests {
         #expect(store.layout == layout)
         #expect(document.editor.string == "unfinished Task A draft")
         #expect(document.editor.selectedRange() == NSRange(location: 3, length: 5))
-        #expect(registry.retained(workspace.key) === workspace)
+        #expect(registry.retained(try #require(workspace.key.legacy)) === workspace)
         #expect(registry.openWork == openWork)
         #expect(sessions.sessions.first?.state == .pending)
         await Task.yield()
@@ -219,7 +256,7 @@ struct WorkspacePanesTests {
             title: "Task B", location: location)
         let view = SessionsContentView(model: model, repoPath: location.worktree,
             workspaces: registry, machineId: location.machineId, repository: "repo", query: query)
-        model.select(workspace.key.reference)
+        model.select(workspace.key.legacy?.reference)
         workspace.presentation.content = .terminals
         let sessions = registry.sessionStore(repository: "repo", repoPath: location.worktree, query: query)
         let primary = try session("primary")
@@ -235,7 +272,7 @@ struct WorkspacePanesTests {
         let primaryView = try #require(rendered)
         #expect(!primaryView.isFocused)
         try primaryView.inspect().find(viewWithAccessibilityIdentifier: "pane-strip-\(pane.id)").callOnTapGesture()
-        #expect(model.selection == workspace.key.reference)
+        #expect(model.selection == workspace.key.legacy?.reference)
         #expect(model.navigation.selectedSessionId == primary.id)
         #expect(workspace.multiplexer.focusedPane == pane)
         workspace.stripHover(pane.id).isHovered = true
@@ -282,7 +319,7 @@ struct WorkspacePanesTests {
         let view = SessionsContentView(model: model, repoPath: task.task.repo,
             workspaces: registry, machineId: location.machineId, repository: "repo", query: query)
         model.select(.task(id: task.id))
-        #expect(registry.selectedWork == workspace.key)
+        #expect(registry.selectedWork == workspace.key.legacy)
         return (view, registry, workspace, task, query)
     }
 
@@ -393,7 +430,7 @@ struct WorkspacePanesTests {
         #expect(store.focusedPaneId == shell.id)
         workspace.stripHover(session.id).isHovered = true
         let view = SessionPaneView(pane: session, isFocused: false, sessions: sessions, workspace: workspace,
-                                   model: model, onFocus: { _, _ in })
+                                   context: model.paneContext(in: workspace, sessions: sessions), onFocus: { _, _ in })
         try view.inspect().find(viewWithAccessibilityIdentifier: "pane-hide").button().tap()
         #expect(store.collapsedPaneIds == [session.id, browser.id])
         let menu = ShowHiddenMenu(workspace: workspace)

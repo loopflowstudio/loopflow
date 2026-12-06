@@ -223,14 +223,15 @@ struct TerminalHyperlinkTests {
         if sessionZoomed { workspace.multiplexer.setZoom(session.id, enabled: true) }
         let model = WorkModel(query: query)
         model.selectWorkingTasksDashboard()
-        let enter: (() -> Void)? = fromTile ? { model.enterTile(workspace.key, origin: nil) } : nil
+        let key = try #require(workspace.key.legacy)
+        let enter: (() -> Void)? = fromTile ? { model.enterTile(key, origin: nil) } : nil
         let pane = SessionPaneView(pane: session, isFocused: true, sessions: sessions,
-                                   workspace: workspace, model: model, onFocus: { _, _ in }, onEnter: enter)
+                                   workspace: workspace, context: model.paneContext(in: workspace, sessions: sessions), onFocus: { _, _ in }, onEnter: enter)
         await pane.openTerminalLink(.file(.init(path: file.path, host: nil, lines: 42...45)), at: location)
         #expect(model.navigation.notices.current == nil)
 
         let browser = try #require(workspace.multiplexer.browserPane)
-        let work = try #require(workspace.key.reference)
+        let work = try #require(key.reference)
         if fromTile { #expect(model.navigation.destination == .entered(from: .workingTasks, work: work)) }
         #expect(workspace.multiplexer.isVisible(session))
         #expect(workspace.multiplexer.isVisible(browser))
@@ -257,9 +258,9 @@ struct TerminalHyperlinkTests {
             return Self.fileReply("notes.md")
         }) { _, _ in throw RegistryQueryError("Unexpected CLI read.") }
         let model = WorkModel(query: query)
-        let pane = SessionPaneView(pane: try #require(workspace.multiplexer.sessionPane), isFocused: true,
-                                   sessions: workspace.sessionStore(repoPath: "/repo", query: query),
-                                   workspace: workspace, model: model, onFocus: { _, _ in })
+        let sessions = workspace.sessionStore(repoPath: "/repo", query: query)
+        let pane = SessionPaneView(pane: try #require(workspace.multiplexer.sessionPane), isFocused: true, sessions: sessions,
+                                   workspace: workspace, context: model.paneContext(in: workspace, sessions: sessions), onFocus: { _, _ in })
 
         let link = TerminalHyperlink(target: "file://peer.example/peer/checkout/notes.md#L42")
         await pane.openTerminalLink(link, at: location)
@@ -295,8 +296,9 @@ struct TerminalHyperlinkTests {
         }) { _, _ in throw RegistryQueryError("Unexpected CLI read.") }
         let shell = try #require(try workspace.newShell())
         let model = WorkModel(query: query)
-        let pane = SessionPaneView(pane: shell, isFocused: true, sessions: workspace.sessionStore(repoPath: "/repo", query: query),
-                                   workspace: workspace, model: model, onFocus: { _, _ in })
+        let sessions = workspace.sessionStore(repoPath: "/repo", query: query)
+        let pane = SessionPaneView(pane: shell, isFocused: true, sessions: sessions,
+                                   workspace: workspace, context: model.paneContext(in: workspace, sessions: sessions), onFocus: { _, _ in })
 
         let link = TerminalHyperlink(target: "file://peer.example/peer/checkout/notes.md#L42")
         await pane.openTerminalLink(link, at: original)
@@ -331,9 +333,9 @@ struct TerminalHyperlinkTests {
         let model = WorkModel(query: query)
         var opened: [WorkLink] = []
         model.openResolvedWorkLink = { opened.append($0) }
-        let pane = SessionPaneView(pane: workspace.multiplexer.focusedPane, isFocused: true,
-                                   sessions: workspace.sessionStore(repoPath: "/repo", query: query),
-                                   workspace: workspace, model: model, onFocus: { _, _ in })
+        let sessions = workspace.sessionStore(repoPath: "/repo", query: query)
+        let pane = SessionPaneView(pane: workspace.multiplexer.focusedPane, isFocused: true, sessions: sessions,
+                                   workspace: workspace, context: model.paneContext(in: workspace, sessions: sessions), onFocus: { _, _ in })
 
         await pane.openTerminalLink(TerminalHyperlink(target: work.url), at: location)
         #expect(opened == [work])

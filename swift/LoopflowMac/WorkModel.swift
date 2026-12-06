@@ -329,8 +329,8 @@ final class WorkModel {
         guard !workspace.conversationClosed, !showsSavedWork,
               workspace.conversationError == nil,
               roadmap.failure == nil, sessions.failure == nil else { return false }
-        guard workspace.key.kind == .task else { return workspaceRegistry?.localMachineId != nil && repoPath != nil }
-        guard let task = task(id: workspace.key.id)?.task else { return false }
+        guard workspace.key.taskId != nil else { return workspaceRegistry?.localMachineId != nil && repoPath != nil }
+        guard let id = workspace.key.taskId, let task = task(id: id)?.task else { return false }
         return task.opensConversationAutomatically
             && (taskWorkspaceIdentity(task) != nil || (!task.awaitsStart && task.runtime?.owner != nil))
     }
@@ -349,7 +349,7 @@ final class WorkModel {
     /// attached, opening or failed: `NoPlannedWork` stands in for its page until
     /// a conversation opens or a Task exists.
     func repositoryIsEmpty(_ workspace: SessionsWorkspace) -> Bool {
-        workspace.key.kind == .repository && roadmap.value != nil && !showsSavedWork
+        workspace.key.legacy?.kind == .repository && roadmap.value != nil && !showsSavedWork
             && visibleWaves.isEmpty && visibleTasks.isEmpty
             && workspace.conversationError == nil && !conversationIsOpening(workspace)
             && !workspace.multiplexer.layout.allPanes.contains { $0.sessionId != nil }
@@ -744,7 +744,7 @@ final class WorkModel {
               let opening = taskOpening, opening.status == .opening else { return }
         // Observe the pane even before the Session reading arrives. Its absence
         // cannot hide a definitive close, replacement or visibility change.
-        guard (workspaceRegistry == nil || workspaceRegistry?.selectedWork == workspace.key),
+        guard (workspaceRegistry == nil || workspaceRegistry?.selectedWork == workspace.key.legacy),
               workspace.multiplexer.isVisible(pane) else {
             taskOpening = DesktopOpening(revision: UUID().uuidString, url: opening.url, status: .failed, reason: "Opening panes were hidden, closed or replaced.")
             return
@@ -828,7 +828,7 @@ final class WorkModel {
     /// resolve the checkout its opening creates. Automatic opening runs through the
     /// warm queue.
     func openConversation(in workspace: SessionsWorkspace, store: SessionsStore) async {
-        let key = workspace.key
+        guard let key = workspace.key.legacy else { return }
         // A presented board: a Dashboard, Working Tasks, a Wave view or the repository page.
         let boardShown = selectedViewPlan != nil || navigation.waveView != nil
         let inTile = boardShown && workspaceRegistry?.openWork.contains(key) == true

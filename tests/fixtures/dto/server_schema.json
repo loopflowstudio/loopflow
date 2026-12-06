@@ -699,13 +699,23 @@
       "additionalProperties": false,
       "properties": {
         "addressee": {
-          "$ref": "#/$defs/CheckpointAddressee"
+          "$ref": "#/$defs/CheckpointParty"
         },
         "answered_at": {
           "format": "int64",
           "type": [
             "integer",
             "null"
+          ]
+        },
+        "answered_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckpointParty"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "answered_from": {
@@ -757,12 +767,65 @@
         "answered_at",
         "answered_value",
         "answered_from",
+        "answered_by",
         "addressee"
       ],
       "type": "object"
     },
-    "CheckpointAddressee": {
-      "description": "Who a waiting checkpoint is for, derived at read time from whether its\nWork is open and which open ancestor has a Session here; never stored.",
+    "CheckpointAnswer": {
+      "additionalProperties": false,
+      "description": "The winning answer, also returned to a second device that lost the race.",
+      "properties": {
+        "answered_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "answered_by": {
+          "$ref": "#/$defs/CheckpointParty"
+        },
+        "answered_from": {
+          "type": "string"
+        },
+        "answered_value": {
+          "type": "string"
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_step_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_step_id",
+        "generation",
+        "answered_at",
+        "answered_value",
+        "answered_from",
+        "answered_by"
+      ],
+      "type": "object"
+    },
+    "CheckpointOption": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "type": "object"
+    },
+    "CheckpointParty": {
+      "description": "Who a checkpoint is for or who answered it. A waiting checkpoint's\naddressee is derived at read time from whether its Work is open and which\nopen ancestor has a Session here; only the answerer is stored.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -795,54 +858,6 @@
           "type": "object"
         }
       ]
-    },
-    "CheckpointAnswer": {
-      "additionalProperties": false,
-      "description": "The winning answer, also returned to a second device that lost the race.",
-      "properties": {
-        "answered_at": {
-          "format": "int64",
-          "type": "integer"
-        },
-        "answered_from": {
-          "type": "string"
-        },
-        "answered_value": {
-          "type": "string"
-        },
-        "generation": {
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "run_step_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "run_step_id",
-        "generation",
-        "answered_at",
-        "answered_value",
-        "answered_from"
-      ],
-      "type": "object"
-    },
-    "CheckpointOption": {
-      "additionalProperties": false,
-      "properties": {
-        "label": {
-          "type": "string"
-        },
-        "value": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "value",
-        "label"
-      ],
-      "type": "object"
     },
     "CheckpointReplyResult": {
       "oneOf": [
@@ -8567,6 +8582,7 @@
                       "kind": "person"
                     },
                     "answered_at": null,
+                    "answered_by": null,
                     "answered_from": null,
                     "answered_value": null,
                     "generation": 2,
@@ -8661,6 +8677,7 @@
                       "session_id": "session_00000000000000000000000000000001"
                     },
                     "answered_at": null,
+                    "answered_by": null,
                     "answered_from": null,
                     "answered_value": null,
                     "generation": 2,
@@ -8795,6 +8812,7 @@
                     "kind": "person"
                   },
                   "answered_at": null,
+                  "answered_by": null,
                   "answered_from": null,
                   "answered_value": null,
                   "generation": 2,
@@ -22037,6 +22055,9 @@
           "x-result-example": {
             "answer": {
               "answered_at": 1796507000,
+              "answered_by": {
+                "kind": "person"
+              },
               "answered_from": "home_00000000000000000000000000000002",
               "answered_value": "continue",
               "generation": 2,

@@ -233,7 +233,7 @@ struct AtlasInputReceiptView: View {
             case .checkpoint(.accepted(let answer)):
                 Text("Accepted · \(answer.answeredValue)")
             case .checkpoint(.alreadyAnswered(let answer)):
-                Text("Already answered · \(answer.answeredValue) from \(answer.answeredFrom)")
+                Text("Already answered · \(answer.answeredValue) by \(answer.answeredBy.answerer) from \(answer.answeredFrom)")
             case .steer(let steer):
                 HStack {
                     Text(steer.retractedAt == nil ? "Steer receipts" : "Steer taken back")
@@ -249,5 +249,15 @@ struct AtlasInputReceiptView: View {
         }
         .font(Typography.meta)
         .foregroundStyle(palette.textSecondary)
+    }
+}
+
+extension CheckpointParty {
+    /// Who answered, as the person reading it would say it.
+    var answerer: String {
+        switch self {
+        case .person: "you"
+        case let .session(sessionId): "Session \(sessionId)"
+        }
     }
 }

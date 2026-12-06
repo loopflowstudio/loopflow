@@ -351,6 +351,7 @@ extension AtlasFixtureTransport {
             "answered_at": existing ?? Int64(Date().timeIntervalSince1970),
             "answered_value": checkpoint.answeredValue ?? request.value,
             "answered_from": checkpoint.answeredFrom ?? machine,
+            "answered_by": try Self.fields(checkpoint.answeredBy ?? .person),
         ]
         let answer: CheckpointAnswer = try Self.decode(answerFields)
         if existing != nil { return .alreadyAnswered(answer: answer) }

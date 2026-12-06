@@ -47,6 +47,7 @@
             "answered_at": null,
             "answered_value": null,
             "answered_from": null,
+            "answered_by": null,
             "addressee": {
               "kind": "person"
             }
@@ -98,7 +99,11 @@
         "generation": 2,
         "answered_at": 1796507000,
         "answered_value": "land",
-        "answered_from": "home_00000000000000000000000000000002"
+        "answered_from": "home_00000000000000000000000000000002",
+        "answered_by": {
+          "kind": "session",
+          "session_id": "session_00000000000000000000000000000001"
+        }
       }
     },
     {
@@ -108,7 +113,11 @@
         "generation": 2,
         "answered_at": 1796507000,
         "answered_value": "land",
-        "answered_from": "home_00000000000000000000000000000002"
+        "answered_from": "home_00000000000000000000000000000002",
+        "answered_by": {
+          "kind": "session",
+          "session_id": "session_00000000000000000000000000000001"
+        }
       }
     }
   ]

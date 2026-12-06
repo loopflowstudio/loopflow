@@ -227,7 +227,8 @@ public struct Checkpoint: Codable, Equatable, Sendable {
     public let answeredAt: Int64?
     public let answeredValue: String?
     public let answeredFrom: String?
-    public let addressee: CheckpointAddressee
+    public let answeredBy: CheckpointParty?
+    public let addressee: CheckpointParty
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case generation, question, options, addressee
@@ -237,6 +238,7 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         case answeredAt = "answered_at"
         case answeredValue = "answered_value"
         case answeredFrom = "answered_from"
+        case answeredBy = "answered_by"
     }
 
     public init(from decoder: Decoder) throws {
@@ -250,7 +252,8 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         answeredAt = try fields.decode(Int64?.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String?.self, forKey: .answeredValue)
         answeredFrom = try fields.decode(String?.self, forKey: .answeredFrom)
-        addressee = try fields.decode(CheckpointAddressee.self, forKey: .addressee)
+        answeredBy = try fields.decode(CheckpointParty?.self, forKey: .answeredBy)
+        addressee = try fields.decode(CheckpointParty.self, forKey: .addressee)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -264,12 +267,13 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         try fields.encode(answeredAt, forKey: .answeredAt)
         try fields.encode(answeredValue, forKey: .answeredValue)
         try fields.encode(answeredFrom, forKey: .answeredFrom)
+        try fields.encode(answeredBy, forKey: .answeredBy)
         try fields.encode(addressee, forKey: .addressee)
     }
 }
 
-/// Who a waiting checkpoint is for: the person, or the open parent's Session.
-public enum CheckpointAddressee: Codable, Equatable, Sendable {
+/// Who a checkpoint is for, or who answered it: the person, or a Session.
+public enum CheckpointParty: Codable, Equatable, Sendable {
     case person
     case session(sessionId: String)
 
@@ -386,6 +390,7 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
     public let answeredAt: Int64
     public let answeredValue: String
     public let answeredFrom: String
+    public let answeredBy: CheckpointParty
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case generation
@@ -393,6 +398,7 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
         case answeredAt = "answered_at"
         case answeredValue = "answered_value"
         case answeredFrom = "answered_from"
+        case answeredBy = "answered_by"
     }
 
     public init(from decoder: Decoder) throws {
@@ -402,5 +408,6 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
         answeredAt = try fields.decode(Int64.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String.self, forKey: .answeredValue)
         answeredFrom = try fields.decode(String.self, forKey: .answeredFrom)
+        answeredBy = try fields.decode(CheckpointParty.self, forKey: .answeredBy)
     }
 }

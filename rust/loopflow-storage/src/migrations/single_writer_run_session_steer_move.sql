@@ -129,6 +129,8 @@ CREATE TABLE run_steps (
     answered_at INTEGER,
     answered_value TEXT,
     answered_from TEXT,
+    -- The Session that answered; NULL on an answered step is the person.
+    answered_by_session TEXT,
     CHECK ((stop_kind IS NULL) = (stop_generation IS NULL)),
     CHECK ((stop_kind IS NULL) = (stop_payload IS NULL)),
     CHECK ((stop_kind IS NULL) = (lf_process_id IS NOT NULL)),
@@ -136,6 +138,7 @@ CREATE TABLE run_steps (
     CHECK (lf_process_id IS NULL OR (node IS NOT NULL AND iterations IS NOT NULL)),
     CHECK ((answered_at IS NULL) = (answered_value IS NULL)),
     CHECK ((answered_at IS NULL) = (answered_from IS NULL)),
+    CHECK (answered_by_session IS NULL OR answered_at IS NOT NULL),
     CHECK (answered_at IS NULL OR (stop_kind IS NOT NULL AND ended_at IS NOT NULL))
 ) STRICT;
 CREATE INDEX run_steps_run ON run_steps(run_id,seq);

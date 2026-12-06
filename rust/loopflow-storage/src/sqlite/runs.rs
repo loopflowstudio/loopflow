@@ -2,7 +2,7 @@
 //! a Run holds a Workspace or which checkpoint it can answer.
 
 use loopflow_model::contract::{
-    Checkpoint, CheckpointAddressee, CheckpointAnswer, CheckpointOption, CheckpointReplyRequest,
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
     CheckpointReplyResult,
 };
 use loopflow_model::durable::{MachineId, TaskId};
@@ -106,7 +106,7 @@ impl SqliteStore {
     }
 
     /// Who `work`'s checkpoint is for in this reading.
-    pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointAddressee> {
+    pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointParty> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         addressee_in(&conn, work)
     }
@@ -123,7 +123,7 @@ impl SqliteStore {
     pub fn save_checkpoint_notices(&self, session: &LfSessionId) -> StoreResult<usize> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let addressed = CheckpointAddressee::Session {
+        let addressed = CheckpointParty::Session {
             session_id: session.clone(),
         };
         let mut saved = 0;
@@ -178,8 +178,8 @@ fn require_addressed_in(
     session: &LfSessionId,
 ) -> StoreResult<()> {
     match addressee_in(conn, work)? {
-        CheckpointAddressee::Session { session_id } if &session_id == session => Ok(()),
-        CheckpointAddressee::Session { session_id } => Err(StoreError::Stale(format!(
+        CheckpointParty::Session { session_id } if &session_id == session => Ok(()),
+        CheckpointParty::Session { session_id } => Err(StoreError::Stale(format!(
             "this checkpoint is addressed to Session {session_id}, not {session}"
         ))),
         _ => Err(StoreError::Stale(format!(
@@ -262,16 +262,13 @@ pub struct RunStepRecord {
 pub struct RecordedStop {
     pub payload: String,
     pub generation: u64,
-    pub answer: Option<(i64, String, MachineId)>,
-    pub addressee: CheckpointAddressee,
+    pub answer: Option<CheckpointAnswer>,
+    pub addressee: CheckpointParty,
 }
 
 impl RecordedStop {
     pub fn checkpoint(&self, step: &RunStepId, question: String) -> Checkpoint {
-        let (answered_at, answered_value, answered_from) = match &self.answer {
-            Some((at, value, from)) => (Some(*at), Some(value.clone()), Some(from.clone())),
-            None => (None, None, None),
-        };
+        let answer = self.answer.as_ref();
         Checkpoint {
             stop_id: stop_id(step.as_str()),
             run_step_id: step.clone(),
@@ -282,9 +279,10 @@ impl RecordedStop {
                 label: "Continue".into(),
             }],
             page_path: None,
-            answered_at,
-            answered_value,
-            answered_from,
+            answered_at: answer.map(|answer| answer.answered_at),
+            answered_value: answer.map(|answer| answer.answered_value.clone()),
+            answered_from: answer.map(|answer| answer.answered_from.clone()),
+            answered_by: answer.map(|answer| answer.answered_by.clone()),
             addressee: self.addressee.clone(),
         }
     }
@@ -332,24 +330,24 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
     let rows = conn
         .prepare_cached(
             "SELECT id,node,session_id,ended_at IS NOT NULL,exit_code,error,
-                    stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from
+                    stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from,
+                    answered_by_session
              FROM run_steps WHERE run_id=?1 ORDER BY seq",
         )?
         .query_map([run_id.as_str()], |row| {
             let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
-                Some("checkpoint") => Some((
-                    row.get::<_, String>(7)?,
-                    row.get::<_, i64>(8)? as u64,
-                    row.get::<_, Option<i64>>(9)?
-                        .map(|at| -> rusqlite::Result<_> {
-                            Ok((
-                                at,
-                                row.get::<_, String>(10)?,
-                                MachineId::from_raw(row.get::<_, String>(11)?),
-                            ))
-                        })
-                        .transpose()?,
-                )),
+                Some("checkpoint") => {
+                    let generation = row.get::<_, i64>(8)? as u64;
+                    Some((
+                        row.get::<_, String>(7)?,
+                        generation,
+                        answer_at(
+                            row,
+                            9,
+                            (&RunStepId::from_raw(row.get::<_, String>(0)?), generation),
+                        )?,
+                    ))
+                }
                 _ => None,
             };
             Ok((
@@ -369,7 +367,7 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
             Some((payload, generation, answer)) => Some(RecordedStop {
                 addressee: match work.as_ref().filter(|_| !ended) {
                     Some(work) => addressee_in(conn, work)?,
-                    None => CheckpointAddressee::Person,
+                    None => CheckpointParty::Person,
                 },
                 payload,
                 generation,
@@ -412,7 +410,7 @@ fn stop_id(step: &str) -> StopId {
 /// An open Work's checkpoint is the person's. A closed Work's goes to the
 /// nearest open ancestor's live Session on this Machine, or else the person:
 /// an ancestor Session elsewhere is not visible here, so it errs toward asking.
-fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointAddressee> {
+fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty> {
     let session: Option<Option<String>> = conn
         .prepare_cached(
             "WITH RECURSIVE up(id,depth) AS (
@@ -432,10 +430,10 @@ fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointAddre
         .query_row(params![work.as_str()], |row| row.get(0))
         .optional()?;
     Ok(match session.flatten() {
-        Some(session_id) => CheckpointAddressee::Session {
+        Some(session_id) => CheckpointParty::Session {
             session_id: LfSessionId::from(session_id),
         },
-        None => CheckpointAddressee::Person,
+        None => CheckpointParty::Person,
     })
 }
 
@@ -461,23 +459,12 @@ fn checkpoint_in(
     let Some((ended, run_id, task, arrival, answer)) = conn
         .query_row(
             "SELECT s.ended_at,s.run_id,r.task_id,json_extract(s.stop_payload,'$.id'),
-                s.answered_at,s.answered_value,s.answered_from
+                s.answered_at,s.answered_value,s.answered_from,s.answered_by_session
          FROM run_steps s JOIN runs r USING(run_id)
          WHERE s.id=?1 AND s.stop_generation=?2 AND s.stop_kind='checkpoint'",
             params![reply.run_step_id.as_str(), generation],
             |row| {
-                let answer = row
-                    .get::<_, Option<i64>>(4)?
-                    .map(|at| -> rusqlite::Result<_> {
-                        Ok(CheckpointAnswer {
-                            run_step_id: reply.run_step_id.clone(),
-                            generation: reply.generation,
-                            answered_at: at,
-                            answered_value: row.get(5)?,
-                            answered_from: MachineId::from_raw(row.get::<_, String>(6)?),
-                        })
-                    })
-                    .transpose()?;
+                let answer = answer_at(row, 4, (&reply.run_step_id, reply.generation))?;
                 Ok((
                     row.get::<_, Option<i64>>(0)?,
                     row.get(1)?,
@@ -557,14 +544,16 @@ fn answer_in(
     }
     let answered_at = crate::rows::now_unix();
     let written = tx.execute(
-        "UPDATE run_steps SET answered_at=?2,answered_value=?3,answered_from=?4
+        "UPDATE run_steps SET answered_at=?2,answered_value=?3,answered_from=?4,
+                answered_by_session=?6
          WHERE id=?1 AND stop_generation=?5 AND answered_at IS NULL AND ended_at IS NOT NULL",
         params![
             reply.run_step_id.as_str(),
             answered_at,
             reply.value,
             from.as_str(),
-            reply.generation as i64
+            reply.generation as i64,
+            by.map(LfSessionId::as_str),
         ],
     )?;
     if written != 1 {
@@ -577,8 +566,37 @@ fn answer_in(
             answered_at,
             answered_value: reply.value.clone(),
             answered_from: from.clone(),
+            answered_by: party(by.cloned()),
         },
     })
+}
+
+fn party(session: Option<LfSessionId>) -> CheckpointParty {
+    match session {
+        Some(session_id) => CheckpointParty::Session { session_id },
+        None => CheckpointParty::Person,
+    }
+}
+
+/// The answer recorded in `answered_at, answered_value, answered_from,
+/// answered_by_session` starting at column `at`, if the step was answered.
+fn answer_at(
+    row: &rusqlite::Row<'_>,
+    at: usize,
+    (step, generation): (&RunStepId, u64),
+) -> rusqlite::Result<Option<CheckpointAnswer>> {
+    row.get::<_, Option<i64>>(at)?
+        .map(|answered_at| {
+            Ok(CheckpointAnswer {
+                run_step_id: step.clone(),
+                generation,
+                answered_at,
+                answered_value: row.get(at + 1)?,
+                answered_from: MachineId::from_raw(row.get::<_, String>(at + 2)?),
+                answered_by: party(row.get::<_, Option<String>>(at + 3)?.map(LfSessionId::from)),
+            })
+        })
+        .transpose()
 }
 
 #[cfg(test)]
@@ -638,7 +656,7 @@ mod tests {
         };
         assert_eq!(
             addressee(),
-            CheckpointAddressee::Person,
+            CheckpointParty::Person,
             "no open ancestor asks the person"
         );
         let session = LfSessionId::from("parent-session".to_owned());
@@ -661,7 +679,7 @@ mod tests {
             Err(StoreError::Stale(_))
         ));
         set_open(&parent, true);
-        let parent_session = CheckpointAddressee::Session {
+        let parent_session = CheckpointParty::Session {
             session_id: session.clone(),
         };
         assert_eq!(addressee(), parent_session);
@@ -672,7 +690,7 @@ mod tests {
         set_open(&child, true);
         assert_eq!(
             addressee(),
-            CheckpointAddressee::Person,
+            CheckpointParty::Person,
             "the person opened the child"
         );
         assert!(
@@ -692,7 +710,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             addressee(),
-            CheckpointAddressee::Person,
+            CheckpointParty::Person,
             "an ended Session answers nothing"
         );
         let mut statements = Vec::new();
@@ -785,7 +803,7 @@ mod tests {
                 .iter()
                 .map(|w| (&w.work, &w.checkpoint.run_step_id, &w.checkpoint.addressee))
                 .collect::<Vec<_>>(),
-            [(&task, &stop, &CheckpointAddressee::Person)],
+            [(&task, &stop, &CheckpointParty::Person)],
             "the migrated parked Task waits for the person"
         );
         assert!(
@@ -869,6 +887,7 @@ mod tests {
             results => panic!("exactly one caller must advance: {results:?}"),
         };
         assert_eq!(answer, expected);
+        assert_eq!(answer.answered_by, CheckpointParty::Person);
         let scans = crate::query_plans::growing_scans(&store, &[left_sql, right_sql].concat());
         assert!(scans.is_empty(), "{scans:#?}");
         let saved = store.task_graph_row(&task).unwrap().unwrap();

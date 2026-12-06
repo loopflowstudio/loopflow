@@ -29,6 +29,7 @@
           "answered_at": null,
           "answered_value": null,
           "answered_from": null,
+          "answered_by": null,
           "addressee": {
             "kind": "person"
           }

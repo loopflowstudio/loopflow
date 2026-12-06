@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use loopflow_model::contract::{
-    CheckpointAddressee, FlowSource, MachineState, ReadyItem, ReadyItemKind, ReadyList, Run,
+    CheckpointParty, FlowSource, MachineState, ReadyItem, ReadyItemKind, ReadyList, Run,
     RunState, RunStatus, RunStep, RunStepState, SessionStatus, WorkState,
 };
 use loopflow_model::durable::{MachineRef, TaskId};
@@ -161,7 +161,7 @@ pub fn ready_list(store: &SqliteStore) -> anyhow::Result<ReadyList> {
     let items = store
         .waiting_checkpoints()?
         .into_iter()
-        .filter(|waiting| waiting.checkpoint.addressee == CheckpointAddressee::Person)
+        .filter(|waiting| waiting.checkpoint.addressee == CheckpointParty::Person)
         .map(|waiting| {
             let checkpoint = waiting.checkpoint;
             Ok(ReadyItem {

@@ -9,7 +9,10 @@
       "generation": 2,
       "answered_at": 1796507000,
       "answered_value": "continue",
-      "answered_from": "home_00000000000000000000000000000002"
+      "answered_from": "home_00000000000000000000000000000002",
+      "answered_by": {
+        "kind": "person"
+      }
     }
   },
   "revisions": null

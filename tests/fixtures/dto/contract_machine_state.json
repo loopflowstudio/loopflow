@@ -33,6 +33,7 @@
           "answered_at": null,
           "answered_value": null,
           "answered_from": null,
+          "answered_by": null,
           "addressee": {
             "kind": "session",
             "session_id": "session_00000000000000000000000000000001"

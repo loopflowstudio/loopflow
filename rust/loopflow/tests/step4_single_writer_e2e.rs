@@ -14,7 +14,7 @@ use loopflow::server::wire::Operation;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
-    CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
+    CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
     ReadyItemKind, ReadyList, Run, RunState, RunStepState, WorkState,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
@@ -101,7 +101,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
 
     let mut first = Connection::open().unwrap();
     // The Work has no open parent, so its checkpoint waits for the person.
-    let ready = |connection: &mut Connection| -> Vec<(String, RunStepId, CheckpointAddressee)> {
+    let ready = |connection: &mut Connection| -> Vec<(String, RunStepId, CheckpointParty)> {
         let list: ReadyList = serde_json::from_value(
             connection
                 .request(Operation::Read(Read::ReadyList))
@@ -123,7 +123,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     };
     assert_eq!(
         ready(&mut first),
-        [(work.clone(), stop.clone(), CheckpointAddressee::Person)]
+        [(work.clone(), stop.clone(), CheckpointParty::Person)]
     );
     let refused = |value: &str, generation| {
         let error = Connection::open()
@@ -174,10 +174,11 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         results => panic!("exactly one reply must advance the Run: {results:?}"),
     };
     assert_eq!(winner, loser, "the loser reads the winning answer");
+    assert_eq!(winner.answered_by, CheckpointParty::Person);
     let (next, _) = waiting("second");
     assert_eq!(
         ready(&mut first),
-        [(work.clone(), next.clone(), CheckpointAddressee::Person)],
+        [(work.clone(), next.clone(), CheckpointParty::Person)],
         "only the checkpoint the Run now waits at is ready"
     );
     let run_id: String = db
@@ -305,7 +306,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             .iter()
             .map(|checkpoint| (&checkpoint.run_step_id, &checkpoint.addressee))
             .collect::<Vec<_>>(),
-        [(&next, &CheckpointAddressee::Person)]
+        [(&next, &CheckpointParty::Person)]
     );
     let [workspace] = shown.workspaces.as_slice() else {
         panic!("one live Workspace: {:?}", shown.workspaces);
@@ -316,4 +317,164 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert_eq!(open(false), None);
     assert!(!state().open, "closing is the same one fact");
+}
+
+/// Demo step 2's routing: a closed child's checkpoint is its open parent's
+/// Session's to answer and stays off `ready.list`; once the person opens the
+/// child, the next checkpoint is theirs and the parent's reply is refused.
+#[test]
+fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/graphs/proof.yaml",
+        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+    );
+    repo.stage_all();
+    repo.commit("A Graph which runs one command then waits twice");
+    repo.push();
+    let path = repo.path();
+    let created = |args: &[&str]| -> String {
+        json_cli(path, &home, args)["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let parent = created(&["work", "create", "Parent", "--json"]);
+    let child = created(&["work", "create", "Child", "--parent", &parent, "--json"]);
+    let (session, _, _) = support::prepare_conversation(&home, path, "claude", "Parent");
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET task_id=?1 WHERE id=?2",
+        [&parent, &session],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+        [&parent, &session],
+    )
+    .unwrap();
+    let session = LfSessionId::from(session);
+    let parent_session = CheckpointParty::Session {
+        session_id: session.clone(),
+    };
+
+    let _server = Server::start(path, &home);
+    let mut connection = Connection::open().unwrap();
+    let mut open = |work: &str, open: bool| {
+        connection
+            .request(Operation::Write(Write::WorkOpen {
+                directory: path.to_owned(),
+                work: WorkId::parse(work).unwrap(),
+                open,
+            }))
+            .unwrap();
+    };
+    open(&parent, true);
+    json_cli(
+        path,
+        &home,
+        &[
+            "work",
+            "admit",
+            &child,
+            "proof",
+            "--request-id",
+            "req-child",
+            "--json",
+        ],
+    );
+    let waiting = |step: &str| -> (RunStepId, u64) {
+        wait_for(|| {
+            db.query_row(
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                 WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
+                   AND s.ended_at IS NULL",
+                [child.as_str(), step],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .ok()
+            .map(|(id, generation)| (RunStepId::parse(&id).unwrap(), generation as u64))
+        })
+    };
+    let request =
+        |operation| -> anyhow::Result<Value> { Ok(Connection::open()?.request(operation)?.result) };
+    let reply = |(stop, generation): &(RunStepId, u64), session: Option<&LfSessionId>| {
+        request(Operation::Write(Write::CheckpointReply {
+            directory: path.to_owned(),
+            reply: CheckpointReplyRequest {
+                run_step_id: stop.clone(),
+                generation: *generation,
+                value: "continue".into(),
+            },
+            session: session.cloned(),
+        }))
+    };
+    let ready = || -> Vec<RunStepId> {
+        let list: ReadyList =
+            serde_json::from_value(request(Operation::Read(Read::ReadyList)).unwrap()).unwrap();
+        list.items
+            .into_iter()
+            .filter_map(|item| match item.kind {
+                ReadyItemKind::Checkpoint { checkpoint } => Some(checkpoint.run_step_id),
+                _ => None,
+            })
+            .collect()
+    };
+    let child_state = || -> WorkState {
+        let state: MachineState =
+            serde_json::from_value(request(Operation::Read(Read::MachineStateGet)).unwrap())
+                .unwrap();
+        state
+            .works
+            .into_iter()
+            .find(|state| state.work_id.as_str() == child)
+            .expect("a Work with a live Run is on its Machine")
+    };
+
+    let review = waiting("review");
+    let state = child_state();
+    assert!(!state.open);
+    assert_eq!(
+        state
+            .checkpoints
+            .iter()
+            .map(|checkpoint| (&checkpoint.run_step_id, &checkpoint.addressee))
+            .collect::<Vec<_>>(),
+        [(&review.0, &parent_session)],
+        "the closed child's checkpoint is the open parent's Session's"
+    );
+    assert!(
+        ready().is_empty(),
+        "a checkpoint for a Session is not the person's"
+    );
+    let answered: CheckpointReplyResult =
+        serde_json::from_value(reply(&review, Some(&session)).unwrap()).unwrap();
+    let CheckpointReplyResult::Accepted { answer } = answered else {
+        panic!("the addressed Session answers: {answered:?}");
+    };
+    assert_eq!(answer.answered_by, parent_session);
+
+    let second = waiting("second");
+    open(&child, true);
+    assert!(child_state().open);
+    assert_eq!(
+        ready(),
+        [second.0.clone()],
+        "the opened child's checkpoint is the person's"
+    );
+    let late = reply(&second, Some(&session)).unwrap_err();
+    let late = late.downcast_ref::<Error>().expect("typed refusal");
+    assert_eq!(late.code, ErrorCode::Conflict);
+    assert!(late.message.contains("addressed to the person"), "{late:?}");
+    let answered: CheckpointReplyResult =
+        serde_json::from_value(reply(&second, None).unwrap()).unwrap();
+    let CheckpointReplyResult::Accepted { answer } = answered else {
+        panic!("the person answers: {answered:?}");
+    };
+    assert_eq!(answer.answered_by, CheckpointParty::Person);
 }

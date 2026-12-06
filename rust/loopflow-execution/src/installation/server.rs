@@ -16,7 +16,7 @@ mod detached;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-use linux::{supervisor_jobs, SupervisorJob};
+use linux::SupervisorJob;
 
 pub fn ensure() -> Result<crate::machine::client::Status> {
     let home = crate::store::lf_home_dir();
@@ -27,14 +27,8 @@ pub fn ensure() -> Result<crate::machine::client::Status> {
     // A server that answers is ready for every client; only this command
     // also asks that it be the selected installation, replacing one left
     // running by the build before a promotion.
-    let selected = crate::installation::ArtifactIdentity::capture(
-        crate::installation::ArtifactRole::Cli,
-        &std::env::current_exe()?,
-    )?
-    .sha256;
-    if let Some(refusal) = super::server_start_refusal(&selected)? {
-        anyhow::bail!("{refusal}");
-    }
+    let selected = super::file_sha256(&std::env::current_exe()?)?;
+    super::authorize_server_start(&selected)?;
     let before = crate::machine::client::status_at(&socket)?;
     if ready_at_build(&before, &selected) {
         return Ok(before);
@@ -176,21 +170,15 @@ impl EpochFence {
     }
 
     pub fn was_running(&self) -> Result<bool> {
-        Ok(self.prior_server.is_some() || self.supervisors()?.iter().any(|job| job.was_running()))
+        Ok(self.prior_server.is_some() || !self.running_supervisors()?.is_empty())
     }
 
-    pub fn fence_for_epoch_change(&mut self) -> Result<()> {
+    /// Stop supervised and detached servers, then hold admission until selection commits.
+    pub fn stop_server(&mut self) -> Result<()> {
         let admission = open_lock(&self.socket.with_extension("lock"))?;
-        let server = serving_process(&self.socket)?;
-        let jobs = self
-            .supervisors()?
-            .into_iter()
-            .filter(SupervisorJob::was_running)
-            .collect::<Vec<_>>();
         let mut processes: Vec<_> = self.prior_server.take().into_iter().collect();
-        if let Some(server) = server {
-            processes.push(server);
-        }
+        processes.extend(serving_process(&self.socket)?);
+        let jobs = self.running_supervisors()?;
         for job in &jobs {
             if let Some(pid) = job.pid {
                 if !processes.iter().any(|process| process.pid() == pid) {
@@ -253,11 +241,14 @@ impl EpochFence {
         Ok(())
     }
 
-    fn supervisors(&self) -> Result<Vec<SupervisorJob>> {
+    fn running_supervisors(&self) -> Result<Vec<SupervisorJob>> {
         #[cfg(target_os = "macos")]
-        return supervisor_jobs(&self.home, self.default_machine);
+        return running_supervisors(&self.home, self.default_machine);
         #[cfg(target_os = "linux")]
-        supervisor_jobs(&self.home)
+        Ok(linux::supervisor_jobs(&self.home)?
+            .into_iter()
+            .filter(SupervisorJob::was_running)
+            .collect())
     }
 }
 
@@ -282,20 +273,13 @@ fn register(home: &Path, executable: &Path, replace: bool) -> Result<()> {
         retire_legacy_custom_home(home)?;
         return detached::start(home, executable, replace);
     }
-    register_default(home, executable, replace)
-}
-
-#[cfg(target_os = "macos")]
-fn register_default(_home: &Path, _executable: &Path, _replace: bool) -> Result<()> {
-    // A booted-out job can still report Enabled. Re-register an approved job
-    // whenever the selected server is not ready, even without a live socket.
-    register_bundled()
-}
-
-#[cfg(target_os = "linux")]
-fn register_default(home: &Path, executable: &Path, replace: bool) -> Result<()> {
-    linux::restore_enablement(home, false)?;
-    linux::register_default(home, executable, replace)
+    #[cfg(target_os = "macos")]
+    return register_bundled();
+    #[cfg(target_os = "linux")]
+    {
+        linux::restore_enablement(home, false)?;
+        linux::register_default(home, executable, replace)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -306,11 +290,6 @@ struct SupervisorJob {
 
 #[cfg(target_os = "macos")]
 impl SupervisorJob {
-    fn was_running(&self) -> bool {
-        // A loaded job with KeepAlive can be between starts.
-        true
-    }
-
     fn stop(&self) -> Result<()> {
         let output = Command::new("/bin/launchctl")
             .args(["bootout", &self.target])
@@ -348,7 +327,7 @@ fn launchd_job(target: String) -> Result<Option<SupervisorJob>> {
 }
 
 #[cfg(target_os = "macos")]
-fn supervisor_jobs(home: &Path, default_machine: bool) -> Result<Vec<SupervisorJob>> {
+fn running_supervisors(home: &Path, default_machine: bool) -> Result<Vec<SupervisorJob>> {
     // SAFETY: geteuid has no preconditions.
     let domain = format!("gui/{}", unsafe { libc::geteuid() });
     let mut jobs = Vec::new();
@@ -416,6 +395,8 @@ pub fn retire_self_if_registered() {
 
 #[cfg(target_os = "macos")]
 fn register_bundled() -> Result<()> {
+    // A booted-out job can still report Enabled. Re-register the approved job
+    // whenever ensure finds that the selected server is not ready.
     use std::ffi::CStr;
     unsafe extern "C" {
         fn lf_server_register(
@@ -519,7 +500,7 @@ mod tests {
         admission.try_lock_exclusive().unwrap();
         FileExt::unlock(&admission).unwrap();
         drop(std::os::unix::net::UnixListener::bind(&fence.socket).unwrap());
-        fence.fence_for_epoch_change().unwrap();
+        fence.stop_server().unwrap();
         assert!(!fence.socket.exists());
         assert_eq!(
             admission.try_lock_exclusive().unwrap_err().kind(),

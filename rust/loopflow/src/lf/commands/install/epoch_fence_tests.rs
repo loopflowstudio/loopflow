@@ -3,7 +3,6 @@
 //! runs the real SQLite migration and selection code; the same socket fixture
 //! speaks for the replacement so no OS account or app installation is needed.
 use super::*;
-use crate::server::wire::Operation;
 use loopflow_execution::installation::{
     ActivationTargets, ArtifactIdentity, ArtifactSet, InstallSelection, InstallSource,
     InstallationState, RecoveryOwner, SwitchPhase,
@@ -92,7 +91,7 @@ impl Drop for Rehearsal {
     fn drop(&mut self) {
         if self.socket.exists() {
             if let Ok(mut fence) = lock_switch_server(&self.receipt.target.store) {
-                let _ = fence.fence_for_epoch_change();
+                let _ = fence.stop_server();
             }
         }
     }
@@ -165,7 +164,7 @@ impl Rehearsal {
                 target_published_fallback: Some(target.artifact_set.clone()),
                 prior: Some(prior),
                 target,
-                phase: SwitchPhase::TargetPrepared,
+                phase: SwitchPhase::Planned,
                 recovery_owner: RecoveryOwner::Coordinator,
                 target_store_advance_started: false,
                 target_store_advanced: false,
@@ -226,20 +225,6 @@ impl Rehearsal {
         connection
     }
 
-    fn rebuild_readiness(&self) -> client::Status {
-        let sha = self.connect().welcome().executable_sha256.clone();
-        client::Status {
-            executable_sha256: Some(sha),
-            socket: self.socket.clone(),
-            ready: true,
-            listening: true,
-            revision: Some(17),
-            instance: Some("fixture".into()),
-            clients: vec![],
-            error: None,
-        }
-    }
-
     fn selected(&self) -> InstallSelection {
         match installation::read_state(&self.root).unwrap() {
             InstallationState::Settled(active) => active.selection,
@@ -268,10 +253,7 @@ fn the_old_build_cannot_serve_between_migration_and_activation() {
 
     let fence = fixture.stage();
     let root = &fixture.root;
-    let fence = fence_and_advance(root, &mut fixture.receipt, fence, |receipt| {
-        advance_switch_store(root, receipt, &fenced_switch_verdict(receipt)?)
-    })
-    .unwrap();
+    let fence = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap()).unwrap();
     assert_eq!(
         old.0.try_wait().unwrap().unwrap().signal(),
         Some(libc::SIGTERM)
@@ -289,18 +271,17 @@ fn the_old_build_cannot_serve_between_migration_and_activation() {
         fixture.receipt.coordinator.path
     );
 
-    activate_switch_targets(root, &fixture.receipt, None).unwrap();
-    mark_switch_activated(root, &mut fixture.receipt).unwrap();
+    activate_switch_targets(root, &mut fixture.receipt, None).unwrap();
     let mut receipt = fixture.receipt.clone();
     let mut replacement = None;
-    finish_switch(root, &mut receipt, &fixture.bin, fence, |receipt| {
+    finish_switch(root, &mut receipt, &fixture.bin, Some(fence), |receipt| {
         assert_eq!(fixture.selected(), receipt.target);
         assert_eq!(
             fs::read_link(&receipt.activation.cli)?,
             receipt.candidate.path
         );
         replacement = Some(fixture.start(&receipt.candidate.sha256));
-        let ready = fixture.rebuild_readiness();
+        let ready = client::status_at(&fixture.socket).unwrap();
         assert!(verify_promoted_server(
             &fixture.socket,
             &ready,
@@ -325,18 +306,15 @@ fn an_additive_migration_does_not_fence_the_server() {
         build_preview(&fixture.receipt.target.store).verdict,
         Verdict::PromoteAndMigrate
     ));
-    fence_and_advance(&fixture.root, &mut fixture.receipt, fence, |receipt| {
-        assert_eq!(peer.query(changes())?.result, 0);
-        // This is the store effect normally performed by the pinned child.
-        receipt.phase = SwitchPhase::Advancing;
-        receipt.recovery_owner = RecoveryOwner::Candidate;
-        receipt.target_store_advance_started = true;
-        installation::write_switch(&fixture.root, receipt)?;
-        advance_published_store(&fixture.root, receipt)?;
-        assert_eq!(peer.query(changes())?.result, 0);
-        Ok(())
-    })
-    .unwrap();
+    // The pinned candidate performs the additive migration with the server live.
+    let receipt = &mut fixture.receipt;
+    receipt.phase = SwitchPhase::Advancing;
+    receipt.recovery_owner = RecoveryOwner::Candidate;
+    receipt.target_store_advance_started = true;
+    installation::write_switch(&fixture.root, receipt).unwrap();
+    assert_eq!(peer.query(changes()).unwrap().result, 0);
+    advance_published_store(&fixture.root, receipt).unwrap();
+    assert_eq!(peer.query(changes()).unwrap().result, 0);
 }
 
 #[test]
@@ -345,39 +323,24 @@ fn migration_failure_restores_the_prior_service() {
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
     let fence = fixture.stage();
     let root = &fixture.root;
-    let connection = rusqlite::Connection::open(&fixture.receipt.target.store).unwrap();
-    connection
-        .execute_batch("CREATE TABLE task_completion_requests (conflict INTEGER);")
-        .unwrap();
-    drop(connection);
-
-    let result = fence_and_advance(root, &mut fixture.receipt, fence, |receipt| {
-        advance_switch_store(root, receipt, &Verdict::PromoteAndMigrate)
-    });
-    // Always retire the test's detached rollback server, including after a
-    // verification failure.
-    let restored = client::Connection::open_at(&fixture.socket).and_then(|mut peer| {
-        assert_eq!(
-            peer.welcome().executable_sha256,
-            fixture.receipt.coordinator.sha256
-        );
-        peer.set_read_timeout(Some(Duration::from_secs(2)))?;
-        peer.query(changes())
-    });
-    lock_switch_server(&fixture.receipt.target.store)
-        .unwrap()
-        .fence_for_epoch_change()
-        .unwrap();
+    // The preview can migrate its private copy. Only the live advance fails.
+    fs::create_dir(fixture.home.path().join("loopflow.db.migration.lock")).unwrap();
+    let result = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap());
     assert_eq!(
         old.0.try_wait().unwrap().unwrap().signal(),
         Some(libc::SIGTERM)
     );
     let error = result.unwrap_err();
     assert!(
-        format!("{error:#}").contains("task_completion_requests"),
+        format!("{error:#}").contains("open migration lock"),
         "{error:#}"
     );
-    assert_eq!(restored.unwrap().result, 0);
+    let mut restored = fixture.connect();
+    assert_eq!(
+        restored.welcome().executable_sha256,
+        fixture.receipt.coordinator.sha256
+    );
+    assert_eq!(restored.query(changes()).unwrap().result, 0);
     assert_eq!(
         installation::pending_planning_epoch(&fixture.receipt.target.store).unwrap(),
         Some(2)
@@ -406,15 +369,13 @@ fn recovery_after_sqlite_commit_never_restores_the_old_selection() {
     let _old = fixture.start(&fixture.receipt.coordinator.sha256);
     let fence = fixture.stage();
     let root = &fixture.root;
-    let fence = fence_and_advance(root, &mut fixture.receipt, fence, |receipt| {
-        receipt.phase = SwitchPhase::Advancing;
-        receipt.target_store_advance_started = true;
-        installation::write_switch(root, receipt)?;
-        store::opening::open_for_promotion(&receipt.target.store)?;
-        // Process interruption after SQLite commit but before the receipt write.
-        Ok(())
-    })
-    .unwrap();
+    let mut fence = fence.unwrap();
+    fence.stop_server().unwrap();
+    fixture.receipt.phase = SwitchPhase::Advancing;
+    fixture.receipt.target_store_advance_started = true;
+    installation::write_switch(root, &fixture.receipt).unwrap();
+    store::opening::open_for_promotion(&fixture.receipt.target.store).unwrap();
+    // Process interruption after SQLite commit but before the receipt write.
     assert!(installation::clear_switch(root, &fixture.receipt.id).is_err());
     drop(fence);
 
@@ -442,12 +403,8 @@ fn recovery_after_sqlite_commit_never_restores_the_old_selection() {
     let _replacement = fixture.start(&receipt.candidate.sha256);
     verify_promoted_server(
         &fixture.socket,
-        &fixture.rebuild_readiness(),
+        &client::status_at(&fixture.socket).unwrap(),
         Some(&receipt.candidate.sha256),
     )
     .unwrap();
-    fixture
-        .connect()
-        .query(Operation::Read(super::super::read::Read::MachineSelf))
-        .unwrap();
 }

@@ -40,7 +40,7 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
     // Close every inherited descriptor above stderr (including caller release
     // locks and worktree leases, which intentionally clear FD_CLOEXEC for work
     // children) so the long-lived daemon never holds a caller's lock open.
-    let descriptors = open_descriptors_above_stderr();
+    let descriptors = crate::os_process::detached::inherited_descriptors();
     // SAFETY: fcntl(F_SETFD, FD_CLOEXEC) is async-signal-safe and
     // affects only the child; Rust's own exec-error pipe is already CLOEXEC.
     unsafe {
@@ -56,24 +56,6 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         let _ = child.wait();
     });
     Ok(())
-}
-
-fn open_descriptors_above_stderr() -> Vec<libc::c_int> {
-    let Ok(entries) = std::fs::read_dir("/dev/fd").or_else(|_| std::fs::read_dir("/proc/self/fd"))
-    else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(|entry| {
-            entry
-                .ok()?
-                .file_name()
-                .to_str()?
-                .parse::<libc::c_int>()
-                .ok()
-        })
-        .filter(|fd| *fd > libc::STDERR_FILENO)
-        .collect()
 }
 
 /// A process reached through this Machine's private socket or named by its
@@ -323,9 +305,45 @@ fn socket_peer(path: &Path) -> io::Result<Option<libc::pid_t>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal_host::HOST_CONTEXT;
     use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::ExitStatusExt;
     use std::process::Stdio;
+
+    #[test]
+    fn detached_server_keeps_its_execution_home_without_host_context() {
+        let _environment = loopflow_test_support::env_lock().lock().unwrap();
+        let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
+        for name in HOST_CONTEXT {
+            std::env::set_var(name, "caller");
+        }
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().canonicalize().unwrap();
+        let executable = path.join("lf");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\n\
+                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
+                 [ \"$LF_HOME\" = \"$PWD\" ] && [ \"$LF_BIN\" = \"$0\" ] && echo ready\n",
+                HOST_CONTEXT.join(" ")
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        start(&path, &executable, false).unwrap();
+
+        let log = path.join("logs/server.log");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !std::fs::read_to_string(&log).unwrap().contains("ready") {
+            assert!(
+                Instant::now() < deadline,
+                "detached server did not report ready"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     #[test]
     fn retirement_waits_for_kernel_exit_even_when_sigterm_is_ignored() {

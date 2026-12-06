@@ -4332,7 +4332,7 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
     std::fs::remove_file(fixture.endpoint("machine")).unwrap();
     let mut fence = EpochFence::lock(fixture.home.path()).unwrap();
     assert!(fence.was_running().unwrap());
-    fence.fence_for_epoch_change().unwrap();
+    fence.stop_server().unwrap();
     assert!(service
         .child
         .as_mut()

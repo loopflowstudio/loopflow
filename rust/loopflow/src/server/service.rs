@@ -343,17 +343,10 @@ pub(super) async fn run(
     home_identity: Option<(u64, u64)>,
 ) -> Result<ShutdownReason> {
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let executable_sha256 = loopflow_execution::installation::ArtifactIdentity::capture(
-        loopflow_execution::installation::ArtifactRole::Cli,
-        &std::env::current_exe()?,
-    )?
-    .sha256;
+    let executable_sha256 =
+        loopflow_execution::installation::file_sha256(&std::env::current_exe()?)?;
     // Check under the admission lock, before touching the socket or store.
-    if let Some(refusal) =
-        loopflow_execution::installation::server_start_refusal(&executable_sha256)?
-    {
-        anyhow::bail!("{refusal}");
-    }
+    loopflow_execution::installation::authorize_server_start(&executable_sha256)?;
     loopflow_storage::instrumentation::enable_request_tracing();
     let observations = loopflow_execution::observe::Cache::shared();
     let _transcripts = loopflow_execution::transcript::watch::watch(&observations);
@@ -387,16 +380,16 @@ pub(super) async fn run(
     };
     super::recovery::start(terminals.clone());
     let server = Server::new(instance.clone(), executable_sha256, terminals);
-    let (plan, plan_exit) = match super::plan_sync::start(server.stop.clone()) {
-        Ok((handle, exit)) => (Some(handle), Some(exit)),
+    let plan = match super::plan_sync::start(server.stop.clone()) {
+        Ok(handle) => Some(handle),
         Err(error) => {
             tracing::warn!(%error, "plan synchronization worker did not start");
-            (None, None)
+            None
         }
     };
     let local_authority = LocalAuthority {
         remote: remote_control,
-        plan,
+        plan: plan.clone(),
         loopback: loopback_handle,
     };
     tokio::spawn(server.identity.clone().read_until_known(|| {
@@ -476,8 +469,8 @@ pub(super) async fn run(
         ShutdownReason::Terminated { deadline } => {
             let drain = async {
                 let plan = async {
-                    if let Some(exit) = plan_exit {
-                        exit.finish().await;
+                    if let Some(plan) = plan {
+                        plan.finish().await;
                     }
                 };
                 // Keep the remote manager alive while its admitted sessions

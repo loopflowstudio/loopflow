@@ -1134,7 +1134,7 @@ fn verify_selected_app_bundle(
 
 fn activate_switch_targets(
     root: &Path,
-    receipt: &loopflow_execution::installation::SwitchReceipt,
+    receipt: &mut SwitchReceipt,
     staged_app: Option<&Path>,
 ) -> Result<()> {
     if let (Some(staged), Some(target)) = (staged_app, receipt.activation.app.as_deref()) {
@@ -1144,7 +1144,8 @@ fn activate_switch_targets(
     if let Some(app) = receipt.activation.app.as_deref() {
         verify_selected_app_bundle(app, &receipt.target.artifact_set)?;
     }
-    Ok(())
+    receipt.phase = installation::SwitchPhase::Activated;
+    installation::write_switch(root, receipt)
 }
 
 fn remove_path(path: &Path) -> Result<()> {
@@ -2274,11 +2275,7 @@ fn restore_switch(root: &Path, receipt: &SwitchReceipt, fence: Option<EpochFence
             let prior = receipt
                 .prior
                 .as_ref()
-                .and_then(|prior| {
-                    prior
-                        .artifact_set
-                        .artifact(&ArtifactRole::AppHelper("lf".into()))
-                })
+                .and_then(|prior| prior.artifact_set.lf_helper())
                 .unwrap_or(&receipt.coordinator);
             fence.resume_prior(prior).context("resume the prior server")
         }
@@ -2300,22 +2297,19 @@ fn restore_after_error(
     }
 }
 
-fn fence_and_advance(
+fn advance_fenced_store(
     root: &Path,
     receipt: &mut SwitchReceipt,
-    mut fence: Option<EpochFence>,
-    advance: impl FnOnce(&mut SwitchReceipt) -> Result<()>,
-) -> Result<Option<EpochFence>> {
-    let result = (|| {
-        if let Some(fence) = &mut fence {
-            fence.fence_for_epoch_change()?;
-        }
-        advance(receipt)
-    })();
+    mut fence: EpochFence,
+) -> Result<EpochFence> {
+    // The prior server could change Work after the initial preview.
+    let result = fence.stop_server().and_then(|()| {
+        let verdict = fenced_switch_verdict(receipt)?;
+        advance_switch_store(root, receipt, &verdict)
+    });
     match result {
         Ok(()) => Ok(fence),
-        Err(error) if fence.is_some() => Err(restore_after_error(root, receipt, fence, error)),
-        Err(error) => Err(error),
+        Err(error) => Err(restore_after_error(root, receipt, Some(fence), error)),
     }
 }
 
@@ -2351,7 +2345,7 @@ fn bundle_for_app_artifact(path: &Path) -> Result<&Path> {
 
 fn recover_switch_targets(
     root: &Path,
-    receipt: &loopflow_execution::installation::SwitchReceipt,
+    receipt: &mut SwitchReceipt,
     candidate: &CandidateIdentity,
 ) -> Result<()> {
     receipt.candidate.verify()?;
@@ -2378,14 +2372,7 @@ fn recover_switch_targets(
 fn delegate_switch_recovery(
     receipt: &loopflow_execution::installation::SwitchReceipt,
 ) -> Result<()> {
-    let recovery = if receipt.recovery_owner
-        == loopflow_execution::installation::RecoveryOwner::Coordinator
-        && !receipt.target_store_advance_started
-    {
-        &receipt.coordinator
-    } else {
-        &receipt.candidate
-    };
+    let recovery = receipt.recovery_artifact();
     recovery.verify()?;
     let current = fs::canonicalize(
         std::env::current_exe().context("resolve running install recovery coordinator")?,
@@ -2525,16 +2512,15 @@ fn advance_switch_store(root: &Path, receipt: &mut SwitchReceipt, verdict: &Verd
     receipt.phase = loopflow_execution::installation::SwitchPhase::Advancing;
     installation::write_switch(root, receipt)?;
 
-    if !receipt.target_store_advanced {
-        if receipt.server_fence.is_some() {
-            // The candidate is already running this promotion. Do not fork a
-            // migrator that could outlive the process holding the Machine locks.
-            advance_published_store(root, receipt)?;
-        } else {
-            run_switch_candidate(receipt)?;
-        }
+    if receipt.target_store_advanced {
+        return Ok(());
     }
-    match loopflow_execution::installation::read_state(root)? {
+    if receipt.server_fence.is_some() {
+        // A child migrator could outlive the process holding the Machine locks.
+        return advance_published_store(root, receipt);
+    }
+    run_switch_candidate(receipt)?;
+    match installation::read_state(root)? {
         loopflow_execution::installation::InstallationState::Switching(current)
             if current.id == receipt.id && current.target_store_advanced =>
         {
@@ -2590,20 +2576,6 @@ fn preflight_switch_candidate(
     Ok(preflight)
 }
 
-fn settle_switch(
-    root: &Path,
-    receipt: &mut loopflow_execution::installation::SwitchReceipt,
-    bin_dir: &Path,
-) -> Result<()> {
-    let active = commit_installation_switch(root, receipt)?;
-    prune_superseded_artifacts(root, bin_dir, &active);
-    settle_migration_backups(
-        &active.selection.store,
-        crate::lf::commands::binaries::inventory(),
-    );
-    Ok(())
-}
-
 fn finish_switch(
     root: &Path,
     receipt: &mut SwitchReceipt,
@@ -2611,7 +2583,12 @@ fn finish_switch(
     fence: Option<EpochFence>,
     start: impl FnOnce(&SwitchReceipt) -> Result<()>,
 ) -> Result<()> {
-    settle_switch(root, receipt, bin_dir)?;
+    let active = commit_installation_switch(root, receipt)?;
+    prune_superseded_artifacts(root, bin_dir, &active);
+    settle_migration_backups(
+        &active.selection.store,
+        crate::lf::commands::binaries::inventory(),
+    );
     drop(fence);
     if receipt.server_fence.as_ref().is_some_and(|f| f.was_running) {
         start(receipt).context(
@@ -2777,14 +2754,7 @@ fn recover_switch(switch_id: Option<&str>) -> Result<()> {
     let current = fs::canonicalize(
         std::env::current_exe().context("resolve running install recovery owner")?,
     )?;
-    let expected = if receipt.recovery_owner
-        == loopflow_execution::installation::RecoveryOwner::Coordinator
-        && !receipt.target_store_advance_started
-    {
-        &receipt.coordinator
-    } else {
-        &receipt.candidate
-    };
+    let expected = receipt.recovery_artifact();
     if receipt.server_fence.is_some() {
         anyhow::ensure!(
             current == expected.path,
@@ -2835,8 +2805,7 @@ fn recover_switch(switch_id: Option<&str>) -> Result<()> {
     }
     quiesce_recovering_app(&receipt)?;
     let candidate = exact_candidate.unwrap_or_else(CandidateIdentity::current);
-    recover_switch_targets(&root, &receipt, &candidate)?;
-    mark_switch_activated(&root, &mut receipt)?;
+    recover_switch_targets(&root, &mut receipt, &candidate)?;
     finish_switch(
         &root,
         &mut receipt,
@@ -2855,23 +2824,14 @@ fn recover_fenced_switch(
     if receipt.active_selection_committed {
         return finish_switch(root, receipt, bin_dir, None, start);
     }
-    let fence = Some(lock_switch_server(&receipt.target.store)?);
+    let fence = lock_switch_server(&receipt.target.store)?;
     if !receipt.target_store_advance_started {
-        return restore_switch(root, receipt, fence);
+        return restore_switch(root, receipt, Some(fence));
     }
     quiesce_recovering_app(receipt)?;
-    let fence = fence_and_advance(root, receipt, fence, |receipt| {
-        let verdict = fenced_switch_verdict(receipt)?;
-        advance_switch_store(root, receipt, &verdict)
-    })?;
+    let fence = advance_fenced_store(root, receipt, fence)?;
     recover_switch_targets(root, receipt, &CandidateIdentity::current())?;
-    mark_switch_activated(root, receipt)?;
-    finish_switch(root, receipt, bin_dir, fence, start)
-}
-
-fn mark_switch_activated(root: &Path, receipt: &mut SwitchReceipt) -> Result<()> {
-    receipt.phase = installation::SwitchPhase::Activated;
-    installation::write_switch(root, receipt)
+    finish_switch(root, receipt, bin_dir, Some(fence), start)
 }
 
 fn quiesce_recovering_app(receipt: &SwitchReceipt) -> Result<()> {
@@ -3066,27 +3026,14 @@ fn promote_from_installation(
             return Err(restore_after_error(&root, &switch, fence, error));
         }
     }
-    switch.phase = loopflow_execution::installation::SwitchPhase::Quiesced;
-    if let Err(error) = loopflow_execution::installation::write_switch(&root, &switch) {
-        return Err(restore_after_error(&root, &switch, fence, error));
-    }
-    switch.phase = loopflow_execution::installation::SwitchPhase::TargetPrepared;
-    if let Err(error) = loopflow_execution::installation::write_switch(&root, &switch) {
-        return Err(restore_after_error(&root, &switch, fence, error));
-    }
-    let fenced = fence.is_some();
-    let fence = fence_and_advance(&root, &mut switch, fence, |switch| {
-        let verdict = if fenced {
-            // The initial preview was read while the old server could still
-            // change Work. Validate the candidate again after it has exited.
-            fenced_switch_verdict(switch)?
-        } else {
-            preview.verdict.clone()
-        };
-        advance_switch_store(&root, switch, &verdict)
-    })?;
-    activate_switch_targets(&root, &switch, prepared.staged_app.as_deref())?;
-    mark_switch_activated(&root, &mut switch)?;
+    let fence = match fence {
+        Some(fence) => Some(advance_fenced_store(&root, &mut switch, fence)?),
+        None => {
+            advance_switch_store(&root, &mut switch, &preview.verdict)?;
+            None
+        }
+    };
+    activate_switch_targets(&root, &mut switch, prepared.staged_app.as_deref())?;
     finish_switch(
         &root,
         &mut switch,
@@ -3105,7 +3052,7 @@ fn promote_from_installation(
         ),
         replaced_app: switch.activation.app.is_some(),
         store: store_path,
-        fenced,
+        fenced: switch.server_fence.is_some(),
     }))
 }
 
@@ -3159,7 +3106,7 @@ fn start_fenced_server(receipt: &SwitchReceipt) -> Result<()> {
         receipt
             .target
             .artifact_set
-            .artifact(&ArtifactRole::AppHelper("lf".into()))
+            .lf_helper()
             .context("activated app has no pinned lf helper")?
     } else {
         &receipt.candidate
@@ -3724,7 +3671,7 @@ mod artifact_tests {
         // The store advanced, but the bundle and public link still name old files.
         // Recovery and its retry both use the complete receipt-pinned artifact set.
         for _ in 0..2 {
-            super::recover_switch_targets(&root, &receipt, &candidate).unwrap();
+            super::recover_switch_targets(&root, &mut receipt, &candidate).unwrap();
             assert_eq!(
                 fs::read_link(&public).unwrap(),
                 app.join("Contents/MacOS/lf")

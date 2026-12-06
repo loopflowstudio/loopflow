@@ -51,7 +51,7 @@ pub fn status() -> Result<Status> {
     status_at(&super::socket_path()?)
 }
 
-pub(crate) fn status_at(path: &Path) -> Result<Status> {
+pub fn status_at(path: &Path) -> Result<Status> {
     let mut status = Status {
         socket: path.to_path_buf(),
         ready: false,

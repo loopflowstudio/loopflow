@@ -67,45 +67,37 @@ impl Handle {
         self.wake.wake();
         result.await?
     }
-}
 
-pub(super) struct Exit {
-    wake: StoreWaker,
-    exited: oneshot::Receiver<()>,
-}
-
-impl Exit {
-    pub(super) async fn finish(self) {
+    pub(super) async fn finish(&self) {
         self.wake.wake();
-        let _ = self.exited.await;
+        // The worker owns the receiver until its last exchange returns.
+        self.requests.closed().await;
     }
 }
 
-pub(super) fn start(stop: CancellationToken) -> Result<(Handle, Exit)> {
+pub(super) fn start(stop: CancellationToken) -> Result<Handle> {
     let path = store::default_db_path();
     let changes = StoreChanges::watch(&path);
     let wake = changes.waker();
     let (requests, incoming) = mpsc::channel(16);
     let (sequence, reading) = watch::channel(None);
-    let (finished, exited) = oneshot::channel();
     let reload = Arc::new(AtomicBool::new(true));
     let worker = Worker::new(wake.clone(), stop);
     let handle = Handle {
         requests,
-        wake: wake.clone(),
+        wake,
         sequence: reading,
         reload: reload.clone(),
     };
     std::thread::Builder::new()
         .name("plan-sync".into())
         .spawn(move || {
-            let _finished = finished;
             loopflow_execution::journal::request::isolate(|| {
                 watch(path, changes, incoming, reload, sequence, worker)
             });
         })?;
     tokio::spawn(watch_trackers(handle.sequence.clone()));
-    Ok((handle, Exit { wake, exited }))
+    Ok(handle)
 }
 
 /// The hub checks the trackers for its bound repositories even while its

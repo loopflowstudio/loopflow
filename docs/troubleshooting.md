@@ -127,13 +127,10 @@ Task/Wave launches and Desktop shells require the local server (plain `lf`,
 `lf <skill>`, and `lf graph` do not). For a remote Machine, run
 `lf --machine <machine> install server`.
 
-If `lf install` failed after a planning-epoch upgrade because the replacement
-server did not become ready, the updated build is already installed and the
-prior server will not be restarted against the migrated store. Inspect
-`lf server status`, fix the reported error (such as a disabled background item
-or socket permission error), then run `lf install server` to start the new
-server. If an upgrade was interrupted before finishing, re-run `lf install` to
-complete recovery.
+If `lf install` reports that Loopflow was updated but its server is
+unavailable, the new build is already selected. Check `lf server status`,
+fix the reported startup error, and run `lf install server`. For an
+interrupted update, run `lf install` to finish recovery.
 
 ## Rate limits and usage refusals
 

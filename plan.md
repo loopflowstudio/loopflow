@@ -189,3 +189,6 @@ Committed `3caedda596`: `session_inputs` owns captures (rename carries `current_
 
 ## Pass 7 (Step 4) — stale upgrade tests
 Retargeted `run_owners_carry_their_process_lifecycle_after_upgrade` to stop before this migration, dropped released completion writes from `unify_work_tree_reads_released_task_writes_after_upgrade`, added `run_steps_settle_from_a_released_runners_process_end` (questions.md 13). Next: fold `ops/human_session*` into `ops/session/`, then steers (origin_id/retracted_at/delivery_mode), work_move, served reads, step4_single_writer_e2e.
+
+## Pass 8 (Step 4) — ops/session
+Folded `ops/human_session*` into `ops/session/` (all callers, test support, log-target fixture) and one `locate` prelude for `existing_connection`/`select_connection` (questions.md 14). ops::session + adoption tests pass; loopflow and loopflow-execution `--tests` compile. Next: steers `origin_id`/`retracted_at`/`delivery_mode` (`sqlite/steers.rs`, `engine/steer.rs`), then `ops/work_move.rs` (absorbs `ops/session/moves*`), served reads/writes, `step4_single_writer_e2e`.

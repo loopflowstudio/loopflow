@@ -10,9 +10,16 @@ use crate::lf::{Cli, Commands, GraphCommand, SkillCommand};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 
 static COMMAND_TREE: LazyLock<Command> = LazyLock::new(|| {
-    let mut command = Cli::command();
-    command.build();
-    command
+    // Building the full Clap tree takes substantial stack in debug builds.
+    // The first caller can be deep in a Work projection, so build it once on
+    // a fresh stack and share the same tree with every caller.
+    std::thread::spawn(|| {
+        let mut command = Cli::command();
+        command.build();
+        command
+    })
+    .join()
+    .expect("initialize CLI command tree")
 });
 
 pub fn command_tree() -> Command {

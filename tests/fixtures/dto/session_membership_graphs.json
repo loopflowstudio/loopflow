@@ -15,7 +15,7 @@
         "key": 1,
         "id": null,
         "label": "review-design",
-        "kind": "breakpoint",
+        "kind": "skill",
         "returns_to": null,
         "sources": [],
         "paths": []
@@ -38,7 +38,7 @@
         "key": 1,
         "id": null,
         "label": "review-design",
-        "kind": "breakpoint",
+        "kind": "skill",
         "returns_to": null,
         "sources": [],
         "paths": []
@@ -70,7 +70,7 @@
         "key": 1,
         "id": null,
         "label": "review-design",
-        "kind": "breakpoint",
+        "kind": "skill",
         "returns_to": null,
         "sources": [],
         "paths": []
@@ -154,7 +154,7 @@
         "key": 9,
         "id": null,
         "label": "demo",
-        "kind": "breakpoint",
+        "kind": "skill",
         "returns_to": null,
         "sources": [],
         "paths": []

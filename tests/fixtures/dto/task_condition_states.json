@@ -1443,29 +1443,34 @@
     "task": {
       "id": "breakpoint",
       "identifier": "W2-A8",
-      "name": "Review layout options",
+      "title": "Review layout options",
       "description": "",
       "rank": 8,
       "assignee": null,
-      "state": "started",
-      "completed_at": null,
+      "status": "started",
+      "ended_at": null,
+      "end_reason": null,
       "due_date": null,
       "sync": {
         "actions": []
       },
       "tracker_id": null,
-      "parent_id": null,
+      "parent_id": "repo_00000000000040008000000000000001",
+      "short_name": null,
       "tracker_state": {
         "state": "available",
         "synced_at": null
       },
       "repo_id": "repo_00000000000040008000000000000001",
       "repo": "/repo",
-      "project_id": null,
-      "wave_id": null
+      "area_id": null,
+      "rank_area_id": null,
+      "pinned": false,
+      "links": []
     },
     "reference": {
       "issue_url": null,
+      "pull_request": null,
       "workspace": {
         "machine_id": "home_00000000000000000000000000000001",
         "machine_label": "build-server",

@@ -699,8 +699,6 @@ fn task_run_open_leaves_failed_launches_and_reads_alone() {
         (vec!["task", "run", "INF-123", "--open", "--explain"], true),
         // A quote without --pool or --rent is refused before launch.
         (vec!["task", "run", "INF-123", "--open", "--quote"], false),
-        // A plain waiting run leaves presentation alone too.
-        (vec!["task", "run", "INF-123", "--from", "review"], true),
     ] {
         let output = command(task.repo.path(), task.home.path(), &args)
             .env("LF_BIN", &lf)
@@ -709,8 +707,28 @@ fn task_run_open_leaves_failed_launches_and_reads_alone() {
             .unwrap();
         assert_eq!(output.status.success(), success, "{args:?}: {output:?}");
         assert!(!opened.exists(), "{args:?}: {output:?}");
-        assert!(support::recorded_graphs(task.home.path()).is_empty());
+        assert!(
+            support::recorded_graphs(task.home.path()).is_empty(),
+            "{args:?}"
+        );
     }
+
+    // Parking a real Graph without --open records the run, but leaves the
+    // terminal alone.
+    let waiting = command(
+        task.repo.path(),
+        task.home.path(),
+        &["task", "run", "INF-123", "--from", "review"],
+    )
+    .env("LF_BIN", &lf)
+    .stdin(std::process::Stdio::null())
+    .output()
+    .unwrap();
+    let ran = task.ran(waiting);
+    assert!(ran.success(), "{}", ran.text);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    assert!(!opened.exists());
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
 }
 
 #[test]
@@ -835,16 +853,16 @@ fn task_run_returns_while_its_graph_keeps_running() {
     assert!(killed.success());
     shell.wait().unwrap();
     fs::write(&release, "").unwrap();
+    // The carrier and Graph settle independently. Wait for the Task's arrival
+    // before asserting the parked run's state.
     let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let graphs = task.status()["work"]["graph_processes"].clone();
-        if graphs[0]["state"] != "current" {
-            assert_eq!(graphs[0]["state"], "completed", "{graphs}");
-            break;
-        }
-        assert!(Instant::now() < deadline, "Graph never finished");
+    while !at_breakpoint(&task.graph()["position"], "review") {
+        assert!(Instant::now() < deadline, "Graph never parked at review");
         std::thread::sleep(Duration::from_millis(50));
     }
+    let graphs = task.status()["work"]["graph_processes"].clone();
+    assert_eq!(graphs[0]["id"], graph.as_str());
+    assert_eq!(graphs[0]["state"], "breakpoint", "{graphs}");
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let steps: i64 = db
         .query_row(
@@ -854,12 +872,6 @@ fn task_run_returns_while_its_graph_keeps_running() {
         )
         .unwrap();
     assert!(steps >= 2, "the second step never ran: {steps}");
-    // The carrier writes the arrival after its Graph exits.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !at_breakpoint(&task.graph()["position"], "review") {
-        assert!(Instant::now() < deadline, "{}", task.graph());
-        std::thread::sleep(Duration::from_millis(50));
-    }
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     let log = home
@@ -4143,7 +4155,7 @@ fn merges_warning_follows_reachable_landing_steps() {
     let task = stand_in_task();
     task.repo.create_file(
         ".lf/graphs/post-merge-stop.yaml",
-        "- graph: proof\n- breakpoint: review\n- cmd: land\n- breakpoint: check\n",
+        "- demo\n- breakpoint: review\n- cmd: land\n- breakpoint: check\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define post-merge-stop Graph");
@@ -4174,18 +4186,25 @@ fn merges_warning_follows_reachable_landing_steps() {
     );
 
     // Turning auto on while a landing Graph is live reports `merges:`.
+    let turns = stand_ins(&task).len();
     fs::write(task.home.path().join("hold"), "").unwrap();
     let mut first = command(
         task.repo.path(),
         task.home.path(),
-        &["-b", "task", "run", "INF-123", "--from", "review"],
+        &["-b", "task", "run", "INF-123", "--from", "demo"],
     )
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::null())
     .spawn()
     .unwrap();
-    wait_for("the stand-in", || !stand_ins(&task).is_empty());
+    wait_for("the new demo worker", || {
+        assert!(
+            first.try_wait().unwrap().is_none(),
+            "the Graph exited before its demo worker started"
+        );
+        stand_ins(&task).len() > turns
+    });
     let live = task.run(&["--task", "INF-123", "task", "auto", "on"]);
     let text = String::from_utf8_lossy(&live.stdout);
     assert!(

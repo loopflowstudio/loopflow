@@ -2135,7 +2135,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/rental-check.yaml",
-        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- interactive: {name: demo, id: rental-review}\n- cmd: graph show quick\n",
+        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- breakpoint: rental-review\n- cmd: graph show quick\n",
     );
     repo.stage_all();
     repo.commit("Add rental Graph");
@@ -2597,7 +2597,7 @@ esac
         rental_store
             .task_graph_record(&parent)
             .unwrap()
-            .is_some_and(|graph| graph.step == "rental-review")
+            .is_some_and(|graph| graph.step == "rental-review" && graph.breakpoint.is_some())
     });
     let follow = fixture
         .command(&["--agent", "claude", "task", "run", parent.as_str()])

@@ -161,7 +161,7 @@ pub(in crate::ops) async fn continue_run(
         (_, InitialRun::At(step)) => TaskRunStart::Waiting(step),
         (Some(start), InitialRun::Carried { .. }) => {
             let graph = selection.graph.graph();
-            let step = if start.place == crate::task_graph::Place::default() {
+            let step = if arrival.is_none() && start.place == crate::task_graph::Place::default() {
                 format!("{} from start", graph.name)
             } else {
                 format!("{} from {}", graph.name, graph.step_name(&start.place))

@@ -1,0 +1,418 @@
+public struct SessionTranscriptPage: Codable, Equatable, Sendable {
+    public let sessionId: String
+    public let harness: String?
+    public let agentSessionId: AgentSessionId?
+    public let sourceState: TranscriptSourceState
+    public let retention: TranscriptRetention
+    public let window: TranscriptWindow
+    public let turns: [TranscriptTurn]
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case sessionId = "session_id", harness, agentSessionId = "agent_session_id"
+        case sourceState = "source_state", retention, window, turns
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        sessionId = try fields.decode(String.self, forKey: .sessionId)
+        harness = try fields.decode(String?.self, forKey: .harness)
+        agentSessionId = try fields.decode(AgentSessionId?.self, forKey: .agentSessionId)
+        sourceState = try fields.decode(TranscriptSourceState.self, forKey: .sourceState)
+        retention = try fields.decode(TranscriptRetention.self, forKey: .retention)
+        window = try fields.decode(TranscriptWindow.self, forKey: .window)
+        turns = try fields.decode([TranscriptTurn].self, forKey: .turns)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(sessionId, forKey: .sessionId)
+        try fields.encode(harness, forKey: .harness)
+        try fields.encode(agentSessionId, forKey: .agentSessionId)
+        try fields.encode(sourceState, forKey: .sourceState)
+        try fields.encode(retention, forKey: .retention)
+        try fields.encode(window, forKey: .window)
+        try fields.encode(turns, forKey: .turns)
+    }
+}
+
+public enum TranscriptSourceState: Codable, Equatable, Sendable {
+    case noConversation
+    case read
+    case factsOnly(reason: String, facts: [TranscriptTurnFact])
+    case unreadable(reason: String, facts: [TranscriptTurnFact])
+
+    private enum CodingKeys: String, CodingKey { case kind, reason, facts }
+    private enum Kind: String, Codable {
+        case noConversation = "no_conversation", read, factsOnly = "facts_only", unreadable
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try fields.decode(Kind.self, forKey: .kind)
+        switch kind {
+        case .noConversation, .read:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+            self = kind == .read ? .read : .noConversation
+        case .factsOnly, .unreadable:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .reason, .facts])
+            let reason = try fields.decode(String.self, forKey: .reason)
+            let facts = try fields.decode([TranscriptTurnFact].self, forKey: .facts)
+            self = kind == .factsOnly ? .factsOnly(reason: reason, facts: facts) : .unreadable(reason: reason, facts: facts)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .noConversation: try fields.encode(Kind.noConversation, forKey: .kind)
+        case .read: try fields.encode(Kind.read, forKey: .kind)
+        case .factsOnly(let reason, let facts), .unreadable(let reason, let facts):
+            let kind: Kind = if case .factsOnly = self { .factsOnly } else { .unreadable }
+            try fields.encode(kind, forKey: .kind)
+            try fields.encode(reason, forKey: .reason)
+            try fields.encode(facts, forKey: .facts)
+        }
+    }
+}
+
+public struct TranscriptTurnFact: Codable, Equatable, Sendable {
+    public let turn: String
+    public let startedAt: Int64?
+    public let settledAt: Int64?
+    public let status: String?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case turn, startedAt = "started_at", settledAt = "settled_at", status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        turn = try fields.decode(String.self, forKey: .turn)
+        startedAt = try fields.decode(Int64?.self, forKey: .startedAt)
+        settledAt = try fields.decode(Int64?.self, forKey: .settledAt)
+        status = try fields.decode(String?.self, forKey: .status)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(turn, forKey: .turn)
+        try fields.encode(startedAt, forKey: .startedAt)
+        try fields.encode(settledAt, forKey: .settledAt)
+        try fields.encode(status, forKey: .status)
+    }
+}
+
+public struct TranscriptRetention: Codable, Equatable, Sendable {
+    public let path: String?
+    public let policy: TranscriptRetentionPolicy
+    public let expiresAfter: Int64?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case path, policy, expiresAfter = "expires_after"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        path = try fields.decode(String?.self, forKey: .path)
+        policy = try fields.decode(TranscriptRetentionPolicy.self, forKey: .policy)
+        expiresAfter = try fields.decode(Int64?.self, forKey: .expiresAfter)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(path, forKey: .path)
+        try fields.encode(policy, forKey: .policy)
+        try fields.encode(expiresAfter, forKey: .expiresAfter)
+    }
+}
+
+public enum TranscriptRetentionPolicy: Codable, Equatable, Sendable {
+    case kept
+    case claudeCleanup(days: UInt32, settings: String?)
+
+    private enum CodingKeys: String, CodingKey { case kind, days, settings }
+    private enum Kind: String, Codable { case kept, claudeCleanup = "claude_cleanup" }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .kept:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+            self = .kept
+        case .claudeCleanup:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .days, .settings])
+            self = .claudeCleanup(days: try fields.decode(UInt32.self, forKey: .days),
+                                  settings: try fields.decode(String?.self, forKey: .settings))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .kept: try fields.encode(Kind.kept, forKey: .kind)
+        case .claudeCleanup(let days, let settings):
+            try fields.encode(Kind.claudeCleanup, forKey: .kind)
+            try fields.encode(days, forKey: .days)
+            try fields.encode(settings, forKey: .settings)
+        }
+    }
+}
+
+public struct TranscriptWindow: Codable, Equatable, Sendable {
+    public let sourceGen: String
+    public let older: String?
+    public let trailingPartial: Bool
+    public let sourceBytes: UInt64?
+    public let lastWrittenAt: Int64?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case sourceGen = "source_gen", older, trailingPartial = "trailing_partial"
+        case sourceBytes = "source_bytes", lastWrittenAt = "last_written_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        sourceGen = try fields.decode(String.self, forKey: .sourceGen)
+        older = try fields.decode(String?.self, forKey: .older)
+        trailingPartial = try fields.decode(Bool.self, forKey: .trailingPartial)
+        sourceBytes = try fields.decode(UInt64?.self, forKey: .sourceBytes)
+        lastWrittenAt = try fields.decode(Int64?.self, forKey: .lastWrittenAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(sourceGen, forKey: .sourceGen)
+        try fields.encode(older, forKey: .older)
+        try fields.encode(trailingPartial, forKey: .trailingPartial)
+        try fields.encode(sourceBytes, forKey: .sourceBytes)
+        try fields.encode(lastWrittenAt, forKey: .lastWrittenAt)
+    }
+}
+
+public struct TranscriptTurn: Codable, Equatable, Sendable {
+    public let key: TranscriptItemKey?
+    public let id: String?
+    public let state: TranscriptTurnState
+    public let startedAt: String?
+    public let endedAt: String?
+    public let model: String?
+    public let usage: TranscriptUsage?
+    public let continuation: Bool
+    public let items: [TranscriptItem]
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case key, id, state, startedAt = "started_at", endedAt = "ended_at"
+        case model, usage, continuation, items
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        key = try fields.decode(TranscriptItemKey?.self, forKey: .key)
+        id = try fields.decode(String?.self, forKey: .id)
+        state = try fields.decode(TranscriptTurnState.self, forKey: .state)
+        startedAt = try fields.decode(String?.self, forKey: .startedAt)
+        endedAt = try fields.decode(String?.self, forKey: .endedAt)
+        model = try fields.decode(String?.self, forKey: .model)
+        usage = try fields.decode(TranscriptUsage?.self, forKey: .usage)
+        continuation = try fields.decode(Bool.self, forKey: .continuation)
+        items = try fields.decode([TranscriptItem].self, forKey: .items)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(key, forKey: .key)
+        try fields.encode(id, forKey: .id)
+        try fields.encode(state, forKey: .state)
+        try fields.encode(startedAt, forKey: .startedAt)
+        try fields.encode(endedAt, forKey: .endedAt)
+        try fields.encode(model, forKey: .model)
+        try fields.encode(usage, forKey: .usage)
+        try fields.encode(continuation, forKey: .continuation)
+        try fields.encode(items, forKey: .items)
+    }
+}
+
+public enum TranscriptTurnState: String, Codable, Sendable { case running, ended, interrupted }
+
+public struct TranscriptUsage: Codable, Equatable, Sendable {
+    public let inputTokens: UInt64
+    public let cachedInputTokens: UInt64
+    public let outputTokens: UInt64
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case inputTokens = "input_tokens", cachedInputTokens = "cached_input_tokens", outputTokens = "output_tokens"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        inputTokens = try fields.decode(UInt64.self, forKey: .inputTokens)
+        cachedInputTokens = try fields.decode(UInt64.self, forKey: .cachedInputTokens)
+        outputTokens = try fields.decode(UInt64.self, forKey: .outputTokens)
+    }
+}
+
+/// Identity is independent of the text a tool may add to the item later.
+public struct TranscriptItemKey: Codable, Hashable, Sendable {
+    public let sourceGen: String
+    public let recordLocator: String
+    public let partOrdinal: UInt32
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case sourceGen = "source_gen", recordLocator = "record_locator", partOrdinal = "part_ordinal"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        sourceGen = try fields.decode(String.self, forKey: .sourceGen)
+        recordLocator = try fields.decode(String.self, forKey: .recordLocator)
+        partOrdinal = try fields.decode(UInt32.self, forKey: .partOrdinal)
+    }
+}
+
+public struct TranscriptItem: Codable, Equatable, Sendable, Identifiable {
+    public let key: TranscriptItemKey
+    public let nativeId: String?
+    public let at: String?
+    public let content: TranscriptItemContent
+
+    public var id: TranscriptItemKey { key }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case key, nativeId = "native_id", at, content
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        key = try fields.decode(TranscriptItemKey.self, forKey: .key)
+        nativeId = try fields.decode(String?.self, forKey: .nativeId)
+        at = try fields.decode(String?.self, forKey: .at)
+        content = try fields.decode(TranscriptItemContent.self, forKey: .content)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(key, forKey: .key)
+        try fields.encode(nativeId, forKey: .nativeId)
+        try fields.encode(at, forKey: .at)
+        try fields.encode(content, forKey: .content)
+    }
+}
+
+public enum TranscriptItemContent: Codable, Equatable, Sendable {
+    case request(from: TranscriptRequestSource, body: TranscriptText)
+    case message(phase: String?, body: TranscriptText)
+    case thought(body: TranscriptText)
+    case tool(name: String, status: TranscriptToolStatus, input: TranscriptText?, output: TranscriptText?)
+    case omittedRecord(reason: String, sourceBytes: UInt64)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, from, body, phase, name, status, input, output, reason, sourceBytes = "source_bytes"
+    }
+    private enum Kind: String, Codable {
+        case request, message, thought, tool, omittedRecord = "omitted_record"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .request:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .from, .body])
+            self = .request(from: try fields.decode(TranscriptRequestSource.self, forKey: .from),
+                            body: try fields.decode(TranscriptText.self, forKey: .body))
+        case .message:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .phase, .body])
+            self = .message(phase: try fields.decode(String?.self, forKey: .phase),
+                            body: try fields.decode(TranscriptText.self, forKey: .body))
+        case .thought:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .body])
+            self = .thought(body: try fields.decode(TranscriptText.self, forKey: .body))
+        case .tool:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .name, .status, .input, .output])
+            self = .tool(name: try fields.decode(String.self, forKey: .name),
+                         status: try fields.decode(TranscriptToolStatus.self, forKey: .status),
+                         input: try fields.decode(TranscriptText?.self, forKey: .input),
+                         output: try fields.decode(TranscriptText?.self, forKey: .output))
+        case .omittedRecord:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .reason, .sourceBytes])
+            self = .omittedRecord(reason: try fields.decode(String.self, forKey: .reason),
+                                  sourceBytes: try fields.decode(UInt64.self, forKey: .sourceBytes))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .request(let from, let body):
+            try fields.encode(Kind.request, forKey: .kind)
+            try fields.encode(from, forKey: .from)
+            try fields.encode(body, forKey: .body)
+        case .message(let phase, let body):
+            try fields.encode(Kind.message, forKey: .kind)
+            try fields.encode(phase, forKey: .phase)
+            try fields.encode(body, forKey: .body)
+        case .thought(let body):
+            try fields.encode(Kind.thought, forKey: .kind)
+            try fields.encode(body, forKey: .body)
+        case .tool(let name, let status, let input, let output):
+            try fields.encode(Kind.tool, forKey: .kind)
+            try fields.encode(name, forKey: .name)
+            try fields.encode(status, forKey: .status)
+            try fields.encode(input, forKey: .input)
+            try fields.encode(output, forKey: .output)
+        case .omittedRecord(let reason, let sourceBytes):
+            try fields.encode(Kind.omittedRecord, forKey: .kind)
+            try fields.encode(reason, forKey: .reason)
+            try fields.encode(sourceBytes, forKey: .sourceBytes)
+        }
+    }
+}
+
+public enum TranscriptRequestSource: String, Codable, Sendable { case person, injected }
+public enum TranscriptToolStatus: String, Codable, Sendable { case pending, running, completed, failed, interrupted }
+
+public struct TranscriptText: Codable, Equatable, Sendable {
+    public let text: String
+    public let totalBytes: UInt64
+    public let more: String?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case text, totalBytes = "total_bytes", more }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        text = try fields.decode(String.self, forKey: .text)
+        totalBytes = try fields.decode(UInt64.self, forKey: .totalBytes)
+        more = try fields.decode(String?.self, forKey: .more)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(text, forKey: .text)
+        try fields.encode(totalBytes, forKey: .totalBytes)
+        try fields.encode(more, forKey: .more)
+    }
+}
+
+public struct TranscriptItemChunk: Codable, Equatable, Sendable {
+    public let offset: UInt64
+    public let text: String
+    public let totalBytes: UInt64
+    public let more: String?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case offset, text, totalBytes = "total_bytes", more }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        offset = try fields.decode(UInt64.self, forKey: .offset)
+        text = try fields.decode(String.self, forKey: .text)
+        totalBytes = try fields.decode(UInt64.self, forKey: .totalBytes)
+        more = try fields.decode(String?.self, forKey: .more)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(offset, forKey: .offset)
+        try fields.encode(text, forKey: .text)
+        try fields.encode(totalBytes, forKey: .totalBytes)
+        try fields.encode(more, forKey: .more)
+    }
+}

@@ -30,6 +30,8 @@ public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?)
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
+    case sessionTranscript(id: String, before: String?)
+    case sessionTranscriptChunk(id: String, more: String)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
@@ -79,6 +81,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     public var argv: [String]? {
         switch self {
         case .sessionHistoryGet(let id): return ["session", "history", "show", id]
+        case .sessionTranscript(let id, let before):
+            return ["session", "transcript", id, "--json"] + argument("--before", before)
+        case .sessionTranscriptChunk(let id, let more):
+            return ["session", "transcript", id, "--json", "--more", more]
         case .creationGet(let requestID, let task):
             return ["server", "receipt", requestID] + (task.map { ["--task", $0] } ?? []) + ["--json"]
         case .desktopViewList:
@@ -190,6 +196,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     private var tagged: TaggedFields {
         switch self {
         case .sessionHistoryGet(let id): TaggedFields("session.history.get", ["id": id])
+        case .sessionTranscript(let id, let before): TaggedFields("session.transcript", ["id": id, "before": before])
+        case .sessionTranscriptChunk(let id, let more): TaggedFields("session.transcript.chunk", ["id": id, "more": more])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "task": task])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
@@ -874,6 +882,21 @@ public struct RegistryQuery: Sendable {
 
     public func sessionHistoryText(id: String) async throws -> String {
         try await serve(.sessionHistoryGet(id: id)).decode(String.self)
+    }
+
+    /// The live tail, or the earlier page named by an opaque window cursor.
+    public func sessionTranscript(id: String, before: String? = nil) async throws -> SessionTranscriptPage {
+        try await serve(.sessionTranscript(id: id, before: before)).decode(SessionTranscriptPage.self)
+    }
+
+    /// Continue a preview using its opaque more token.
+    public func sessionTranscriptChunk(id: String, more: String) async throws -> TranscriptItemChunk {
+        try await serve(.sessionTranscriptChunk(id: id, more: more)).decode(TranscriptItemChunk.self)
+    }
+
+    /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.
+    public func subscribeSessionTranscript(id: String) throws -> LineSubscription {
+        try subscribe(.sessionTranscript(id: id, before: nil))
     }
 
     /// One store-driven reading keeps position, readiness and run history

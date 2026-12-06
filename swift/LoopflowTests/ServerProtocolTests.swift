@@ -12,6 +12,21 @@ struct ServerProtocolTests {
         try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
+    @Test func sessionTranscriptRequestsAndAnswersMatchTheWire() throws {
+        let id = "session_00000000000000000000000000000001"
+        #expect(try encoded(.request(id: "session-transcript-1", operation: .read(.sessionTranscript(
+            id: id, before: nil)), select: nil, requestID: nil)) == value("session_transcript"))
+        #expect(try encoded(.request(id: "session-transcript-chunk-1", operation: .read(.sessionTranscriptChunk(
+            id: id, more: "v1:next")), select: nil, requestID: nil)) == value("session_transcript_chunk"))
+        guard case .response(_, _, let page, _) = try message("session_transcript_answer"),
+              case .response(_, _, let chunk, _) = try message("session_transcript_chunk_answer") else {
+            Issue.record("Missing transcript responses")
+            return
+        }
+        #expect(try page.decode(SessionTranscriptPage.self).sessionId == id)
+        #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
+    }
+
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
     private func schema() throws -> [String: Any] {
         let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/dto/server_schema.json"))

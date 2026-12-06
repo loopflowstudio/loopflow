@@ -6,6 +6,46 @@ import Testing
 
 @Suite("RegistryQuery")
 struct RegistryQueryTests {
+    @Test func sessionTranscriptUsesTypedReadsAndSubscribesOnlyToTheTail() async throws {
+        let id = "session_00000000000000000000000000000001"
+        let fixture = try loadFixture("session_transcript.json")
+        let pageData = try JSONSerialization.data(withJSONObject: #require((fixture["pages"] as? [Any])?[1]))
+        let chunkData = try JSONSerialization.data(withJSONObject: #require((fixture["chunks"] as? [Any])?.last))
+        let tail = ServedRead.sessionTranscript(id: id, before: nil)
+        let earlier = ServedRead.sessionTranscript(id: id, before: "v1:older")
+        let more = ServedRead.sessionTranscriptChunk(id: id, more: "v1:next")
+        #expect(tail.argv == ["session", "transcript", id, "--json"])
+        #expect(earlier.argv == ["session", "transcript", id, "--json", "--before", "v1:older"])
+        #expect(more.argv == ["session", "transcript", id, "--json", "--more", "v1:next"])
+        let query = RegistryQuery(serve: { read in
+            if read == earlier { return ReadOutput(RawJSON(pageData)) }
+            if read == more { return ReadOutput(RawJSON(chunkData)) }
+            throw RegistryQueryError("Unexpected one-shot read")
+        }, subscribeRead: { read in
+            #expect(read == tail)
+            let lines = AsyncThrowingStream<Data, any Error> { continuation in
+                let body = String(decoding: pageData, as: UTF8.self)
+                continuation.yield(Data("{\"answers\":null,\"unavailable\":null,\"body\":\(body),\"read_at\":null}".utf8))
+                continuation.yield(Data(#"{"answers":null,"unavailable":"store unavailable","body":null,"read_at":null}"#.utf8))
+                continuation.finish()
+            }
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+        let page = try await query.sessionTranscript(id: id, before: "v1:older")
+        #expect(page.agentSessionId?.rawValue == "0199a213")
+        let chunk = try await query.sessionTranscriptChunk(id: id, more: "v1:next")
+        #expect(chunk.text == "🦊")
+        #expect(chunk.more == nil)
+
+        let subscription = try query.subscribeSessionTranscript(id: id)
+        var lines = subscription.lines.makeAsyncIterator()
+        let live = try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: #require(await lines.next()))
+        #expect(live.body == page)
+        let unavailable = try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: #require(await lines.next()))
+        #expect(unavailable.body == nil)
+        #expect(unavailable.unavailable == "store unavailable")
+    }
+
     @Test("Session adoption returns the served Task and preserves uncertain failure")
     func servedSessionAdoption() async throws {
         actor Adoption {

@@ -56,7 +56,7 @@ pub fn host_local_setting(key: &str) -> bool {
     matches!(
         path,
         [
-            "chrome" | "paste" | "hub" | "repo_root" | "portfolio" | "stream",
+            "chrome" | "paste" | "hub" | "repo_root" | "workspaces_dir" | "portfolio" | "stream",
             ..
         ] | [
             "pools"

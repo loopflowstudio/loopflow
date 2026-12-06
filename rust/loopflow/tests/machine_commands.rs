@@ -9620,8 +9620,8 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(latest.history > first.history);
 
     // Nothing on the origin can answer these reads, including after a server restart.
-    let lost = root.join("unreachable");
-    fs::rename(&remote, &lost).unwrap();
+    let offline = ssh.with_extension("offline");
+    fs::write(&offline, "").unwrap();
     let (server, socket) = served(&fixture);
     let history = fixture.json(&["session", "history", "show", id, "--json"]);
     assert_eq!(history["session"]["origin"], origin.as_str());
@@ -9786,7 +9786,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     drop(server);
 
     // Restore the route to exercise ordinary give-back on the same records.
-    fs::rename(lost, &remote).unwrap();
+    fs::remove_file(offline).unwrap();
     recovery::check(|_, _| Ok(())).unwrap();
     // The provider still runs it until the give-back deletes it.
     executable(

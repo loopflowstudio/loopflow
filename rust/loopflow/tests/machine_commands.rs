@@ -8410,6 +8410,109 @@ fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
 }
 
 #[test]
+fn pooled_tasks_reach_the_hub_before_launch() {
+    use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+    use loopflow_execution::{ops::plan_hub, store::machines};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let graph = ".lf/graphs/coverage.yaml";
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    git(&plan.local_path, &["add", graph]);
+    git(&plan.local_path, &["commit", "-qm", "Add coverage graph"]);
+    git(&plan.local_path, &["push", "-q", "origin", "main"]);
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let task = plan.local_task();
+
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    // Load the local hub first, then select mini without waking the background
+    // exchange. The launch must ask for an exchange instead of waiting for one.
+    Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request(ServerOperation::PlanSync {
+            directory: Some(plan.local_path.clone()),
+        })
+        .unwrap();
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    plan_hub::set_hub(&plan.local, Some(&mini)).unwrap();
+    assert!(plan.remote.task(&task).unwrap().is_none());
+
+    let run = fixture
+        .command(&[
+            "-b",
+            "task",
+            "run",
+            task.as_str(),
+            "coverage",
+            "--pool",
+            "lab",
+        ])
+        .current_dir(&plan.local_path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_success(&run);
+
+    let status = mini_command(&fixture, &["task", "status", task.as_str(), "--json"])
+        .current_dir(&plan.remote_path)
+        .output()
+        .unwrap();
+    assert_success(&status);
+    let detail: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(detail["graph"]["name"], "coverage", "{detail}");
+}
+
+#[test]
+fn pooled_tasks_restore_a_local_claim_when_the_launch_never_arrived() {
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let task = plan.local_task();
+    let laptop = machines::local_machine(&plan.local).unwrap().id;
+    ownership::claim_task(&plan.local, &task).unwrap();
+    plan.exchange();
+    let owner = |store| {
+        ownership::task_ownership(store, &task)
+            .unwrap()
+            .owner
+            .unwrap()
+    };
+    assert_eq!(owner(&plan.remote).machine.id.as_ref(), Some(&laptop));
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let _mini = served_mini(&fixture);
+
+    let failed = fixture
+        .command(&[
+            "-b",
+            "task",
+            "run",
+            task.as_str(),
+            "nonexistent",
+            "--pool",
+            "lab",
+        ])
+        .current_dir(&plan.local_path)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(stderr.contains("ownership restored here"), "{stderr}");
+    assert_eq!(owner(&plan.local).machine.id.as_ref(), Some(&laptop));
+    assert_eq!(
+        fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+        serde_json::json!([])
+    );
+    plan.exchange();
+    assert_eq!(owner(&plan.remote).machine.id.as_ref(), Some(&laptop));
+}
+
+#[test]
 fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     use loopflow_execution::store::{machines, ownership};
 

@@ -990,6 +990,11 @@ pub fn place(
     if let Some(pool) = placement.pool {
         let choice = task_ownership::place_in_pool(&store, &task, pool);
         if let Some((machine, sent)) = pool_or_rent(choice, placement)? {
+            // The destination may need this exchange to see the claim before
+            // SSH. Without a local server it can still answer from its own plan.
+            if let Err(error) = plan_hub::sync(sqlite, repo) {
+                tracing::debug!(%error, "pool placement has not reached the hub");
+            }
             let placed = PlacedTask::new(repo, machine, sent);
             return Ok(PlacementOutcome::Placed(Box::new(placed)));
         }
@@ -1065,11 +1070,24 @@ fn release(placed: &PlacedTask) -> anyhow::Result<()> {
     else {
         return Ok(());
     };
-    match super::waves::owner_detail(&peer, &placed.repo, &task) {
-        Ok(detail) if detail.reading == TaskReading::Owner && !graph_started(&detail) => {}
-        Err(error)
-            if Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::NotFound => {}
-        Ok(_) | Err(_) => return Ok(()),
+    let unstarted = match super::waves::owner_detail(&peer, &placed.repo, &task) {
+        Ok(detail) if !graph_started(&detail) => match detail.reading {
+            TaskReading::Owner => true,
+            TaskReading::Unobserved { .. } => {
+                // The destination still sees us as the owner. It never took up this claim.
+                let local = sqlite.saved_local_machine()?.id;
+                detail
+                    .evidence
+                    .runs_on
+                    .is_some_and(|runs_on| runs_on.machine.id.as_ref() == Some(&local))
+            }
+            TaskReading::Here => false,
+        },
+        Err(error) => Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::NotFound,
+        Ok(_) => false,
+    };
+    if !unstarted {
+        return Ok(());
     }
     let returned = task_ownership::release_placement(&store, &task, &placed.sent)?;
     let name = placed.machine.name();

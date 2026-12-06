@@ -15,7 +15,7 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
     CheckpointParty, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
-    ReadyItemKind, ReadyList, Run, RunState, RunStepState, WorkState,
+    ReadyItemKind, ReadyList, Run, RunAdmitRequest, RunState, RunStepState, WorkState,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::TestRepo;
@@ -86,6 +86,38 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         })
     };
     let (stop, generation) = waiting("review");
+    let run_id: String = db
+        .query_row(
+            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            [work.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    // The Workspace's primary Run holds its slot while it waits.
+    let second_admission = Connection::open()
+        .unwrap()
+        .request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
+            directory: path.to_owned(),
+            request_id: "req-2".into(),
+            work: work.clone(),
+            graph: Some("proof".into()),
+            from: None,
+            agent: None,
+            approve: false,
+        })))
+        .unwrap_err();
+    let second_admission = second_admission
+        .downcast_ref::<Error>()
+        .expect("typed refusal");
+    assert_eq!(
+        second_admission.code,
+        ErrorCode::Conflict,
+        "{second_admission:?}"
+    );
+    assert!(
+        second_admission.message.contains(&run_id),
+        "the refusal names the active Run: {second_admission:?}"
+    );
     let reply_by = |generation, value: &str, session: Option<LfSessionId>| {
         Operation::Write(Write::CheckpointReply {
             directory: path.to_owned(),
@@ -181,13 +213,16 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         [(work.clone(), next.clone(), CheckpointParty::Person)],
         "only the checkpoint the Run now waits at is ready"
     );
-    let run_id: String = db
-        .query_row(
+    assert_eq!(
+        db.query_row(
             "SELECT run_id FROM standing_runs WHERE task_id=?1",
             [work.as_str()],
-            |r| r.get(0),
+            |r| r.get::<_, String>(0),
         )
-        .unwrap();
+        .unwrap(),
+        run_id,
+        "answering advances the same Run"
+    );
     let run: Run = serde_json::from_value(
         first
             .request(Operation::Read(Read::RunGet {

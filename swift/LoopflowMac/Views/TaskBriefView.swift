@@ -6,14 +6,8 @@ import SwiftUI
 enum TaskBrief {
     /// Task identifiers the brief mentions, in first-mention order, without the Task itself.
     static func related(in description: String, excluding own: String) -> [String] {
-        let pattern = #/\b[A-Z][A-Z0-9]{1,9}-[0-9]+\b/#
         var seen: Set<String> = [own]
-        var result: [String] = []
-        for match in description.matches(of: pattern) {
-            let identifier = String(match.output)
-            if seen.insert(identifier).inserted { result.append(identifier) }
-        }
-        return result
+        return MarkdownReference.trackerIDs(in: description).filter { seen.insert($0).inserted }
     }
 
     struct Heading: Equatable {

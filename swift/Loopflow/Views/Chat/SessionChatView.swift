@@ -62,7 +62,7 @@ public struct SessionChatView: View {
             if let reason = model.reading.failure, model.reading.value != nil {
                 banner(staleTitle, sentence: reason) { retry }
             }
-            if let waitingInTerminal, model.reading.current != nil {
+            if let waitingInTerminal, model.lastReadSucceeded {
                 banner("Waiting in terminal", sentence: waitingInTerminal) {
                     Button("Open TUI", action: actions.openTerminal)
                         .buttonStyle(LoopflowButtonStyle())

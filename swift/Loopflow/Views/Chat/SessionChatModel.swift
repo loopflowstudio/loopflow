@@ -39,7 +39,7 @@ public final class SessionChatModel {
 
     /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
     public private(set) var reading: Reading<ChatTranscript> = .loading
-    private var lastReadSucceeded = false
+    private(set) var lastReadSucceeded = false
     public private(set) var receivedAt: Date?
     public var density: ChatDensity = .compact {
         didSet { if density != oldValue { projectTimeline() } }

@@ -97,6 +97,10 @@ struct SessionChatViewTests {
         #expect(!model.isFollowingLatest)
         #expect(loaded == [reply.key])
 
+        model.apply(.available(ChatTranscript(source: .unreadable(reason: "Transcript file busy"))))
+        _ = try view.inspect().find(text: "Waiting in terminal")
+        _ = try view.inspect().find(button: "Open TUI")
+
         model.apply(reading.failed("Offline"))
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Open TUI") }
         _ = try view.inspect().find(button: "Load earlier")

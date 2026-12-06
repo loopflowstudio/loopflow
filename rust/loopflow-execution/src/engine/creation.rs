@@ -31,19 +31,23 @@ pub struct TaskCreation {
     pub approve: bool,
 }
 
+pub(crate) fn validate_id(id: &str) -> super::Result<()> {
+    if id.is_empty() || id.len() > 128 {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "creation request ID must contain 1–128 bytes",
+        ));
+    }
+    Ok(())
+}
+
 pub fn identity(
     kind: &'static str,
     id: &str,
     payload: &impl Serialize,
     run: bool,
 ) -> Result<CreationIdentity> {
-    if id.is_empty() || id.len() > 128 {
-        return Err(Error::new(
-            ErrorCode::Invalid,
-            "creation request ID must contain 1–128 bytes",
-        )
-        .into());
-    }
+    validate_id(id)?;
     // Value's sorted map keys make struct field order immaterial.
     let canonical = serde_json::to_vec(&serde_json::to_value(payload)?)?;
     Ok(CreationIdentity {

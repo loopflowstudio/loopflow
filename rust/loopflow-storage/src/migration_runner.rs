@@ -1746,6 +1746,59 @@ mod tests {
     }
 
     #[test]
+    fn run_admission_backfills_ids_and_mints_for_released_writers() {
+        use loopflow_model::id::{RunId, WorkspaceId};
+
+        let conn = open();
+        let slug = "workspace_run_admission";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',1);
+        "#).unwrap();
+        let insert = |task: &str, path: &str| {
+            conn.execute(
+                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit)
+                 VALUES (?1,?2,'proof','abc') ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+                rusqlite::params![task, path],
+            ).unwrap();
+            conn.execute(
+                r#"INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES (?1,'{"name":"proof","steps":[]}','review',2)"#,
+                [task],
+            ).unwrap();
+        };
+        let old = "task_11111111111111111111111111111111";
+        let new = "task_22222222222222222222222222222222";
+        insert(old, "/repo.old");
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let ids = |task| -> (WorkspaceId, RunId) {
+            let (workspace, run): (String, String) = conn.query_row(
+                "SELECT c.workspace_id,g.run_id FROM task_checkouts c JOIN task_graphs g USING (task_id)
+                 WHERE c.task_id=?1",
+                [task], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            (
+                WorkspaceId::parse(&workspace).unwrap(),
+                RunId::parse(&run).unwrap(),
+            )
+        };
+        let backfilled = ids(old);
+        insert(new, "/repo.new");
+        let minted = ids(new);
+        assert_ne!(backfilled.0, minted.0);
+        assert_ne!(backfilled.1, minted.1);
+        conn.execute("UPDATE task_graphs SET step='next' WHERE task_id=?1", [old])
+            .unwrap();
+        assert_eq!(ids(old), backfilled);
+        insert(old, "/repo.moved");
+        let replaced = ids(old);
+        assert_eq!(replaced.0, backfilled.0);
+        assert_ne!(replaced.1, backfilled.1);
+    }
+
+    #[test]
     fn unify_work_tree_keeps_pending_completion_without_a_checkout() {
         use crate::sqlite::SqliteStore;
         use loopflow_model::durable::TaskId;

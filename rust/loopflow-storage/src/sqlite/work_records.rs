@@ -115,7 +115,7 @@ fn named_lineage() -> String {
 const LEGACY_IMPORTED: &str = "EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.work_id=l.id)
     OR EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.repo_id=l.repository AND i.path=lower(l.path))";
 
-fn settings_in(conn: &Connection, id: &str) -> StoreResult<BTreeMap<String, Value>> {
+pub(super) fn settings_in(conn: &Connection, id: &str) -> StoreResult<BTreeMap<String, Value>> {
     let mut query =
         conn.prepare_cached("SELECT key,value_json FROM work_settings WHERE work_id=?1")?;
     let mut rows = query.query([id])?;

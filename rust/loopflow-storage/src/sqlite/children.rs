@@ -283,7 +283,7 @@ fn record_task_branch_in(
     Ok(())
 }
 
-fn place_task_in(
+pub(super) fn place_task_in(
     conn: &Connection,
     task_id: &TaskId,
     worktree: &Path,
@@ -342,11 +342,7 @@ fn admit_in(
     admission: &super::creation::TaskAdmission,
 ) -> StoreResult<(String, crate::session::LfSession)> {
     if let Some(graph) = &admission.graph {
-        conn.execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)
-             ON CONFLICT(task_id) DO NOTHING",
-            params![task_id.as_str(), graph, super::task_work::START, now_unix()],
-        )?;
+        super::task_work::admit_run_in(conn, task_id, graph, super::task_work::START, false)?;
     }
     let graph: String = conn
         .query_row(
@@ -2368,7 +2364,7 @@ pub(super) fn task_on(conn: &Connection, task_id: &TaskId) -> StoreResult<Option
         .map_err(StoreError::from)
 }
 
-fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
     conn.query_row(TASK_PR_SELECT, params![pr_id.as_str()], map_task_pr_row)
         .optional()
         .map_err(StoreError::from)

@@ -370,6 +370,54 @@ fn stopped_step(store: &SqliteStore, task: &Task) -> Result<Option<String>> {
     )
 }
 
+/// Both adapters use the same detached CLI carrier and typed answer.
+pub fn admit_task_run(
+    cli: &Cli,
+    directory: &Path,
+    issue: &str,
+    graph: Option<&str>,
+    from: Option<&str>,
+    request_id: &str,
+    json: bool,
+) -> Result<()> {
+    use loopflow_execution::{engine::launch, ops::task};
+    let request = loopflow_model::contract::RunAdmitRequest {
+        directory: directory.to_path_buf(),
+        request_id: request_id.to_owned(),
+        work: issue.to_owned(),
+        graph: graph.map(str::to_owned),
+        from: from.map(str::to_owned),
+        agent: cli.agent.clone(),
+        approve: cli.batch,
+    };
+    if !launch::expected() {
+        let super::write::WriteResult::RunAdmit(reply) =
+            super::write::Write::RunAdmit(request).run()?
+        else {
+            unreachable!("run.admit answers with a RunAdmitResult")
+        };
+        if json {
+            println!("{}", serde_json::to_string(&reply)?);
+        } else {
+            println!("{}", reply.sentence);
+        }
+        return Ok(());
+    }
+    let admission = task::admit_task_run(&request, crate::lf::navigation::command_merges)?;
+    let Some((label, cursor)) = admission.start.clone() else {
+        launch::report(Ok(&admission.answer()?));
+        return Ok(());
+    };
+    let task = admission.task.clone();
+    let mut pending = Some(admission);
+    run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
+        let admission = pending.take().expect("one first Graph registration");
+        launch::report(Ok(&admission.registered()?));
+        Ok(())
+    })?;
+    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+}
+
 /// `lf task run`: place the Task and carry its run in this process. What the
 /// run set out to do is announced once, as `task.run` returns it: printed,
 /// and reported to the launcher that started this process detached.
@@ -642,10 +690,11 @@ fn execute(
         running
             .store
             .sqlite
-            .record_graph(
+            .record_graph_bound(
                 &running.process,
                 &loopflow_execution::graph::compiled::compile(graph_name, items),
                 running.task.as_ref(),
+                task_run,
                 &journal::current_execution_start()
                     .context("a Graph requires a registered Process")?,
                 journal::current_repo().as_deref(),

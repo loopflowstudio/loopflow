@@ -584,7 +584,7 @@ pub fn fetch_task_refs(repo: &Path) -> OpsResult<()> {
 }
 
 /// Resolve a new Task's base through the default branch's existing Git tracking.
-pub(super) fn resolve_upstream_base(
+pub(in crate::ops) fn resolve_upstream_base(
     repo: &Path,
     default_branch: &str,
 ) -> OpsResult<(String, String)> {
@@ -595,7 +595,7 @@ pub(super) fn resolve_upstream_base(
 }
 
 /// The same base as the last fetch left it.
-pub(super) fn local_upstream_base(
+pub(in crate::ops) fn local_upstream_base(
     repo: &Path,
     default_branch: &str,
 ) -> OpsResult<(String, String)> {

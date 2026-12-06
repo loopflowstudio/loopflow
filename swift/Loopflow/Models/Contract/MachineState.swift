@@ -1,11 +1,11 @@
 /// One Machine's execution side of the planning/execution join. Subscription
-/// frames own revisions. Readers wrap this body in MachineReading when needed.
-public struct ExecutionOverlay: Codable, Equatable, Sendable {
+/// frames own revisions. Readers wrap this body in Remote when needed.
+public struct MachineState: Codable, Equatable, Sendable {
     public let machine: MachineRef
     public let observedAt: Int64
-    public let works: [WorkExecutionOverlay]
-    public let unboundWorkspaces: [WorkspaceRecord]
-    public let unboundSessions: [SessionPresence]
+    public let works: [WorkState]
+    public let unboundWorkspaces: [Workspace]
+    public let unboundSessions: [SessionStatus]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case machine, works
@@ -18,9 +18,9 @@ public struct ExecutionOverlay: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         machine = try MachineRef.decodeContract(from: fields.superDecoder(forKey: .machine))
         observedAt = try fields.decode(Int64.self, forKey: .observedAt)
-        works = try fields.decode([WorkExecutionOverlay].self, forKey: .works)
-        unboundWorkspaces = try fields.decode([WorkspaceRecord].self, forKey: .unboundWorkspaces)
-        unboundSessions = try fields.decode([SessionPresence].self, forKey: .unboundSessions)
+        works = try fields.decode([WorkState].self, forKey: .works)
+        unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
+        unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -33,28 +33,28 @@ public struct ExecutionOverlay: Codable, Equatable, Sendable {
     }
 }
 
-public struct WorkExecutionOverlay: Codable, Equatable, Sendable {
+public struct WorkState: Codable, Equatable, Sendable {
     public let workId: WorkId
-    public let primaryRun: RunPosition?
-    public let openStops: [HumanStopPayload]
-    public let workspaces: [WorkspaceRecord]
-    public let sessions: [SessionPresence]
+    public let primaryRun: RunStatus?
+    public let checkpoints: [Checkpoint]
+    public let workspaces: [Workspace]
+    public let sessions: [SessionStatus]
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaces, sessions, sentence
         case workId = "work_id"
         case primaryRun = "primary_run"
-        case openStops = "open_stops"
+        case checkpoints = "checkpoints"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         workId = try fields.decode(WorkId.self, forKey: .workId)
-        primaryRun = try fields.decode(RunPosition?.self, forKey: .primaryRun)
-        openStops = try fields.decode([HumanStopPayload].self, forKey: .openStops)
-        workspaces = try fields.decode([WorkspaceRecord].self, forKey: .workspaces)
-        sessions = try fields.decode([SessionPresence].self, forKey: .sessions)
+        primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
+        checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
+        workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
+        sessions = try fields.decode([SessionStatus].self, forKey: .sessions)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 
@@ -62,7 +62,7 @@ public struct WorkExecutionOverlay: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(workId, forKey: .workId)
         try fields.encode(primaryRun, forKey: .primaryRun)
-        try fields.encode(openStops, forKey: .openStops)
+        try fields.encode(checkpoints, forKey: .checkpoints)
         try fields.encode(workspaces, forKey: .workspaces)
         try fields.encode(sessions, forKey: .sessions)
         try fields.encode(sentence, forKey: .sentence)

@@ -1188,7 +1188,8 @@ impl Commands {
 impl TaskCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Detail { .. }
+            Self::Get { .. }
+            | Self::Detail { .. }
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Location { .. }
@@ -1226,6 +1227,7 @@ impl TaskCommand {
             | Self::Auto { .. }
             | Self::Pause { .. }
             | Self::Unpause { .. }
+            | Self::Admit { .. }
             | Self::Interrupt { .. } => true,
         }
     }
@@ -2163,6 +2165,14 @@ impl AutoCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
+    /// Read the saved Work plan and Machine-local spend
+    #[command(hide = true)]
+    Get {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Read one Work, its PR, checks, Graphs, comments and current Session
     Detail {
         #[arg(value_name = "WORK")]
@@ -2246,6 +2256,19 @@ pub enum TaskCommand {
         /// Restore a missing Work branch from a deliberately recovered commit; never reset existing work
         #[arg(long, value_name = "COMMIT", conflicts_with_all = ["stack_on", "name", "directive", "design"])]
         recover_from: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Admit a new primary Run under an immutable request ID
+    #[command(hide = true)]
+    Admit {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        graph: Option<String>,
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        request_id: String,
         #[arg(long)]
         json: bool,
     },
@@ -2694,7 +2717,9 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
-            Self::Pin { issue }
+            Self::Get { issue, .. }
+            | Self::Admit { issue, .. }
+            | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
             | Self::Link { issue, .. }
@@ -2737,7 +2762,9 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
-            Self::Pin { issue }
+            Self::Get { issue, .. }
+            | Self::Admit { issue, .. }
+            | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
             | Self::Link { issue, .. }

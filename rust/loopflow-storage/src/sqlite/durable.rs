@@ -17,11 +17,7 @@ impl SqliteStore {
     pub fn require_task_launch(&self, task_id: &TaskId) -> StoreResult<()> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
-        let task = super::children::task_on(&conn, task_id)?.ok_or(StoreError::NotFound)?;
-        super::task_pause::require_unpaused_in(&conn, task_id)?;
-        super::children::require_task_planning(&conn, &task)?;
-        let work = WorkRef::Task(task_id.clone());
-        require_ready_work(&conn, &work)
+        require_task_launch_in(&conn, task_id)
     }
 
     pub fn task_issue_identifier(&self, external_issue_id: &str) -> StoreResult<Option<String>> {
@@ -401,6 +397,13 @@ pub(crate) fn work_status_in(conn: &Connection, work: &WorkRef) -> StoreResult<W
             work.kind()
         ))),
     }
+}
+
+pub(super) fn require_task_launch_in(conn: &Connection, task_id: &TaskId) -> StoreResult<()> {
+    let task = super::children::task_on(conn, task_id)?.ok_or(StoreError::NotFound)?;
+    super::task_pause::require_unpaused_in(conn, task_id)?;
+    super::children::require_task_planning(conn, &task)?;
+    require_ready_work(conn, &WorkRef::Task(task_id.clone()))
 }
 
 pub(super) fn require_ready_work(conn: &Connection, work: &WorkRef) -> StoreResult<()> {

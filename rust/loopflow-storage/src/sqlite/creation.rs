@@ -128,21 +128,7 @@ impl SqliteStore {
 
     pub fn check_creation(&self, identity: &CreationIdentity) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let fingerprint: Option<(String, String)> = conn
-            .query_row(
-                "SELECT kind,fingerprint FROM creation_receipts WHERE request_id=?1",
-                [&identity.request_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        if fingerprint.is_some_and(|(kind, fingerprint)| {
-            kind != identity.kind || fingerprint != identity.fingerprint
-        }) {
-            return Err(StoreError::Stale(format!(
-                "creation request {} has different content",
-                identity.request_id
-            )));
-        }
+        check_creation_in(&conn, identity)?;
         Ok(())
     }
 
@@ -169,6 +155,32 @@ impl SqliteStore {
     }
 }
 
+/// Whether the identity is already recorded. Different content under the
+/// same request ID is a conflict, even after its resources have gone.
+pub(super) fn check_creation_in(
+    conn: &Connection,
+    identity: &CreationIdentity,
+) -> StoreResult<bool> {
+    let row = conn
+        .query_row(
+            "SELECT kind,fingerprint FROM creation_receipts WHERE request_id=?1",
+            [&identity.request_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    match row {
+        Some((kind, fingerprint))
+            if kind != identity.kind || fingerprint != identity.fingerprint =>
+        {
+            Err(StoreError::Stale(format!(
+                "creation request {} has different content",
+                identity.request_id
+            )))
+        }
+        row => Ok(row.is_some()),
+    }
+}
+
 // Read the receipt and the current resource in the same snapshot. The handler
 // reads this projection again under its request lock before continuing.
 fn recovery_in(
@@ -177,6 +189,52 @@ fn recovery_in(
 ) -> StoreResult<(RecoveryDisposition, &'static str)> {
     use RecoveryDisposition::{Complete, Continue, Inspect};
     match receipt.kind.as_str() {
+        super::run_admission::KIND => {
+            use super::run_admission::{ids_in, RunAdmissionIds};
+            let current = match receipt.task_id.as_deref() {
+                Some(task) => ids_in(conn, task)?,
+                None => None,
+            };
+            let recorded: Option<RunAdmissionIds> = receipt
+                .result
+                .as_ref()
+                .map(RunAdmissionIds::deserialize)
+                .transpose()?;
+            if current.is_none() || current != recorded {
+                return Ok((
+                    Inspect,
+                    "The admitted Workspace or Run was removed or replaced",
+                ));
+            }
+            if let (Some(task), Some(launch)) = (receipt.task_id.as_ref(), receipt.launch.as_ref())
+            {
+                if receipt.milestone != "complete" {
+                    let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
+                    let still_carried: bool = conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM task_graphs WHERE task_id=?1 AND lf_process_id=?2)",
+                        params![task, carrier.carrier_id],
+                        |row| row.get(0),
+                    )?;
+                    if !still_carried
+                        && !super::run_admission::registered_in(
+                            conn,
+                            &loopflow_model::durable::TaskId::from_raw(task.as_str()),
+                            &carrier.carrier_id,
+                        )?
+                    {
+                        return Ok((
+                            Inspect,
+                            "The admitted carrier changed before registration could be confirmed",
+                        ));
+                    }
+                }
+            }
+            Ok(match receipt.milestone.as_str() {
+                "admitted" | "placed" => (Continue, "Run admitted; startup pending"),
+                "complete" => (Complete, "Run admitted"),
+                _ => (Inspect, "Run admission needs inspection"),
+            })
+        }
         "task.create" => {
             let exists: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND planning_deleted_at IS NULL)",

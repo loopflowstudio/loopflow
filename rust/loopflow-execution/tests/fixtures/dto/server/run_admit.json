@@ -1,0 +1,17 @@
+{
+  "type": "request",
+  "id": "run-1",
+  "operation": {
+    "kind": "run.admit",
+    "directory": "/repo",
+    "request_id": "req-1",
+    "work": "LOO-12",
+    "graph": null,
+    "from": null,
+    "agent": null,
+    "approve": false
+  },
+  "select": null,
+  "sender": null,
+  "request_id": null
+}

@@ -1,7 +1,7 @@
 {
   "overlays": [
     {
-      "kind": "connected",
+      "kind": "live",
       "value": {
         "machine": {
           "id": "home_00000000000000000000000000000002",
@@ -14,7 +14,7 @@
       }
     },
     {
-      "kind": "as_of",
+      "kind": "cached",
       "at": 1796506980,
       "value": {
         "machine": {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "kind": "unknown",
+      "kind": "unreachable",
       "machine": {
         "id": "home_00000000000000000000000000000001",
         "label": "Mini"
@@ -39,7 +39,7 @@
   ],
   "attention": [
     {
-      "kind": "connected",
+      "kind": "live",
       "value": {
         "machine": {
           "id": "home_00000000000000000000000000000002",
@@ -50,7 +50,7 @@
       }
     },
     {
-      "kind": "as_of",
+      "kind": "cached",
       "at": 1796506980,
       "value": {
         "machine": {
@@ -62,7 +62,7 @@
       }
     },
     {
-      "kind": "unknown",
+      "kind": "unreachable",
       "machine": {
         "id": "home_00000000000000000000000000000003",
         "label": null

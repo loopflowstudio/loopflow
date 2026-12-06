@@ -2273,9 +2273,13 @@ async fn operate(
     }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
-        .clone()
-        .filter(|_| operation.is_write())
-        .map(|request_id| Remembered::new(request_id, &operation));
+        .as_ref()
+        .filter(|_| {
+            operation
+                .write()
+                .is_some_and(|change| change.remembers_answer())
+        })
+        .map(|id| Remembered::new(id.clone(), &operation));
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {

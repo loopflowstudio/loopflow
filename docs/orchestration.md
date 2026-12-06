@@ -511,14 +511,14 @@ lf work run LOO-12 --pool lab --rent code           # run on the least-loaded `l
 
 Pool machines can hold several unfinished Tasks at once (`--slots` on
 `lf machine add` or `lf pool slots <machine> <N>`), placed least-loaded first.
-A Task without a checkout resolves its Graph, Skills, and config from the Git
-commit its checkout will hold (`origin/<base>`, stack parent branch, or its
-existing branch) rather than a Machine's default clone — so commit and push
-`.lf/` changes before starting a new Task, and stale clones on pool machines do
-not interfere. If a remote launch fails before any Graph starts, Loopflow
-confirms with the remote server and releases the claim and slot. When a rented
-run ends, its Sessions and Graph history copy back to your machine before the
-box is returned. See [Machines](ops.md#machines).
+When a run takes up a Graph for a Task without a checkout, it resolves the
+Graph, Skills, and config from the Git commit the checkout will hold
+(`origin/<base>`, stack parent branch, or its existing branch) rather than a
+Machine's default clone. Commit and push `.lf/` changes before starting a new
+Task. A stale clone on a pool machine does not interfere. If a remote launch
+fails before any Graph starts, Loopflow confirms with the remote server and
+releases the claim and slot. When a rented run ends, its Sessions and Graph
+history copy back to your machine before the box is returned. See [Machines](ops.md#machines).
 
 ## Work briefs
 

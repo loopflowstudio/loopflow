@@ -314,11 +314,12 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   without an SSH probe and leaves held Tasks in place. `lf pool list` shows
   `<held>/<slots> slots` when `slots > 1`, and `--json` includes
   `ownership.slots`.
-- **Base-revision Graphs and config:** A Task without a checkout resolves its
-  Graph, Skills, default Graph config, and `auto: on` setting from the Git
-  commit its checkout will hold (`origin/<base>`, `origin/<parent.branch>` when
-  stacked, or its existing branch), never from the Machine's default clone. A
-  stale default checkout on a pool machine does not break pooled runs, and
+- **Base-revision Graphs and config:** When `lf work run` or `lf work admit`
+  takes up a Graph for a Task without a checkout, it resolves the Graph, Skills,
+  default Graph config, and `auto: on` setting from the Git commit its checkout
+  will hold (`origin/<base>`, `origin/<parent.branch>` when stacked, or its
+  existing branch), never from the Machine's default clone. A stale default
+  checkout on a pool machine does not break pooled runs, and
   uncommitted or unpushed `.lf/` edits in a default checkout do not drive a new
   Task. Once a Task has a checkout on disk, runs read from its working tree.
 - **Supported rental providers:** Daytona (`DAYTONA_API_KEY`), Modal

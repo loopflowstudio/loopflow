@@ -6,16 +6,21 @@ use loopflow_storage::sqlite::run_admission::{InitialRun, PreparedRunAdmission, 
 use loopflow_storage::sqlite::{Auto, AutoState};
 use loopflow_storage::work::task::Task;
 
-use crate::ops::task::{self, auto, SelectedGraph, TaskProcessOptions, TaskRunMode, TaskRunStart};
+use crate::ops::task::{
+    self, auto, definitions::DefinitionRoot, SelectedGraph, TaskProcessOptions, TaskRunMode,
+    TaskRunStart,
+};
 use crate::ops::{workspace::TaskPlacement, OpsError, OpsResult};
 use crate::store::task_work::{carrier_may_run, decode_row};
 use crate::store::SharedStore;
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ops) async fn continue_run(
     store: &SharedStore,
     main: &Path,
     task: Task,
     placement: Option<&TaskPlacement>,
+    revision: Option<&str>,
     opts: &TaskProcessOptions,
     mode: TaskRunMode,
     merges: fn(&[String]) -> bool,
@@ -83,22 +88,8 @@ pub(in crate::ops) async fn continue_run(
     }) {
         return Ok((task, TaskRunStart::Ended, None));
     }
-    let checkout = placement
-        .filter(|p| {
-            p.plan
-                .worktree_path
-                .join(".git")
-                .try_exists()
-                .unwrap_or(false)
-        })
-        .map(|p| p.plan.worktree_path.as_path())
-        .or_else(|| {
-            task.worktree
-                .as_deref()
-                .filter(|path| path.join(".git").is_file())
-        })
-        .unwrap_or(main);
-    let selection = task::select_task_run_at(store, &task, checkout, opts, merges, row)?;
+    let definitions = || DefinitionRoot::for_task(main, &task, placement, revision);
+    let selection = task::select_task_run_at(store, &task, definitions, opts, merges, row)?;
     let (take_up, converted, arrival) = match &selection.graph {
         SelectedGraph::TakeUp(_) => (true, false, None),
         SelectedGraph::Continue(row) => (
@@ -120,10 +111,8 @@ pub(in crate::ops) async fn continue_run(
             },
             false,
         ))
-    } else if take_up {
-        auto::configured_mark(store, &task)?.map(|mark| (mark, true))
     } else {
-        None
+        selection.configured_auto.clone().map(|mark| (mark, true))
     };
     let auto = if opts.auto_on {
         Some(AutoState::On)

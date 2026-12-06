@@ -378,6 +378,7 @@ fn prepared_placement_consumes_accepted_facts_before_checkout_or_execution() {
                 worktree_path: path,
                 strategy: crate::git::worktrees::PlacementStrategy::UseExistingWorktree,
             },
+            checkout_rev: repo.head_sha(),
             workspace_slug: "reserved-checkout".into(),
             stack_parent: None,
             github: None,
@@ -613,7 +614,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
         let error = super::select_task_run(
             &fixture.store,
             &fixture.task,
-            adopted.path(),
+            || Ok(super::definitions::DefinitionRoot::Checkout(adopted.path())),
             &Default::default(),
             |_| false,
         )
@@ -655,7 +656,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     assert!(super::select_task_run(
         &fixture.store,
         &fixture.task,
-        adopted.path(),
+        || Ok(super::definitions::DefinitionRoot::Checkout(adopted.path())),
         &Default::default(),
         |_| false
     )
@@ -2536,8 +2537,21 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
         original
     );
 
-    crate::git::worktrees::apply_placement_plan(repo.path(), &prepared.plan, false).unwrap();
     let path = &prepared.plan.worktree_path;
+    let task = Task {
+        worktree: Some(path.clone()),
+        branch: prepared.plan.branch.clone(),
+        base_commit: prepared.plan.base_ref.clone(),
+        ..fixture.task
+    };
+    super::restore_task_checkout(
+        &fixture.store,
+        &task,
+        super::CheckoutSource::Prepared(&prepared.checkout_rev),
+        false,
+    )
+    .await
+    .unwrap();
     let placed_head = crate::git::rev_parse(path, "HEAD").unwrap();
     let has_later_file = path.join("later.txt").exists();
     std::fs::remove_dir_all(path).unwrap();
@@ -2545,6 +2559,49 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
     assert_eq!(placed_head, original);
     assert_eq!(placed_head, prepared.plan.base_ref);
     assert!(!has_later_file);
+}
+
+#[test]
+fn task_preparation_uses_the_existing_branch_tip_not_its_integration_base() {
+    use crate::git::worktrees::{PlacementPlan, PlacementStrategy};
+    let repo = loopflow_test_support::TestRepo::new();
+    let base = repo.head_sha();
+    let branch = "retained";
+    repo.create_branch(branch);
+    repo.create_file(".lf/graphs/retained.yaml", "- cmd: help task\n");
+    repo.stage_all();
+    repo.commit("Definitions committed on the retained branch");
+    let remote = repo.head_sha();
+    repo.push_new_branch(branch);
+    repo.create_file(".lf/graphs/retained.yaml", "- cmd: help work\n");
+    repo.stage_all();
+    repo.commit("Local definitions lead the remote branch");
+    let local = repo.head_sha();
+    repo.checkout("main");
+
+    let prepare = || {
+        super::prepare_placement(
+            repo.path(),
+            PlacementPlan {
+                base_ref: "main".into(),
+                branch: branch.into(),
+                worktree_path: repo.path().join("checkout"),
+                strategy: PlacementStrategy::CheckoutExisting,
+            },
+            "checkout".into(),
+            None,
+            false,
+            false,
+        )
+        .unwrap()
+    };
+    let prepared = prepare();
+    assert_eq!(prepared.checkout_rev, local);
+    assert_eq!(prepared.plan.base_ref, base);
+    crate::git::delete_local_branch(repo.path(), branch).unwrap();
+    let prepared = prepare();
+    assert_eq!(prepared.checkout_rev, remote);
+    assert_eq!(prepared.plan.base_ref, base);
 }
 
 #[tokio::test]
@@ -3085,6 +3142,7 @@ async fn task_preparation_stacks_on_origin_when_the_parent_branch_diverged() {
         super::prepare_task_placement(&parent.store, repo.path(), &child, None, &options)
             .await
             .unwrap();
+    assert_eq!(prepared.checkout_rev, origin_tip);
     assert_eq!(prepared.plan.base_ref, origin_tip);
     let (_, _, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
         .await
@@ -3233,7 +3291,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let selection = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(first.clone()),
             reason: Some(reply.into()),
@@ -3276,7 +3334,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let retry = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions::default(),
         |_| false,
     )
@@ -3291,7 +3349,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let restart = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(second.clone()),
             from: Some("second_a".into()),
@@ -3316,7 +3374,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let late = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(visit_one.clone()),
             reason: Some("Late reply for visit 1".into()),
@@ -3365,7 +3423,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let terminal = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(final_visit.clone()),
             ..Default::default()
@@ -3641,7 +3699,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let missing_reason = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(ship_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
@@ -3657,7 +3715,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let iterate = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(ship_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
@@ -3686,7 +3744,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let advance = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(ship_advance.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Advance),
@@ -3708,7 +3766,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let non_loop = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(explore_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),

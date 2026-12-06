@@ -1,7 +1,7 @@
 //! The last published snapshot of a branch's working notes lives on origin.
 use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Seek, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use super::{
     checked_path, snapshot_paths, snapshot_target, tracked_paths, untracked_files, DIRECTORY,
     ENTRY_LIMIT,
 };
+use crate::git::read::{read as read_git, record as read_record};
 use crate::git::{
     commit_tree, current_branch, get_default_branch, git_stdout, git_stdout_inheriting, has_origin,
     ref_tip, rev_parse, run_git_inheriting, successful_output, successful_stdout,
@@ -272,51 +273,6 @@ fn is_empty(root: &Path) -> io::Result<bool> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
         Err(error) => Err(error),
     }
-}
-
-fn read_git<T>(
-    mut command: Command,
-    read: impl FnOnce(&mut dyn BufRead) -> anyhow::Result<T>,
-) -> anyhow::Result<T> {
-    let mut stderr = tempfile::tempfile()?;
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(stderr.try_clone()?)
-        .spawn()?;
-    let result = read(&mut BufReader::new(
-        child.stdout.take().expect("git stdout is piped"),
-    ));
-    if result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    let value = result?;
-    if !status.success() {
-        stderr.rewind()?;
-        let mut diagnostic = Vec::new();
-        stderr.take(4096).read_to_end(&mut diagnostic)?;
-        anyhow::bail!(
-            "git exited with {status}: {}",
-            String::from_utf8_lossy(&diagnostic).trim()
-        );
-    }
-    Ok(value)
-}
-
-fn read_record(
-    input: &mut dyn BufRead,
-    delimiter: u8,
-    limit: u64,
-) -> anyhow::Result<Option<Vec<u8>>> {
-    let mut record = Vec::new();
-    if input.take(limit).read_until(delimiter, &mut record)? == 0 {
-        return Ok(None);
-    }
-    ensure!(
-        record.pop() == Some(delimiter),
-        "incomplete or oversized scratch backup record"
-    );
-    Ok(Some(record))
 }
 
 fn tree_files(checkout: &Path, snapshot: &str) -> anyhow::Result<Vec<(PathBuf, String)>> {

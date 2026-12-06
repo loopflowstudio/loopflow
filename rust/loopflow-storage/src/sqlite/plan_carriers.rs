@@ -20,6 +20,48 @@ use PlanRecordKind::{Comment, Work, WorkLink, WorkMemory};
 /// The person's names for their Machines, which an ownership steer shows.
 pub type MachineNames = HashMap<MachineId, String>;
 
+fn plan_epoch(conn: &Connection) -> StoreResult<u32> {
+    let missing = || StoreError::InvalidData("store has no planning epoch".into());
+    let epoch = conn
+        .prepare_cached("SELECT protocol_version FROM plan_epoch WHERE singleton=1")
+        .and_then(|mut query| query.query_row([], |row| row.get(0)).optional());
+    match epoch {
+        Ok(epoch) => epoch.ok_or_else(missing),
+        Err(error)
+            if error.sqlite_error_code() == Some(rusqlite::ErrorCode::Unknown)
+                && !conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                     WHERE type='table' AND name='plan_epoch')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )? =>
+        {
+            Err(missing())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn require_plan_epoch(conn: &Connection) -> StoreResult<()> {
+    let store = plan_epoch(conn)?;
+    if store != PLAN_PROTOCOL_VERSION {
+        return Err(StoreError::PlanEpochMismatch {
+            store,
+            build: PLAN_PROTOCOL_VERSION,
+        });
+    }
+    Ok(())
+}
+
+fn require_page_version(version: u32) -> StoreResult<()> {
+    if version != PLAN_PROTOCOL_VERSION {
+        return Err(StoreError::InvalidData(format!(
+            "plan page is at protocol v{version}, expected v{PLAN_PROTOCOL_VERSION}"
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
     match kind {
         Work => "tasks",
@@ -352,10 +394,15 @@ impl SqliteStore {
 
     pub fn select_carrier(&self, repo: &str, peer: &str) -> StoreResult<PlanCarrier> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(held) = carrier_in(&conn, repo)?.filter(|held| held.peer == peer) {
-            return Ok(held);
+        {
+            let snapshot = conn.savepoint()?;
+            require_plan_epoch(&snapshot)?;
+            if let Some(held) = carrier_in(&snapshot, repo)?.filter(|held| held.peer == peer) {
+                return Ok(held);
+            }
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
         let selected = carrier_in(&tx, repo)?;
         if selected.as_ref().is_none_or(|held| held.peer != peer) {
             tx.execute(
@@ -373,8 +420,11 @@ impl SqliteStore {
     }
 
     pub fn forget_carrier(&self) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute("DELETE FROM plan_carriers WHERE carrier='hub'", [])?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
+        tx.execute("DELETE FROM plan_carriers WHERE carrier='hub'", [])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -444,6 +494,7 @@ impl SqliteStore {
     pub fn plan_unsent(&self, repo: &str, peer: &str, limit: usize) -> StoreResult<Unsent> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
+        require_plan_epoch(&snapshot)?;
         let pending = if carrier_in(&snapshot, repo)?
             .is_some_and(|held| held.peer == peer && held.bootstrapped)
         {
@@ -497,20 +548,23 @@ impl SqliteStore {
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
-        if let Some(upload) = staged_upload(
-            &self.conn.lock().expect("store mutex poisoned"),
-            repository,
-            hub,
-        )? {
-            return Ok(Some(upload));
+        {
+            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let snapshot = conn.savepoint()?;
+            require_plan_epoch(&snapshot)?;
+            if let Some(upload) = staged_upload(&snapshot, repository, hub)? {
+                return Ok(Some(upload));
+            }
         }
         let page = self.pending_plan_records(repo, after, budget)?;
         if page.records.is_empty() {
             return Ok(None);
         }
         let encoded = serde_json::to_string(&page)?;
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let seq = conn
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
+        let seq = tx
             .prepare_cached(
                 "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,?2,1,?3)
                  ON CONFLICT(repository_id) DO UPDATE SET hub_id=excluded.hub_id,seq=seq+1,page=excluded.page
@@ -519,10 +573,12 @@ impl SqliteStore {
             )?
             .query_row(params![repository.as_str(), hub, encoded], |row| row.get(0))
             .optional()?;
-        match seq {
-            Some(seq) => Ok(Some((seq, page))),
-            None => staged_upload(&conn, repository, hub),
-        }
+        let upload = match seq {
+            Some(seq) => Some((seq, page)),
+            None => staged_upload(&tx, repository, hub)?,
+        };
+        tx.commit()?;
+        Ok(upload)
     }
 
     fn pending_plan_records(
@@ -533,6 +589,7 @@ impl SqliteStore {
     ) -> StoreResult<PendingPlanPage> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
+        require_plan_epoch(&snapshot)?;
         let mut query = snapshot.prepare_cached(
             "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
              WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND (owner_table,owner_id)>(?2,?3)
@@ -583,12 +640,18 @@ impl SqliteStore {
             .map(|r| (table(r.kind), r.id.as_str()))
             .collect();
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let Some((_, page)) =
-            staged_upload(&conn, repository, hub)?.filter(|(seq, _)| *seq == sequence)
-        else {
-            return Ok(());
+        let page = {
+            let snapshot = conn.savepoint()?;
+            require_plan_epoch(&snapshot)?;
+            let Some((_, page)) =
+                staged_upload(&snapshot, repository, hub)?.filter(|(seq, _)| *seq == sequence)
+            else {
+                return Ok(());
+            };
+            page
         };
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
         // Another exchange may have acknowledged this page since we read it.
         if tx.execute(
             "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND hub_id=?2 AND seq=?3 AND page IS NOT NULL",
@@ -628,19 +691,22 @@ impl SqliteStore {
         repo: &str,
         result: Result<Option<&NotTaken>, &str>,
     ) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
         match result {
-            Err(error) => conn.execute(
+            Err(error) => tx.execute(
                 "UPDATE plan_carriers SET error=?2,failing_since=COALESCE(failing_since,?3)
                  WHERE repo=?1 AND carrier='hub'",
                 params![repo, error, now_unix()],
             )?,
-            Ok(refused) => conn.execute(
+            Ok(refused) => tx.execute(
                 "UPDATE plan_carriers SET error=NULL,failing_since=NULL,not_taken=?2,not_taken_reason=?3
                  WHERE repo=?1 AND carrier='hub'",
                 params![repo, refused.map(|r| r.count as i64), refused.map(|r| &r.reason)],
             )?,
         };
+        tx.commit()?;
         Ok(())
     }
 
@@ -679,29 +745,35 @@ impl SqliteStore {
         peer: &MachineId,
         result: Result<&TrackerReading, &str>,
     ) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
         match result {
             Ok(reading) => {
                 let reading = serde_json::to_string(reading)?;
-                self.conn.lock().expect("store mutex poisoned").execute(
+                tx.execute(
                     "UPDATE plan_carriers SET tracker_reading=?3,tracker_read_at=?4,tracker_read_error=NULL
                  WHERE repo=?1 AND carrier='hub' AND peer=?2",
                     params![repo, peer.as_str(), reading, now_unix()],
                 )?
             }
-            Err(error) => self.conn.lock().expect("store mutex poisoned").execute(
+            Err(error) => tx.execute(
                 "UPDATE plan_carriers SET tracker_read_error=?3
                  WHERE repo=?1 AND carrier='hub' AND peer=?2 AND tracker_read_error IS NOT ?3",
                 params![repo, peer.as_str(), error],
             )?,
         };
+        tx.commit()?;
         Ok(())
     }
 
     /// The newest plan record on this Machine. Read from the end of the rowid
     /// index so a change watch never needs to scan the repository plans.
     pub fn plan_change_sequence(&self) -> StoreResult<i64> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let sequence = conn
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        require_plan_epoch(&snapshot)?;
+        let sequence = snapshot
             .prepare_cached("SELECT max(seq) FROM plan_changes")?
             .query_row([], |row| row.get::<_, Option<i64>>(0))?;
         Ok(sequence.unwrap_or(0))
@@ -717,6 +789,7 @@ impl SqliteStore {
     ) -> StoreResult<PlanChangesResponse> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
+        require_plan_epoch(&snapshot)?;
         let mut query = snapshot.prepare_cached(
             "SELECT seq,owner_table,owner_id FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND seq>?2 ORDER BY seq",
         )?;
@@ -758,6 +831,7 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         let skipped = import_hub_page(&mut tx, repo, &held, records, seq, true, names)?;
         tx.commit()?;
@@ -775,6 +849,8 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
+        require_page_version(page.protocol_version)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         if held.peer != hub {
             return Err(StoreError::InvalidData("the plan hub changed".into()));
@@ -807,6 +883,10 @@ impl SqliteStore {
         names: &MachineNames,
         tracker: Option<TrackerKind>,
     ) -> StoreResult<Vec<NotTakenRecord>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_plan_epoch(&tx)?;
+        require_page_version(request.protocol_version)?;
         if request.sender_seq <= 0 {
             return Err(StoreError::InvalidData(
                 "plan sender sequence must be positive".into(),
@@ -814,8 +894,6 @@ impl SqliteStore {
         }
         let repository = request.repository.as_str();
         let sender = request.sender_machine.as_str();
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let last: Option<(i64, String)> = tx
             .prepare_cached(
                 "SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine=?2 AND seq>=?3",
@@ -1243,16 +1321,13 @@ fn comments_arrived(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::planning_sync::{TrackerKind, TrackerReading};
     use crate::sqlite::planning_write;
     use crate::sqlite::task_ownership::CLOCK_MS;
-    use crate::sqlite::SqliteStore;
-    use crate::work::edit::WorkEdit;
     use crate::work::task::{NewTask, TaskUpdate};
     use crate::work::wave::Wave;
-    use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::id::WaveId;
-    use loopflow_model::plan::{PlanChangesResponse, PlanField, WorkValue};
 
     const REPO: &str = "/repo";
 
@@ -1263,6 +1338,161 @@ mod tests {
         );
         crate::test_fixture::bind_repository(&store, REPO, &id);
         store
+    }
+
+    #[test]
+    fn a_fresh_migration_stamps_the_builds_planning_epoch() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("fresh.db")).unwrap();
+        assert!(matches!(plan_epoch(&conn), Err(StoreError::InvalidData(_))));
+        crate::migration_runner::apply_sqlite(
+            &crate::test_fixture::build(),
+            &conn,
+            &crate::test_fixture::observers(),
+        )
+        .unwrap();
+        assert_eq!(plan_epoch(&conn).unwrap(), PLAN_PROTOCOL_VERSION);
+        conn.execute("DELETE FROM plan_epoch", []).unwrap();
+        assert!(matches!(plan_epoch(&conn), Err(StoreError::InvalidData(_))));
+    }
+
+    fn plan_state(conn: &Connection) -> Vec<Vec<Vec<rusqlite::types::Value>>> {
+        [
+            "tasks",
+            "work_links",
+            "work_memories",
+            "task_comments",
+            "plan_changes",
+            "plan_carriers",
+            "plan_unsent",
+            "plan_outgoing",
+            "plan_received",
+        ]
+        .map(|table| {
+            let mut query = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+            let columns = query.column_count();
+            query
+                .query_map([], |row| {
+                    (0..columns).map(|column| row.get(column)).collect()
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        })
+        .into()
+    }
+
+    #[test]
+    fn plan_sync_refuses_a_newer_epoch_even_on_an_already_open_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "store.db");
+        let (_, task) = task(&store, "local");
+        let repo = store.repository_id(REPO).unwrap().unwrap();
+        let hub = "hub";
+        let names = MachineNames::default();
+        store.select_carrier(REPO, hub).unwrap();
+        store.import_hub_records(REPO, &[], 1, &names).unwrap();
+        let (upload, _) = store
+            .stage_plan_upload(REPO, &repo, hub, None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        store
+            .receive_plan_upload(REPO, &upload, &names, None)
+            .unwrap();
+        let mut page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        page.seq += 1;
+        let path = dir.path().join("store.db");
+        let mut external = Connection::open(&path).unwrap();
+        let newer = PLAN_PROTOCOL_VERSION + 1;
+        let upgrade = external.transaction().unwrap();
+        upgrade
+            .execute("UPDATE plan_epoch SET protocol_version=?1", [newer])
+            .unwrap();
+        upgrade.execute(
+            "INSERT INTO schema_migrations(version,applied_at) VALUES ('raise_plan_epoch_fixture',unixepoch())",
+            [],
+        ).unwrap();
+        upgrade.commit().unwrap();
+        let before = plan_state(&external);
+
+        let reopened = SqliteStore::open_read_only_validated(
+            &path,
+            false,
+            false,
+            &crate::test_fixture::build(),
+            &crate::test_fixture::observers(),
+            crate::test_fixture::key,
+        )
+        .unwrap();
+        assert_eq!(reopened.task(&task).unwrap().unwrap().title, "local");
+        assert_eq!(store.plan_carrier(REPO).unwrap().unwrap().seen_seq, Some(1));
+        for result in [
+            store.plan_change_sequence().map(drop),
+            store.plan_records_since(REPO, 1, usize::MAX).map(drop),
+            store.plan_unsent(REPO, hub, 1).map(drop),
+            store.pending_plan_records(REPO, None, usize::MAX).map(drop),
+            store
+                .stage_plan_upload(REPO, &repo, hub, None, usize::MAX)
+                .map(drop),
+            store
+                .stage_plan_upload(REPO, &repo, "other", None, usize::MAX)
+                .map(drop),
+            store.acknowledge_plan_upload(REPO, &repo, hub, upload.sender_seq, &[]),
+            store
+                .import_hub_records(REPO, &page.records, page.seq, &names)
+                .map(drop),
+            store.apply_replica_page(REPO, &page, &names, hub).map(drop),
+            store
+                .receive_plan_upload(REPO, &upload, &names, None)
+                .map(drop),
+            store.select_carrier(REPO, hub).map(drop),
+            store.select_carrier(REPO, "other").map(drop),
+            store.record_carrier_exchange(REPO, Err("no connection")),
+            store.record_tracker_reading(REPO, &MachineId::new(), Err("offline")),
+            store.forget_carrier(),
+        ] {
+            assert!(
+                matches!(result, Err(StoreError::PlanEpochMismatch { store, build })
+                    if store == newer && build == PLAN_PROTOCOL_VERSION),
+                "{result:?}"
+            );
+        }
+        assert_eq!(plan_state(&external), before);
+    }
+
+    #[test]
+    fn stale_page_versions_cannot_reuse_an_import_cursor_or_upload_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = machine(&dir, "store.db");
+        task(&store, "local");
+        let names = MachineNames::default();
+        let repo = store.repository_id(REPO).unwrap().unwrap();
+        store.select_carrier(REPO, "hub").unwrap();
+        let mut page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
+        store
+            .import_hub_records(REPO, &[], page.seq + 1, &names)
+            .unwrap();
+        let (mut upload, _) = store
+            .stage_plan_upload(REPO, &repo, "hub", None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        store
+            .receive_plan_upload(REPO, &upload, &names, None)
+            .unwrap();
+        let external = Connection::open(dir.path().join("store.db")).unwrap();
+        let snapshot = || plan_state(&external);
+        let before = snapshot();
+        page.protocol_version -= 1;
+        upload.protocol_version -= 1;
+        for result in [
+            store.apply_replica_page(REPO, &page, &names, "hub"),
+            store.receive_plan_upload(REPO, &upload, &names, None),
+        ] {
+            assert!(
+                matches!(result, Err(StoreError::InvalidData(reason)) if reason.contains("protocol"))
+            );
+        }
+        assert_eq!(snapshot(), before);
     }
 
     #[test]

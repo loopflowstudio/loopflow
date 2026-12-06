@@ -43,7 +43,7 @@ with increasing sender sequences and read `plan.changes` with a separate
 hub-assigned cursor. The hub assigns plan order and deduplicates replays in the
 transaction that saves the receipt. `plan.watch` signals when the cursor can
 advance. `plan.apply`, `plan.changes`, and every local Plan Sync read and write
-require the store's planning epoch (`schema_migrations.planning_epoch`) and the
+require the store's planning epoch (`plan_epoch.protocol_version`) and the
 wire `protocol_version` to match the build's `PLAN_PROTOCOL_VERSION`, refusing
 before changing any row, cursor, staged page, or receipt. Ordinary store opens
 and diagnostic carrier reads stay permissive. Rebinding a checkout to another

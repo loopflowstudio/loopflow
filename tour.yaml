@@ -1,0 +1,12 @@
+at: d753e5d139ac831ccd9266444af53945ec33e1f6
+first:
+  - path: rust/loopflow/src/lf/commands/ops/mod.rs
+    why: Prune reads checkout and branch ownership directly without migrating
+  - path: rust/loopflow-storage/src/sqlite.rs
+    why: Shared checkout-ownership projection on released and unified schemas
+  - path: rust/loopflow-storage/src/sqlite/children.rs
+    why: Key TaskIdentifiers by exact saved ID, normalize only prefixes
+  - path: rust/loopflow-execution/src/store/mod.rs
+    why: Regression test for unified named Work with completed tracker state
+  - path: rust/loopflow/tests/wt_prune_branches.rs
+    why: End-to-end prune test against released schema with non-task_ IDs

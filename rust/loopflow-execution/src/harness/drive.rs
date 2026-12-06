@@ -2,7 +2,10 @@
 use super::Launch;
 use crate::agent::{AgentFailure, AgentProcessResult, ProcessConfig};
 use crate::error::CoreError;
-use loopflow_model::chat::types::{ConversationEvent, Lifecycle};
+use loopflow_model::{
+    chat::types::{ConversationEvent, Lifecycle},
+    id::AgentSessionId,
+};
 use std::io::Write;
 use std::time::Duration;
 
@@ -25,20 +28,21 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
         };
         let mut harness = launch.harness.driver(&launch, event_tx);
         harness.set_runtime(process.runtime.clone());
-        harness
-            .start()
-            .await
-            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
+        if let Err(error) = harness.start().await {
+            harness.stop().await.map_err(|cleanup| {
+                CoreError::ExecutionFailed(format!("{error}; cleanup failed: {cleanup}"))
+            })?;
+            return launch_failure(error, harness.agent_session());
+        }
         let agent_session = harness.agent_session();
         if let Some(runtime) = runtime {
             runtime.observe_provider(agent_session.clone());
         }
 
         let drive = async {
-            harness
-                .send_input(&prompt)
-                .await
-                .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
+            if let Err(error) = harness.send_input(&prompt).await {
+                return launch_failure(error, harness.agent_session());
+            }
             let mut stdout = String::new();
             let mut stderr = String::new();
             let mut exit_code = None;
@@ -60,7 +64,13 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                     }
                     event = event_rx.recv() => {
                         let Some(event) = event else {
-                            stderr.push_str(&format!("{provider} event stream closed\n"));
+                            report(
+                                "provider_transport",
+                                &format!("{provider} event stream closed"),
+                                Some(AgentFailure::Transport),
+                                &mut stderr,
+                                &mut failure,
+                            );
                             exit_code = Some(1);
                             continue;
                         };
@@ -77,7 +87,13 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                                 }
                             }
                             ConversationEvent::Error { code, message, .. } => {
-                                report(&launch, &code, &message, &mut stderr, &mut failure);
+                                report(
+                                    &code,
+                                    &message,
+                                    launch.harness.classify_failure(&code, &message),
+                                    &mut stderr,
+                                    &mut failure,
+                                );
                                 if launch.harness.terminal_error(&code)
                                 {
                                     exit_code = Some(1);
@@ -134,18 +150,33 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
     })
 }
 
+fn launch_failure(
+    error: anyhow::Error,
+    agent_session: Option<AgentSessionId>,
+) -> Result<AgentProcessResult, CoreError> {
+    match error.downcast_ref::<AgentFailure>().copied() {
+        Some(failure) => Ok(AgentProcessResult {
+            exit_code: 1,
+            stderr: format!("{error}\n"),
+            agent_session,
+            failure: Some(failure),
+            ..Default::default()
+        }),
+        None => Err(CoreError::ExecutionFailed(error.to_string())),
+    }
+}
+
 /// Keep an error the provider reported: its text is what a person reads as
 /// the reason, and the gravest failure of the turn decides what happens next.
 fn report(
-    launch: &Launch<'_>,
     code: &str,
     message: &str,
+    cause: Option<AgentFailure>,
     stderr: &mut String,
     failure: &mut Option<AgentFailure>,
 ) {
     stderr.push_str(&format!("{code}: {message}\n"));
-    *failure = [*failure, launch.harness.classify_failure(code, message)]
-        .into_iter()
-        .flatten()
-        .reduce(AgentFailure::graver);
+    if let Some(cause) = cause {
+        *failure = Some(failure.map_or(cause, |prior| prior.graver(cause)));
+    }
 }

@@ -28,7 +28,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::agent::{build_codex_thread_start_params, AgentConfig};
+use crate::agent::{build_codex_thread_start_params, AgentConfig, AgentFailure};
 use crate::harness::common::spawn_stderr_logger;
 use crate::harness::fact_writer::FactWriter;
 use crate::harness::native_session::Prepared;
@@ -783,7 +783,10 @@ impl Driver {
             }
         })
         .await
-        .map_err(|_| anyhow!("Codex app-server did not open its socket within 15s"))??;
+        .map_err(|_| {
+            anyhow::Error::new(AgentFailure::Transport)
+                .context("Codex app-server did not open its socket within 15s")
+        })??;
         let socket = super::codex_connection::connect_upstream(socket).await?;
         let (mut writer, mut reader) = socket.split();
         let stderr = child.as_mut().and_then(|child| child.stderr.take());
@@ -874,7 +877,7 @@ impl Driver {
             });
         }
 
-        let (initialized_tx, initialized_rx) = oneshot::channel::<()>();
+        let (initialized_tx, initialized_rx) = oneshot::channel::<Result<()>>();
         let (thread_id_tx, thread_id_rx) = oneshot::channel::<AgentSessionId>();
         let turn_in_progress = self.turn_in_progress.clone();
         let shutdown_requested = self.shutdown_requested.clone();
@@ -972,18 +975,27 @@ impl Driver {
 
                 // Response frame.
                 let id = value.get("id").and_then(Value::as_i64);
-                if let Some(error) = value.get("error") {
-                    let _ = event_tx.send(codex_decode::rpc_error(error));
-                    continue;
-                }
                 // The initialize response completes the handshake; the
                 // harness then sends the client `initialized`
                 // notification (there is no server-side "initialized").
                 if id.is_some() && id == Some(initialize_request_id.load(Ordering::Relaxed)) {
                     initialize_request_id.store(0, Ordering::Relaxed);
                     if let Some(tx) = initialized_tx.take() {
-                        let _ = tx.send(());
+                        let result = match value.get("error") {
+                            Some(error) => {
+                                let message =
+                                    error["message"].as_str().unwrap_or("codex rpc error");
+                                let message = loopflow_harness::sanitize_error_message(message);
+                                Err(anyhow!("codex initialize rejected: {message}"))
+                            }
+                            None => Ok(()),
+                        };
+                        let _ = tx.send(result);
                     }
+                    continue;
+                }
+                if let Some(error) = value.get("error") {
+                    let _ = event_tx.send(codex_decode::rpc_error(error));
                     continue;
                 }
                 // The thread/start response may resume a turn already running.
@@ -1041,8 +1053,14 @@ impl Driver {
             self.send_request("initialize", initialize).await?;
             tokio::time::timeout(Duration::from_secs(15), initialized_rx)
                 .await
-                .map_err(|_| anyhow!("timed out waiting for codex initialize response"))?
-                .map_err(|_| anyhow!("codex initialize channel closed"))
+                .map_err(|_| {
+                    anyhow::Error::new(AgentFailure::Transport)
+                        .context("timed out waiting for codex initialize response")
+                })?
+                .map_err(|_| {
+                    anyhow::Error::new(AgentFailure::Transport)
+                        .context("codex initialize channel closed")
+                })?
         }
         .await;
         if let Err(error) = initialized {
@@ -1055,10 +1073,15 @@ impl Driver {
                 }
             }
             let diagnostic = diagnostic.lock().expect("stderr diagnostic lock poisoned");
-            return Err(anyhow!(
+            let detail = crate::os_process::exit_reason(&diagnostic);
+            if detail.is_empty() {
+                return Err(error);
+            }
+            let message = format!(
                 "{error}{}",
-                crate::os_process::exit_reason(&diagnostic)
-            ));
+                loopflow_harness::sanitize_error_message(&detail)
+            );
+            return Err(error.context(message));
         }
         self.send_notification("initialized").await?;
 

@@ -35,7 +35,12 @@ impl MachineAgents {
             if let Some(first) = config.agent_order().first() {
                 let first = Agent::parse(first)?;
                 if let Some(reason) = self.failure(first.harness) {
-                    super::_record_agent_move(&first, reason, reason, &agent);
+                    let error = super::_single_line_evidence(
+                        &loopflow_harness::sanitize_error_message(reason),
+                    );
+                    tracing::warn!(agent = %first, failure = "agent unavailable before launch", %error, next = %agent, "moving to the next agent");
+                    eprintln!("{}", super::_agent_move(&first, &error, "", 0, &agent));
+                    super::_record_limit_move(first.harness.as_str(), &error, &agent);
                 }
             }
         }

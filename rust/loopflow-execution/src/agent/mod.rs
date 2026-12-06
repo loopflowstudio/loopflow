@@ -293,11 +293,24 @@ fn _record_limit_wait(provider: &str, reason: &str, delay: Duration) {
     _record_limit_recovery(provider, reason, Some(retry_at));
 }
 
-/// The step left `agent` for the next agent in its order. The terminal gets
-/// one line; the recorded recovery keeps the provider's whole `reason`.
-fn _record_agent_move(agent: &Agent, failure: impl std::fmt::Display, reason: &str, next: &Agent) {
-    eprintln!("{agent}: {failure}; continuing on {next}");
-    let provider = agent.harness.as_str();
+fn _agent_move(
+    agent: &Agent,
+    failure: impl std::fmt::Display,
+    error: &str,
+    retries: usize,
+    next: &Agent,
+) -> String {
+    let mut line = format!("{agent}: {failure}");
+    if retries > 0 {
+        line.push_str(&format!(" after {retries} retries"));
+    }
+    if !error.is_empty() && error != failure.to_string() {
+        line.push_str(&format!(" ({error})"));
+    }
+    format!("{line}; continuing on {next}")
+}
+
+fn _record_limit_move(provider: &str, reason: &str, next: &Agent) {
     _record_limit_recovery(
         provider,
         &format!("{reason}{}{next}", crate::ops::task_execution::MOVED_TO),
@@ -740,12 +753,26 @@ fn _run_with_retries(
     let mut transient_failures = 0;
     let mut usage_waits = 0;
     loop {
-        let provider = attempt.agent.harness.as_str();
-        let mut result = run(&attempt, launched)?;
+        let agent = &attempt.agent;
+        let provider = agent.harness.as_str();
+        let mut result = run(&attempt, launched).inspect_err(|error| {
+            let error = _single_line_evidence(&loopflow_harness::sanitize_error_message(
+                &error.to_string(),
+            ));
+            tracing::warn!(%agent, failure = "execution failed", %error, "agent execution stopped");
+        })?;
         launched = true;
+        if result.exit_code != 0 {
+            result.stderr = loopflow_harness::sanitize_error_message(&result.stderr);
+        }
         let Some(failure) = result.failure else {
+            if result.exit_code != 0 {
+                let error = _single_line_evidence(&result.stderr);
+                tracing::warn!(%agent, failure = "unclassified", %error, "agent execution stopped");
+            }
             return Ok(result);
         };
+        let error = _single_line_evidence(&result.stderr);
         let prompt = match failure {
             AgentFailure::UsageLimit => LIMIT_FAILOVER_PROMPT,
             AgentFailure::CredentialInvalidated => CREDENTIAL_FAILOVER_PROMPT,
@@ -762,63 +789,78 @@ fn _run_with_retries(
             attempt.skill_invocation = None;
         }
         // Without a native thread, retry the same input.
-        let delay = match failure {
+        let refusal = matches!(
+            failure,
             AgentFailure::UsageLimit
-            | AgentFailure::CredentialInvalidated
-            | AgentFailure::ModelUnavailable => {
-                let reason = _failure_reason(&result, failure);
-                // A revoked login is every model of its provider; only
-                // another provider in the order can go on.
-                let revoked = failure == AgentFailure::CredentialInvalidated;
-                let next = rungs
-                    .iter()
-                    .enumerate()
-                    .skip(rung + 1)
-                    .find(|(_, next)| !revoked || next.harness.as_str() != provider);
-                if let Some((index, next)) = next {
-                    rung = index;
-                    _record_agent_move(&attempt.agent, failure, &reason, next);
-                    attempt = _climb(&attempt, next, process, launch);
-                    Duration::ZERO
-                } else if let (AgentFailure::UsageLimit, true, Some(&delay)) = (
-                    failure,
-                    process.wait_for_capacity,
-                    USAGE_LIMIT_WAITS.get(usage_waits),
-                ) {
-                    // Each try after the wait starts the order again and reads
-                    // the native login afresh.
-                    usage_waits += 1;
-                    _record_limit_wait(provider, &reason, delay);
-                    if rung > 0 {
-                        rung = 0;
-                        attempt = _climb(&attempt, &rungs[0], process, launch);
-                    }
-                    delay
-                } else {
-                    let advice = if revoked {
-                        _sign_in_advice(attempt.agent.harness)
-                    } else {
-                        _limit_stop_advice(provider, launch, &rungs)
-                    };
-                    _record_stop(provider, &reason, &advice);
-                    result.stderr = if revoked {
-                        format!("{}; {advice}", reason.trim_end_matches('.'))
-                    } else {
-                        format!("{reason}\n{advice}")
-                    };
-                    return Ok(result);
-                }
-            }
-            _ => {
-                let Some(delay) = retry_delays.get(transient_failures).copied() else {
-                    return Ok(result);
-                };
+                | AgentFailure::CredentialInvalidated
+                | AgentFailure::ModelUnavailable
+        );
+        if !refusal {
+            if let Some(&delay) = retry_delays.get(transient_failures) {
                 transient_failures += 1;
-                delay
+                tracing::warn!(%agent, %failure, %error, attempt = transient_failures, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), "retrying the same agent");
+                wait(delay);
+                continue;
             }
-        };
-        tracing::warn!(%failure, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), "recoverable provider failure; retrying");
-        wait(delay);
+        }
+
+        // A revoked login is every model of its provider. Other failures
+        // move to the next entry in order, even within the same provider.
+        let revoked = failure == AgentFailure::CredentialInvalidated;
+        let next = rungs
+            .iter()
+            .enumerate()
+            .skip(rung + 1)
+            .find(|(_, next)| !revoked || next.harness != agent.harness);
+        if let Some((index, next)) = next {
+            let retries = if refusal { 0 } else { transient_failures };
+            tracing::warn!(%agent, %failure, %error, %next, retries, "moving to the next agent");
+            eprintln!("{}", _agent_move(agent, failure, &error, retries, next));
+            if refusal {
+                let reason = _failure_reason(&error, failure);
+                _record_limit_move(provider, &reason, next);
+            }
+            rung = index;
+            attempt = _climb(&attempt, next, process, launch);
+            transient_failures = 0;
+            continue;
+        }
+
+        if let (AgentFailure::UsageLimit, true, Some(&delay)) = (
+            failure,
+            process.wait_for_capacity,
+            USAGE_LIMIT_WAITS.get(usage_waits),
+        ) {
+            usage_waits += 1;
+            tracing::warn!(%agent, %failure, %error, attempt = usage_waits, delay_ms = delay.as_millis(), "waiting for the usage limit to clear");
+            _record_limit_wait(provider, &_failure_reason(&error, failure), delay);
+            // Each try after a wait starts the order again and reads the
+            // native login afresh.
+            if rung > 0 {
+                rung = 0;
+                attempt = _climb(&attempt, &rungs[0], process, launch);
+            }
+            transient_failures = 0;
+            wait(delay);
+            continue;
+        }
+
+        tracing::warn!(%agent, %failure, %error, retries = transient_failures, "agent recovery exhausted");
+        if refusal {
+            let reason = _failure_reason(&error, failure);
+            let advice = if revoked {
+                _sign_in_advice(agent.harness)
+            } else {
+                _limit_stop_advice(provider, launch, &rungs)
+            };
+            _record_stop(provider, &reason, &advice);
+            result.stderr = if revoked {
+                format!("{}; {advice}", reason.trim_end_matches('.'))
+            } else {
+                format!("{reason}\n{advice}")
+            };
+        }
+        return Ok(result);
     }
 }
 
@@ -841,7 +883,7 @@ fn _with_original_task(prompt: &str, launch: &AgentConfig) -> String {
     format!("{prompt}\n\nOriginal task:\n\n{}", launch.task_prompt)
 }
 
-/// The order to move through when a provider refuses: the launch's agent,
+/// The order to move through when a provider cannot continue: the launch's agent,
 /// then its fallbacks.
 fn _agent_order(launch: &AgentConfig) -> Vec<Agent> {
     let mut order: Vec<Agent> = Vec::new();
@@ -900,13 +942,33 @@ fn _history_import(process: &ProcessConfig) -> anyhow::Result<Option<String>> {
     crate::ops::human_session::conversation_log::continuation_of_work(&store, &session)
 }
 
+/// Bound already scrubbed diagnostics for display and structured logs.
+fn _single_line_evidence(stderr: &str) -> String {
+    const MAX_CHARS: usize = 400;
+    let mut line = stderr
+        .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    line.retain(|c| !c.is_control());
+    if line.chars().nth(MAX_CHARS).is_some() {
+        let (end, _) = line
+            .char_indices()
+            .nth(MAX_CHARS - 1)
+            .expect("long evidence");
+        line.truncate(end);
+        line.push('…');
+    }
+    line
+}
+
 /// The provider's own words for a failure, when it gave any.
-fn _failure_reason(result: &AgentProcessResult, failure: AgentFailure) -> String {
-    let reason = result.stderr.trim();
-    if reason.is_empty() {
+fn _failure_reason(error: &str, failure: AgentFailure) -> String {
+    if error.is_empty() {
         failure.to_string()
     } else {
-        reason.to_owned()
+        error.to_owned()
     }
 }
 
@@ -1722,26 +1784,134 @@ mod tests {
         };
         let process = graph_process();
         let mut attempts = 0;
-        let mut waits = 0;
+        let mut waits = Vec::new();
 
         let result = _run_with_retries(
             &launch,
             &process,
-            &[Duration::ZERO, Duration::ZERO],
+            &TRANSIENT_RETRY_DELAYS,
             |_, _| {
                 attempts += 1;
                 let mut result = failed_as("service unavailable", AgentFailure::Unavailable);
                 result.exit_code = attempts;
                 Ok(result)
             },
-            |_| waits += 1,
+            |delay| waits.push(delay),
         )
         .expect("last launch result is returned");
 
-        assert_eq!(result.exit_code, 3);
+        assert_eq!(result.exit_code, 5);
         assert_eq!(result.failure, Some(AgentFailure::Unavailable));
-        assert_eq!(attempts, 3);
-        assert_eq!(waits, 2);
+        assert_eq!(result.stderr, "service unavailable");
+        assert_eq!(attempts, 5);
+        assert_eq!(waits, TRANSIENT_RETRY_DELAYS);
+    }
+
+    #[test]
+    fn each_fallback_gets_its_own_retries_and_only_a_refusal_is_recorded() {
+        use loopflow_storage::{graph::GraphPosition, graph_process::ExecutionStart};
+
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let path = ledger.home();
+        let store = crate::store::opening::open_ephemeral(&path.join("loopflow.db")).unwrap();
+        let launch = AgentConfig {
+            agent: Agent::parse("codex").unwrap(),
+            fallback_agents: vec![Agent::parse("claude").unwrap()],
+            ..default_launch()
+        };
+        for (failure, codex_waits) in [
+            (AgentFailure::Transport, TRANSIENT_RETRY_DELAYS.len()),
+            (AgentFailure::UsageLimit, 1),
+        ] {
+            crate::journal::with_runtime(path, &["test agent move".into()], || {
+                let graph = store.test_graph("code", path.to_str().unwrap(), &[], None);
+                let step = crate::journal::current_lf_process_id().unwrap();
+                store.record_graph_step(
+                    &graph,
+                    &step,
+                    &GraphPosition {
+                        key: 0,
+                        iterations: vec![vec![]],
+                    },
+                    &ExecutionStart::reserved(loopflow_storage::rows::now_unix()),
+                )?;
+                let mut codex_calls = 0;
+                let mut claude_calls = 0;
+                let mut waits = Vec::new();
+                let result = _run_with_retries(
+                    &launch,
+                    &graph_process(),
+                    &TRANSIENT_RETRY_DELAYS,
+                    |attempt, _| {
+                        Ok(if attempt.agent == launch.agent {
+                            codex_calls += 1;
+                            let cause = if codex_calls <= codex_waits {
+                                AgentFailure::Transport
+                            } else {
+                                failure
+                            };
+                            failed_as("provider said when to retry\nBearer test-token", cause)
+                        } else {
+                            claude_calls += 1;
+                            if claude_calls > TRANSIENT_RETRY_DELAYS.len() {
+                                done()
+                            } else {
+                                failed_as("overloaded", AgentFailure::Capacity)
+                            }
+                        })
+                    },
+                    |delay| waits.push(delay),
+                )?;
+                assert_eq!(result.exit_code, 0);
+                assert_eq!(codex_calls, codex_waits + 1);
+                assert_eq!(claude_calls, TRANSIENT_RETRY_DELAYS.len() + 1);
+                assert_eq!(
+                    waits,
+                    [
+                        &TRANSIENT_RETRY_DELAYS[..codex_waits],
+                        &TRANSIENT_RETRY_DELAYS
+                    ]
+                    .concat()
+                );
+                let recovery = store.agent_limit_recovery(&step)?;
+                if failure == AgentFailure::UsageLimit {
+                    assert_eq!(
+                        recovery.unwrap().reason,
+                        "provider said when to retry · bearer [redacted]; continuing on claude"
+                    );
+                } else {
+                    assert!(recovery.is_none());
+                    assert!(store.unanswered_refusal("codex")?.is_none());
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn fallback_line_keeps_evidence_to_one_line_and_bounds_multibyte_text() {
+        let agent = Agent::parse("codex:gpt-6.2-astra").unwrap();
+        let next = Agent::parse("claude:fable").unwrap();
+        let evidence =
+            _single_line_evidence(&format!("stream disconnected\r\n{}", "雪".repeat(400)));
+        assert_eq!(evidence.chars().count(), 400);
+        assert!(evidence.starts_with("stream disconnected · 雪"));
+        assert!(evidence.ends_with("雪…"));
+        assert_eq!(
+            _agent_move(&agent, AgentFailure::Transport, &evidence, 4, &next),
+            format!("codex:gpt-6.2-astra: provider transport after 4 retries ({evidence}); continuing on claude:fable")
+        );
+        assert_eq!(
+            _agent_move(
+                &agent,
+                AgentFailure::UsageLimit,
+                "provider usage limit",
+                0,
+                &next
+            ),
+            "codex:gpt-6.2-astra: provider usage limit; continuing on claude:fable"
+        );
     }
 
     #[test]

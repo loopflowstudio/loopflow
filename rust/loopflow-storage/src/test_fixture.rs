@@ -258,6 +258,14 @@ pub fn steer() -> (tempfile::TempDir, SqliteStore, SteerAdapter) {
     (home, store, adapter)
 }
 
+/// A provider thread belongs to one Session, so only the default fixture Session owns "native".
+fn native_thread(session: &str) -> String {
+    match session {
+        "session" => "native".into(),
+        other => format!("native-{other}"),
+    }
+}
+
 /// Attach a fixture Session and select its native thread for tool callbacks.
 pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store.test_session(session, &crate::session_record::new_artifact_key());
@@ -290,7 +298,7 @@ pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store
         .with_provider_context(
             &adapter,
-            "native",
+            &native_thread(session),
             crate::steer::NativeBoundary::Activate { source: "startup" },
             || Ok(()),
         )
@@ -302,20 +310,20 @@ pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
 pub fn capture_as_graph_step(conn: &rusqlite::Connection, session: &str) {
     let [graph, step] = [LfProcessId::new(), LfProcessId::new()];
     conn.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at)
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at)
          SELECT ?1,'fixture','{}',task_id,1 FROM agent_sessions WHERE id=?2",
         rusqlite::params![graph, session],
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at)
-         VALUES(?1,?2,0,'[]',1)",
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
+         VALUES((SELECT run_id FROM run_attempts WHERE lf_process_id=?1),?1,?2,0,'[]',1)",
         rusqlite::params![graph, step],
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload,lf_process_id)
-         SELECT session_id,kind,receipt_key||':step',observed_at,payload,?2 FROM session_events
+        "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload,lf_process_id)
+         SELECT session_id,receipt_key||':step',observed_at,payload,?2 FROM session_inputs
          WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
         rusqlite::params![session, step],
     )

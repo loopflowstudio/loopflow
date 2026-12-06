@@ -286,7 +286,7 @@ pub(crate) fn pin(directory: &Path, address: &str, pin: bool) -> Result<()> {
     block_on(async {
         let store = planning_sync::planning_store().await?;
         let work = require_work(&store, &repo.to_string(), address)?;
-        Ok(work::pin(&store.sqlite, &work.id, pin)?)
+        Ok(work::set_open(&store.sqlite, &work.id, pin)?)
     })
 }
 

@@ -42,8 +42,8 @@ fn worker(home: &Path) -> SqliteStore {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload)
-         VALUES(?1,'captured','r1',100,?2)",
+        "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload)
+         VALUES(?1,'r1',100,?2)",
         params![SESSION, format!(r#"{{"artifact_key":"{ARTIFACT}"}}"#)],
     )
     .unwrap();

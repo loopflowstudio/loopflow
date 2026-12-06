@@ -7,12 +7,15 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Graph
 
-- `graph_process_steps`: seq, graph_lf_process_id, lf_process_id, node, iterations, started_at, ended_at, pid, os_started_at, exit_code, error
-- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id, parked, continued_by
+- `graph_process_steps` — **leaving → LOO-1274, single_writer_run_session_steer_move**: seq, graph_lf_process_id, lf_process_id, node, iterations, started_at, ended_at, pid, os_started_at, exit_code, error
+- `graph_processes` — **leaving → LOO-1274, single_writer_run_session_steer_move**: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id, parked, continued_by
+- `run_attempts`: lf_process_id, run_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id, parked, continued_by
+- `run_steps`: seq, id, run_id, graph_lf_process_id, lf_process_id, node, iterations, session_id, started_at, ended_at, pid, os_started_at, exit_code, error, stop_kind, stop_generation, stop_payload, answered_at, answered_value, answered_from, answered_by_session
 
 ## Task graph
 
-- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id, breakpoint, continuing_from
+- `runs`: run_id, task_id, workspace_id, is_primary, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, run_died_at, restarts, restarted_at, continuing_from, replaced_at, ended_at
+- `task_graphs` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id, breakpoint, continuing_from
 
 ## Wave
 
@@ -20,7 +23,8 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `local_work_settings`: work_id, key, value_json
 - `wave_lifecycle_operations`: id, repo, wave_id, kind, operation_json
 - `waves`: id, name, repo, created_at, parent_wave_id, promoted_at, retired_at, superseded_by_wave_id, retirement_reason, work_state, work_terminal_at, ~~current_project_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_lf_process_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_pid~~ (leaving → LOO-995, remove_chapters), ~~project_activation_os_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_ended_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_exit_code~~ (leaving → LOO-995, remove_chapters), ~~project_activation_error~~ (leaving → LOO-995, remove_chapters)
-- `work_pins`: work_id, pinned_at
+- `work_local`: work_id, open_at, paused_at, paused_by, stopping_sessions, completion_request, completion_error
+- `work_pins` — **leaving → LOO-1274, single_writer_run_session_steer_move**: work_id, pinned_at
 - `work_settings`: work_id, key, value_json, updated_at, cleared_at
 
 ## Tracker Project
@@ -35,13 +39,13 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
-- `task_completion_requests`: task_id, request, error
+- `task_completion_requests` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id
 - `task_events`: id, task_id, kind_json, created_at
 - `task_linear_ingested_comments`: task_id, comment_id, ingested_at
 - `task_linear_observations`: task_id, last_revision, last_title, last_description, last_success_at, degraded_reason, updated_at
-- `task_moves`: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
-- `task_pauses`: task_id, paused_at, paused_by, stopping_sessions
+- `task_moves` — **leaving → LOO-1274, single_writer_run_session_steer_move**: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
+- `task_pauses` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, paused_at, paused_by, stopping_sessions
 - `task_primary_sessions`: task_id, session_id
 - `task_retirements`: task_id, completion, checkout, branch, due_at, phase, reason, retry_at, failures
 - `task_ship_events` — **leaving → LOO-971, task_auto**: id, task_id, kind, at, lf_process_id, person, pid, os_started_at, ended_at, exit_code, error, caller_session_id
@@ -49,6 +53,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_summaries`: task_id, ended, ended_at, graph, loop_passes, ~~ship_events~~ (leaving → LOO-971, task_auto), wall_seconds, reflect, auto
 - `tasks`: id, repository_id, project_id, external_issue_id, issue_identifier, created_at, issue_title, issue_description, pm_snapshot_synced_at, ~~worktree~~ (leaving → LOO-954, unused_store_members), ~~workspace_slug~~ (leaving → LOO-1199, unify_work_tree), abandon_reason, updated_at, abandoned_at, ~~primary_session_id~~ (leaving → LOO-954, unused_store_members), planning_revision, planning_rank, planning_assignee, planning_state, planning_completed_at, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), planning_url, planning_branch_name, planning_team_id, ~~planning_completed~~ (leaving → LOO-877, task_facts_once), planning_deleted_at, ~~branch~~ (leaving → LOO-954, unused_store_members), ~~base_commit~~ (leaving → LOO-954, unused_store_members), ~~parent_pr_id~~ (leaving → LOO-954, unused_store_members), ~~completion_request~~ (leaving → LOO-1199, unify_work_tree), ~~completion_error~~ (leaving → LOO-1199, unify_work_tree), planning_due_date, ~~checkout_machine_id~~ (leaving → LOO-954, unused_store_members), ~~paused~~ (leaving → LOO-938, plan_hub), ~~shipped_at~~ (leaving → LOO-971, task_auto), ~~ship_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_restarts~~ (leaving → LOO-954, unused_store_members), ~~ship_approved_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_at~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~regressed_in~~ (leaving → LOO-730, unused_store_members), ~~ship_stopped_person~~ (leaving → LOO-954, unused_store_members), parent_task_id, planning_pull_request, short_name, superseded_by_id, remote_url
 - `tracker_actions`: seq, id, wave_id, project_id, task_id, subject, kind, value_json, base_json, ~~conflict_json~~ (leaving → LOO-1187, work_plan_carrier), phase, tracker, remote_id, confirmed_revision, error, sent_at, looked_at, retired_at, work_id
+- `work_moves`: id, move_id, work_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, packet_json, arrival_receipt_json
 
 ## PR landing
 
@@ -94,7 +99,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `steer_adapters`: agent_process_id, capability, created_at, activated_at
 - `steer_delivered`: session_id, steer_id, claimed_at, delivered_at
 - `steer_wake_reading`: id, seq
-- `steers`: seq, id, repo, wave_id, task_id, project_id, session_id, source, revision, author, text, created_at
+- `steers`: seq, id, repo, wave_id, task_id, project_id, session_id, source, revision, author, text, created_at, retracted_at, delivery_mode
 - `task_comments`: id, task_id, body, author, created_at, provider_revision
 - `task_update_readings`: task_id, observation
 
@@ -111,7 +116,9 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `agent_sessions`: id, current_capture, title, title_source, completed_at, created_at, request, interactive, repo, provider_thread, task_id, wave_id, ~~work_source~~ (leaving → LOO-836, unused_store_members), bound_at, input_published, cwd, skill, provider, model, primary_scope, agent_process_id, ~~transport_lf_process_id~~ (leaving → LOO-965, process_rows_on_owners), fence_locator, moved_to_machine_id, held_terminal_id, skill_version, opened_at, transition, departed_attachment, departure, agent_started_at, agent_pid, agent_os_started_at, agent_ended_at, agent_exit_code, agent_launcher_lf_process_id, agent_spawn_state, agent_command, agent_interactive, agent_endpoint, agent_inbox, attachment_token, attached_lf_process_id, attached_pid, attached_os_started_at, attached_terminal_id, starts_since_turn, last_started_at, start_failure, agent_socket
 - `session_activity`: session_id, observed_at, open_tools, pending_input, yielded, program_status, status_stream, status_sequence, attachment_token, agent_process_id, preview, cpu_sampled_at, cpu_quiet_since
 - `session_events`: seq, session_id, provider_thread, provider_turn, kind, receipt_key, provider_generation, lf_process_id, task_id, wave_id, observed_at, payload, captured_event, agent_process_id, provider_account, independent, provider_lineage, turn_thread, turn_id, turn_ended_at, turn_status, turn_error
+- `session_inputs`: seq, session_id, receipt_key, lf_process_id, agent_process_id, task_id, wave_id, observed_at, payload, provider_thread, provider_account, independent, provider_lineage, turn_thread, turn_id, turn_ended_at, turn_status, turn_error
 - `session_moves`: session_id, agent, requested_at
+- `session_threads`: provider, provider_thread, session_id, started_at
 
 ## Machine
 

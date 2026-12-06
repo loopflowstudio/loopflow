@@ -1,0 +1,15 @@
+{
+  "type": "response",
+  "id": "steer-preview-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "sessions": [
+      {
+        "session": "session_5e55105e000040008000000000000001",
+        "sentence": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
+      }
+    ],
+    "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
+  },
+  "revisions": null
+}

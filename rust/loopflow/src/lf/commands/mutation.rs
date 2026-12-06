@@ -10,11 +10,11 @@ pub fn accepts(cli: &Cli) -> bool {
     match &cli.command {
         Some(Commands::Task { cmd }) => matches!(
             cmd,
-            TaskCommand::Create {
+            TaskCommand::Create(crate::lf::TaskCreateArgs {
                 session: Some(_),
                 run: false,
                 ..
-            } | TaskCommand::Claim { .. }
+            }) | TaskCommand::Claim { .. }
                 | TaskCommand::Unassign { .. }
                 | TaskCommand::Reopen { .. }
                 | TaskCommand::Complete { .. }
@@ -163,7 +163,7 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
 
 fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()> {
     match command {
-        TaskCommand::Create { .. } => super::task_create::create(repo, command, io, false, None),
+        TaskCommand::Create(_) => super::task_create::create(repo, command, io, false, None),
         TaskCommand::Claim { issue, json } | TaskCommand::Unassign { issue, json } => {
             use super::write::{Write, WriteResult};
             use loopflow_execution::ops::task_ownership::render;
@@ -363,7 +363,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             json,
             ..
         } => {
-            let ownership = loopflow_execution::ops::session_move::move_task(
+            let ownership = loopflow_execution::ops::work_move::move_task(
                 issue,
                 machine,
                 None,

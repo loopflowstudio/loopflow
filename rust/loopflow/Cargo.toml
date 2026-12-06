@@ -35,6 +35,10 @@ name = "work_admission_vertical_slice"
 path = "tests/work_admission_vertical_slice.rs"
 
 [[test]]
+name = "step4_single_writer_e2e"
+path = "tests/step4_single_writer_e2e.rs"
+
+[[test]]
 name = "agent_tests"
 path = "tests/agent_tests.rs"
 

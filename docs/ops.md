@@ -266,10 +266,18 @@ conversation on the other Machine
 A Task that runs on mini needs no `--machine` to inspect or edit:
 `lf work status`, `lf work files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
-shells and Sessions from mini through your local server. Moving a Task carries
-its untracked `.lf/scratch/` notes alongside its Session and leaves `git status`
-clean. `lf machine remove mini` forgets the connection without stopping work
-running there.
+shells and Sessions from mini through your local server. Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
+before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
+(up to 2,000 entries, rejecting symlinks), pending Work steers, `open`/pause
+state, and the frozen Run with its waiting checkpoint while leaving
+`git status` clean. Across non-portable harnesses such as Antigravity (`agy`),
+the destination seeds a fresh provider conversation from the conversation log
+instead of failing on missing transcript files. The
+source settles only after receiving the destination's exact arrival receipt: if
+the destination is unreachable after send, the source stays fenced
+(`sent, arrival unknown`), and retrying the same move returns the stored receipt
+without duplicating the Workspace, Run, Session, or steers. `lf machine remove
+mini` forgets the connection without stopping work running there.
 
 This Machine is its own hub by default. Name an always-on Machine as your hub
 (`lf machine hub mini`) to share plans and work memory across Machines. The hub

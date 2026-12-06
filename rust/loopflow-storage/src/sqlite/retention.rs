@@ -53,7 +53,7 @@ pub fn prune(
     let conn = Connection::open(database)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     // Nothing references the rows deleted here (see each predicate), and
-    // per-row foreign-key probes would scan session_events for each delete.
+    // per-row foreign-key probes would only slow each delete.
     conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
     crate::history::attach(&conn, database);
     let history = crate::history::HistoryFile::beside(Some(database));
@@ -106,7 +106,7 @@ fn forget_unread_rows(conn: &Connection, cutoff: i64) -> StoreResult<u64> {
     let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // The newest resume reference an input observed, as the migration did.
     tx.execute(
-        "UPDATE session_events AS c SET
+        "UPDATE session_inputs AS c SET
              provider_thread=json_extract(o.payload,'$.evidence.provider_session_id'),
              provider_account=json_extract(o.payload,'$.evidence.account_id')
          FROM (SELECT session_id,substr(receipt_key,1,instr(receipt_key,':provider-session:')-1) AS input,
@@ -115,7 +115,7 @@ fn forget_unread_rows(conn: &Connection, cutoff: i64) -> StoreResult<u64> {
                FROM session_events WHERE kind='observed' AND instr(receipt_key,':provider-session:')>0
                  AND json_valid(payload) AND json_extract(payload,'$.evidence.schema_version')=1
                  AND length(json_extract(payload,'$.evidence.provider_session_id'))>0) AS o
-         WHERE c.kind='captured' AND c.session_id=o.session_id AND c.receipt_key=o.input
+         WHERE c.session_id=o.session_id AND c.receipt_key=o.input
            AND o.newest=1",
         [],
     )?;
@@ -243,12 +243,12 @@ pub enum Owner {
 /// Every unended owner, each with the OS process it recorded. A Task's
 /// carrier counts only while it records one: its end clears the pid alone.
 const RUNNING_OWNERS: &str = "
-    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,NULL FROM graph_processes
+    SELECT 'graph_run',lf_process_id,pid,os_started_at,started_at,NULL FROM run_attempts
         WHERE ended_at IS NULL
     UNION ALL SELECT 'graph_step',lf_process_id,pid,os_started_at,started_at,NULL
-        FROM graph_process_steps WHERE ended_at IS NULL
+        FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL
     UNION ALL SELECT 'task_carrier',lf_process_id,run_pid,run_os_started_at,NULL,NULL
-        FROM task_graphs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
+        FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
     UNION ALL SELECT 'session_agent',agent_process_id,agent_pid,agent_os_started_at,
         agent_started_at,id FROM agent_sessions
         WHERE agent_process_id IS NOT NULL AND agent_pid IS NOT NULL AND agent_ended_at IS NULL";
@@ -295,7 +295,7 @@ fn end_dead_owners(conn: &Connection, dead: &[(RunningOwner, i64)]) -> StoreResu
                 // more; a death is told apart by when it was found.
                 Owner::Run(RunOwner::TaskCarrier) => {
                     tx.execute(
-                        "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=?2
+                        "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_died_at=?2
                          WHERE lf_process_id=?1 AND run_pid IS NOT NULL",
                         params![observed.id, at],
                     )?;
@@ -377,7 +377,7 @@ mod observation_tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO task_graphs(task_id,graph,step,updated_at,run_pid,run_os_started_at)
+                "INSERT INTO runs(task_id,graph,step,updated_at,run_pid,run_os_started_at)
                  VALUES(?1,'{}','end',1,123,456)",
                 [task.as_str()],
             )
@@ -554,17 +554,11 @@ mod history_tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(
-            main,
-            [
-                ("captured".to_string(), input.clone()),
-                ("output".into(), "answer:new".into())
-            ]
-        );
+        assert_eq!(main, [("output".to_string(), "answer:new".to_string())]);
         let state: (Option<String>, Option<String>, Option<i64>) = conn
             .query_row(
                 "SELECT c.provider_thread,c.provider_account,s.opened_at
-                 FROM session_events c JOIN agent_sessions s ON s.id=c.session_id
+                 FROM session_inputs c JOIN agent_sessions s ON s.id=c.session_id
                  WHERE c.seq=?1",
                 [captured],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

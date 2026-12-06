@@ -164,7 +164,7 @@ async fn read_context(
     let mut source = "checkout";
     let mut session_record = None;
     if let Some(selector) = session {
-        let record = match super::human_session::session_by_id(store, selector).await {
+        let record = match super::session::session_by_id(store, selector).await {
             Ok(Some(record)) => record,
             result => {
                 let error = result.err().map(|e| e.to_string()).unwrap_or_else(|| {
@@ -198,7 +198,7 @@ async fn read_context(
         .or(named.as_deref())
         .filter(|_| work.task.is_none() && session_task.is_none())
     {
-        let selected = super::human_session::primary::named_work(store, &directory, selector)?;
+        let selected = super::session::primary::named_work(store, &directory, selector)?;
         let task = store
             .sqlite
             .task(&TaskId::from_raw(selected.id.as_str()))?

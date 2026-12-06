@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context};
 
 use crate::machine::files::{regular_files, MovedFile};
-use crate::ops::human_session::moves::MovedCheckout;
+use crate::ops::work_move::packet::MovedCheckout;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::sqlite::SqliteStore;
 

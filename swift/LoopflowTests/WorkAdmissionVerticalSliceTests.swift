@@ -18,7 +18,7 @@ struct WorkAdmissionVerticalSliceTests {
         let work = try #require(task["id"] as? String)
         let directory = fixture.repo.path
         let request = RunAdmitRequest(directory: directory, requestId: "req-1", work: work,
-                                      graph: "proof", from: "review", agent: nil, approve: false)
+                                      graph: "proof", flow: nil, from: "review", agent: nil, approve: false)
         func sql(_ query: String) async throws -> String {
             try await fixture.run(["-readonly", fixture.root.appending(path: "loopflow.db").path, query],
                                   executable: "/usr/bin/sqlite3").trimmingCharacters(in: .newlines)
@@ -32,7 +32,8 @@ struct WorkAdmissionVerticalSliceTests {
         let priorWorkspace = try await sql("SELECT id FROM workspaces WHERE work_id='\(work)' AND ended_at IS NULL")
         let priorWorktrees = try await worktreeList()
         #expect(priorWorkspace.isEmpty == !existingWorkspace)
-        #expect(try await sql("SELECT count(*) FROM task_graphs WHERE task_id='\(work)'") == "0")
+        let primaryRuns = "SELECT run_id FROM runs WHERE task_id='\(work)' AND is_primary=1"
+        #expect(try await sql(primaryRuns).isEmpty)
 
         let server = LocalServerFixture(fixture.lf)
         do {
@@ -76,7 +77,7 @@ struct WorkAdmissionVerticalSliceTests {
 
             for (id, from) in [("req-1", nil), ("fresh-request", "review")] as [(String, String?)] {
                 let conflicting = RunAdmitRequest(directory: directory, requestId: id, work: work,
-                                                  graph: "proof", from: from, agent: nil, approve: false)
+                                                  graph: "proof", flow: nil, from: from, agent: nil, approve: false)
                 do {
                     _ = try await desktop.admitRun(conflicting)
                     Issue.record("\(id) should have conflicted")
@@ -90,7 +91,7 @@ struct WorkAdmissionVerticalSliceTests {
             }
             #expect(try await desktop.admitRun(request) == recovered)
             #expect(try await sql("SELECT count(*) FROM workspaces WHERE work_id='\(work)'") == "1")
-            #expect(try await sql("SELECT count(*) FROM task_graphs WHERE task_id='\(work)'") == "1")
+            #expect(try await sql(primaryRuns) == recovered.runId.rawValue)
             #expect(try await worktreeList() == worktrees)
 
             let detail = try await desktop.workDetail(directory: directory, work: work)

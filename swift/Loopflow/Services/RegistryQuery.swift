@@ -377,6 +377,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             var argv = request.approve ? ["--batch"] : []
             argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
             if let from = request.from { argv.append("--from=\(from)") }
+            if let flow = request.flow { argv.append("--flow=\(flow)") }
             return argv + ["--", request.work] + argument(nil, request.graph)
         case .taskRun(_, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             var argv = (approve ? ["--batch"] : []) + argument("--agent", agent) + ["task", "run", issue]
@@ -490,7 +491,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
-                "work": request.work, "graph": request.graph, "from": request.from, "agent": request.agent,
+                "work": request.work, "graph": request.graph, "flow": request.flow, "from": request.from, "agent": request.agent,
                 "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,
@@ -511,8 +512,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
         case .sessionSteer(let directory, let session, let wave, let task, let message):
+            // Desktop steers reach a running turn at its next hook; only
+            // `lf steer --after-turn` holds one until the turn ends.
             TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave,
-                                           "task": task, "message": message])
+                                           "task": task, "message": message, "delivery": "immediate"])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["directory": directory, "id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,

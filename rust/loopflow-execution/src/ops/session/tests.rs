@@ -807,9 +807,9 @@ fn session_metadata_keeps_unknown_position_visible() {
 
 use crate::store::SharedStore;
 
-use super::human_session_argv;
+use super::session_argv;
 use crate::session::LfSession;
-pub use crate::test_support::human_session::SessionHome;
+pub use crate::test_support::session::SessionHome;
 
 use loopflow_storage::work::task::TaskId;
 
@@ -1093,10 +1093,10 @@ fn old_captured_membership_keeps_its_provenance_without_a_fabricated_node() {
 }
 
 #[test]
-fn human_sessions_open_through_the_public_session_command() {
+fn sessions_open_through_the_public_session_command() {
     let _lock = crate::journal::test_env_lock();
     let home = SessionHome::new();
-    let argv = human_session_argv("session_123").unwrap();
+    let argv = session_argv("session_123").unwrap();
 
     assert_eq!(
         &argv[argv.len() - 3..],
@@ -1471,10 +1471,7 @@ fn preparing_a_consumed_first_launch_offers_try_again_and_changes_nothing() {
         .unwrap()
         .prepared()
         .unwrap();
-        assert_eq!(
-            first.open_argv,
-            super::human_session_argv(&record.id).unwrap()
-        );
+        assert_eq!(first.open_argv, super::session_argv(&record.id).unwrap());
         for refreshed in [
             super::surface(&store, &before).await.unwrap(),
             listed_session(&store, &record.id),
@@ -2404,5 +2401,52 @@ fn a_stopped_session_that_is_not_a_tasks_says_why_its_start_failed() {
             .ends_with(" (exit 1) · last start failed: no PTY left; `lf resume metadata` opens it"),
         "{}",
         line(&failed)
+    );
+}
+
+#[allow(clippy::await_holding_lock)]
+#[tokio::test]
+async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_routing() {
+    let _lock = crate::journal::test_env_lock();
+    let fixture = LiveSessionFixture::new().await;
+    let session = fixture.codex_session("got", Some("gpt-5"));
+    let read = || {
+        super::session_get(&fixture.store.sqlite, &session.id, None)
+            .unwrap()
+            .expect("recorded Session")
+    };
+    let got = read();
+    assert_eq!(got.presence.id, session.id);
+    assert_eq!(got.presence.title, "Retained");
+    assert_eq!(
+        got.agent_session_id.as_ref().map(ToString::to_string),
+        Some("thread-got".to_owned())
+    );
+    assert_eq!(got.actual_agent.as_deref(), Some("codex"));
+    // Nothing records routing or fallback: null, never a guessed equal value.
+    assert_eq!((got.routed_agent, got.fallback_reason), (None, None));
+    assert_eq!(
+        (got.work_id, got.workspace_id, got.viewers),
+        (None, None, None)
+    );
+    assert_eq!(got.usage.input_tokens, None);
+    fixture
+        .store
+        .sqlite
+        .execute_history(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,input_tokens,output_tokens)
+             VALUES(?1,'thread-got','turn',1,30,7)",
+            [&session.id],
+        )
+        .unwrap();
+    let usage = read().usage;
+    assert_eq!(
+        (usage.input_tokens, usage.output_tokens, usage.cost_usd),
+        (Some(30), Some(7), None)
+    );
+    assert!(
+        super::session_get(&fixture.store.sqlite, "session_missing", None)
+            .unwrap()
+            .is_none()
     );
 }

@@ -4,20 +4,23 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let requestId: String
     public let work: String
     public let graph: String?
+    /// An ephemeral Flow: Graph YAML frozen into this Run alone.
+    public let flow: String?
     public let from: String?
     public let agent: String?
     public let approve: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case directory, work, graph, from, agent, approve
+        case directory, work, graph, flow, from, agent, approve
         case requestId = "request_id"
     }
 
-    public init(directory: String, requestId: String, work: String, graph: String?, from: String?, agent: String?, approve: Bool) {
+    public init(directory: String, requestId: String, work: String, graph: String?, flow: String?, from: String?, agent: String?, approve: Bool) {
         self.directory = directory
         self.requestId = requestId
         self.work = work
         self.graph = graph
+        self.flow = flow
         self.from = from
         self.agent = agent
         self.approve = approve
@@ -29,6 +32,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         requestId = try fields.decode(String.self, forKey: .requestId)
         work = try fields.decode(String.self, forKey: .work)
         graph = try fields.decode(String?.self, forKey: .graph)
+        flow = try fields.decode(String?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)
         agent = try fields.decode(String?.self, forKey: .agent)
         approve = try fields.decode(Bool.self, forKey: .approve)
@@ -40,6 +44,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         try fields.encode(requestId, forKey: .requestId)
         try fields.encode(work, forKey: .work)
         try fields.encode(graph, forKey: .graph)
+        try fields.encode(flow, forKey: .flow)
         try fields.encode(from, forKey: .from)
         try fields.encode(agent, forKey: .agent)
         try fields.encode(approve, forKey: .approve)
@@ -227,15 +232,18 @@ public struct Checkpoint: Codable, Equatable, Sendable {
     public let answeredAt: Int64?
     public let answeredValue: String?
     public let answeredFrom: String?
+    public let answeredBy: CheckpointParty?
+    public let addressee: CheckpointParty
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case generation, question, options
+        case generation, question, options, addressee
         case stopId = "stop_id"
         case runStepId = "run_step_id"
         case pagePath = "page_path"
         case answeredAt = "answered_at"
         case answeredValue = "answered_value"
         case answeredFrom = "answered_from"
+        case answeredBy = "answered_by"
     }
 
     public init(from decoder: Decoder) throws {
@@ -249,6 +257,8 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         answeredAt = try fields.decode(Int64?.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String?.self, forKey: .answeredValue)
         answeredFrom = try fields.decode(String?.self, forKey: .answeredFrom)
+        answeredBy = try fields.decode(CheckpointParty?.self, forKey: .answeredBy)
+        addressee = try fields.decode(CheckpointParty.self, forKey: .addressee)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -262,6 +272,47 @@ public struct Checkpoint: Codable, Equatable, Sendable {
         try fields.encode(answeredAt, forKey: .answeredAt)
         try fields.encode(answeredValue, forKey: .answeredValue)
         try fields.encode(answeredFrom, forKey: .answeredFrom)
+        try fields.encode(answeredBy, forKey: .answeredBy)
+        try fields.encode(addressee, forKey: .addressee)
+    }
+}
+
+/// Who a checkpoint is for, or who answered it: the person, or a Session.
+public enum CheckpointParty: Codable, Equatable, Sendable {
+    case person
+    case session(sessionId: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case sessionId = "session_id"
+    }
+
+    private enum Kind: String, Codable {
+        case person
+        case session
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(Kind.self, forKey: .kind) {
+        case .person:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind])
+            self = .person
+        case .session:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .sessionId])
+            self = .session(sessionId: try fields.decode(String.self, forKey: .sessionId))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .person:
+            try fields.encode(Kind.person, forKey: .kind)
+        case let .session(sessionId):
+            try fields.encode(Kind.session, forKey: .kind)
+            try fields.encode(sessionId, forKey: .sessionId)
+        }
     }
 }
 
@@ -344,6 +395,7 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
     public let answeredAt: Int64
     public let answeredValue: String
     public let answeredFrom: String
+    public let answeredBy: CheckpointParty
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case generation
@@ -351,6 +403,7 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
         case answeredAt = "answered_at"
         case answeredValue = "answered_value"
         case answeredFrom = "answered_from"
+        case answeredBy = "answered_by"
     }
 
     public init(from decoder: Decoder) throws {
@@ -360,5 +413,6 @@ public struct CheckpointAnswer: Codable, Equatable, Sendable {
         answeredAt = try fields.decode(Int64.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String.self, forKey: .answeredValue)
         answeredFrom = try fields.decode(String.self, forKey: .answeredFrom)
+        answeredBy = try fields.decode(CheckpointParty.self, forKey: .answeredBy)
     }
 }

@@ -1,0 +1,963 @@
+//! The primary cursor and its stops. Attempt history does not decide whether
+//! a Run holds a Workspace or which checkpoint it can answer.
+
+use loopflow_model::contract::{
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
+    CheckpointReplyResult,
+};
+use loopflow_model::durable::{MachineId, TaskId};
+use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkspaceId};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+
+use super::run_admission::InitialRun;
+use super::task_work::{self, TaskGraphClaim, END};
+use super::SqliteStore;
+use crate::{StoreError, StoreResult};
+
+pub(super) fn park_in(tx: &Transaction<'_>, task: &TaskId, payload: &str) -> StoreResult<()> {
+    tx.execute(
+        "INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+         SELECT run_id,updated_at,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
+        params![task.as_str(), payload],
+    )?;
+    Ok(())
+}
+
+pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+    tx.execute(
+        "UPDATE run_steps SET ended_at=?2
+         WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1)
+           AND stop_kind IS NOT NULL AND ended_at IS NULL",
+        params![task.as_str(), crate::rows::now_unix()],
+    )?;
+    Ok(())
+}
+
+pub(super) fn admit_in(
+    tx: &Connection,
+    task: &TaskId,
+    graph: &str,
+    step: &str,
+    replace: bool,
+) -> StoreResult<bool> {
+    let now = crate::rows::now_unix();
+    if replace {
+        close_stop_in(tx, task)?;
+        tx.execute(
+            "UPDATE runs SET replaced_at=?2
+             WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
+            params![task.as_str(), now],
+        )?;
+    }
+    Ok(tx.execute(
+        "INSERT INTO runs(task_id,workspace_id,graph,step,updated_at)
+         SELECT t.id, w.id, ?2, ?3, ?4 FROM tasks t
+         LEFT JOIN workspaces w ON w.work_id=t.id AND w.repo_id=t.repository_id AND w.ended_at IS NULL
+         WHERE t.id=?1 AND NOT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1)",
+        params![task.as_str(), graph, step, now],
+    )? > 0)
+}
+
+impl SqliteStore {
+    /// Commit a prepared continuation and its answer together. The caller
+    /// prepares the next cursor outside the lock and starts the carrier only
+    /// on Accepted. A concurrent caller sees the exact winning answer.
+    pub fn answer_checkpoint(
+        &self,
+        reply: &CheckpointReplyRequest,
+        from: &MachineId,
+        by: Option<&LfSessionId>,
+        next: &InitialRun,
+    ) -> StoreResult<CheckpointReplyResult> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        // A loser reads the winning answer without taking the write lock.
+        if let CheckpointReading::Answered(answer) = checkpoint_in(&conn, reply)? {
+            return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
+        }
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = answer_in(&tx, reply, from, by, next)?;
+        if matches!(result, CheckpointReplyResult::Accepted { .. }) {
+            tx.commit()?;
+        }
+        Ok(result)
+    }
+
+    /// Whose checkpoint this is while it waits, or the answer that ended it.
+    /// `Stale` when this exact step and generation never waited here.
+    pub fn checkpoint(&self, reply: &CheckpointReplyRequest) -> StoreResult<CheckpointReading> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        checkpoint_in(&conn, reply)
+    }
+}
+
+/// A checkpoint waiting on this Machine and who it is for right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingCheckpoint {
+    pub work: TaskId,
+    pub checkpoint: Checkpoint,
+}
+
+impl SqliteStore {
+    /// Every unanswered checkpoint of a standing primary Run, oldest first,
+    /// each addressed inside this one reading.
+    pub fn waiting_checkpoints(&self) -> StoreResult<Vec<WaitingCheckpoint>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        waiting_checkpoints_in(&tx)
+    }
+
+    /// `Stale` unless `work`'s checkpoint is addressed to `session` now.
+    pub fn require_addressed(&self, work: &TaskId, session: &LfSessionId) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        require_addressed_in(&conn, work, session)
+    }
+
+    /// Save one notice for each waiting checkpoint addressed to `session`.
+    /// A notice is once per (step, generation, Session): a checkpoint that
+    /// moves to another Session tells that one too. Returns how many were new.
+    pub fn save_checkpoint_notices(&self, session: &LfSessionId) -> StoreResult<usize> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let addressed = CheckpointParty::Session {
+            session_id: session.clone(),
+        };
+        let mut saved = 0;
+        for waiting in waiting_checkpoints_in(&tx)? {
+            let checkpoint = &waiting.checkpoint;
+            if checkpoint.addressee != addressed {
+                continue;
+            }
+            let source = format!("checkpoint:{}", checkpoint.run_step_id);
+            let revision = format!("{}:{session}", checkpoint.generation);
+            if tx
+                .query_row(
+                    "SELECT 1 FROM steers WHERE source=?1 AND revision=?2",
+                    params![source, revision],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some()
+            {
+                continue;
+            }
+            let (identifier, title): (String, String) = tx.query_row(
+                "SELECT coalesce(issue_identifier,id),coalesce(issue_title,'') FROM tasks WHERE id=?1",
+                params![waiting.work.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let text = format!(
+                "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
+                 {:?} and is closed, so it is yours to answer. Read it with \
+                 lf task status {identifier}, then answer: lf task reply --generation={} {} continue",
+                checkpoint.question, checkpoint.generation, checkpoint.run_step_id,
+            );
+            super::steers::save_in(
+                &tx,
+                ("session", session.as_str()),
+                &source,
+                &revision,
+                &loopflow_model::durable::Author::Named("Loopflow".into()),
+                &text,
+                crate::steer::SteerDeliveryMode::Immediate,
+            )?;
+            saved += 1;
+        }
+        tx.commit()?;
+        Ok(saved)
+    }
+}
+
+fn require_addressed_in(
+    conn: &Connection,
+    work: &TaskId,
+    session: &LfSessionId,
+) -> StoreResult<()> {
+    match addressee_in(conn, work)? {
+        CheckpointParty::Session { session_id } if &session_id == session => Ok(()),
+        CheckpointParty::Session { session_id } => Err(StoreError::Stale(format!(
+            "this checkpoint is addressed to Session {session_id}, not {session}"
+        ))),
+        _ => Err(StoreError::Stale(format!(
+            "this checkpoint is addressed to the person, not Session {session}"
+        ))),
+    }
+}
+
+pub(super) fn waiting_checkpoints_in(conn: &Connection) -> StoreResult<Vec<WaitingCheckpoint>> {
+    let waiting = conn
+        .prepare_cached(
+            "SELECT s.id,s.stop_generation,r.task_id,r.step
+             FROM run_steps s INDEXED BY run_steps_open_stops JOIN runs r USING(run_id)
+             WHERE s.stop_kind='checkpoint' AND s.ended_at IS NULL
+               AND r.is_primary=1 AND r.replaced_at IS NULL
+             ORDER BY s.seq",
+        )?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    waiting
+        .into_iter()
+        .map(|(step, generation, work, question)| {
+            let work = TaskId::from_raw(work);
+            let stop = RecordedStop {
+                payload: String::new(),
+                generation: generation as u64,
+                answer: None,
+                addressee: addressee_in(conn, &work)?,
+            };
+            Ok(WaitingCheckpoint {
+                checkpoint: stop.checkpoint(&RunStepId::from_raw(step), question),
+                work,
+            })
+        })
+        .collect()
+}
+
+/// One Run as recorded: its standing position while it is still its Work's
+/// primary, and every step it took or stopped at, in order.
+#[derive(Debug)]
+pub struct RunRecord {
+    pub run_id: RunId,
+    pub work: Option<TaskId>,
+    pub workspace_id: Option<WorkspaceId>,
+    pub is_primary: bool,
+    pub graph: String,
+    pub standing: Option<StandingPosition>,
+    pub steps: Vec<RunStepRecord>,
+}
+
+/// A standing primary's saved position and the newest attempt carrying it.
+#[derive(Debug)]
+pub struct StandingPosition {
+    pub saved: task_work::SavedTaskGraphRow,
+    pub latest_attempt: Option<crate::graph_process::Execution>,
+}
+
+#[derive(Debug)]
+pub struct RunStepRecord {
+    pub id: RunStepId,
+    /// The compiled node a carried step ran; `None` for a stop.
+    pub node: Option<u32>,
+    pub session_id: Option<LfSessionId>,
+    pub ended: bool,
+    pub exit_code: Option<i64>,
+    pub error: Option<String>,
+    pub stop: Option<RecordedStop>,
+}
+
+/// A checkpoint as its step recorded it. Its question is the step's name,
+/// which only the compiled Flow knows.
+#[derive(Debug)]
+pub struct RecordedStop {
+    pub payload: String,
+    pub generation: u64,
+    pub answer: Option<CheckpointAnswer>,
+    pub addressee: CheckpointParty,
+}
+
+impl RecordedStop {
+    pub fn checkpoint(&self, step: &RunStepId, question: String) -> Checkpoint {
+        let answer = self.answer.as_ref();
+        Checkpoint {
+            stop_id: stop_id(step.as_str()),
+            run_step_id: step.clone(),
+            generation: self.generation,
+            question,
+            options: vec![CheckpointOption {
+                value: CONTINUE.into(),
+                label: "Continue".into(),
+            }],
+            page_path: None,
+            answered_at: answer.map(|answer| answer.answered_at),
+            answered_value: answer.map(|answer| answer.answered_value.clone()),
+            answered_from: answer.map(|answer| answer.answered_from.clone()),
+            answered_by: answer.map(|answer| answer.answered_by.clone()),
+            addressee: self.addressee.clone(),
+        }
+    }
+}
+
+impl SqliteStore {
+    /// `run_id` and its steps in one reading; `None` when no such Run exists.
+    pub fn run(&self, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        run_in(&tx, run_id)
+    }
+}
+
+fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
+    let Some((work, workspace_id, graph, standing, is_primary)) = conn
+        .prepare_cached(
+            "SELECT task_id,workspace_id,graph,is_primary=1 AND replaced_at IS NULL,is_primary=1
+             FROM runs WHERE run_id=?1",
+        )?
+        .query_row([run_id.as_str()], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.map(TaskId::from_raw),
+                row.get::<_, Option<String>>(1)?.map(WorkspaceId::from_raw),
+                row.get::<_, String>(2)?,
+                row.get::<_, bool>(3)?,
+                row.get::<_, bool>(4)?,
+            ))
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let standing = match work.as_ref().filter(|_| standing) {
+        Some(work) => task_work::task_graph_row(conn, work)?
+            .map(|saved| -> StoreResult<_> {
+                Ok(StandingPosition {
+                    latest_attempt: super::run_admission::latest_attempt_in(conn, work, &saved)?,
+                    saved,
+                })
+            })
+            .transpose()?,
+        None => None,
+    };
+    let rows = conn
+        .prepare_cached(
+            "SELECT id,node,session_id,ended_at IS NOT NULL,exit_code,error,
+                    stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from,
+                    answered_by_session
+             FROM run_steps WHERE run_id=?1 ORDER BY seq",
+        )?
+        .query_map([run_id.as_str()], |row| {
+            let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
+                Some("checkpoint") => {
+                    let generation = row.get::<_, i64>(8)? as u64;
+                    Some((
+                        row.get::<_, String>(7)?,
+                        generation,
+                        answer_at(
+                            row,
+                            9,
+                            (&RunStepId::from_raw(row.get::<_, String>(0)?), generation),
+                        )?,
+                    ))
+                }
+                _ => None,
+            };
+            Ok((
+                RunStepId::from_raw(row.get::<_, String>(0)?),
+                row.get::<_, Option<u32>>(1)?,
+                row.get::<_, Option<String>>(2)?.map(LfSessionId::from),
+                row.get::<_, bool>(3)?,
+                row.get::<_, Option<i64>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                stop,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut steps = Vec::with_capacity(rows.len());
+    for (id, node, session_id, ended, exit_code, error, stop) in rows {
+        let stop = match stop {
+            Some((payload, generation, answer)) => Some(RecordedStop {
+                addressee: match work.as_ref().filter(|_| !ended) {
+                    Some(work) => addressee_in(conn, work)?,
+                    None => CheckpointParty::Person,
+                },
+                payload,
+                generation,
+                answer,
+            }),
+            None => None,
+        };
+        steps.push(RunStepRecord {
+            id,
+            node,
+            session_id,
+            ended,
+            exit_code,
+            error,
+            stop,
+        });
+    }
+    Ok(Some(RunRecord {
+        run_id: run_id.clone(),
+        work,
+        workspace_id,
+        is_primary,
+        graph,
+        standing,
+        steps,
+    }))
+}
+
+/// The reply that accepts a step's own proposal at a checkpoint.
+pub const CONTINUE: &str = "continue";
+
+/// A step stops at most once per generation, so its stop shares its identity.
+fn stop_id(step: &str) -> StopId {
+    StopId::from_raw(format!(
+        "stop_{}",
+        step.strip_prefix("step_").unwrap_or(step)
+    ))
+}
+
+/// An open Work's checkpoint is the person's. A closed Work's goes to the
+/// nearest open ancestor's live Session on this Machine, or else the person:
+/// an ancestor Session elsewhere is not visible here, so it errs toward asking.
+fn addressee_in(conn: &Connection, work: &TaskId) -> StoreResult<CheckpointParty> {
+    let session: Option<Option<String>> = conn
+        .prepare_cached(
+            "WITH RECURSIVE up(id,depth) AS (
+                 SELECT parent_task_id,1 FROM tasks WHERE id=?1 AND parent_task_id IS NOT NULL
+                 UNION SELECT t.parent_task_id,up.depth+1 FROM up JOIN tasks t ON t.id=up.id
+                 WHERE t.parent_task_id IS NOT NULL AND up.depth<64
+             )
+             SELECT CASE WHEN EXISTS(SELECT 1 FROM work_local WHERE work_id=?1 AND open_at IS NOT NULL)
+                 THEN NULL ELSE (
+                 SELECT s.id FROM up
+                 JOIN work_local l ON l.work_id=up.id AND l.open_at IS NOT NULL
+                 JOIN task_primary_sessions p ON p.task_id=up.id
+                 JOIN agent_sessions s ON s.id=p.session_id
+                 WHERE s.interactive=1 AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL
+                 ORDER BY up.depth LIMIT 1) END",
+        )?
+        .query_row(params![work.as_str()], |row| row.get(0))
+        .optional()?;
+    Ok(match session.flatten() {
+        Some(session_id) => CheckpointParty::Session {
+            session_id: LfSessionId::from(session_id),
+        },
+        None => CheckpointParty::Person,
+    })
+}
+
+#[derive(Debug)]
+pub enum CheckpointReading {
+    Waiting {
+        task: TaskId,
+        run_id: String,
+        arrival: LfProcessId,
+    },
+    Answered(CheckpointAnswer),
+}
+
+fn stale(reply: &CheckpointReplyRequest) -> StoreError {
+    StoreError::Stale(format!("Checkpoint {} no longer waits", reply.run_step_id))
+}
+
+fn checkpoint_in(
+    conn: &Connection,
+    reply: &CheckpointReplyRequest,
+) -> StoreResult<CheckpointReading> {
+    let generation = i64::try_from(reply.generation).map_err(|_| stale(reply))?;
+    let Some((ended, run_id, task, arrival, answer)) = conn
+        .query_row(
+            "SELECT s.ended_at,s.run_id,r.task_id,json_extract(s.stop_payload,'$.id'),
+                s.answered_at,s.answered_value,s.answered_from,s.answered_by_session
+         FROM run_steps s JOIN runs r USING(run_id)
+         WHERE s.id=?1 AND s.stop_generation=?2 AND s.stop_kind='checkpoint'",
+            params![reply.run_step_id.as_str(), generation],
+            |row| {
+                let answer = answer_at(row, 4, (&reply.run_step_id, reply.generation))?;
+                Ok((
+                    row.get::<_, Option<i64>>(0)?,
+                    row.get(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<LfProcessId>>(3)?,
+                    answer,
+                ))
+            },
+        )
+        .optional()?
+    else {
+        return Err(stale(reply));
+    };
+    if let Some(answer) = answer {
+        return Ok(CheckpointReading::Answered(answer));
+    }
+    let arrival = arrival
+        .filter(|_| ended.is_none())
+        .ok_or_else(|| stale(reply))?;
+    Ok(CheckpointReading::Waiting {
+        task: TaskId::from_raw(task),
+        run_id,
+        arrival,
+    })
+}
+
+fn answer_in(
+    tx: &Transaction<'_>,
+    reply: &CheckpointReplyRequest,
+    from: &MachineId,
+    by: Option<&LfSessionId>,
+    next: &InitialRun,
+) -> StoreResult<CheckpointReplyResult> {
+    let (task, run_id, arrival) = match checkpoint_in(tx, reply)? {
+        CheckpointReading::Answered(answer) => {
+            return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
+        }
+        CheckpointReading::Waiting {
+            task,
+            run_id,
+            arrival,
+        } => (task, run_id, arrival),
+    };
+    if let Some(session) = by {
+        require_addressed_in(tx, &task, session)?;
+    }
+    let saved = task_work::task_graph_row(tx, &task)?
+        .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
+        .ok_or_else(|| stale(reply))?;
+    let advanced = match next {
+        InitialRun::Carried {
+            cursor,
+            id,
+            started,
+        } => task_work::start_run_in(
+            tx,
+            &task,
+            TaskGraphClaim {
+                graph: &saved.graph,
+                step: &saved.step,
+                stopped: None,
+                arrival: Some(&arrival),
+            },
+            cursor,
+            (id, started),
+        )?,
+        InitialRun::At(step) => {
+            let advanced = task_work::set_step_in(tx, &task, step)?;
+            if advanced && step == END && !super::task_pause::is_paused_in(tx, &task)? {
+                super::children::request_completion_in(tx, &task, None)?;
+            }
+            advanced
+        }
+    };
+    if !advanced {
+        return Err(stale(reply));
+    }
+    let answered_at = crate::rows::now_unix();
+    let written = tx.execute(
+        "UPDATE run_steps SET answered_at=?2,answered_value=?3,answered_from=?4,
+                answered_by_session=?6
+         WHERE id=?1 AND stop_generation=?5 AND answered_at IS NULL AND ended_at IS NOT NULL",
+        params![
+            reply.run_step_id.as_str(),
+            answered_at,
+            reply.value,
+            from.as_str(),
+            reply.generation as i64,
+            by.map(LfSessionId::as_str),
+        ],
+    )?;
+    if written != 1 {
+        return Err(stale(reply));
+    }
+    Ok(CheckpointReplyResult::Accepted {
+        answer: CheckpointAnswer {
+            run_step_id: reply.run_step_id.clone(),
+            generation: reply.generation,
+            answered_at,
+            answered_value: reply.value.clone(),
+            answered_from: from.clone(),
+            answered_by: party(by.cloned()),
+        },
+    })
+}
+
+fn party(session: Option<LfSessionId>) -> CheckpointParty {
+    match session {
+        Some(session_id) => CheckpointParty::Session { session_id },
+        None => CheckpointParty::Person,
+    }
+}
+
+/// The answer recorded in `answered_at, answered_value, answered_from,
+/// answered_by_session` starting at column `at`, if the step was answered.
+fn answer_at(
+    row: &rusqlite::Row<'_>,
+    at: usize,
+    (step, generation): (&RunStepId, u64),
+) -> rusqlite::Result<Option<CheckpointAnswer>> {
+    row.get::<_, Option<i64>>(at)?
+        .map(|answered_at| {
+            Ok(CheckpointAnswer {
+                run_step_id: step.clone(),
+                generation,
+                answered_at,
+                answered_value: row.get(at + 1)?,
+                answered_from: MachineId::from_raw(row.get::<_, String>(at + 2)?),
+                answered_by: party(row.get::<_, Option<String>>(at + 3)?.map(LfSessionId::from)),
+            })
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use loopflow_model::id::{RunId, RunStepId, WorkspaceId};
+
+    use crate::graph::{CompiledGraph, GraphPosition};
+    use crate::graph_process::{ExecutionStart, GraphContinuation};
+    use crate::migration_runner::{apply_before_migration, upgrade_from_migration};
+    use crate::test_fixture;
+
+    /// Demo step 2's routing: a closed child's checkpoint is the open parent
+    /// Session's until the person opens the child.
+    #[test]
+    fn a_closed_works_checkpoint_goes_to_its_open_parents_session() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("store.db")).unwrap();
+        store.test_session("parent-session", &crate::session_record::new_artifact_key());
+        let [parent, child] = [TaskId::new(), TaskId::new()];
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+                 VALUES('{parent}','repo_00000000000040008000000000000001','P-1',1);
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at,parent_task_id)
+                 VALUES('{child}','repo_00000000000040008000000000000001','P-2',1,'{parent}');
+                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{parent}','parent-session');
+                 UPDATE agent_sessions SET task_id='{parent}',interactive=1 WHERE id='parent-session';
+                 INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES('run_1','{child}','{{}}','review',2);
+                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}');"
+            ))
+            .unwrap();
+        let set_open = |work: &TaskId, open: bool| {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
+                 ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at",
+                    params![work.as_str(), open.then_some(5)],
+                )
+                .unwrap();
+        };
+        let addressee = || {
+            let waiting = store.waiting_checkpoints().unwrap();
+            assert_eq!(waiting.len(), 1);
+            assert_eq!(waiting[0].work, child);
+            assert_eq!(waiting[0].checkpoint.question, "review");
+            waiting[0].checkpoint.addressee.clone()
+        };
+        assert_eq!(
+            addressee(),
+            CheckpointParty::Person,
+            "no open ancestor asks the person"
+        );
+        let session = LfSessionId::from("parent-session".to_owned());
+        let notices = || {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT count(*) FROM steers WHERE session_id='parent-session'
+                       AND source='checkpoint:step_00000000000000000000000000000001'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 0);
+        assert!(matches!(
+            store.require_addressed(&child, &session),
+            Err(StoreError::Stale(_))
+        ));
+        set_open(&parent, true);
+        let parent_session = CheckpointParty::Session {
+            session_id: session.clone(),
+        };
+        assert_eq!(addressee(), parent_session);
+        store.require_addressed(&child, &session).unwrap();
+        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 1);
+        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 0);
+        assert_eq!(notices(), 1, "the parent Session is told once");
+        set_open(&child, true);
+        assert_eq!(
+            addressee(),
+            CheckpointParty::Person,
+            "the person opened the child"
+        );
+        assert!(
+            matches!(store.require_addressed(&child, &session), Err(StoreError::Stale(message)) if message.contains("person")),
+            "a parent's late reply is refused once the person opened the child"
+        );
+        set_open(&child, false);
+        assert_eq!(addressee(), parent_session);
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET completed_at=9 WHERE id='parent-session'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            addressee(),
+            CheckpointParty::Person,
+            "an ended Session answers nothing"
+        );
+        let mut statements = Vec::new();
+        crate::query_plans::assert_no_empty_writes(&store, || {
+            statements = crate::query_plans::statements(&store, || {
+                store.waiting_checkpoints().unwrap();
+            });
+        });
+        let scans = crate::query_plans::growing_scans(&store, &statements);
+        assert!(scans.is_empty(), "{scans:#?}");
+    }
+
+    #[test]
+    fn migrated_checkpoint_replies_advance_once_and_keep_quota_recovery() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("store.db");
+        let task = TaskId::new();
+        let run = RunId::new();
+        let workspace = WorkspaceId::new();
+        let arrival = LfProcessId::new();
+        let old_attempt = LfProcessId::new();
+        let old_step = LfProcessId::new();
+        let graph = CompiledGraph {
+            name: "proof".into(),
+            steps: vec![],
+        };
+        let compiled = serde_json::to_string(&graph).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            slug,
+        );
+        let repo = "repo_11111111111111111111111111111111";
+        conn.execute(
+            "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,'/repo',1)",
+            [repo],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,?2,'PROOF-1',1)",
+            params![task.as_str(), repo]).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces(id,work_id,repo_id,path) VALUES(?1,?2,?3,'/repo/proof')",
+            params![workspace.as_str(), task.as_str(), repo],
+        )
+        .unwrap();
+        let parked =
+            serde_json::json!({"id":arrival,"graph_process":old_attempt,"cursor":{"index":1}})
+                .to_string();
+        conn.execute("INSERT INTO task_graphs(task_id,run_id,graph,step,updated_at,breakpoint) VALUES(?1,?2,?3,'review',3,?4)",
+            params![task.as_str(),run.as_str(),compiled,parked]).unwrap();
+        conn.execute("INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,ended_at,parked,task_carrier_id)
+            VALUES(?1,'proof',?2,?3,1,3,'{\"name\":\"review\"}',?4)",
+            params![old_attempt,compiled,task.as_str(),arrival]).unwrap();
+        conn.execute("INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at,ended_at)
+            VALUES(?1,?2,0,'[]',1,2)", params![old_attempt,old_step]).unwrap();
+        conn.execute(
+            "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,updated_at)
+            VALUES(?1,'codex','released limit',2)",
+            [&old_step],
+        )
+        .unwrap();
+        upgrade_from_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            slug,
+        );
+
+        let stop: String = conn
+            .query_row(
+                "SELECT s.id FROM run_steps s JOIN runs r USING(run_id)
+             WHERE s.run_id=?1 AND s.stop_kind='checkpoint' AND s.stop_generation=1
+               AND s.ended_at IS NULL AND r.workspace_id=?2",
+                params![run.as_str(), workspace.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let stop = RunStepId::parse(&stop).unwrap();
+        let store = test_fixture::open(&path).unwrap();
+        assert!(
+            !store.has_unfinished_execution().unwrap(),
+            "a checkpoint is not a live process"
+        );
+        let waiting = store.waiting_checkpoints().unwrap();
+        assert_eq!(
+            waiting
+                .iter()
+                .map(|w| (&w.work, &w.checkpoint.run_step_id, &w.checkpoint.addressee))
+                .collect::<Vec<_>>(),
+            [(&task, &stop, &CheckpointParty::Person)],
+            "the migrated parked Task waits for the person"
+        );
+        assert!(
+            matches!(store.require_new_run(&task), Err(StoreError::Stale(message)) if message.contains(run.as_str()))
+        );
+        assert_eq!(
+            store
+                .agent_limit_recovery(&old_step)
+                .unwrap()
+                .unwrap()
+                .reason,
+            "released limit"
+        );
+
+        let reply = |generation, value: &str| CheckpointReplyRequest {
+            run_step_id: stop.clone(),
+            generation,
+            value: value.into(),
+        };
+        let start = ExecutionStart::reserved(4);
+        let prepare = |id: &LfProcessId| InitialRun::Carried {
+            cursor: r#"{"index":2}"#.into(),
+            id: id.clone(),
+            started: start.clone(),
+        };
+        assert!(matches!(
+            store.answer_checkpoint(
+                &reply(2, "stale"),
+                &MachineId::new(),
+                None,
+                &prepare(&LfProcessId::new())
+            ),
+            Err(StoreError::Stale(_))
+        ));
+
+        let [first, second] = [LfProcessId::new(), LfProcessId::new()];
+        let [laptop, mini] = [MachineId::new(), MachineId::new()];
+        let other = test_fixture::open(&path).unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let attempt =
+            |store: &SqliteStore, value: &str, from: &MachineId, carrier: &LfProcessId| {
+                barrier.wait();
+                let mut result = None;
+                let statements = crate::query_plans::statements(store, || {
+                    result = Some(
+                        store
+                            .answer_checkpoint(&reply(1, value), from, None, &prepare(carrier))
+                            .unwrap(),
+                    );
+                });
+                (result.unwrap(), statements)
+            };
+        let ((left, left_sql), (right, right_sql)) = std::thread::scope(|scope| {
+            let child = scope.spawn(|| attempt(&other, "revise", &mini, &second));
+            (
+                attempt(&store, "ship", &laptop, &first),
+                child.join().unwrap(),
+            )
+        });
+        let (answer, expected, winner, loser) = match (left, right) {
+            (
+                CheckpointReplyResult::Accepted { answer },
+                CheckpointReplyResult::AlreadyAnswered { answer: expected },
+            ) => {
+                assert_eq!(
+                    (answer.answered_from.clone(), answer.answered_value.as_str()),
+                    (laptop, "ship")
+                );
+                (answer, expected, first, second)
+            }
+            (
+                CheckpointReplyResult::AlreadyAnswered { answer: expected },
+                CheckpointReplyResult::Accepted { answer },
+            ) => {
+                assert_eq!(
+                    (answer.answered_from.clone(), answer.answered_value.as_str()),
+                    (mini, "revise")
+                );
+                (answer, expected, second, first)
+            }
+            results => panic!("exactly one caller must advance: {results:?}"),
+        };
+        assert_eq!(answer, expected);
+        assert_eq!(answer.answered_by, CheckpointParty::Person);
+        let scans = crate::query_plans::growing_scans(&store, &[left_sql, right_sql].concat());
+        assert!(scans.is_empty(), "{scans:#?}");
+        let saved = store.task_graph_row(&task).unwrap().unwrap();
+        assert_eq!(saved.run_id, run);
+        assert!(saved.breakpoint.is_none());
+        let (cursor, carrier) = saved.run.unwrap();
+        assert_eq!((cursor.as_str(), &carrier.id), (r#"{"index":2}"#, &winner));
+        crate::query_plans::assert_no_empty_writes(&store, || {
+            assert_eq!(
+                store
+                    .answer_checkpoint(
+                        &reply(1, "replayed"),
+                        &MachineId::new(),
+                        None,
+                        &prepare(&loser)
+                    )
+                    .unwrap(),
+                CheckpointReplyResult::AlreadyAnswered { answer }
+            );
+        });
+
+        let record = |attempt: &LfProcessId, carrier: &LfProcessId| {
+            store.record_graph(
+                attempt,
+                &graph,
+                Some(&task),
+                &start,
+                None,
+                None,
+                None,
+                Some(GraphContinuation::TaskCarrier(carrier)),
+            )
+        };
+        assert!(matches!(
+            record(&LfProcessId::new(), &loser),
+            Err(StoreError::Stale(_))
+        ));
+        let next_attempt = LfProcessId::new();
+        let next_step = LfProcessId::new();
+        record(&next_attempt, &winner).unwrap();
+        store
+            .record_graph_step(
+                &next_attempt,
+                &next_step,
+                &GraphPosition {
+                    key: 1,
+                    iterations: vec![],
+                },
+                &start,
+            )
+            .unwrap();
+        store
+            .record_agent_limit_recovery(&next_step, "codex", "new limit", Some(50), None)
+            .unwrap();
+        assert_eq!(
+            store
+                .agent_limit_recovery(&next_step)
+                .unwrap()
+                .unwrap()
+                .retry_at,
+            Some(50)
+        );
+        let linked: String = conn.query_row(
+            "SELECT s.run_id FROM run_steps s JOIN run_attempts a ON a.lf_process_id=s.graph_lf_process_id
+             WHERE s.lf_process_id=?1 AND s.run_id=a.run_id", [&next_step], |row| row.get(0)).unwrap();
+        assert_eq!(linked, run.as_str());
+        let legacy: (i64, i64, i64) = conn.query_row(
+            "SELECT (SELECT count(*) FROM task_graphs WHERE breakpoint IS NOT NULL),
+                    (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM graph_process_steps)",
+            [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))).unwrap();
+        assert_eq!(legacy, (1, 1, 1));
+        let broken_key: Option<String> = conn
+            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+            .optional()
+            .unwrap();
+        assert!(broken_key.is_none(), "{broken_key:?}");
+    }
+}

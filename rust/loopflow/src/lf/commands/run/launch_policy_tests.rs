@@ -14,7 +14,7 @@ use loopflow_execution::session_record::{
     SessionCaptureSpec, SessionGraphMembership, SessionRecorder,
 };
 use loopflow_execution::store::SharedStore;
-use loopflow_execution::test_support::human_session::SessionHome;
+use loopflow_execution::test_support::session::SessionHome;
 
 struct Table {
     repo: loopflow_test_support::TestRepo,

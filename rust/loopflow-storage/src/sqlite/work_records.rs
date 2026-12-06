@@ -2,7 +2,7 @@
 //! Work table `tasks` and keeps tracker delivery on its existing outbox.
 use std::collections::{BTreeMap, HashMap};
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::{WaveId, WorkId, WorkSelector};
 use loopflow_model::plan::{LinkBinding, PlanField, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -18,7 +18,16 @@ pub struct WorkSettings {
     pub id: WorkId,
     pub short_name: Option<String>,
     pub values: BTreeMap<String, Value>,
+    pub cleared: Vec<String>,
+    pub local: BTreeMap<String, Value>,
     pub legacy_imported: bool,
+}
+
+#[derive(Debug)]
+pub struct LocalWorkSetting {
+    pub owner: WorkId,
+    pub key: String,
+    pub value_json: String,
 }
 
 #[derive(Debug)]
@@ -269,8 +278,77 @@ pub(super) fn apply_setting(
     Ok(())
 }
 
+fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='local_work_settings'")?
+        .exists([])?)
+}
+
+fn settings_lineages(
+    conn: &Connection,
+    requests: &[&TaskId],
+) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
+    let mut query = conn.prepare_cached(&format!(
+        "WITH RECURSIVE lineage(root,id,parent,repository,depth) AS (
+            SELECT t.id,t.id,t.parent_task_id,t.repository_id,0
+            FROM json_each(?1) r CROSS JOIN tasks t ON t.id=r.value
+            UNION ALL
+            SELECT l.root,t.id,t.parent_task_id,t.repository_id,l.depth+1
+            FROM lineage l CROSS JOIN tasks t ON t.id=l.parent WHERE l.depth<64
+         ), named_lineage AS (
+            SELECT l.root,l.id,l.depth,l.repository,t.short_name,
+                   group_concat(CASE WHEN l.repository IS NOT NULL THEN t.short_name END,'/')
+                       OVER (PARTITION BY l.root ORDER BY l.depth DESC) AS path
+            FROM lineage l CROSS JOIN tasks t ON t.id=l.id
+         )
+         SELECT l.root,l.id,l.short_name,s.key,s.value_json,s.cleared_at,{LEGACY_IMPORTED},
+                l.depth,0 AS machine_local
+         FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
+         UNION ALL
+         SELECT l.root,l.id,l.short_name,s.key,s.value_json,NULL,{LEGACY_IMPORTED},
+                l.depth,1
+         FROM named_lineage l CROSS JOIN local_work_settings s ON s.work_id=l.id
+         ORDER BY 1,8 DESC,9,4"
+    ))?;
+    let mut rows = query.query([serde_json::to_string(requests)?])?;
+    let mut chains = HashMap::<TaskId, Vec<WorkSettings>>::new();
+    while let Some(row) = rows.next()? {
+        let chain = chains
+            .entry(TaskId::from_raw(row.get::<_, String>(0)?))
+            .or_default();
+        let id: WorkId = row.get(1)?;
+        if chain.last().is_none_or(|item| item.id != id) {
+            chain.push(WorkSettings {
+                id,
+                short_name: row.get(2)?,
+                values: BTreeMap::new(),
+                cleared: Vec::new(),
+                local: BTreeMap::new(),
+                legacy_imported: row.get(6)?,
+            });
+        }
+        if let Some(key) = row.get::<_, Option<String>>(3)? {
+            let owner = chain.last_mut().expect("the declaration has an owner");
+            if row.get::<_, bool>(8)? {
+                owner
+                    .local
+                    .insert(key, serde_json::from_str(&row.get::<_, String>(4)?)?);
+            } else if row.get::<_, Option<i64>>(5)?.is_some() {
+                owner.cleared.push(key);
+            } else {
+                insert_declaration(
+                    &mut owner.values,
+                    &key,
+                    serde_json::from_str(&row.get::<_, String>(4)?)?,
+                );
+            }
+        }
+    }
+    Ok(chains)
+}
+
 impl SqliteStore {
-    /// Stored declarations in root-to-leaf order, read in one snapshot.
+    /// Stored declarations from My Work to the selected Work, in one snapshot.
     pub fn work_settings_lineage(
         &self,
         repo: &str,
@@ -279,11 +357,8 @@ impl SqliteStore {
         use crate::work::ancestry::select_in;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
-        // File configuration remains readable against a store before the Work migration.
-        if !tx
-            .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='work_settings'")?
-            .exists([])?
-        {
+        // Read-only config also runs before the Machine has upgraded its store.
+        if !settings_schema_present(&tx)? {
             return Ok(Vec::new());
         }
         let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
@@ -296,36 +371,21 @@ impl SqliteStore {
             },
             None => WorkId::parse(root.as_str()).map_err(invalid)?,
         };
-        let mut query = tx.prepare_cached(&format!(
-            "{} SELECT l.id,l.short_name,s.key,s.value_json,{LEGACY_IMPORTED}
-             FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
-             ORDER BY l.depth DESC,s.key",
-            named_lineage(),
-        ))?;
-        let mut rows = query.query([&id])?;
-        let mut chain: Vec<WorkSettings> = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id: WorkId = row.get(0)?;
-            if chain.last().is_none_or(|item| item.id != id) {
-                chain.push(WorkSettings {
-                    id,
-                    short_name: row.get(1)?,
-                    values: BTreeMap::new(),
-                    legacy_imported: row.get(4)?,
-                });
-            }
-            if let Some(key) = row.get::<_, Option<String>>(2)? {
-                insert_declaration(
-                    &mut chain
-                        .last_mut()
-                        .expect("the declaration has an owner")
-                        .values,
-                    &key,
-                    serde_json::from_str(&row.get::<_, String>(3)?)?,
-                );
-            }
+        let id = TaskId::from_raw(id.to_string());
+        Ok(settings_lineages(&tx, &[&id])?
+            .remove(&id)
+            .unwrap_or_default())
+    }
+
+    pub fn personal_settings(&self) -> StoreResult<Option<WorkSettings>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        if !settings_schema_present(&conn)? {
+            return Ok(None);
         }
-        Ok(chain)
+        let root = TaskId::from_raw(WorkId::personal_root().to_string());
+        Ok(settings_lineages(&conn, &[&root])?
+            .remove(&root)
+            .and_then(|mut chain| chain.pop()))
     }
 
     /// Resolve settings for already identified Work in one planning read.
@@ -334,49 +394,45 @@ impl SqliteStore {
         requests: &[&TaskId],
     ) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached(&format!(
-            "WITH RECURSIVE lineage(root,id,parent,repository,depth) AS (
-                SELECT t.id,t.id,t.parent_task_id,t.repository_id,0
-                FROM json_each(?1) r CROSS JOIN tasks t ON t.id=r.value
-                UNION ALL
-                SELECT l.root,t.id,t.parent_task_id,t.repository_id,l.depth+1
-                FROM lineage l CROSS JOIN tasks t ON t.id=l.parent AND t.repository_id=l.repository
-             ), named_lineage AS (
-                SELECT l.root,l.id,l.depth,l.repository,t.short_name,
-                       group_concat(t.short_name,'/') OVER (PARTITION BY l.root ORDER BY l.depth DESC) AS path
-                FROM lineage l CROSS JOIN tasks t ON t.id=l.id
-             )
-             SELECT l.root,l.id,l.short_name,s.key,s.value_json,{LEGACY_IMPORTED}
-             FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
-             ORDER BY l.root,l.depth DESC,s.key"
-        ))?;
-        let mut rows = query.query([serde_json::to_string(requests)?])?;
-        let mut chains = HashMap::<TaskId, Vec<WorkSettings>>::new();
+        settings_lineages(&conn, requests)
+    }
+
+    /// The staging table contains only unreconciled values from released Work.
+    pub fn pending_local_settings(
+        &self,
+        repo: &RepositoryId,
+    ) -> StoreResult<Vec<LocalWorkSetting>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT s.work_id,s.key,s.value_json FROM local_work_settings s
+             CROSS JOIN tasks t ON t.id=s.work_id WHERE t.repository_id=?1 ORDER BY s.work_id,s.key"
+        )?;
+        let mut rows = query.query([repo.as_str()])?;
+        let mut pending = Vec::new();
         while let Some(row) = rows.next()? {
-            let chain = chains
-                .entry(TaskId::from_raw(row.get::<_, String>(0)?))
-                .or_default();
-            let id: WorkId = row.get(1)?;
-            if chain.last().is_none_or(|item| item.id != id) {
-                chain.push(WorkSettings {
-                    id,
-                    short_name: row.get(2)?,
-                    values: BTreeMap::new(),
-                    legacy_imported: row.get(5)?,
-                });
-            }
-            if let Some(key) = row.get::<_, Option<String>>(3)? {
-                insert_declaration(
-                    &mut chain
-                        .last_mut()
-                        .expect("the declaration has an owner")
-                        .values,
-                    &key,
-                    serde_json::from_str(&row.get::<_, String>(4)?)?,
-                );
+            pending.push(LocalWorkSetting {
+                owner: row.get(0)?,
+                key: row.get(1)?,
+                value_json: row.get(2)?,
+            });
+        }
+        Ok(pending)
+    }
+
+    /// Retire only the values actually considered by a successful file edit.
+    pub fn finish_local_settings_export(&self, exported: &[LocalWorkSetting]) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        {
+            let mut delete = tx.prepare_cached(
+                "DELETE FROM local_work_settings WHERE work_id=?1 AND key=?2 AND value_json=?3",
+            )?;
+            for setting in exported {
+                delete.execute(params![setting.owner, setting.key, setting.value_json])?;
             }
         }
-        Ok(chains)
+        tx.commit()?;
+        Ok(())
     }
 
     /// A stored brief takes precedence over an older checkout's GOAL.md.

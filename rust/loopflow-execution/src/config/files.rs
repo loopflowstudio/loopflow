@@ -420,7 +420,7 @@ pub fn read(path: &Path) -> Result<Value> {
     Ok(document)
 }
 
-fn parse_document(text: &str, path: &Path) -> Result<Value> {
+pub(crate) fn parse_document(text: &str, path: &Path) -> Result<Value> {
     match serde_yaml_ng::from_str::<Value>(text)? {
         Value::Null => Ok(Value::Mapping(Default::default())),
         value if value.is_mapping() => Ok(value),
@@ -504,6 +504,72 @@ fn patch_node(node: &yaml_edit::YamlNode, before: &Value, after: &Value) -> Resu
 
 pub fn update<T>(path: &Path, change: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
     LockedFile::open(path)?.update(change)
+}
+
+/// Move released Machine-local Work settings into the checkout's private file.
+pub(crate) fn export_local_settings(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    repo: &Path,
+    identity: &loopflow_model::durable::RepositoryId,
+) -> Result<()> {
+    let pending = || -> Result<Vec<_>> {
+        Ok(store
+            .pending_local_settings(identity)?
+            .into_iter()
+            .filter(|setting| super::settings::preference_path(&setting.key).is_ok())
+            .collect())
+    };
+    if pending()?.is_empty() {
+        return Ok(());
+    }
+    let path = private_path(repo)?;
+    let document = LockedFile::open(&path)?;
+    let pending = pending()?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    document.update(|document| {
+        for setting in &pending {
+            let mut folded = document.clone();
+            super::normalize_preferences(&mut folded);
+            let typed = super::keys::typed_key(&setting.key);
+            let preference: Vec<_> = typed.split('.').collect();
+            if local_slot(&folded, &setting.owner).is_some_and(|owner| {
+                preference
+                    .iter()
+                    .try_fold(owner, |node, key| node.get(*key))
+                    .is_some()
+            }) {
+                continue;
+            }
+            let mut parts = if setting.owner.is_repository() {
+                Vec::new()
+            } else {
+                vec!["waves", setting.owner.as_str()]
+            };
+            parts.extend(preference);
+            edit_document(
+                document,
+                &parts,
+                Some(serde_json::from_str(&setting.value_json)?),
+                super::keys::Root::General,
+            )?;
+        }
+        Ok(())
+    })?;
+    store.finish_local_settings_export(&pending)?;
+    Ok(())
+}
+
+pub(super) fn local_slot<'a>(
+    document: &'a Value,
+    owner: &loopflow_model::id::WorkId,
+) -> Option<&'a Value> {
+    if owner.is_repository() {
+        Some(document)
+    } else {
+        document.get("waves")?.get(owner.as_str())
+    }
 }
 
 pub(crate) fn update_text<T>(
@@ -824,6 +890,72 @@ mod tests {
     use super::{private_path, update};
 
     #[cfg(unix)]
+    #[test]
+    fn local_settings_export_keeps_newer_files_and_retries_failure() {
+        use loopflow_model::{id::WorkId, plan::PlanField};
+        let home = tempfile::tempdir().unwrap();
+        let repo = loopflow_test_support::TestRepo::new();
+        let repo_path = repo.path().canonicalize().unwrap();
+        let db = home.path().join("loopflow.db");
+        let store = crate::store::open_sqlite(&db).unwrap();
+        let repo_str = repo_path.to_str().unwrap();
+        let identity = crate::repository::location::ensure_repository(&store, repo_str).unwrap();
+        let work = WorkId::new();
+        store
+            .save_work(
+                repo_str,
+                &work,
+                &[
+                    PlanField::Parent(Some(identity.as_str().parse().unwrap())),
+                    PlanField::ShortName(Some("migration".into())),
+                ],
+                None,
+            )
+            .unwrap();
+        let fixture = rusqlite::Connection::open(&db).unwrap();
+        for (owner, key) in [
+            (identity.as_str(), "context.paste"),
+            (work.as_str(), "chrome"),
+        ] {
+            fixture
+                .execute(
+                    "INSERT INTO local_work_settings VALUES (?1,?2,'true')",
+                    rusqlite::params![owner, key],
+                )
+                .unwrap();
+        }
+        let path = super::private_path(&repo_path).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "chrome: [broken\n").unwrap();
+        assert!(super::export_local_settings(&store, &repo_path, &identity).is_err());
+        assert_eq!(store.pending_local_settings(&identity).unwrap().len(), 2);
+
+        let current = format!("# Newer choice\nwaves:\n  {work}: {{chrome: false}}\n");
+        std::fs::write(&path, &current).unwrap();
+        let launch = || {
+            let layers = crate::config::file_layers(
+                Some(&repo_path),
+                Some(&repo_path),
+                Some(work.as_str()),
+                home.path(),
+                None,
+            )
+            .unwrap();
+            crate::config::settings::resolve_layers(&layers, None)
+                .unwrap()
+                .config
+        };
+        assert!(launch().context.paste);
+        assert_eq!(launch().chrome, Some(false));
+        super::export_local_settings(&store, &repo_path, &identity).unwrap();
+        assert!(store.pending_local_settings(&identity).unwrap().is_empty());
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("# Newer choice"));
+        assert!(launch().context.paste);
+        assert_eq!(launch().chrome, Some(false));
+    }
+
     #[test]
     fn settings_polling_launches_no_git_in_main_or_linked_checkouts() {
         use crate::config::environment::EnvVarGuard;

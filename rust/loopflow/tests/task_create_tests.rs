@@ -1190,10 +1190,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(child["parent"]["id"], parent_id);
     assert!(child.get("work").is_none());
     let explain = json(&["--work", child_id, "config", "explain", "graph", "--json"]);
-    assert_eq!(
-        explain["inspections"][0]["settings"]["graph"]["value"],
-        "code"
-    );
+    assert_eq!(explain["value"], "code");
     let notes = json(&["memory", "list", "--work", child_id, "--json"]);
     assert_eq!(
         notes["entries"][0]["body"],

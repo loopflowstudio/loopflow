@@ -110,9 +110,10 @@ $ lf config set --work frontend chrome true
 Error: `chrome` is Machine-local and cannot be saved on Work; use `--global` (or `--local` for this checkout).
 ```
 
-Repository defaults in `.lf/config.yaml` are parsed strictly: syntax errors and
-duplicate keys fail rather than falling back silently. Normal `lf` commands
-never edit `.lf/config.yaml`; change it in Git.
+Repository defaults in `.lf/config.yaml` are parsed strictly. Syntax errors and
+duplicate keys fail rather than falling back silently. `lf config set` and
+`lf config unset` never edit `.lf/config.yaml`, even with `--shared`. Change
+it in Git.
 
 ### Target one step inside a Graph
 
@@ -238,7 +239,7 @@ lowest:
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
 5. Ancestor Org Areas above the repository (nearest Org Area up toward `My Work`)
-6. Personal global defaults on `My Work` (and `~/.lf/config.yaml` for Machine-local keys)
+6. Personal global defaults on `My Work` (`~/.lf/config.yaml` supplies Machine-local and not-yet-imported declarations)
 7. Built-in defaults
 
 Position comes first, then target: within one position, a Graph step wins over a

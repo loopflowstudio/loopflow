@@ -563,13 +563,13 @@ graphs:
         for index in [0, 2] {
             assert_eq!(
                 initial[index]["settings"]["agent"]["value"],
-                "claude:personal-step"
+                "claude:authored"
             );
         }
         for index in [1, 3, 4] {
             assert_eq!(
                 initial[index]["settings"]["agent"]["value"],
-                "claude:personal-skill"
+                "claude:updated-skill"
             );
         }
     }
@@ -580,11 +580,11 @@ graphs:
         ("graphs.inner.steps.work.chrome", "true"),
         ("graphs.inner.steps.work.context.docs", "[db.txt]"),
     ] {
-        success(command(
-            repo.path(),
-            home.path(),
-            &["set", "--global", key, value],
-        ));
+        let mut args = vec!["set", key, value];
+        if key.ends_with(".chrome") {
+            args.push("--local");
+        }
+        success(command(repo.path(), home.path(), &args));
     }
     if !overrides {
         let edited = launch_pair(&[], None, true);
@@ -604,13 +604,13 @@ graphs:
         "graphs.inner.steps.work.chrome",
         "graphs.inner.steps.work.context.docs",
     ] {
-        success(command(
-            repo.path(),
-            home.path(),
-            &["unset", "--global", key],
-        ));
+        let mut args = vec!["unset", key];
+        if key.ends_with(".chrome") {
+            args.push("--local");
+        }
+        success(command(repo.path(), home.path(), &args));
     }
-    // Unset removes the edited occurrence and skill declarations from the file.
+    // Clearing the Repo Work targets leaves its general choice intact.
     assert_eq!(
         launch_pair(&[], None, false)[0]["settings"]["agent"]["value"],
         "claude:edited-general"
@@ -653,11 +653,6 @@ graphs:
         &["--wave", "settings", "unset", "agent"],
     ));
     success(command(repo.path(), home.path(), &["unset", "agent"]));
-    success(command(
-        repo.path(),
-        home.path(),
-        &["unset", "--global", "agent"],
-    ));
     assert_eq!(
         launch_pair(&[], None, false)[0]["settings"]["agent"]["value"],
         "claude:authored"
@@ -769,13 +764,12 @@ fn choices_and_fallbacks_agree_in_inspection_runtime_and_exported_recipes() {
             assert_launch_settings(launch, &inspected[0]);
         }
     };
-    check(&[], None, "claude:personal", "default_agent");
+    check(&[], None, "claude:occurrence", "default_agent");
     success(command(
         repo.path(),
         home.path(),
         &[
             "set",
-            "--global",
             "graphs.fallback.steps.work.default_agent",
             "claude:edited",
         ],
@@ -807,15 +801,9 @@ fn choices_and_fallbacks_agree_in_inspection_runtime_and_exported_recipes() {
     success(command(
         repo.path(),
         home.path(),
-        &[
-            "unset",
-            "--global",
-            "graphs.fallback.steps.work.default_agent",
-        ],
+        &["unset", "graphs.fallback.steps.work.default_agent"],
     ));
     repo.create_file(".lf/config.yaml", "diff: false\ndiff_files: false\n");
-    check(&[], None, "claude:personal", "default_agent");
-    write_preferences(home.path(), "").unwrap();
     check(&[], None, "claude:occurrence", "default_agent");
 }
 
@@ -1112,7 +1100,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
         .success());
     let run = |args: &[&str]| success(command(&child, home.path(), args));
     run(&["set", "--global", "default_agent", "codex:global"]);
-    let global = fs::read(home.path().join("config.yaml")).unwrap();
+    assert!(!home.path().join("config.yaml").exists());
     run(&["set", "skills.probe.agent", "codex:project"]);
     run(&[
         "--wave",
@@ -1125,6 +1113,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
         "--wave",
         "8ae21a68-8940-4553-a3ab-135133925e35",
         "set",
+        "--local",
         "chrome",
         "true",
     ]);
@@ -1138,7 +1127,7 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
         let config = loopflow_execution::config::load_wave_config(Some(&child), wave)
             .unwrap()
             .unwrap();
-        let prepared = loopflow_execution::prompt::process::prepare_process_prompt(
+        let prepared = loopflow_execution::prompt::process::preview_process_prompt(
             &config,
             loopflow_execution::prompt::process::ProcessPromptInput {
                 repo_root: child.clone(),
@@ -1156,20 +1145,20 @@ fn cli_destinations_save_the_declaration_used_by_preparation_and_unset() {
     check(Some("product"), "claude:wave");
     check(Some("8ae21a68-8940-4553-a3ab-135133925e35"), "claude:wave");
     let private = repo.path().join(".lf/config.local.yaml");
-    assert!(!private.exists());
+    assert!(private.exists());
     let rejected = command(&child, home.path(), &["set", "user.name", "Wrong scope"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not apply"));
-    assert!(!private.exists());
+    assert!(private.exists());
     run(&["--wave", "product", "unset", "skills.probe.agent"]);
     check(Some("product"), "codex:project");
     run(&["unset", "skills.probe.agent"]);
     check(None, "claude:shared");
-    run(&["unset", "--shared", "agent"]);
+    fs::write(child.join(".lf/config.yaml"), "").unwrap();
     check(None, "codex:global");
-    assert_eq!(fs::read(home.path().join("config.yaml")).unwrap(), global);
+    assert!(!home.path().join("config.yaml").exists());
     assert!(!child.join(".lf/config.local.yaml").exists());
 }
 

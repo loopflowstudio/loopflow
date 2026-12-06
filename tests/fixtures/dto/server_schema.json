@@ -1665,6 +1665,44 @@
       ],
       "type": "object"
     },
+    "ConfigExplain": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "layers": {
+          "description": "Ordered highest to lowest: invocation, leaf-to-Repo Work declarations,\nGit config at the Repo, enclosing Org Areas, My Work, then builtin.",
+          "items": {
+            "$ref": "#/$defs/ConfigExplainLayer"
+          },
+          "type": "array"
+        },
+        "value": true
+      },
+      "required": [
+        "key",
+        "value",
+        "layers"
+      ],
+      "type": "object"
+    },
+    "ConfigExplainLayer": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/ConfigLayerSource"
+        },
+        "value": {
+          "$ref": "#/$defs/ConfigValue"
+        }
+      },
+      "required": [
+        "source",
+        "value"
+      ],
+      "type": "object"
+    },
     "ConfigLayer": {
       "description": "The configuration a default came from, as `lf task status` names it.",
       "oneOf": [
@@ -1685,6 +1723,87 @@
         }
       ]
     },
+    "ConfigLayerSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "invocation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "work_setting",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "repo_git_config",
+              "type": "string"
+            },
+            "repository_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "personal_global",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "builtin",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ConfigSource": {
       "description": "Authority is independent of the declaration's scope and target.",
       "enum": [
@@ -1695,6 +1814,51 @@
         "command_line"
       ],
       "type": "string"
+    },
+    "ConfigValue": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "inherited",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "cleared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "set",
+              "type": "string"
+            },
+            "value": true
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Configuration": {
       "properties": {
@@ -2821,29 +2985,6 @@
           "type": "object"
         }
       ]
-    },
-    "Explanation": {
-      "description": "What `config.explain` returns: every source's candidate for `key` and the\neffective value, as a launch at the destination's scope resolves it.",
-      "properties": {
-        "inspections": {
-          "items": {
-            "$ref": "#/$defs/Inspection"
-          },
-          "type": "array"
-        },
-        "key": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "key",
-        "inspections"
-      ],
-      "type": "object"
     },
     "FilePreview": {
       "properties": {
@@ -8041,7 +8182,7 @@
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/Explanation"
+            "$ref": "#/$defs/ConfigExplain"
           }
         },
         {
@@ -21562,7 +21703,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf config set <key> <value> <destination flags> --json`: declare a\nsetting in the destination's file; `value` is YAML.",
+          "description": "`lf config set <key> <value> <destination flags> --json`: declare a\nsetting at the destination. The value is YAML.",
           "examples": [
             {
               "destination": {

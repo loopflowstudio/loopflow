@@ -102,7 +102,13 @@ pub fn ensure_repository(
     store: &SqliteStore,
     repo: &str,
 ) -> crate::store::StoreResult<RepositoryId> {
-    register(store, repo, None, false)
+    let identity = register(store, repo, None, false)?;
+    if let Err(error) =
+        crate::config::files::export_local_settings(store, Path::new(repo), &identity)
+    {
+        tracing::warn!(%error, %identity, "kept staged Machine-local settings after a failed export");
+    }
+    Ok(identity)
 }
 
 /// Explicitly select a repository identity, retaining prior IDs as local locators.

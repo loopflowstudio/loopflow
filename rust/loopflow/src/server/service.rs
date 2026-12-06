@@ -3030,7 +3030,7 @@ mod tests {
                     operation: Operation::Measured(crate::server::wire::MeasuredOperation::Write {
                         change: crate::lf::commands::write::Write::ConfigSet {
                             destination:
-                                loopflow_execution::config::files::Destination::SharedRepository {
+                                loopflow_execution::config::files::Destination::PersonalRepository {
                                     repository: repo.path().to_owned(),
                                 },
                             key: "agent".into(),
@@ -3048,9 +3048,11 @@ mod tests {
             assert!(result["result"].is_object());
             assert!(result["work"]["id"].is_string());
             assert!(result["work"]["statements"].is_u64());
-            assert!(std::fs::read_to_string(repo.path().join(".lf/config.yaml"))
-                .unwrap()
-                .contains("codex"));
+            assert!(
+                std::fs::read_to_string(repo.path().join(".lf/config.local.yaml"))
+                    .unwrap()
+                    .contains("codex")
+            );
         });
     }
 

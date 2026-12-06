@@ -110,8 +110,8 @@ pub(crate) fn write_global(home: &Path, key: &[&str], value: Option<Value>) -> R
     )
 }
 
-/// What your `config.yaml` under `home` declares alone, for the Machine facts
-/// no checkout overrides. Served readings share one value until it changes.
+/// Personal Global preferences at this Machine, without checkout overrides.
+/// Bootstrap settings still come from the Machine file.
 pub(crate) fn global_settings_at(home: &Path) -> Result<super::Config> {
     // A store's home is the one read, whatever `LF_HOME` says.
     let mut outside = super::settings::outside()?;
@@ -127,16 +127,8 @@ pub(crate) fn global_settings_at(home: &Path) -> Result<super::Config> {
 }
 
 fn resolve_global_settings(outside: &super::settings::Outside) -> Result<super::Config> {
-    let path = outside.home.join("config.yaml");
-    let mut value = super::files::read(&path)?;
-    super::remote::apply_document(outside.remote.as_deref(), &outside.home, &path, &mut value)?;
-    let declarations = [super::ConfigDeclarations {
-        depth: 0,
-        source: super::ConfigSource::Personal,
-        scope: super::settings::SettingScope::Global,
-        path,
-        value,
-    }];
+    let declarations =
+        super::file_layers(None, None, None, &outside.home, outside.remote.as_deref())?;
     Ok(super::settings::resolve_with(&declarations, None, outside)?.config)
 }
 

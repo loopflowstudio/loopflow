@@ -268,7 +268,7 @@ pub enum Read {
     /// `lf config explain <key> <destination flags> --json`: every source's
     /// candidate and the value a launch there resolves.
     #[serde(rename = "config.explain")]
-    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::engine::config::Explanation>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ConfigExplain>()))]
     ConfigExplain {
         destination: loopflow_execution::config::files::Destination,
         key: String,
@@ -1014,7 +1014,12 @@ impl Read {
             )?),
             Self::ConfigCatalog => value(&loopflow_execution::engine::config::catalog()),
             Self::ConfigGet { destination, key } => {
-                value(&loopflow_execution::engine::config::get(destination, key)?)
+                use loopflow_execution::engine::config::{destination_declaration, SettingEdit};
+                value(&destination_declaration(
+                    destination,
+                    key,
+                    SettingEdit::Get,
+                )?)
             }
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,

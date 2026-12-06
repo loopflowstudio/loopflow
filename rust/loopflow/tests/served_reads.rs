@@ -325,14 +325,14 @@ fn configuration_edits_use_the_server_without_work_processes() {
     let declaration = |value: &str| {
         Operation::Write(Write::ConfigSet {
             destination: Destination::PersonalGlobal {},
-            key: "theme".into(),
+            key: "chrome".into(),
             value: value.into(),
         })
     };
-    assert_eq!(request(declaration("Hearth")).unwrap()["value"], "Hearth");
+    assert_eq!(request(declaration("true")).unwrap()["value"], true);
     let saved = fs::read_to_string(home.path().join("config.yaml")).unwrap();
     assert!(saved.contains("# retained"));
-    assert!(saved.contains("Hearth"));
+    assert!(saved.contains("chrome: true"));
     let refused = request(Operation::Write(Write::ConfigSet {
         destination: Destination::SharedRepository {
             repository: repo.path().to_owned(),
@@ -341,7 +341,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         value: "Wrong scope".into(),
     }))
     .unwrap_err();
-    assert!(refused.message.contains("does not apply"), "{refused:?}");
+    assert!(refused.message.contains("read-only"), "{refused:?}");
     assert!(!repo.path().join(".lf/config.yaml").exists());
     let theme = request(Operation::Write(Write::ConfigTheme { value: None })).unwrap();
     let id = connection
@@ -360,7 +360,7 @@ fn configuration_edits_use_the_server_without_work_processes() {
         "{frame}"
     );
     assert!(frame["read_at"].is_null());
-    assert_eq!(theme["value"], "Hearth");
+    assert_eq!(theme["value"], "Linen");
     assert_eq!(fs::read(&database).unwrap(), before);
 }
 

@@ -354,10 +354,7 @@ fn legacy_wave_import_preserves_nested_identity_and_does_not_restore_unset_value
     let start = git(&lab, &["rev-parse", "HEAD"]);
     lab.lf(&["config", "set", "agent", "claude"]);
     let before = lab.lf(&["config", "explain", "agent", "--json"]);
-    assert_eq!(
-        before["inspections"][0]["settings"]["agent"]["value"],
-        "claude"
-    );
+    assert_eq!(before["value"], "claude");
     assert!(lab.live_waves().is_empty());
 
     lab.lf(&["portfolio", "add", lab.path().to_str().unwrap(), "--json"]);

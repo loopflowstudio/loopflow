@@ -1542,9 +1542,9 @@ mod tests {
         };
         assert_eq!(inherited(&hub), inherited(&laptop));
         let chain = inherited(&hub);
-        assert_eq!(chain[0].values["agent"], "codex");
-        assert_eq!(chain[1].values["agent"], "claude");
-        assert!(chain[2].values.is_empty());
+        assert_eq!(chain[1].values["agent"], "codex");
+        assert_eq!(chain[2].values["agent"], "claude");
+        assert!(chain[3].values.is_empty());
 
         hub.edit_work_settings(REPO, &wave, None, |settings| {
             settings.remove("agent");
@@ -1552,8 +1552,9 @@ mod tests {
         })
         .unwrap();
         exchange(&laptop, &hub);
-        assert!(inherited(&laptop)[1].values.is_empty());
-        assert_eq!(inherited(&laptop)[0].values["agent"], "codex");
+        assert!(inherited(&laptop)[2].values.is_empty());
+        assert_eq!(inherited(&laptop)[2].cleared, ["agent"]);
+        assert_eq!(inherited(&laptop)[1].values["agent"], "codex");
         assert_eq!(unsent(&laptop), 0);
     }
 

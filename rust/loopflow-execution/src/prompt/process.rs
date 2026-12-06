@@ -764,7 +764,7 @@ Test skill body.
 
         let mut config = default_test_config();
         config.setting_layers = Some(vec![crate::config::ConfigDeclarations {
-            depth: 0,
+            position: crate::config::settings::Position::PersonalGlobal,
             source: crate::config::ConfigSource::Personal,
             scope: crate::config::settings::SettingScope::Global,
             path: "personal config".into(),

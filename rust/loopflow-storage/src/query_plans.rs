@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 18] = [
+const GROWING: [&str; 19] = [
     "agent_sessions",
     "processes",
     "session_activity",
@@ -32,6 +32,7 @@ const GROWING: [&str; 18] = [
     "task_update_readings",
     "tasks",
     "usage_daily_rollups",
+    "work_settings",
 ];
 
 /// `sqlite_stat1` as `ANALYZE` measured it on a Machine with 17,536
@@ -714,7 +715,11 @@ mod tests {
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             let _ = store.work_links(&work_id).unwrap();
-            let _ = store.work_settings_lineage(&repo, None).unwrap();
+            let _ = store
+                .work_settings_lineage(&repo, Some(task_id.as_str()))
+                .unwrap();
+            let _ = store.work_settings_for(&[&task_id]).unwrap();
+            let _ = store.personal_settings().unwrap();
         });
         assert!(
             traced

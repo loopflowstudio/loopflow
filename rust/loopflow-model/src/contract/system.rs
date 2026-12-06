@@ -35,12 +35,13 @@ pub struct ConfigExplain {
     #[serde(deserialize_with = "Option::deserialize")]
     pub value: Option<Value>,
     /// Ordered highest to lowest: invocation, leaf-to-Repo Work declarations,
-    /// Git config at the Repo, My Work defaults, then builtin.
+    /// Git config at the Repo, enclosing Org Areas, My Work, then builtin.
     pub layers: Vec<ConfigLayer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(rename = "ConfigExplainLayer")]
 pub struct ConfigLayer {
     pub source: ConfigLayerSource,
     pub value: ConfigValue,

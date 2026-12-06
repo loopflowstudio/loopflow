@@ -62,22 +62,28 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
         guarded(args);
     }
 
-    // The explicit shared destination still writes until Step 5B.
-    let changed = std::panic::catch_unwind(|| {
-        guarded(&[
+    for args in [
+        &[
             "config",
             "set",
             "--shared",
             "repo.tracker.linear.team",
             "fixture-team",
-        ])
-    })
-    .expect_err("the explicit write must trip the byte guard");
-    let message = changed.downcast_ref::<String>().unwrap();
-    assert!(
-        message.starts_with(".lf/config.yaml changed at byte "),
-        "{message}"
-    );
+        ][..],
+        &["config", "unset", "--shared", "agent"],
+    ] {
+        assert_git_config_unchanged(repo.path(), || {
+            let output = std::process::Command::new(lf)
+                .current_dir(repo.path())
+                .args(args)
+                .env("HOME", home.path())
+                .env("LF_HOME", home.path())
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("read-only"));
+        });
+    }
 }
 
 // =============================================================================
@@ -273,4 +279,158 @@ fn config_land_defaults_to_gh() {
         .unwrap()
         .unwrap();
     assert_eq!(config.land, LandMethod::Gh);
+}
+
+#[test]
+fn positional_config_explain_matches_launch_and_server() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::config::files::Destination;
+    use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let git_config = "# Agent belongs to the repo.\nagent: claude:repo\n";
+    repo.create_file(".lf/config.yaml", git_config);
+    repo.create_file(".lf/skills/implement.md", "Implement the fixture.\n");
+    fs::write(
+        home.path().join("config.yaml"),
+        "skills: {implement: {agent: opencode}}\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let key = "skills.implement.agent";
+    run(&["config", "set", "--global", key, "codex:global"]);
+    let work: serde_json::Value =
+        serde_json::from_str(&run(&["work", "create", "--name", "feature", "--json"])).unwrap();
+    let work_id: WorkId = work["task"]["id"].as_str().unwrap().parse().unwrap();
+
+    let repo_path = repo.path().canonicalize().unwrap();
+    let repo_str = repo_path.to_str().unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let repository_id = store.repository_id(repo_str).unwrap().unwrap();
+    let repo_work: WorkId = repository_id.as_str().parse().unwrap();
+    let org = WorkId::new();
+    store
+        .save_work(
+            "personal",
+            &org,
+            &[
+                PlanField::Parent(Some(WorkId::personal_root())),
+                PlanField::ShortName(Some("studio".into())),
+            ],
+            None,
+        )
+        .unwrap();
+    store
+        .save_work(
+            repo_str,
+            &repo_work,
+            &[PlanField::Parent(Some(org.clone()))],
+            None,
+        )
+        .unwrap();
+    store
+        .edit_work_settings("personal", &org, None, |values| {
+            values.insert("agent".into(), "pi".into());
+            Ok(())
+        })
+        .unwrap();
+
+    run(&["config", "unset", "--work", "feature", "agent"]);
+    let arguments = ["config", "explain", "--work", "feature", key, "--json"];
+    let cli: ConfigExplain = serde_json::from_str(&run(&arguments)).unwrap();
+    let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
+    let served = |connection: &mut loopflow_execution::machine::client::Connection| {
+        connection.request(Operation::Read(Read::ConfigExplain {
+            destination: Destination::PersonalWave {
+                repository: repo_path.clone(),
+                wave: work_id.to_string(),
+            },
+            key: key.to_owned(),
+        }))
+    };
+    let rpc: ConfigExplain =
+        serde_json::from_value(served(&mut connection).unwrap().result).unwrap();
+    assert_eq!(rpc, cli);
+    assert_eq!(cli.value, Some("claude:repo".into()));
+    assert_eq!(
+        cli.layers
+            .iter()
+            .map(|layer| layer.source.clone())
+            .collect::<Vec<_>>(),
+        [
+            ConfigLayerSource::Invocation,
+            ConfigLayerSource::WorkSetting {
+                work_id: work_id.clone()
+            },
+            ConfigLayerSource::WorkSetting { work_id: repo_work },
+            ConfigLayerSource::RepoGitConfig { repository_id },
+            ConfigLayerSource::WorkSetting { work_id: org },
+            ConfigLayerSource::PersonalGlobal {
+                work_id: WorkId::personal_root()
+            },
+            ConfigLayerSource::Builtin,
+        ]
+    );
+    assert_eq!(cli.layers[1].value, ConfigValue::Cleared);
+    assert_eq!(cli.layers[4].value, ConfigValue::Set { value: "pi".into() });
+    assert_eq!(
+        cli.layers[5].value,
+        ConfigValue::Set {
+            value: "codex:global".into()
+        }
+    );
+    let skill = loopflow_execution::graph::load_skill("implement", &repo_path).unwrap();
+    let launch =
+        loopflow_execution::config::resolved(Some(&repo_path), Some(work_id.as_str())).unwrap();
+    let launch =
+        loopflow_execution::config::settings::resolve(&launch.config, Some(&skill)).unwrap();
+    assert_eq!(launch.config.agent().unwrap(), "claude:repo");
+    assert_eq!(
+        serde_json::from_str::<ConfigExplain>(&run(&[
+            &["--setting", "agent=codex:invoke"],
+            &arguments[..]
+        ]
+        .concat()))
+        .unwrap()
+        .value,
+        Some("codex:invoke".into())
+    );
+    assert_eq!(
+        fs::read_to_string(repo.path().join(".lf/config.yaml")).unwrap(),
+        git_config
+    );
+
+    let local_only = isolated_lf(
+        repo.path(),
+        home.path(),
+        &["config", "set", "--work", "feature", "chrome", "true"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(!local_only.status.success());
+    assert!(String::from_utf8_lossy(&local_only.stderr).contains("--global"));
+    for malformed in ["agent: [broken\n", "agent: codex\nagent: claude\n"] {
+        repo.create_file(".lf/config.yaml", malformed);
+        let failed = isolated_lf(repo.path(), home.path(), &arguments)
+            .wait_with_output()
+            .unwrap();
+        assert!(!failed.status.success());
+        assert!(String::from_utf8_lossy(&failed.stderr).contains(".lf/config.yaml"));
+        assert!(served(&mut connection)
+            .unwrap_err()
+            .to_string()
+            .contains(".lf/config.yaml"));
+        assert_eq!(
+            fs::read_to_string(repo.path().join(".lf/config.yaml")).unwrap(),
+            malformed
+        );
+    }
 }

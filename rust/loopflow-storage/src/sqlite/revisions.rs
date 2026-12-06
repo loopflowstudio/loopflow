@@ -604,6 +604,7 @@ mod tests {
             "legacy_wave_imports",
             "plan_unsent",
             "work_settings",
+            "local_work_settings",
             "usage_daily_rollups",
         ] {
             let trigger: String = conn

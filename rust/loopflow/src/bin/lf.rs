@@ -1663,6 +1663,9 @@ fn run() -> anyhow::Result<()> {
                         return Ok(());
                     }
                     Some(Commands::Config { cmd }) if cmd.is_declaration() => {
+                        let _settings = loopflow_execution::config::settings::select_invocation(
+                            cli.setting_values()?,
+                        );
                         if !cmd.changes_work() {
                             journal::mark_effect_free_read();
                         }

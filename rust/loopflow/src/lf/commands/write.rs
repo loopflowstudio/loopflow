@@ -893,7 +893,7 @@ writes! {
     )?,
 
     /// `lf config set <key> <value> <destination flags> --json`: declare a
-    /// setting in the destination's file; `value` is YAML.
+    /// setting at the destination. The value is YAML.
     #[serde(rename = "config.set")]
     ConfigSet {
         destination: loopflow_execution::config::files::Destination,
@@ -904,7 +904,9 @@ writes! {
         destination,
         key,
         value: declared,
-    } => loopflow_execution::engine::config::set(destination, key, declared)?,
+    } => loopflow_execution::engine::config::destination_declaration(
+        destination, key, loopflow_execution::engine::config::SettingEdit::Set(declared),
+    )?,
 
     /// `lf config unset <key> <destination flags> --json`: remove that
     /// declaration so other sources choose.
@@ -913,7 +915,9 @@ writes! {
         destination: loopflow_execution::config::files::Destination,
         key: String,
     } => loopflow_execution::engine::config::Declaration;
-    { destination, key } => loopflow_execution::engine::config::unset(destination, key)?,
+    { destination, key } => loopflow_execution::engine::config::destination_declaration(
+        destination, key, loopflow_execution::engine::config::SettingEdit::Unset,
+    )?,
 
     /// Change a catalog setting if its authored declarations still match.
     #[serde(rename = "config.edit")]

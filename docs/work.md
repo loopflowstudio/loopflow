@@ -564,11 +564,11 @@ and changes stay synchronized both ways:
 
 ```bash
 lf machine login linear                         # or: lf machine login asana
-lf config set --shared repo.tracker.linear.team "<linear-team-id>"
 ```
 
-Select a Linear Team claimed for this repository. For Asana, add your team
-to `.lf/config.yaml`:
+For Linear, set `tracker.linear.team` in `.lf/config.yaml` to a Team claimed
+for this repository and commit the file. For Asana, add your team to the same
+file:
 
 ```yaml
 # .lf/config.yaml

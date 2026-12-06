@@ -555,6 +555,13 @@ CREATE TABLE local_work_settings (
 ) WITHOUT ROWID;
 INSERT OR REPLACE INTO local_work_settings
 SELECT work_id,key,value_json FROM settings_v3 WHERE staged=0 AND host_local;
+CREATE TRIGGER store_revision_local_work_settings_insert AFTER INSERT ON local_work_settings
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_local_work_settings_update AFTER UPDATE ON local_work_settings
+WHEN NEW.work_id IS NOT OLD.work_id OR NEW.key IS NOT OLD.key OR NEW.value_json IS NOT OLD.value_json
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_local_work_settings_delete AFTER DELETE ON local_work_settings
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
 
 DELETE FROM work_settings;
 INSERT OR REPLACE INTO work_settings(work_id,key,value_json,updated_at,cleared_at)

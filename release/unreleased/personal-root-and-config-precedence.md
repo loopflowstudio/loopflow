@@ -15,5 +15,7 @@ Work inside it, or remove the pin from `.lf/config.yaml`.
 `.lf/config.yaml` is now parsed strictly and fails on syntax errors or duplicate
 keys rather than falling back silently. Machine-local settings (`chrome`,
 `context.paste`, `scratch.backup`, `machine.jobs`, `hub`, `repo_root`, `logs.*`)
-are no longer saved on Work; migration moves any existing Machine-local rows in
-`work_settings` into that repository's `.lf/config.local.yaml`.
+are no longer saved on Work. The next `lf config set --local`,
+`lf config unset --local`, or repository registration exports earlier settings to
+`.lf/config.local.yaml` at the original Work. An existing local declaration
+wins, and a failed export leaves the staged settings intact.

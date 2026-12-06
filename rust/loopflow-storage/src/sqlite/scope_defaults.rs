@@ -28,21 +28,19 @@ pub struct WorkMachine {
 }
 
 fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<WorkMachine>> {
-    let Some(id) = id else {
-        return Ok(Vec::new());
-    };
+    let id = id.unwrap_or(WorkId::PERSONAL_ROOT_ID);
     let mut query = conn.prepare_cached(&format!(
         "{}, placements AS (
             SELECT l.id, row_number() OVER (ORDER BY l.depth DESC) AS depth,
-                   t.short_name, t.repository_id
+                   t.short_name, l.repository
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
          SELECT p.id,p.depth,s.key,s.value_json FROM placements p
          LEFT JOIN work_settings s ON s.work_id=p.id AND s.key>='machine' AND s.key<'machine/'
-             AND (s.key='machine' OR s.key GLOB 'machine.*') AND s.cleared_at IS NULL
-         WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository_id=p.id
+             AND (s.key='machine' OR s.key GLOB 'machine.*')
+         WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository=p.id OR p.repository IS NULL
          ORDER BY p.depth,s.key",
-        crate::work::ancestry::lineage("?1"),
+        crate::work::ancestry::full_lineage("?1"),
     ))?;
     let mut rows = query.query([id])?;
     let mut machines: Vec<WorkMachine> = Vec::new();

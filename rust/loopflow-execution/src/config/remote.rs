@@ -525,14 +525,14 @@ pub(super) fn layers(
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
-            depth: 0,
+            position: super::Position::PersonalGlobal,
             path: global.clone(),
             value: local,
         },
         ConfigDeclarations {
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
-            depth: 0,
+            position: super::Position::PersonalGlobal,
             path: PathBuf::from(format!(
                 "{}:{}",
                 profile.origin,
@@ -565,7 +565,7 @@ pub(super) fn layers(
             layers.push(ConfigDeclarations {
                 source: ConfigSource::Personal,
                 scope: SettingScope::Repository,
-                depth: 0,
+                position: super::Position::Work(0, None),
                 path: source.clone(),
                 value: value.clone(),
             });
@@ -763,7 +763,7 @@ mod tests {
                 .unwrap();
             let skill = crate::graph::load_skill("probe", repo.path()).unwrap();
             let inspection = crate::config::settings::resolve(&config, Some(&skill)).unwrap();
-            let prepared = crate::prompt::process::prepare_process_prompt(
+            let prepared = crate::prompt::process::preview_process_prompt(
                 &config,
                 crate::prompt::process::ProcessPromptInput {
                     repo_root: repo.path().to_owned(),
@@ -789,7 +789,7 @@ mod tests {
             super::receive(Some(repo.path())).unwrap();
             assert_eq!(selected(), "claude:shared");
         }
-        assert_eq!(selected(), "codex:executor");
+        assert_eq!(selected(), "claude:shared");
         // Explicit adoption saves authored fallback strength, not an effective CLI choice.
         let adopted = super::inspect(true, false).unwrap();
         assert_eq!(adopted[0]["saved"]["default_agent"], "codex:origin");

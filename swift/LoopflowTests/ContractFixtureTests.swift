@@ -172,11 +172,12 @@ struct ContractFixtureTests {
 
     @Test func configKeepsThePrecedenceChainAndClearingLayer() throws {
         let config = try check(ConfigExplain.self, "config_explain")
-        #expect(config.key == "agents.implement")
+        #expect(config.key == "agent")
         #expect(config.value == .string("codex:sol"))
         #expect(config.layers.first?.source == .invocation)
         #expect(config.layers[1].value == .cleared)
         #expect(config.layers[4].source == .repoGitConfig(repositoryId: "repo_00000000000000000000000000000002"))
+        #expect(config.layers[5].source == .workSetting(workId: WorkId("00000000-0000-4000-8000-000000000002")))
         #expect(config.layers.last?.source == .builtin)
     }
 

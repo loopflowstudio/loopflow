@@ -64,6 +64,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -73,7 +74,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -140,6 +142,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -149,7 +152,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -216,6 +220,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -225,7 +230,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -292,6 +298,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -301,7 +308,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -368,6 +376,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -377,7 +386,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -444,6 +454,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -453,7 +464,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -520,6 +532,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -529,7 +542,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -596,6 +610,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": null
     },
@@ -606,7 +621,8 @@
     "selection_states": [
       "unstarted",
       "backlog"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -673,6 +689,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": null
     },
@@ -683,7 +700,8 @@
     "selection_states": [
       "unstarted",
       "backlog"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -750,6 +768,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": null
     },
@@ -760,7 +779,8 @@
     "selection_states": [
       "unstarted",
       "backlog"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -827,6 +847,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": null
     },
@@ -837,7 +858,8 @@
     "selection_states": [
       "unstarted",
       "backlog"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -904,6 +926,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is complete"
     },
@@ -913,7 +936,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -980,6 +1004,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is complete"
     },
@@ -989,7 +1014,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -1056,6 +1082,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is complete"
     },
@@ -1065,7 +1092,8 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -1132,6 +1160,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": null
     },
@@ -1142,7 +1171,8 @@
     "selection_states": [
       "unstarted",
       "backlog"
-    ]
+    ],
+    "breakpoint_arrival": null
   },
   {
     "task": {
@@ -1209,6 +1239,7 @@
     "latest_graph_process": null,
     "execution": null,
     "run_control": {
+      "held": false,
       "pausing": false,
       "unavailable": "Linear Task is canceled"
     },
@@ -1218,6 +1249,7 @@
     "working_group": null,
     "selection_states": [
       "done"
-    ]
+    ],
+    "breakpoint_arrival": null
   }
 ]

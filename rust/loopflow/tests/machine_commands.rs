@@ -2193,7 +2193,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/rental-check.yaml",
-        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- interactive: {name: demo, id: rental-review}\n- cmd: graph show quick\n",
+        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- breakpoint: rental-review\n- cmd: graph show quick\n",
     );
     repo.stage_all();
     repo.commit("Add rental Graph");
@@ -2655,7 +2655,7 @@ esac
         rental_store
             .task_graph_record(&parent)
             .unwrap()
-            .is_some_and(|graph| graph.step == "rental-review")
+            .is_some_and(|graph| graph.step == "rental-review" && graph.breakpoint.is_some())
     });
     let follow = fixture
         .command(&["--agent", "claude", "task", "run", parent.as_str()])
@@ -4641,10 +4641,10 @@ fn claiming_a_task_back_ends_a_move_that_never_arrived() {
 }
 
 #[test]
-fn retrying_a_move_after_unpause_keeps_the_destination_running() {
+fn retrying_a_move_after_a_run_keeps_the_destination_running() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
-    let (task, _) = placed_task(&plan, "unpaused-on-arrival");
+    let (task, _) = placed_task(&plan, "ran-on-arrival");
     let command = |args: &[&str]| {
         fixture
             .command(args)
@@ -4667,7 +4667,7 @@ exec "#,
     let args = ["task", "move", task.as_str(), "--machine", "mini"];
     assert!(!command(&args).status.success());
     assert!(plan.remote.task_pause(&task).unwrap().is_some());
-    plan.remote.release_task_pause(&task, None).unwrap();
+    plan.remote.place_moved_task_pause(&task, None).unwrap();
     executable(&remote_lf, &working);
     assert_success(&command(&args));
     assert_eq!(plan.remote.task_pause(&task).unwrap(), None);
@@ -5509,7 +5509,9 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
     fs::write(
         repo.path().join(".lf/graphs/hold.yaml"),
-        format!("- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- interactive: demo\n"),
+        format!(
+            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- breakpoint: demo\n"
+        ),
     )
     .unwrap();
     git(repo.path(), &["add", ".lf/graphs/hold.yaml"]);
@@ -6079,7 +6081,9 @@ fn start_hold_run(
         worktree.join(".lf/graphs/hold.yaml"),
         // A first step that finishes, so restarting at the stopped step differs
         // from restarting the route.
-        format!("- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- interactive: demo\n"),
+        format!(
+            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- breakpoint: demo\n"
+        ),
     )
     .unwrap();
     let mut run = fixture
@@ -7714,7 +7718,7 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
 }
 
 #[test]
-fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
+fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
     use loopflow::lf::commands::write::Write as Mutation;
     use loopflow::server::wire::Operation;
     use loopflow_execution::machine::client::Connection;
@@ -7734,6 +7738,7 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
                 graph: serde_json::to_string(&graph).unwrap(),
                 step: "start".into(),
                 run_start: Some(serde_json::to_string(&cursor).unwrap()),
+                breakpoint: None,
             },
             Some(&plan.remote.test_lf_process()),
         )
@@ -7749,11 +7754,6 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
     let pause = |issue: &str| Mutation::TaskPause {
         directory: plan.local_path.clone(),
         issue: issue.to_owned(),
-    };
-    let unpause = |run| Mutation::TaskUnpause {
-        directory: plan.local_path.clone(),
-        issue: task.to_string(),
-        run,
     };
     let missing = send(pause("MISSING-9999"))
         .unwrap_err()
@@ -7773,13 +7773,13 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
     assert_success(&status);
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
     let issue = status["task"]["identifier"].as_str().unwrap();
-    let refusal = format!("Task is paused; run `lf task unpause --run {issue}` to resume it");
+    let held = format!("Task is paused. `lf task run {issue}` continues it.");
     assert_eq!(receipt, format!("{issue} paused"));
-    assert_eq!(status["lifecycle"], "paused");
-    assert_eq!(status["reason"], refusal);
+    assert_eq!(status["lifecycle"], "idle");
+    assert_eq!(status["reason"], held);
     assert_eq!(
         status["graph"]["sentence"],
-        "Paused in build at implement. `lf task unpause --run` resumes it."
+        "Paused in build at implement. `lf task run` continues it."
     );
     assert_eq!(status["graph"]["position"]["at"], "implement");
 
@@ -7789,7 +7789,7 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
         .env("HOME", &remote)
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&plan.remote_path)
-        .args(["task", "list", "--state", "paused", "--json"])
+        .args(["task", "list", "--state", "idle", "--json"])
         .output()
         .unwrap();
     assert_success(&rows);
@@ -7799,43 +7799,37 @@ fn served_pause_holds_the_remote_cursor_and_status_names_unpause() {
         .find(|r| r["task"]["id"] == task.as_str())
         .unwrap();
     assert_eq!(row["section"], "working");
-    assert_eq!(row["working_group"], "paused");
+    assert_eq!(row["working_group"], "active");
     assert_eq!(row["condition"]["state"], "clear");
-    assert_eq!(row["condition"]["reason"], refusal);
+    assert_eq!(row["condition"]["reason"], held);
     assert_eq!(
         row["actions"],
-        serde_json::json!({"recommended":"no_action","reason":"Task is paused"})
+        serde_json::json!({"recommended":"no_action","reason":held})
     );
-    assert_eq!(row["run_control"]["unavailable"], refusal);
+    assert_eq!(
+        row["run_control"],
+        serde_json::json!({"held":true, "pausing":false, "unavailable":null})
+    );
     assert!(plan.local.task_pause(&task).unwrap().is_none());
-    assert!(send(unpause(false)).unwrap().result.is_null());
-    assert!(plan.remote.task_pause(&task).unwrap().is_none());
-    // A refusal changes nothing, so clients don't warn that it may have happened.
-    let again = send(unpause(false))
-        .unwrap_err()
-        .downcast::<loopflow_execution::engine::Error>()
-        .unwrap();
-    assert_eq!(again.code, loopflow_execution::engine::ErrorCode::Conflict);
-    assert_eq!(again.message, "Task is not paused");
 
-    // The caller last read an interrupted build. A smart unpause reads the
-    // owner's current stop even when the caller still expects a run receipt.
-    assert!(plan
-        .remote
-        .set_task_graph_step(&task, "ship-review")
-        .unwrap());
-    send(pause(task.as_str())).unwrap();
-    assert!(send(unpause(true)).unwrap().result.is_null());
-    let saved = plan.remote.task_graph_row(&task).unwrap().unwrap();
-    assert_eq!(saved.step, "ship-review");
-    assert!(saved.run.is_none() && saved.pause.is_none());
-
-    send(pause(task.as_str())).unwrap();
+    let run = Mutation::TaskRun {
+        directory: plan.local_path.clone(),
+        issue: task.to_string(),
+        request: loopflow_execution::engine::task::TaskRunRequest {
+            graph: None,
+            from: None,
+            agent: None,
+            approve: false,
+            at_arrival: None,
+            decision: None,
+            reason: None,
+        },
+    };
     executable(
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'peer unavailable' >&2\nexit 255\n",
     );
-    let error = send(unpause(false)).unwrap_err();
+    let error = send(run).unwrap_err();
     assert!(error.to_string().contains("unavailable"), "{error}");
     assert!(plan.remote.task_pause(&task).unwrap().is_some());
     assert!(plan.local.task_pause(&task).unwrap().is_none());
@@ -8599,10 +8593,10 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     assert_success(&output);
     let text = String::from_utf8(output.stdout).unwrap();
     for line in [
-        "Waiting for you at demo.",
+        "At breakpoint after-demo.",
         "manual  Checkout conversation  closed",
         "parent: LOO-1",
-        "child: LOO-3  Route incoming mail  active at demo",
+        "child: LOO-3  Route incoming mail  active at after-demo",
     ] {
         assert!(text.contains(line), "{text}");
     }
@@ -8645,10 +8639,15 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
         .request(Operation::Write(Mutation::TaskRun {
             directory: plan.local_path.clone(),
             issue: task.to_string(),
-            graph: None,
-            from: None,
-            agent: None,
-            approve: false,
+            request: loopflow_execution::engine::task::TaskRunRequest {
+                graph: None,
+                from: None,
+                agent: None,
+                approve: false,
+                at_arrival: None,
+                decision: None,
+                reason: None,
+            },
         }))
         .unwrap()
         .result;

@@ -1181,7 +1181,7 @@ fn a_reopened_antigravity_task_hears_repository_direction_once() {
         .append_task_comment(
             &task.task.id,
             &loopflow_model::comment::TaskComment {
-                id: "resumed-pr".into(),
+                id: "00000000-0000-4000-8000-000000000001".into(),
                 body: "PR: https://example.test/pr/21".into(),
                 author: loopflow_model::comment::TaskCommentAuthor::Person {
                     name: Some("Reviewer".into()),

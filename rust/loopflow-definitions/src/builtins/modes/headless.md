@@ -1,5 +1,5 @@
-Run mode is headless. Nobody is in this conversation, so don't ask questions or
-wait for a reply.
+Run mode is headless. Nobody is in this conversation to reply, so don't wait for
+an answer.
 
 Make the safe call and keep going. For a reversible choice, note the assumption
 in `.lf/scratch/questions.md` and take the simpler option. When missing input stops

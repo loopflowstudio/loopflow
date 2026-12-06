@@ -41,6 +41,8 @@ pub enum StandingRun<'a> {
     Continue {
         expected: Option<&'a task_work::SavedTaskGraphRow>,
         replace: bool,
+        converted: bool,
+        arrival: Option<&'a LfProcessId>,
     },
 }
 
@@ -226,7 +228,9 @@ impl SqliteStore {
                 require_new_run_in(&tx, task)?;
                 (Some(identity), None)
             }
-            StandingRun::Continue { expected, replace } => {
+            StandingRun::Continue {
+                expected, replace, ..
+            } => {
                 let current = task_work::task_graph_row(&tx, task)?;
                 if current.as_ref() != expected {
                     return Err(StoreError::Stale(
@@ -240,6 +244,9 @@ impl SqliteStore {
             return Err(StoreError::Stale(
                 "The Work's auto setting changed while preparing admission".into(),
             ));
+        }
+        if matches!(standing, StandingRun::Continue { .. }) {
+            super::task_pause::clear_in(&tx, task)?;
         }
         super::durable::require_task_launch_in(&tx, task)?;
         if !ownership.matches_task_in(&tx, task)? {
@@ -286,18 +293,34 @@ impl SqliteStore {
                 id,
                 started,
             } => {
-                let (step, carrier) = existing.as_ref().map_or((START, None), |row| {
-                    (
-                        row.step.as_str(),
-                        row.run.as_ref().map(|(_, carrier)| &carrier.id),
-                    )
-                });
-                if !task_work::start_run_in(&tx, task, (step, carrier), cursor, (id, started))? {
+                let arrival = match standing {
+                    StandingRun::Continue { arrival, .. } => arrival,
+                    StandingRun::Refuse(_) => None,
+                };
+                let from = task_work::TaskGraphClaim {
+                    graph: existing.as_ref().map_or(graph, |row| row.graph.as_str()),
+                    step: existing.as_ref().map_or(START, |row| row.step.as_str()),
+                    stopped: existing
+                        .as_ref()
+                        .and_then(|row| row.run.as_ref())
+                        .map(|(_, carrier)| &carrier.id),
+                    arrival,
+                };
+                if !task_work::start_run_in(&tx, task, from, cursor, (id, started))? {
                     return Err(StoreError::Stale(
                         "The Work's Run changed while setting out".into(),
                     ));
                 }
             }
+        }
+        if matches!(
+            standing,
+            StandingRun::Continue {
+                converted: true,
+                ..
+            }
+        ) {
+            task_work::rewrite_capture_in(&tx, task, graph)?;
         }
         if let Some((mark, unset_only)) = auto {
             task_work::set_task_auto_in(&tx, task, mark, unset_only)?;
@@ -601,6 +624,116 @@ mod tests {
     }
 
     #[test]
+    fn run_admission_consumes_a_held_breakpoint_once() {
+        let (_home, store, task) = fixture::store_with_task();
+        let ownership = fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let carrier = LfProcessId::new();
+        let start = ExecutionStart::reserved(1);
+        let first = store
+            .admit_workspace_and_run(PreparedRunAdmission {
+                task: &task,
+                standing: StandingRun::Refuse(&identity("first")),
+                ownership: &ownership,
+                placement: None,
+                graph: GRAPH,
+                initial: &InitialRun::Carried {
+                    cursor: r#"{"index":0}"#.into(),
+                    id: carrier.clone(),
+                    started: start.clone(),
+                },
+                expected_auto: None,
+                auto: None,
+            })
+            .unwrap();
+        let graph = crate::graph::CompiledGraph {
+            name: "proof".into(),
+            steps: vec![],
+        };
+        let before = LfProcessId::new();
+        let register = |id: &LfProcessId, carrier: &LfProcessId| {
+            store.record_graph(
+                id,
+                &graph,
+                Some(&task),
+                &start,
+                None,
+                None,
+                None,
+                Some(crate::graph_process::GraphContinuation::TaskCarrier(
+                    carrier,
+                )),
+            )
+        };
+        register(&before, &carrier).unwrap();
+        store.park_graph(&before, "{}").unwrap();
+        store
+            .begin_task_pause(
+                &task,
+                &crate::process::Starter::Person { name: None },
+                vec![],
+            )
+            .unwrap();
+        let parked = serde_json::json!({"id":carrier, "graph_process":before}).to_string();
+        store
+            .arrive_task_graph(
+                &task,
+                &carrier,
+                "review",
+                Some((&parked, "Read the review")),
+            )
+            .unwrap();
+        store.settle_task_pause(&task, false).unwrap();
+        let expected = store.task_graph_row(&task).unwrap().unwrap();
+        let successor = LfProcessId::new();
+        let continuation = InitialRun::Carried {
+            cursor: r#"{"index":2}"#.into(),
+            id: successor.clone(),
+            started: start.clone(),
+        };
+        let admit = |initial| {
+            store.admit_workspace_and_run(PreparedRunAdmission {
+                task: &task,
+                standing: StandingRun::Continue {
+                    expected: Some(&expected),
+                    replace: false,
+                    converted: false,
+                    arrival: Some(&carrier),
+                },
+                ownership: &ownership,
+                placement: None,
+                graph: GRAPH,
+                initial,
+                expected_auto: None,
+                auto: None,
+            })
+        };
+        assert_eq!(admit(&continuation).unwrap(), first);
+        assert!(matches!(admit(&continuation), Err(StoreError::Stale(_))));
+        assert!(!store.is_task_held(&task).unwrap());
+        assert!(store
+            .task_graph_row(&task)
+            .unwrap()
+            .unwrap()
+            .breakpoint
+            .is_none());
+        assert!(matches!(
+            register(&LfProcessId::new(), &carrier),
+            Err(StoreError::Stale(_))
+        ));
+        let after = LfProcessId::new();
+        register(&after, &successor).unwrap();
+        let conn = store.conn.lock().unwrap();
+        let continued_by: LfProcessId = conn
+            .query_row(
+                "SELECT continued_by FROM graph_processes WHERE lf_process_id=?1",
+                [&before],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(continued_by, after);
+    }
+
+    #[test]
     fn run_admission_fences_registration_without_process_trace() {
         let (home, store, mut task, pr) = fixture::task();
         task.worktree = Some(home.path().join("checkout"));
@@ -638,18 +771,20 @@ mod tests {
         };
         assert!(attach(&old, &new).unwrap());
         let record = |attempt, carrier| {
-            store.record_graph_bound(
+            store.record_graph(
                 attempt,
                 &crate::graph::CompiledGraph {
                     name: "proof".into(),
                     steps: vec![],
                 },
                 Some(&task.id),
-                Some(carrier),
                 &start,
                 None,
                 None,
                 None,
+                Some(crate::graph_process::GraphContinuation::TaskCarrier(
+                    carrier,
+                )),
             )
         };
         let attempt = LfProcessId::new();

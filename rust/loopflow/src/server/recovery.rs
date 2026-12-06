@@ -149,10 +149,7 @@ impl Watcher {
                 .min();
         }
         self.seen = Some((revisions, now));
-        let held = |session: &LfSessionId| {
-            terminals.session_terminal(session).is_some()
-                || terminals.pending_terminal(session, None).is_some()
-        };
+        let held = |session: &LfSessionId| terminals.held_terminal(session).is_some();
         let start = |conversation: &TaskConversation, request: String| {
             super::session_runtime::start(
                 terminals,

@@ -30,10 +30,8 @@ pub struct TaskDetailFacts {
     pub work_links: HashMap<WorkId, Vec<WorkLink>>,
     pub working_groups: HashMap<TaskId, WorkingGroup>,
     pub states: HashMap<TaskId, TaskState>,
-    /// Unsettled pauses, with the first worker OS session awaiting cleanup when recorded.
-    pub pause_cleanup: HashMap<TaskId, PauseCleanup>,
-    /// Paused Tasks whose `lf task unpause --run` restarts work instead of staying parked.
-    pub resumes_on_unpause: HashSet<TaskId>,
+    /// The hold and any cleanup still in progress, keyed by Task.
+    pub holds: HashMap<TaskId, Option<PauseCleanup>>,
     pub open_children: HashMap<TaskId, u32>,
     pub active_prs: HashMap<TaskId, TaskPr>,
     /// Predecessor PRs the Tasks are stacked on.
@@ -49,6 +47,8 @@ pub struct TaskDetailFacts {
     pub graph_names: HashMap<TaskId, String>,
     /// The step each Task stands at on its graph; absent while a run carries it.
     pub steps: HashMap<TaskId, String>,
+    /// Each Task parked at a breakpoint: its breakpoint name and saved arrival JSON.
+    pub breakpoints: HashMap<TaskId, (String, String)>,
     /// Auto marks set on these Tasks.
     pub auto: HashMap<TaskId, AutoState>,
     pub tracker_actions: HashMap<TaskId, TrackerActions>,
@@ -66,22 +66,16 @@ impl SqliteStore {
         let ids: Vec<TaskId> = tasks.iter().map(|task| task.id.clone()).collect();
         let json = ids_json(ids.iter().map(TaskId::as_str));
         let states = states_in(&snapshot, &json)?;
-        let mut resumes_on_unpause: HashSet<TaskId> = states
-            .iter()
-            .filter(|(_, state)| **state == TaskState::Paused)
-            .map(|(id, _)| id.clone())
-            .collect();
-        let pause_cleanup = if resumes_on_unpause.is_empty() {
-            HashMap::new()
-        } else {
-            keyed(
-                &snapshot,
-                "SELECT task_id,json_extract(stopping_sessions,'$[0].session') FROM task_pauses
-                 WHERE task_id IN (SELECT value FROM json_each(?1)) AND stopping_sessions IS NOT NULL",
-                &ids_json(resumes_on_unpause.iter().map(TaskId::as_str)),
-                |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), PauseCleanup { worker_session: row.get(1)? })),
-            )?
-        };
+        let holds = keyed(
+            &snapshot,
+            "SELECT task_id,stopping_sessions IS NOT NULL,json_extract(stopping_sessions,'$[0].session')
+             FROM task_pauses WHERE task_id IN (SELECT value FROM json_each(?1))",
+            &json,
+            |row| {
+                let cleanup = PauseCleanup { worker_session: row.get(2)? };
+                Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, bool>(1)?.then_some(cleanup)))
+            },
+        )?;
         let (local, ownership) = super::task_ownership::ownerships_in(&snapshot, &ids)?;
         let auto = auto_states_in(&snapshot, &json)?;
         let mut working_groups = HashMap::new();
@@ -93,12 +87,13 @@ impl SqliteStore {
             let state = state.lifecycle(task.state.as_deref());
             let owner = ownership.get(&task.id);
             let remote = owner.is_some_and(|owner| owner.runs_on(&local).is_some());
-            if TaskSection::of(state, owner.is_some(), remote) != TaskSection::Working {
+            let held = !remote && holds.contains_key(&task.id);
+            if TaskSection::of(state, owner.is_some(), remote, held) != TaskSection::Working {
                 continue;
             }
             let observed = state.observed_here(remote);
             let (group, check_graph) = WorkingGroup::before_graph(
-                observed == Some(TaskState::Paused),
+                held,
                 auto.get(&task.id).copied() == Some(AutoState::On),
                 observed.is_some(),
             );
@@ -109,16 +104,12 @@ impl SqliteStore {
         }
         let mut graph_names = HashMap::new();
         let mut steps = HashMap::new();
+        let mut breakpoints = HashMap::new();
         {
-            let need_graph = ids_json(
-                inspect
-                    .iter()
-                    .copied()
-                    .chain(resumes_on_unpause.iter().map(TaskId::as_str)),
-            );
+            let need_graph = ids_json(inspect);
             let mut query = snapshot.prepare(
                 "SELECT task_id,json_extract(graph,'$.name'),step,run_start,
-                        CASE WHEN task_id IN (SELECT value FROM json_each(?2)) THEN graph END
+                        CASE WHEN task_id IN (SELECT value FROM json_each(?2)) THEN graph END,breakpoint
                  FROM task_graphs WHERE task_id IN (SELECT value FROM json_each(?1))",
             )?;
             let mut rows = query.query(params![&json, need_graph])?;
@@ -127,24 +118,21 @@ impl SqliteStore {
                 graph_names.insert(id.clone(), row.get::<_, String>(1)?);
                 let step: String = row.get(2)?;
                 let run_start: Option<String> = row.get(3)?;
+                let breakpoint: Option<String> = row.get(5)?;
                 if let Some(graph) = row.get::<_, Option<String>>(4)? {
-                    match graph_detail(GraphDetailInput {
+                    if graph_detail(GraphDetailInput {
                         graph: &graph,
                         step: &step,
                         cursor: run_start.as_deref(),
                         auto: auto.get(&id).copied(),
-                        paused: resumes_on_unpause.contains(&id),
                     })? {
-                        GraphDetail::Ships(true) => {
-                            working_groups.insert(id.clone(), WorkingGroup::Shipping);
-                        }
-                        GraphDetail::ResumesOnUnpause(false) => {
-                            resumes_on_unpause.remove(&id);
-                        }
-                        GraphDetail::Ships(false) | GraphDetail::ResumesOnUnpause(true) => {}
+                        working_groups.insert(id.clone(), WorkingGroup::Shipping);
                     }
                 }
                 if run_start.is_none() {
+                    if let Some(arrival) = breakpoint {
+                        breakpoints.insert(id.clone(), (step.clone(), arrival));
+                    }
                     steps.insert(id, step);
                 }
             }
@@ -154,8 +142,7 @@ impl SqliteStore {
             work_links: work_links_in(&snapshot, &json)?,
             working_groups,
             states,
-            pause_cleanup,
-            resumes_on_unpause,
+            holds,
             open_children: keyed(
                 &snapshot,
                 &format!(
@@ -229,6 +216,7 @@ impl SqliteStore {
             )?,
             graph_names,
             steps,
+            breakpoints,
             auto,
             tracker_actions: super::planning_sync::task_tracker_actions_in(&snapshot, &ids)?,
             repository_paths: repository_paths_in(&snapshot)?,
@@ -245,19 +233,10 @@ pub struct GraphDetailInput<'a> {
     pub step: &'a str,
     pub cursor: Option<&'a str>,
     pub auto: Option<AutoState>,
-    /// Active Working Tasks check Shipping; Paused Tasks check whether unpause resumes.
-    pub paused: bool,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub enum GraphDetail {
-    Ships(bool),
-    ResumesOnUnpause(bool),
 }
 
 /// Execution interprets the cursor and the CLI recognizes commands that land a PR.
-pub type GraphDetailReader<'a> =
-    &'a mut dyn FnMut(GraphDetailInput<'_>) -> StoreResult<GraphDetail>;
+pub type GraphDetailReader<'a> = &'a mut dyn FnMut(GraphDetailInput<'_>) -> StoreResult<bool>;
 
 /// Read only the auto marks on the Tasks in this reading.
 pub(super) fn auto_states_in(

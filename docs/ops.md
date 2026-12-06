@@ -409,7 +409,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
-| `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next interactive or merging step |
+| `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next breakpoint or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf wt …` | Git operations with Task and stack awareness |

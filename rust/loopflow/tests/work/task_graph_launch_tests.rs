@@ -493,7 +493,7 @@ fn task_run_open_while_running(fail_open: bool) {
     task.repo.create_file(".lf/graphs/held.yaml", HOLD_STEP);
     task.repo.create_file(
         ".lf/graphs/held-flow.yaml",
-        "- graph: held\n- interactive: {name: demo, id: review}\n",
+        "- graph: held\n- breakpoint: review\n",
     );
     let out = task.home.path().join("open.out");
     let log = fs::File::create(&out).unwrap();
@@ -699,8 +699,6 @@ fn task_run_open_leaves_failed_launches_and_reads_alone() {
         (vec!["task", "run", "INF-123", "--open", "--explain"], true),
         // A quote without --pool or --rent is refused before launch.
         (vec!["task", "run", "INF-123", "--open", "--quote"], false),
-        // A plain waiting run leaves presentation alone too.
-        (vec!["task", "run", "INF-123", "--from", "review"], true),
     ] {
         let output = command(task.repo.path(), task.home.path(), &args)
             .env("LF_BIN", &lf)
@@ -709,8 +707,28 @@ fn task_run_open_leaves_failed_launches_and_reads_alone() {
             .unwrap();
         assert_eq!(output.status.success(), success, "{args:?}: {output:?}");
         assert!(!opened.exists(), "{args:?}: {output:?}");
-        assert!(support::recorded_graphs(task.home.path()).is_empty());
+        assert!(
+            support::recorded_graphs(task.home.path()).is_empty(),
+            "{args:?}"
+        );
     }
+
+    // Parking a real Graph without --open records the run, but leaves the
+    // terminal alone.
+    let waiting = command(
+        task.repo.path(),
+        task.home.path(),
+        &["task", "run", "INF-123", "--from", "review"],
+    )
+    .env("LF_BIN", &lf)
+    .stdin(std::process::Stdio::null())
+    .output()
+    .unwrap();
+    let ran = task.ran(waiting);
+    assert!(ran.success(), "{}", ran.text);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    assert!(!opened.exists());
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
 }
 
 #[test]
@@ -736,6 +754,7 @@ fn task_run_open_opens_the_selected_waiting_task() {
             "--task", "INF-123", "task", "run", "--from", "review", "--open",
         ],
     ] {
+        let previous = task.graph()["position"]["arrival"].clone();
         let waiting = command(task.repo.path(), task.home.path(), &args)
             .env("LF_BIN", &lf)
             .stdin(std::process::Stdio::null())
@@ -752,8 +771,12 @@ fn task_run_open_opens_the_selected_waiting_task() {
             "opening-primary"
         );
         fs::remove_file(&opened).unwrap();
+        wait_for("the run to park", || {
+            let position = &task.graph()["position"];
+            at_breakpoint(position, "review") && position["arrival"] != previous
+        });
     }
-    assert!(support::recorded_graphs(task.home.path()).is_empty());
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 5);
 }
 
 #[test]
@@ -765,7 +788,7 @@ fn task_run_returns_while_its_graph_keeps_running() {
     );
     task.repo.create_file(
         ".lf/graphs/held-flow.yaml",
-        "- graph: held\n- interactive: {name: demo, id: review}\n",
+        "- graph: held\n- breakpoint: review\n",
     );
     task.select_wave_graph("held-flow");
     let home = task.home.path();
@@ -830,16 +853,16 @@ fn task_run_returns_while_its_graph_keeps_running() {
     assert!(killed.success());
     shell.wait().unwrap();
     fs::write(&release, "").unwrap();
+    // The carrier and Graph settle independently. Wait for the Task's arrival
+    // before asserting the parked run's state.
     let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        let graphs = task.status()["work"]["graph_processes"].clone();
-        if graphs[0]["state"] != "current" {
-            assert_eq!(graphs[0]["state"], "completed", "{graphs}");
-            break;
-        }
-        assert!(Instant::now() < deadline, "Graph never finished");
+    while !at_breakpoint(&task.graph()["position"], "review") {
+        assert!(Instant::now() < deadline, "Graph never parked at review");
         std::thread::sleep(Duration::from_millis(50));
     }
+    let graphs = task.status()["work"]["graph_processes"].clone();
+    assert_eq!(graphs[0]["id"], graph.as_str());
+    assert_eq!(graphs[0]["state"], "breakpoint", "{graphs}");
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let steps: i64 = db
         .query_row(
@@ -849,12 +872,6 @@ fn task_run_returns_while_its_graph_keeps_running() {
         )
         .unwrap();
     assert!(steps >= 2, "the second step never ran: {steps}");
-    // The carrier writes the arrival after its Graph exits.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while task.graph()["position"] != at("review") {
-        assert!(Instant::now() < deadline, "{}", task.graph());
-        std::thread::sleep(Duration::from_millis(50));
-    }
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     let log = home
@@ -953,7 +970,7 @@ fn a_task_run_takes_its_waves_agent_without_flags() {
         (".lf/skills/probe.md", "Probe."),
         (
             ".lf/graphs/proof.yaml",
-            "- step: {name: probe}\n- interactive: {name: demo}\n",
+            "- step: {name: probe}\n- breakpoint: review\n",
         ),
     ] {
         repo.create_file(path, content);
@@ -1127,7 +1144,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
             // Accepting fails until `late` exists.
             (
                 ".lf/graphs/gated.yaml",
-                "- graph: proof\n- interactive: {name: demo, id: review}\n- graph: gate\n- interactive: {name: demo, id: accepted}\n",
+                "- graph: proof\n- breakpoint: review\n- graph: gate\n- breakpoint: accepted\n",
             ),
             // A step that is done, then one that a limit can hold.
             (
@@ -1137,22 +1154,22 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
             // The same, with a stop for a person: running it turns no auto on.
             (
                 ".lf/graphs/held-review.yaml",
-                "- cmd: task sync --plan\n- cmd: graph show late\n- interactive: {name: demo, id: review}\n",
+                "- cmd: task sync --plan\n- cmd: graph show late\n- breakpoint: review\n",
             ),
             // The Wave's default, `feature`, as this repository defines it.
             (
                 ".lf/graphs/feature.yaml",
-                "- graph: proof\n- interactive: {name: demo, id: review}\n",
+                "- graph: proof\n- breakpoint: review\n",
             ),
             // No PR: nothing runs after the findings.
             (
                 ".lf/graphs/findings.yaml",
-                "- graph: proof\n- interactive: {name: research, id: findings}\n",
+                "- graph: proof\n- breakpoint: findings\n",
             ),
-            // Merged work is checked at a last interactive step before `end`.
+            // Merged work is checked at a final breakpoint before `end`.
             (
                 ".lf/graphs/verified.yaml",
-                "- graph: proof\n- interactive: {name: demo, id: review}\n- graph: land-proof\n- interactive: {name: research, id: check}\n",
+                "- graph: proof\n- breakpoint: review\n- graph: land-proof\n- breakpoint: check\n",
             ),
         ] {
             let path = repo.path().join(path);
@@ -1396,6 +1413,14 @@ fn at(step: &str) -> serde_json::Value {
     serde_json::json!({"kind": "at", "step": step})
 }
 
+fn at_breakpoint(position: &serde_json::Value, step: &str) -> bool {
+    position["kind"] == "breakpoint"
+        && position["step"] == step
+        && position["arrival"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty())
+}
+
 fn refusal(output: std::process::Output) -> String {
     assert!(!output.status.success());
     String::from_utf8_lossy(&output.stderr).to_string()
@@ -1451,7 +1476,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     let select = |name: &str| {
         fs::write(
             fixture.repo.path().join(format!(".lf/graphs/{name}.yaml")),
-            "- graph: proof\n- interactive: {name: demo, id: review}\n",
+            "- graph: proof\n- breakpoint: review\n",
         )
         .unwrap();
         support::select_wave_graph(
@@ -1482,10 +1507,10 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     .graph
     .unwrap();
     assert_eq!(captured.name, "at-first-run");
-    assert_eq!(
-        serde_json::to_value(&captured.position).unwrap(),
-        at("review")
-    );
+    assert!(at_breakpoint(
+        &serde_json::to_value(&captured.position).unwrap(),
+        "review"
+    ));
     select("after-first-run");
     fixture.task_run_ok(&["task", "run", "INF-124"]);
     let retained = loopflow_execution::store::task_work::task_work(
@@ -1507,8 +1532,7 @@ fn a_task_takes_up_its_waves_graph_and_keeps_the_one_it_named() {
     task.task_run_ok(&["task", "run"]);
     let graph = task.graph();
     assert_eq!(graph["name"], "feature");
-    assert_eq!(graph["position"], at("review"));
-    assert_eq!(graph["interactive_steps"][0]["skill"], "demo");
+    assert!(at_breakpoint(&graph["position"], "review"));
     let output = task.run(&["task", "status", "INF-123", "--json"]);
     assert!(output.status.success(), "{output:?}");
     let status: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -1571,13 +1595,13 @@ fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
     wait_for("the created Task to reach review", || {
         let status = task.run(&["desktop", "task", issue, "--json"]);
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["execution"]["work"]["graph"]["position"] == at("review")
+        at_breakpoint(&status["execution"]["work"]["graph"]["position"], "review")
     });
     let status = task.run(&["desktop", "task", issue, "--json"]);
     let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     let graph = &status["execution"]["work"]["graph"];
     assert_eq!(graph["name"], "feature");
-    assert_eq!(graph["position"], at("review"));
+    assert!(at_breakpoint(&graph["position"], "review"));
     // The admitted primary conversation opens with the request, word for word.
     let session = receipt["session_id"].as_str().unwrap();
     let first_turn: String = db
@@ -1626,17 +1650,16 @@ fn task_create_run_starts_the_graph_and_admits_the_request_as_first_turn() {
 }
 
 #[test]
-fn nothing_after_the_last_interactive_step_reaches_end_without_a_pr() {
+fn continuing_the_last_breakpoint_reaches_end_without_a_pr() {
     let task = GraphTask::new();
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
     let graph = task.graph();
     assert_eq!(graph["name"], "findings");
-    assert_eq!(graph["interactive_steps"][0]["skill"], "research");
-    assert_eq!(graph["position"], at("findings"));
+    assert!(at_breakpoint(&graph["position"], "findings"));
     assert_eq!(task.state(), "active");
     let status = task.text_status();
     assert!(
-        status.contains("Graph findings: Waiting for you at findings."),
+        status.contains("Graph findings: At breakpoint findings."),
         "{status}"
     );
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
@@ -1672,31 +1695,23 @@ fn a_run_continues_after_the_step_it_stopped_at_and_from_goes_back_or_skips() {
     )
     .unwrap();
     task.task_run_ok(&["task", "run", "INF-123", "gated"]);
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     // The next run continues after review and stops before accepted.
     task.task_run_ok(&["task", "run", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("accepted"));
+    assert!(at_breakpoint(&task.graph()["position"], "accepted"));
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 2);
-    // The demo was not good enough after all: go back to review. Nothing runs.
-    let waits = task.task_run(&["task", "run", "INF-123", "--from", "review"]);
-    assert!(waits.success(), "{}", waits.text);
-    assert!(waits.text.contains("waits at review"), "{}", waits.text);
-    assert_eq!(task.graph()["position"], at("review"));
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), 2);
-    // With `--json` it prints what `task.run` returns to a client.
-    let waits = task.run(&["task", "run", "INF-123", "--from", "review", "--json"]);
-    assert!(waits.status.success(), "{}", refusal(waits.clone()));
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&waits.stdout).unwrap(),
-        serde_json::json!({"state": "waiting", "issue": "INF-123", "step": "review"})
-    );
-    // From a step that runs, the run starts there: proof again, to review.
+    // Going straight to the marker records a new visit without replaying proof.
+    task.task_run_ok(&["task", "run", "INF-123", "--from", "review"]);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    let graphs = support::recorded_graphs(task.home.path());
+    assert_eq!(graphs.len(), 3);
+    assert!(graphs[2].1.is_empty());
     task.task_run_ok(&["task", "run", "INF-123", "--from", "proof"]);
-    assert_eq!(task.graph()["position"], at("review"));
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), 3);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 4);
     // Skip ahead to accepted.
     task.task_run_ok(&["task", "run", "INF-123", "--from", "accepted"]);
-    assert_eq!(task.graph()["position"], at("accepted"));
+    assert!(at_breakpoint(&task.graph()["position"], "accepted"));
     let error = refusal(task.run(&["task", "run", "INF-123", "--from", "nowhere"]));
     assert!(
         error.contains("graph gated has no step \"nowhere\""),
@@ -1707,7 +1722,7 @@ fn a_run_continues_after_the_step_it_stopped_at_and_from_goes_back_or_skips() {
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
     let graph = task.graph();
     assert_eq!(graph["name"], "findings");
-    assert_eq!(graph["position"], at("findings"));
+    assert!(at_breakpoint(&graph["position"], "findings"));
 }
 
 #[test]
@@ -1840,8 +1855,6 @@ fn pause_cancels_a_scheduled_limit_retry() {
     assert!(scheduled());
 
     task.ok(&["task", "pause", "INF-123"]);
-    assert!(!scheduled());
-    task.ok(&["task", "unpause", "INF-123"]);
     assert!(!scheduled());
 }
 
@@ -2029,14 +2042,14 @@ sys.exit(code)
     assert_eq!(graphs[0].1.len(), 2);
     assert_eq!(graphs[1].1.len(), 1);
     assert_eq!(graphs[1].1[0]["label"], "graph show late");
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
 }
 
 /// `worker`: one `implement` step, then a person's review.
 fn define_worker_graph(task: &GraphTask) {
     task.repo.create_file(
         ".lf/graphs/worker.yaml",
-        "- implement\n- interactive: {name: demo, id: review}\n",
+        "- implement\n- breakpoint: review\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define a worker followed by a review");
@@ -2113,7 +2126,10 @@ fn a_task_step_runs_as_a_worker_on_every_harness() {
         fs::write(home.join("tool-done"), "").unwrap();
         let ran = task.ran(started);
         assert!(ran.success(), "{provider}: {}", ran.text);
-        assert_eq!(task.graph()["position"], at("review"), "{provider}");
+        assert!(
+            at_breakpoint(&task.graph()["position"], "review"),
+            "{provider}"
+        );
         let graphs = support::recorded_graphs(task.home.path());
         assert_eq!(graphs.len(), 1, "{provider}");
         assert_eq!(graphs[0].1.len(), 1, "{provider}");
@@ -2189,7 +2205,10 @@ fn a_question_with_nobody_there_ends_the_step() {
             // TODO(Task 48edb9): these decoders still let the question pass.
             HarnessKind::Claude | HarnessKind::Codex | HarnessKind::Antigravity => {
                 assert!(asked.success(), "{provider}: {}", asked.text);
-                assert_eq!(task.graph()["position"], at("review"), "{provider}");
+                assert!(
+                    at_breakpoint(&task.graph()["position"], "review"),
+                    "{provider}"
+                );
                 continue;
             }
             HarnessKind::OpenCode | HarnessKind::Pi => {
@@ -2240,7 +2259,10 @@ fn a_question_with_nobody_there_ends_the_step() {
         .unwrap();
         fs::write(home.join("tool-done"), "").unwrap();
         task.task_run_ok(&["task", "run", "INF-123", "-a", agent]);
-        assert_eq!(task.graph()["position"], at("review"), "{provider}");
+        assert!(
+            at_breakpoint(&task.graph()["position"], "review"),
+            "{provider}"
+        );
         let heard = ["hook-context", "hook-steer"]
             .map(|hook| fs::read_to_string(home.join(hook)).unwrap())
             .join("\n");
@@ -2316,11 +2338,9 @@ fn interrupt_worker_build(pause: bool) {
     assert!(!live(&build), "build survived the worker");
     assert!(live(&daemon), "interrupt stopped a detached service");
     if pause {
-        assert_eq!(task.state(), "paused");
+        assert_eq!(task.state(), "idle");
         assert_eq!(store.task_graph_record(id).unwrap().unwrap(), cursor);
-        assert!(refusal(task.run(&["task", "run", "INF-123"])).contains("lf task unpause"));
-        task.ok(&["task", "unpause", "INF-123"]);
-        assert!(store.task_pause(id).unwrap().is_none());
+        assert!(store.task_pause(id).unwrap().is_some());
     }
 }
 
@@ -2334,8 +2354,9 @@ import json, os, subprocess, sys
 lf = {binary}
 env = {{k: v for k, v in os.environ.items() if not k.startswith(('LF_', 'GIT_'))}}
 env.update(LF_HOME={home}, LF_BIN=lf)
-def task(action, *args):
-    return subprocess.run([lf, 'task', action, 'INF-123', *args], cwd={repo}, env=env,
+repo = {repo}
+def task(*args):
+    return subprocess.run([lf, 'task', *args], cwd=repo, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
 {body}
@@ -2356,7 +2377,7 @@ fn pause_after_run_admission_stops_the_graph_before_its_first_step() {
         &task,
         &shim,
         r#"if sys.argv[-2:] == ['graph', 'run']:
-    task('pause').check_returncode()
+    task('pause', 'INF-123').check_returncode()
 os.execv(lf, [lf, *sys.argv[1:]])"#,
     );
 
@@ -2369,15 +2390,24 @@ os.execv(lf, [lf, *sys.argv[1:]])"#,
     .output()
     .unwrap();
     assert_eq!(ran.status.code(), Some(130), "{ran:?}");
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     assert!(
         support::recorded_graphs(task.home.path())
             .iter()
             .all(|(_, steps)| steps.is_empty()),
         "a step started after pause"
     );
-    assert!(refusal(task.run(&["task", "run", "INF-123"])).contains("lf task unpause"));
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
+    let retry = command(
+        task.repo.path(),
+        task.home.path(),
+        &["task", "run", "INF-123"],
+    )
+    .env("LF_TASK_RECOVERY_RUN", task.registered.task.id.as_str())
+    .output()
+    .unwrap();
+    assert!(refusal(retry).contains("Task is paused"));
+    assert_eq!(task.state(), "idle");
+    task.task_run_ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("end"));
 }
 
@@ -2394,17 +2424,18 @@ fn pause_during_commit_finishes_the_commit_and_stops_before_the_next_step() {
     pause_fixture(
         &task,
         &hook,
-        r#"paused = task('pause')
+        r#"paused = task('pause', 'INF-123')
 assert paused.returncode == 0, paused.stderr
 assert 'pausing' in paused.stdout and 'finishing' in paused.stdout, paused.stdout
-status = task('status', '--json')
+status = task('status', 'INF-123', '--json')
 assert status.returncode == 0, status.stderr
 graph = json.loads(status.stdout)['graph']
 assert graph['control'] == {'action': 'pausing', 'label': 'Pausing: commit --no-push -m drain'}, graph
 sentence = graph['sentence']
 assert 'commit --no-push -m drain is finishing' in sentence, sentence
-unpause = task('unpause', '--run')
-assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"#,
+for args in [('run', 'INF-123'), ('auto', 'on', 'INF-123')]:
+    result = task(*args)
+    assert result.returncode != 0 and 'still finishing' in result.stderr, result"#,
     );
 
     let ran = task.task_run(&["-b", "task", "run", "INF-123", "commit-then-sync"]);
@@ -2418,12 +2449,12 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].1.len(), 1, "the next command started");
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let paused = task.graph();
     assert_eq!(paused["position"]["at"], "sync --plan");
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: sync --plan"})
+        serde_json::json!({"action": "run", "label": "Run: sync --plan"})
     );
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
@@ -2433,23 +2464,23 @@ assert unpause.returncode != 0 and 'still finishing' in unpause.stderr, unpause"
         ),
         "{status}"
     );
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
+    task.task_run_ok(&["task", "run", "INF-123"]);
     assert_eq!(task.graph()["position"], at("end"));
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 2);
     assert_eq!(
         graphs[1].1.len(),
         1,
-        "unpause --run must run only task sync --plan, not rerun commit --no-push -m drain"
+        "task run must run only task sync --plan, not rerun commit --no-push -m drain"
     );
 }
 
 #[test]
-fn draining_command_before_interactive_step_arrives_under_pause_hold() {
+fn draining_command_before_breakpoint_arrives_under_pause_hold() {
     let task = GraphTask::new();
     task.repo.create_file(
         ".lf/graphs/commit-demo.yaml",
-        "- cmd: commit --no-push -m drain\n- interactive: demo\n",
+        "- cmd: commit --no-push -m drain\n- breakpoint: review\n",
     );
     task.repo.create_file("feature.txt", "commit this change");
     let hook = task.repo.path().join(".git/hooks/pre-commit");
@@ -2457,7 +2488,7 @@ fn draining_command_before_interactive_step_arrives_under_pause_hold() {
     pause_fixture(
         &task,
         &hook,
-        r#"paused = task('pause')
+        r#"paused = task('pause', 'INF-123')
 assert paused.returncode == 0, paused.stderr"#,
     );
 
@@ -2472,33 +2503,41 @@ assert paused.returncode == 0, paused.stderr"#,
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].1.len(), 1);
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let paused = task.graph();
-    assert_eq!(paused["position"], at("demo"));
+    assert!(at_breakpoint(&paused["position"], "review"));
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: demo"})
+        serde_json::json!({"action": "continue", "label": "review"})
     );
     assert_eq!(
         paused["sentence"],
-        "Paused at demo. `lf task unpause` lifts the hold."
+        "Paused at review. `lf task run` continues it."
+    );
+    let status = task.run(&["task", "status", "INF-123"]);
+    let status = String::from_utf8_lossy(&status.stdout);
+    assert!(
+        status.contains("latest Graph: Paused at review. `lf task run` continues it."),
+        "{status}"
     );
 
-    // Plain unpause waits at demo without committing again.
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.state(), "active");
-    let unpaused = task.graph();
-    assert_eq!(unpaused["position"], at("demo"));
-    assert_eq!(
-        unpaused["control"],
-        serde_json::json!({"action": "run", "label": "demo · next: end"})
-    );
+    let arrival = paused["position"]["arrival"].as_str().unwrap();
+    let rejected = task.run(&[
+        "task",
+        "run",
+        "INF-123",
+        "--at-arrival",
+        arrival,
+        "--from",
+        "missing-step",
+    ]);
+    assert!(!rejected.status.success(), "{rejected:?}");
+    assert_eq!(task.graph()["position"], paused["position"]);
+    assert_eq!(task.state(), "idle");
+    task.publish(true);
+    task.task_run_ok(&["task", "run", "INF-123", "--at-arrival", arrival]);
+    assert_eq!(task.graph()["position"], at("end"));
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
-
-    // Pausing again and running smart unpause also stays parked at demo.
-    task.ok(&["task", "pause", "INF-123"]);
-    assert_unpause_stays_at(&task, "demo");
-    assert_eq!(task.state(), "active");
 }
 
 #[test]
@@ -2514,7 +2553,7 @@ fn draining_final_command_arrives_at_paused_end_without_completing() {
     pause_fixture(
         &task,
         &hook,
-        r#"paused = task('pause')
+        r#"paused = task('pause', 'INF-123')
 assert paused.returncode == 0, paused.stderr"#,
     );
 
@@ -2526,16 +2565,16 @@ assert paused.returncode == 0, paused.stderr"#,
             .trim(),
         "drain"
     );
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let paused = task.graph();
     assert_eq!(paused["position"], at("end"));
     assert_eq!(
         paused["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: end"})
+        serde_json::json!({"action": "done", "label": "Done"})
     );
     assert_eq!(
         paused["sentence"],
-        "Paused at end. `lf task unpause` lifts the hold."
+        "At its end. `lf task complete` finishes it."
     );
     let sqlite = &task.registered.store.sqlite;
     let id = &task.registered.task.id;
@@ -2543,15 +2582,14 @@ assert paused.returncode == 0, paused.stderr"#,
     assert!(sqlite.task_completion_pending(id).unwrap().is_none());
     assert!(task.status()["task"]["completion_error"].is_null());
 
-    assert_unpause_stays_at(&task, "end");
-    assert_eq!(
-        task.graph()["control"],
-        serde_json::json!({"action": "done", "label": "Done"})
-    );
+    task.publish(true);
+    task.ok(&["task", "complete", "INF-123"]);
+    assert!(sqlite.task_pause(id).unwrap().is_none());
+    assert_eq!(task.state(), "done");
 }
 
 #[test]
-fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
+fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
     use loopflow_execution::task_graph::CapturedGraph;
     use loopflow_model::id::{LfProcessId, TraceId};
     use loopflow_storage::graph_process::ExecutionStart;
@@ -2559,10 +2597,8 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
     use loopflow_storage::sqlite::{Auto, AutoState};
 
     let task = GraphTask::new();
-    task.repo.create_file(
-        ".lf/graphs/stops.yaml",
-        "- interactive: ship-review\n- cmd: land\n",
-    );
+    task.repo
+        .create_file(".lf/graphs/stops.yaml", "- cmd: land\n");
     let captured = CapturedGraph::load("stops", task.repo.path())
         .unwrap()
         .unwrap();
@@ -2588,9 +2624,13 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
         assert!(sqlite
             .start_task_graph_run(
                 id,
-                "start",
-                None,
-                &serde_json::to_string(&cursor).unwrap(),
+                loopflow_storage::sqlite::task_work::TaskGraphClaim {
+                    graph: &serde_json::to_string(&captured).unwrap(),
+                    step: "start",
+                    stopped: None,
+                    arrival: None,
+                },
+                (&serde_json::to_string(&cursor).unwrap(), None),
                 (&carrier, &ExecutionStart::reserved(1)),
             )
             .unwrap());
@@ -2609,56 +2649,25 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
         sqlite.settle_task_pause(id, false).unwrap();
     };
 
-    // 1. Paused with auto: on on interactive ship-review -> turn auto off -> unpause --run settles to At.
-    seed_paused_cursor("ship-review");
-    let before_off = task.graph();
-    assert_eq!(
-        before_off["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: ship-review"})
-    );
-    assert_eq!(
-        before_off["sentence"],
-        "Paused at ship-review. `lf task unpause --run` resumes it."
-    );
-    task.ok(&["--task", "INF-123", "task", "auto", "off"]);
-    let after_off = task.graph();
-    assert_eq!(
-        after_off["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: ship-review"})
-    );
-    assert_eq!(
-        after_off["sentence"],
-        "Paused at ship-review. `lf task unpause` lifts the hold."
-    );
-    assert_unpause_stays_at(&task, "ship-review");
-    assert_eq!(task.state(), "active");
-    assert_eq!(
-        task.graph()["control"],
-        serde_json::json!({"action": "run", "label": "ship-review · next: land"})
-    );
-
-    // 2. Paused with auto: on on land -> turn auto off -> unpause --run settles to At without spawning a Graph.
     seed_paused_cursor("land");
     let before_off = task.graph();
     assert_eq!(
         before_off["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: land"})
+        serde_json::json!({"action": "run", "label": "Run: land"})
     );
     assert_eq!(
         before_off["sentence"],
-        "Paused at land. `lf task unpause --run` resumes it."
+        "Paused at land. `lf task run` continues it."
     );
     task.ok(&["--task", "INF-123", "task", "auto", "off"]);
     let after_off = task.graph();
     assert_eq!(
         after_off["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: land"})
+        serde_json::json!({"action": "run", "label": "Run: land"})
     );
-    assert_eq!(
-        after_off["sentence"],
-        "Paused at land. `lf task unpause` lifts the hold."
-    );
-    assert_unpause_stays_at(&task, "land");
+    assert_eq!(after_off["sentence"], "Paused at land. Auto is off.");
+    task.ok(&["task", "run", "INF-123"]);
+    assert_eq!(task.graph()["position"], at("land"));
     assert_eq!(
         task.graph()["control"],
         serde_json::json!({"action": "wait", "label": "Waiting: land"})
@@ -2671,16 +2680,6 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),
         graphs_before
-    );
-
-    // 3. Plain `lf task unpause` also settles a dead stop cursor to At.
-    seed_paused_cursor("land");
-    task.ok(&["--task", "INF-123", "task", "auto", "off"]);
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("land"));
-    assert_eq!(
-        task.graph()["control"],
-        serde_json::json!({"action": "wait", "label": "Waiting: land"})
     );
 }
 
@@ -2751,7 +2750,7 @@ print(build.pid)",
 }
 
 #[test]
-fn pause_leaves_a_previously_quit_primary_quit_after_unpause() {
+fn pause_leaves_a_previously_quit_primary_quit() {
     let task = holding_task();
     fs::write(task.home.path().join("release"), "").unwrap();
     task.ok(&["task", "claim", "INF-123"]);
@@ -2775,7 +2774,6 @@ fn pause_leaves_a_previously_quit_primary_quit_after_unpause() {
     });
     let quit = summary();
     task.ok(&["task", "pause", "INF-123"]);
-    task.ok(&["task", "unpause", "INF-123"]);
     let after = summary();
     assert_eq!(after.agent_end, quit.agent_end);
     assert_eq!(after.agent_process_id, quit.agent_process_id);
@@ -2913,7 +2911,7 @@ if (home / 'hold-turn').exists():
         "build was signaled before its identity was saved"
     );
     assert!(living(&neighbor));
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     let status = task.run(&["task", "status", "INF-123"]);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(
@@ -2937,12 +2935,6 @@ if (home / 'hold-turn').exists():
     );
     let count = last_graph(home);
     task.ok(&["task", "pause", "INF-123"]);
-    for args in [
-        vec!["task", "run", "INF-123"],
-        vec!["task", "auto", "on", "INF-123"],
-    ] {
-        assert!(refusal(task.run(&args)).contains("unpause"));
-    }
     assert!(!sqlite.local_task_runs().unwrap().contains(id));
     assert!(sqlite
         .task_conversations_here()
@@ -2951,10 +2943,9 @@ if (home / 'hold-turn').exists():
         .any(|c| &c.task == id));
     assert_eq!(last_graph(home), count);
 
-    task.ok(&["task", "unpause", "INF-123"]);
     let status = task.status();
     assert_eq!(status["execution"]["state"], "idle", "{status}");
-    assert_eq!(status["actions"]["recommended"], "run", "{status}");
+    assert_eq!(status["actions"]["recommended"], "no_action", "{status}");
     assert_eq!(sqlite.task_graph_record(id).unwrap().unwrap(), graph);
     fs::remove_file(task.repo.path().join("build.pid")).unwrap();
     let restarted = task.run(&["task", "run", "INF-123", "-a", "claude"]);
@@ -2975,54 +2966,37 @@ if (home / 'hold-turn').exists():
         home,
         &std::env::var("PATH").unwrap(),
     );
-    assert_eq!(task.state(), "paused");
+    assert_eq!(task.state(), "idle");
     assert!(!sqlite.local_task_runs().unwrap().contains(id));
     assert_eq!(
         task.graph()["control"],
-        serde_json::json!({"action": "resume", "label": "Paused: implement"})
+        serde_json::json!({"action": "run", "label": "Run: implement"})
     );
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run", "-a", "claude"]);
-    assert_eq!(task.graph()["position"], at("review"));
+    task.task_run_ok(&["task", "run", "INF-123", "-a", "claude"]);
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     task.ok(&["task", "pause", "INF-123"]);
     let review = task.graph();
     assert_eq!(
         review["control"],
-        serde_json::json!({"action": "unpause", "label": "Paused: review"})
+        serde_json::json!({"action": "continue", "label": "review"})
     );
-    task.ok(&["task", "unpause", "INF-123"]);
-    assert_eq!(task.graph()["position"], review["position"]);
-}
-
-fn assert_unpause_stays_at(task: &GraphTask, step: &str) {
-    let graphs = support::recorded_graphs(task.home.path()).len();
-    let unpaused = task.run(&["task", "unpause", "INF-123", "--run", "--json"]);
-    assert!(unpaused.status.success(), "{unpaused:?}");
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&unpaused.stdout).unwrap(),
-        serde_json::Value::Null
+    let completion = refusal(task.run(&["task", "run", "INF-123"]));
+    assert!(
+        completion.contains("pull request has not merged"),
+        "{completion}"
     );
-    assert_ne!(task.state(), "paused");
-    assert_eq!(task.graph()["position"], at(step));
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), graphs);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert!(sqlite.task_pause(id).unwrap().is_none());
 }
 
 #[test]
-fn smart_unpause_starts_an_uncaptured_graph_and_preserves_review_and_end() {
+fn auto_starts_an_uncaptured_held_graph_and_crosses_the_review() {
     let task = GraphTask::new();
     task.ok(&["task", "pause", "INF-123"]);
-    task.task_run_ok(&["task", "unpause", "INF-123", "--run"]);
-    assert_eq!(task.graph()["position"], at("review"));
-    task.ok(&["task", "pause", "INF-123"]);
-    assert_unpause_stays_at(&task, "review");
-    // An unmerged PR keeps the Task open after review advances to the end.
-    task.publish(false);
-    let completion = refusal(task.run(&["task", "run", "INF-123"]));
-    assert!(
-        completion.to_lowercase().contains("pull request"),
-        "{completion}"
-    );
-    task.ok(&["task", "pause", "INF-123"]);
-    assert_unpause_stays_at(&task, "end");
+    assert_eq!(task.state(), "idle");
+    task.task_run_ok(&["task", "auto", "on", "INF-123"]);
+    assert_eq!(task.graph()["position"], at("end"));
+    assert_eq!(task.status()["auto"]["state"], "on");
 }
 
 /// `lf task interrupt` ends a worker's turn while it runs: the turn is recorded
@@ -3083,7 +3057,10 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
         // Nobody continues a Run: the step starts again in a conversation of its own.
         fs::remove_file(home.join("hold-turn")).unwrap();
         task.task_run_ok(&["task", "run", "INF-123", "-a", agent]);
-        assert_eq!(task.graph()["position"], at("review"), "{provider}");
+        assert!(
+            at_breakpoint(&task.graph()["position"], "review"),
+            "{provider}"
+        );
         let (resumed, _, turn) = worker("AND s.completed_at IS NOT NULL");
         assert_ne!(resumed, interrupted, "{provider}");
         assert_eq!(turn.as_deref(), Some("completed"), "{provider}");
@@ -3185,7 +3162,11 @@ fn a_step_that_cannot_launch_is_not_started_again() {
             ran_on_fallback,
             "{provider}: no completed {fallback:?} worker"
         );
-        assert_eq!(task.graph()["position"], at("review"), "{}", moved.text);
+        assert!(
+            at_breakpoint(&task.graph()["position"], "review"),
+            "{provider}: {}",
+            moved.text
+        );
         assert_eq!(support::recorded_graphs(task.home.path()).len(), 2);
         let recorded: String = db
             .query_row("SELECT reason FROM agent_limit_recoveries", [], |row| {
@@ -3234,10 +3215,8 @@ fn a_failed_command_step_is_started_again() {
     );
     let failure = task.status()["execution"].clone();
     assert_eq!(failure["state"], "blocked");
-    for command in ["pause", "unpause"] {
-        task.ok(&["task", command, "INF-123"]);
-        assert_eq!(task.status()["execution"], failure);
-    }
+    task.ok(&["task", "pause", "INF-123"]);
+    assert_eq!(task.status()["execution"], failure);
 }
 
 #[test]
@@ -3255,7 +3234,7 @@ fn from_starts_a_stopped_run_where_it_names() {
     let steps = &graphs.last().unwrap().1;
     assert_eq!(steps.len(), 2);
     assert_eq!(steps[0]["label"], "sync --plan");
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
 }
 
 #[test]
@@ -3285,7 +3264,7 @@ fn a_run_that_failed_after_moving_agents_starts_again_at_the_step_that_failed() 
     let steps = &graphs.last().unwrap().1;
     assert_eq!(steps.len(), 1);
     assert_eq!(steps[0]["label"], "graph show late");
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
 }
 
 #[test]
@@ -3336,7 +3315,7 @@ fn a_stopped_run_is_started_again_at_the_step_that_failed() {
     );
     assert!(ran.success(), "{}", ran.text);
     // The bare run started the stopped run again at the gate, not after review.
-    assert_eq!(task.graph()["position"], at("accepted"));
+    assert!(at_breakpoint(&task.graph()["position"], "accepted"));
     assert_eq!(
         attempts(task.home.path(), mark),
         ["failed", "failed", "succeeded"]
@@ -3389,7 +3368,7 @@ fn an_interrupt_during_an_operation_stops_the_graph_before_its_next_step() {
         ),
         (
             ".lf/graphs/interrupted.yaml",
-            "- graph: interrupting\n- interactive: {name: demo, id: review}\n",
+            "- graph: interrupting\n- breakpoint: review\n",
         ),
     ] {
         fs::write(task.repo.path().join(path), content).unwrap();
@@ -3479,9 +3458,9 @@ fn a_graph_that_fails_with_retained_edits_is_not_started_again() {
 fn completion_is_independent_of_graph_position() {
     let task = GraphTask::new();
     assert_eq!(task.state(), "idle");
-    // At an interactive step, then a stopped run: both between start and end.
+    // At a breakpoint, then a stopped run: both between start and end.
     task.task_run_ok(&["task", "run", "INF-123", "gated"]);
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     assert_eq!(task.state(), "active");
     // Wait for the carrier to exit before reading the stopped position.
     let failed = task.task_run(&["-b", "task", "run", "INF-123"]);
@@ -3875,6 +3854,16 @@ for line in sys.stdin:
 
 fn stand_in_task() -> GraphTask {
     let task = GraphTask::with_tools(&[("claude", STAND_IN_CLAUDE)]);
+    task.repo.create_file(
+        ".lf/graphs/feature.yaml",
+        "- graph: proof\n- demo\n- breakpoint: review\n",
+    );
+    task.repo.create_file(
+        ".lf/graphs/verified.yaml",
+        "- demo\n- breakpoint: review\n- graph: land-proof\n- step: research\n- breakpoint: check\n",
+    );
+    task.repo.stage_all();
+    task.repo.commit("Exercise workers before their reviews");
 
     loopflow_execution::config::files::update(&task.home.path().join("config.yaml"), |value| {
         value["agent"] = "claude".into();
@@ -3936,7 +3925,7 @@ fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
 }
 
 #[test]
-fn a_batch_task_run_runs_straight_through_its_interactive_steps_to_the_end() {
+fn a_batch_task_run_runs_through_breakpoints_to_the_end() {
     let task = stand_in_task();
     let output = task.run(&["-b", "task", "run", "INF-123"]);
     assert!(
@@ -3945,18 +3934,18 @@ fn a_batch_task_run_runs_straight_through_its_interactive_steps_to_the_end() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(task.graph()["position"], at("end"));
-    // One Graph process ran proof, then review headless, standing in.
+    // One Graph process ran proof and the demo worker.
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
     let turns = stand_ins(&task);
     assert_eq!(turns.len(), 1);
-    assert!(turns[0].contains("at review"), "{}", turns[0]);
+    assert!(turns[0].contains("lf:skill:demo"), "{}", turns[0]);
     assert_eq!(task.state(), "done");
     // `-b` stood in for its own run; it turned no auto on.
     assert!(task.status()["auto"].is_null());
 }
 
 #[test]
-fn auto_on_runs_every_remaining_step_standing_in_at_each_interactive_step() {
+fn auto_on_runs_workers_through_their_breakpoints() {
     let task = stand_in_task();
     let output = task.run(&[
         "-b",
@@ -3977,11 +3966,10 @@ fn auto_on_runs_every_remaining_step_standing_in_at_each_interactive_step() {
     assert_eq!(handoffs(&task).len(), 1);
     // `--reason` is the run's direction: a steer on the Task.
     assert!(steered(&task, "good to go"));
-    // The review step ran headless with its skill, standing in for a person.
+    // The review uses the ordinary demo worker.
     let turns = stand_ins(&task);
     assert_eq!(turns.len(), 1);
-    assert!(turns[0].contains("You are standing in for"), "{}", turns[0]);
-    assert!(turns[0].contains("at review"), "{}", turns[0]);
+    assert!(turns[0].contains("lf:skill:demo"), "{}", turns[0]);
     // Reaching the end completed the Task; nothing remains to run.
     assert_eq!(task.state(), "done");
     let error = refusal(task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]));
@@ -3989,42 +3977,46 @@ fn auto_on_runs_every_remaining_step_standing_in_at_each_interactive_step() {
 }
 
 #[test]
-fn a_waited_auto_on_stands_in_at_the_step_the_task_waits_at() {
+fn a_waited_auto_on_accepts_the_last_review_without_replaying_its_worker() {
     let task = stand_in_task();
     task.task_run_ok(&["task", "run", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     let output = task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
-    assert!(
-        stderr.contains("INF-123: standing in at review"),
-        "{stderr}"
-    );
     assert_eq!(task.graph()["position"], at("end"));
-    // Proof is not run again: the run set out from review.
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), 2);
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
     assert_eq!(stand_ins(&task).len(), 1);
     assert_eq!(task.state(), "done");
 }
 
 #[test]
-fn auto_on_at_a_waiting_step_stands_in_there_with_one_graph_run() {
+fn auto_on_at_the_last_breakpoint_completes_without_another_graph_run() {
     let task = stand_in_task();
     task.task_run_ok(&["task", "run", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     let graphs = support::recorded_graphs(task.home.path()).len();
+    let runs = || {
+        let output = task.run(&["task", "runs", "INF-123", "--json"]);
+        assert!(output.status.success(), "{output:?}");
+        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        page["entries"].as_array().unwrap().to_vec()
+    };
+    let waiting = runs();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0]["state"], "breakpoint");
     // Turning auto on is `lf task auto on`: nobody is waited for, so the Task runs.
     let on = task.task_run(&["task", "auto", "on", "INF-123", "--reason", "good to go"]);
     assert!(on.success(), "{}", on.text);
-    assert!(
-        on.text.contains("INF-123: standing in at review"),
-        "{}",
-        on.text
-    );
     assert_eq!(task.graph()["position"], at("end"));
-    assert_eq!(support::recorded_graphs(task.home.path()).len(), graphs + 1);
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), graphs);
     assert_eq!(stand_ins(&task).len(), 1);
     assert_eq!(handoffs(&task).len(), 1);
+    let settled = runs();
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0]["id"], waiting[0]["id"]);
+    assert_eq!(settled[0]["state"], "completed");
+    assert!(settled[0]["continued_by"].is_null());
     // `--reason` is the run's direction: a steer on the Task.
     assert!(steered(&task, "good to go"));
     let status = task.status();
@@ -4033,12 +4025,37 @@ fn auto_on_at_a_waiting_step_stands_in_there_with_one_graph_run() {
 }
 
 #[test]
+fn replacing_a_parked_task_graph_keeps_its_recorded_position() {
+    let task = GraphTask::new();
+    task.repo.create_file(
+        ".lf/graphs/original.yaml",
+        "- graph: proof\n- breakpoint: review\n- graph: proof\n",
+    );
+    task.task_run_ok(&["task", "run", "INF-123", "original"]);
+    let output = task.run(&["task", "runs", "INF-123", "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let history: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let waiting = &history["entries"][0];
+    assert_eq!(waiting["state"], "breakpoint");
+
+    task.task_run_ok(&["task", "run", "INF-123", "proof"]);
+    let original = waiting["id"].as_str().unwrap();
+    let output = task.run(&["graph", "show", original, "--json"]);
+    assert!(output.status.success(), "{output:?}");
+    let detail: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(detail["entry"]["state"], "completed");
+    assert!(detail["entry"]["continued_by"].is_null());
+    assert_eq!(detail["current"], 1);
+    assert_eq!(detail["completed"], serde_json::json!([0]));
+}
+
+#[test]
 fn auto_on_a_task_that_never_ran_leaves_exactly_one_run() {
     let task = stand_in_task();
     let on = task.task_run(&["task", "auto", "on", "INF-123"]);
     assert!(on.success(), "{}", on.text);
     assert!(on.text.contains("running as Graph run"), "{}", on.text);
-    // The one run took every step, standing in at review.
+    // One run completed the worker and accepted its result.
     assert_eq!(task.graph()["position"], at("end"));
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
     assert_eq!(stand_ins(&task).len(), 1);
@@ -4062,7 +4079,7 @@ fn a_waves_auto_on_takes_every_step_of_its_tasks_and_an_off_still_wins() {
     task.ok(&["task", "reopen", "INF-123"]);
     task.ok(&["task", "auto", "off", "INF-123"]);
     task.task_run_ok(&["task", "run", "INF-123", "findings"]);
-    assert_eq!(task.graph()["position"], at("findings"));
+    assert!(at_breakpoint(&task.graph()["position"], "findings"));
     assert_eq!(stand_ins(&task).len(), 1);
     assert!(
         task.text_status().contains("auto: off by "),
@@ -4080,8 +4097,8 @@ fn an_off_before_the_first_run_outlasts_a_waves_auto_on() {
     let off = String::from_utf8_lossy(&off.stdout);
     assert!(off.contains("INF-123: auto off"), "{off}");
     task.task_run_ok(&["task", "run", "INF-123"]);
-    assert_eq!(task.graph()["position"], at("review"));
-    assert!(stand_ins(&task).is_empty());
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
+    assert_eq!(stand_ins(&task).len(), 1);
     assert!(
         task.text_status().contains("auto: off by "),
         "{}",
@@ -4118,7 +4135,7 @@ fn auto_on_a_running_task_reports_its_run_and_starts_nothing() {
         "{text}{}",
         String::from_utf8_lossy(&shipped.stderr)
     );
-    assert!(text.contains("at review running as Graph run"), "{text}");
+    assert!(text.contains("at demo running as Graph run"), "{text}");
     // `feature` here has no landing step, so even with auto on it omits `merges:`.
     assert!(!text.contains("merges:"), "{text}");
     assert!(
@@ -4138,7 +4155,7 @@ fn merges_warning_follows_reachable_landing_steps() {
     let task = stand_in_task();
     task.repo.create_file(
         ".lf/graphs/post-merge-stop.yaml",
-        "- graph: proof\n- interactive: {name: demo, id: review}\n- cmd: land\n- interactive: {name: research, id: check}\n",
+        "- demo\n- breakpoint: review\n- cmd: land\n- breakpoint: check\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define post-merge-stop Graph");
@@ -4153,7 +4170,7 @@ fn merges_warning_follows_reachable_landing_steps() {
     // Custom Graph with a post-merge stop omits `merges:` before the pre-merge stop.
     let before_review = task.task_run(&["task", "run", "INF-123", "post-merge-stop"]);
     assert!(before_review.success(), "{}", before_review.text);
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     assert!(
         !before_review.text.contains("merges:"),
         "{}",
@@ -4169,18 +4186,25 @@ fn merges_warning_follows_reachable_landing_steps() {
     );
 
     // Turning auto on while a landing Graph is live reports `merges:`.
+    let turns = stand_ins(&task).len();
     fs::write(task.home.path().join("hold"), "").unwrap();
     let mut first = command(
         task.repo.path(),
         task.home.path(),
-        &["-b", "task", "run", "INF-123", "--from", "review"],
+        &["-b", "task", "run", "INF-123", "--from", "demo"],
     )
     .stdin(std::process::Stdio::null())
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::null())
     .spawn()
     .unwrap();
-    wait_for("the stand-in", || !stand_ins(&task).is_empty());
+    wait_for("the new demo worker", || {
+        assert!(
+            first.try_wait().unwrap().is_none(),
+            "the Graph exited before its demo worker started"
+        );
+        stand_ins(&task).len() > turns
+    });
     let live = task.run(&["--task", "INF-123", "task", "auto", "on"]);
     let text = String::from_utf8_lossy(&live.stdout);
     assert!(
@@ -4188,7 +4212,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         "{text}{}",
         String::from_utf8_lossy(&live.stderr)
     );
-    assert!(text.contains("at review running as Graph run"), "{text}");
+    assert!(text.contains("at demo running as Graph run"), "{text}");
     assert!(text.contains("merges:"), "{text}");
     // Turn auto off so the live run stops cleanly at `land`.
     task.run(&["--task", "INF-123", "task", "auto", "off"]);
@@ -4287,8 +4311,9 @@ fn auto_off_sticks_through_a_headless_relaunch() {
         "{held}"
     );
     assert!(!held.contains("auto on INF-123` lands it"), "{held}");
-    assert_eq!(task.graph()["control"]["action"], "unpause");
-    assert_unpause_stays_at(&task, "land");
+    assert_eq!(task.graph()["control"]["action"], "wait");
+    task.ok(&["task", "run", "INF-123"]);
+    assert_eq!(task.graph()["position"], at("land"));
     assert_eq!(
         task.graph()["control"],
         serde_json::json!({"action": "wait", "label": "Waiting: land"})
@@ -4360,7 +4385,7 @@ fn an_auto_run_completes_when_its_pr_merges_mid_run() {
 fn an_auto_run_meets_a_hand_merged_pr_at_its_landing_step() {
     let task = stand_in_task();
     task.task_run_ok(&["task", "run", "INF-123", "verified"]);
-    assert_eq!(task.graph()["position"], at("review"));
+    assert!(at_breakpoint(&task.graph()["position"], "review"));
     // Someone merged the PR by hand while the Task waited at review.
     task.publish(true);
     let output = task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]);
@@ -4370,13 +4395,12 @@ fn an_auto_run_meets_a_hand_merged_pr_at_its_landing_step() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    // The run stood in at review, its landing step met the merge, and a
-    // stand-in checked the merged work at `check`.
+    // The run continued through landing and checked the merged work.
     assert_eq!(task.state(), "done");
     assert_eq!(task.graph()["position"], at("end"));
     let turns = stand_ins(&task);
     assert_eq!(turns.len(), 2, "{turns:?}");
-    assert!(turns[1].contains("at check"), "{}", turns[1]);
+    assert!(turns[1].contains("lf:skill:research"), "{}", turns[1]);
 }
 
 #[test]
@@ -4471,17 +4495,15 @@ fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: im
 #[test]
 fn a_killed_graph_is_started_again_by_its_carrier() {
     let task = stand_in_task();
-    task.repo.create_file(
-        ".lf/graphs/carried.yaml",
-        "- demo\n- interactive: {name: demo, id: review}\n",
-    );
+    task.repo
+        .create_file(".lf/graphs/carried.yaml", "- demo\n- breakpoint: review\n");
     task.repo.stage_all();
     task.repo.commit("Define a Graph with a step before review");
     // A SIGKILL is no person's stop: the carrier starts the Graph again.
     kill_a_carried_run(&task, &["carried"], false, || {});
     fs::remove_file(task.home.path().join("hold")).unwrap();
     wait_for("the run to stop at review", || {
-        task.graph()["position"] == at("review")
+        at_breakpoint(&task.graph()["position"], "review")
     });
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 2, "{}", debug_run(&task));
@@ -4491,10 +4513,8 @@ fn a_killed_graph_is_started_again_by_its_carrier() {
 #[test]
 fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     let task = stand_in_task();
-    task.repo.create_file(
-        ".lf/graphs/carried.yaml",
-        "- demo\n- interactive: {name: demo, id: review}\n",
-    );
+    task.repo
+        .create_file(".lf/graphs/carried.yaml", "- demo\n- breakpoint: review\n");
     task.repo.stage_all();
     task.repo.commit("Define a Graph with a step before review");
     kill_a_carried_run(&task, &["carried"], true, || {});
@@ -4502,7 +4522,7 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     // The recovery pass runs `lf work run` again, which stops at review as
     // the first one would have; nothing turned auto on.
     wait_for("the carried run to stop at review", || {
-        task.graph()["position"] == at("review")
+        at_breakpoint(&task.graph()["position"], "review")
     });
     assert!(task.status()["auto"].is_null());
     let graphs = support::recorded_graphs(task.home.path()).len();
@@ -4632,7 +4652,7 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
     .unwrap();
     task.repo.create_file(
         ".lf/graphs/verifying.yaml",
-        "- loop:\n    - graph: proof\n    - interactive: {name: research, id: check}\n",
+        "- loop:\n    - graph: proof\n    - step: research\n    - breakpoint: check\n",
     );
     task.repo.stage_all();
     task.repo.commit("Define the verifying Graph");
@@ -4648,27 +4668,26 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
         "verifying",
     ]);
     assert_eq!(first.status.code(), held, "{first:?}");
-    // The stand-in at check reported a dependency: the Task waits at check.
-    assert_eq!(
-        task.graph()["position"],
-        at("check"),
-        "{}",
-        String::from_utf8_lossy(&first.stderr)
-    );
-    let status = task.text_status();
-    assert!(
-        status.contains("Graph is blocked: Main-source checks pass; the installed release must be checked first"),
-        "{status}"
-    );
+    let position = task.graph()["position"].clone();
+    assert!(at_breakpoint(&position, "check"), "{position}");
+    assert!(task
+        .text_status()
+        .contains("the installed release must be checked first"));
+    let again = task.run(&["task", "run", "INF-123"]);
+    assert!(!again.status.success());
+    assert_eq!(task.graph()["position"], position);
+    task.task_run_ok(&[
+        "task",
+        "run",
+        "INF-123",
+        "--at-arrival",
+        position["arrival"].as_str().unwrap(),
+        "--decision",
+        "advance",
+        "--reason",
+        "Checked the installed release",
+    ]);
+    assert_eq!(task.graph()["position"], at("end"));
     assert_eq!(stand_ins(&task).len(), 1);
-    let again = task.run(&["-b", "--task", "INF-123", "task", "auto", "on"]);
-    let stderr = String::from_utf8_lossy(&again.stderr);
-    assert_eq!(again.status.code(), held, "{again:?}");
-    assert!(stderr.contains("INF-123: standing in at check"), "{stderr}");
-    assert_eq!(task.graph()["position"], at("check"));
-    assert_eq!(stand_ins(&task).len(), 2);
-    // The second run set out from check: proof did not run again.
-    let graphs = support::recorded_graphs(task.home.path());
-    assert_eq!(graphs.len(), 2);
-    assert_eq!(graphs[1].1.len(), 1, "{graphs:?}");
+    assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
 }

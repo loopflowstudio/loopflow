@@ -575,7 +575,7 @@ esac
     assert_eq!(row["actions"]["recommended"], "run");
     assert_eq!(
         row["run_control"],
-        serde_json::json!({"pausing": false, "unavailable": null})
+        serde_json::json!({"held": false, "pausing": false, "unavailable": null})
     );
 
     repo.create_file("after-abandon.txt", "main moved");

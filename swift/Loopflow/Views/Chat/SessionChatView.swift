@@ -1,6 +1,21 @@
 import SwiftUI
 
 @MainActor
+public struct SessionChatCommand: Identifiable {
+    public let id: String
+    let title: String
+    let keys: String
+    let perform: () -> Void
+
+    public init(id: String, title: String, keys: String, perform: @escaping () -> Void) {
+        self.id = id
+        self.title = title
+        self.keys = keys
+        self.perform = perform
+    }
+}
+
+@MainActor
 public struct SessionChatActions {
     let steer: SessionChatModel.Steer
     let loadEarlier: () -> Void
@@ -8,6 +23,7 @@ public struct SessionChatActions {
     let retry: () -> Void
     let openTerminal: () -> Void
     let openReference: (MarkdownReference) -> Void
+    let commands: () -> [SessionChatCommand]
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -15,7 +31,8 @@ public struct SessionChatActions {
         loadMore: @escaping (ChatItemKey) -> Void,
         retry: @escaping () -> Void,
         openTerminal: @escaping () -> Void,
-        openReference: @escaping (MarkdownReference) -> Void
+        openReference: @escaping (MarkdownReference) -> Void,
+        commands: @escaping () -> [SessionChatCommand] = { [] }
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -23,6 +40,7 @@ public struct SessionChatActions {
         self.retry = retry
         self.openTerminal = openTerminal
         self.openReference = openReference
+        self.commands = commands
     }
 }
 
@@ -42,6 +60,7 @@ public struct SessionChatView: View {
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var userScrolling = false
+    @FocusState private var composerFocused: Bool
 
     public init(
         model: SessionChatModel,
@@ -59,6 +78,10 @@ public struct SessionChatView: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            if let find = model.find {
+                ChatFindBar(model: model, label: find.label)
+                Divider()
+            }
             if let reason = model.reading.failure, model.reading.value != nil {
                 banner(staleTitle, sentence: reason) { retry }
             }
@@ -70,7 +93,43 @@ public struct SessionChatView: View {
             }
             transcript
             Divider()
-            ChatComposerView(model: model, steer: actions.steer)
+            ChatComposerView(model: model, steer: actions.steer, messageFocused: $composerFocused, jumpToQuote: jumpToQuote)
+        }
+        .overlay(alignment: .top) {
+            if model.commandListOpen {
+                ChatCommandList(commands: actions.commands(), close: model.closeCommandList)
+                    .padding(Spacing.md)
+            }
+        }
+        .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
+            await model.refreshFind(referencePrefixes: referencePrefixes)
+        }
+        .onChange(of: model.find?.current) { _, match in
+            guard let match else { return }
+            model.setFollowingLatest(false)
+            position.scrollTo(id: match.row, anchor: .center)
+        }
+        .onChange(of: model.focusedTurn) { _, key in
+            guard let key, let row = model.timeline.anchor(for: key), !visible.contains(row.id) else { return }
+            position.scrollTo(id: row.id, anchor: .center)
+        }
+        .onChange(of: model.isFollowingLatest) { _, following in
+            if following { position.scrollTo(edge: .bottom) }
+        }
+        .onChange(of: model.composeFocus) { _, _ in composerFocused = true }
+        .onKeyPress(.escape) {
+            model.handleEscape(leaveComposer: {
+                guard composerFocused else { return false }
+                composerFocused = false
+                return true
+            }) ? .handled : .ignored
+        }
+        .task(id: model.flashedQuote) {
+            guard model.flashedQuote != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
+            withAnimation(reduceMotion || model.reading.failure != nil ? nil : .easeOut) {
+                model.clearQuoteFlash()
+            }
         }
         .foregroundStyle(palette.text)
         .background(palette.background)
@@ -183,7 +242,7 @@ public struct SessionChatView: View {
         .overlay(alignment: .bottomTrailing) {
             if let label = model.latestLabel {
                 Button {
-                    model.setFollowingLatest(true)
+                    model.jumpToLatest()
                     position.scrollTo(edge: .bottom)
                 } label: {
                     Text(verbatim: label)
@@ -199,6 +258,13 @@ public struct SessionChatView: View {
                 .padding(Spacing.sm)
             }
         }
+    }
+
+    private func jumpToQuote(_ key: ChatItemKey) {
+        guard model.canJumpToQuote(key) else { return }
+        model.setFollowingLatest(false)
+        position.scrollTo(id: ChatTimelineProjection.Row.ID.item(key), anchor: .center)
+        if !reduceMotion && model.reading.failure == nil { model.flashQuote(key) }
     }
 
     @ViewBuilder
@@ -304,5 +370,11 @@ public struct SessionChatView: View {
             viewport = geometry.containerSize.height
             nearLatest = content - geometry.visibleRect.maxY <= Spacing.lg
         }
+    }
+
+    private struct FindScan: Equatable {
+        let query: String?
+        let revision: UUID
+        let prefixes: Set<String>
     }
 }

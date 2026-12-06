@@ -3,9 +3,10 @@ import SwiftUI
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
     let steer: SessionChatModel.Steer
+    let messageFocused: FocusState<Bool>.Binding
+    let jumpToQuote: (ChatItemKey) -> Void
 
     @Environment(\.palette) private var palette
-    @FocusState private var messageFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -21,17 +22,20 @@ struct ChatComposerView: View {
             Text("Steer Session")
                 .font(Typography.textStrong)
                 .accessibilityAddTraits(.isHeader)
+            if model.stash != nil || !model.composerDraft.attachments.isEmpty {
+                attachments
+            }
             TextField("Message", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(Typography.text)
                 .lineLimit(2...5)
-                .focused($messageFocused)
+                .focused(messageFocused)
                 .onKeyPress(.upArrow) { model.recallLastPrompt() ? .handled : .ignored }
                 .padding(Spacing.sm)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
                 .overlay {
                     RoundedRectangle(cornerRadius: CornerRadius.control)
-                        .strokeBorder(messageFocused ? palette.keyboardFocus : palette.borderStrong)
+                        .strokeBorder(messageFocused.wrappedValue ? palette.keyboardFocus : palette.borderStrong)
                         .allowsHitTesting(false)
                 }
             HStack(spacing: 0) {
@@ -43,6 +47,24 @@ struct ChatComposerView: View {
         }
         .padding(Spacing.md)
         .background(palette.surfaceMuted)
+    }
+
+    private var attachments: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Spacing.xs) {
+                if model.stash != nil {
+                    Button("Restore stash", action: model.toggleStash)
+                        .buttonStyle(LoopflowButtonStyle())
+                }
+                ForEach(Array(model.composerDraft.attachments.enumerated()), id: \.offset) { index, attachment in
+                    ChatAttachmentChip(
+                        attachment: attachment, canJumpToQuote: model.canJumpToQuote, jumpToQuote: jumpToQuote,
+                        remove: { model.removeAttachment(at: index) }
+                    )
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 
     private var receipts: some View {
@@ -95,5 +117,58 @@ struct ChatComposerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.sm)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+    }
+}
+
+private struct ChatAttachmentChip: View {
+    let attachment: ChatAttachment
+    let canJumpToQuote: (ChatItemKey) -> Bool
+    let jumpToQuote: (ChatItemKey) -> Void
+    let remove: () -> Void
+
+    @Environment(\.palette) private var palette
+    @State private var showingOutput = false
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            switch attachment {
+            case .shell(let command, _, let code, _):
+                Button { showingOutput = true } label: {
+                    Text(verbatim: "\(command) · Exit \(code)").font(Typography.mono)
+                        .lineLimit(1)
+                }
+                .popover(isPresented: $showingOutput) {
+                    ScrollView {
+                        Text(verbatim: attachment.wire)
+                            .font(Typography.mono)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Spacing.md)
+                    }
+                    .frame(idealWidth: 360, idealHeight: 200)
+                }
+            case .quote(let text, let source):
+                let title = text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(48)) } ?? "Quote"
+                if canJumpToQuote(source) {
+                    Button(title) { jumpToQuote(source) }
+                        .accessibilityLabel("Jump to quote: \(title)")
+                } else {
+                    Text(verbatim: title)
+                }
+            case .paste(let text):
+                Text("Paste · \(text.utf8.count.formatted()) bytes").monospacedDigit()
+            }
+            Button(action: remove) {
+                Image(systemName: "xmark").accessibilityHidden(true)
+            }
+            .accessibilityLabel("Remove attachment")
+        }
+        .font(Typography.meta)
+        .lineLimit(1)
+        .buttonStyle(.plain)
+        .padding(.horizontal, Spacing.sm)
+        .frame(maxWidth: 240, minHeight: HitTarget.control)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+        .overlay { RoundedRectangle(cornerRadius: CornerRadius.control).strokeBorder(palette.border) }
     }
 }

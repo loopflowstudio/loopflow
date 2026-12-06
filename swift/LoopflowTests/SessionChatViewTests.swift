@@ -170,6 +170,38 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
     }
 
+    @Test func findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() async throws {
+        let model = SessionChatModel()
+        let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
+                                 output: ChatText("The requested line"), duration: nil))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([read])])))
+        let view = SessionChatView(model: model, actions: actions())
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
+        model.openFind()
+        model.queryFind("requested")
+        await model.refreshFind(referencePrefixes: [])
+        _ = try view.inspect().find(text: "1 of 1")
+        _ = try view.inspect().find(text: "The requested line")
+        model.closeFind()
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: "The requested line") }
+    }
+
+    @Test func restoringStashKeepsTheQuoteChipAndItsRemoveAction() throws {
+        let model = SessionChatModel()
+        let reply = item(1, .message(body: ChatText("An agent reply")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([reply])])))
+        model.citeFocusedTurn()
+        model.toggleStash()
+        let view = SessionChatView(model: model, actions: actions())
+        try view.inspect().find(button: "Restore stash").tap()
+        _ = try view.inspect().find(button: "An agent reply")
+        let remove = try view.inspect().find(ViewType.Button.self, where: {
+            (try? $0.accessibilityLabel().string()) == "Remove attachment"
+        })
+        try remove.tap()
+        #expect(model.composerDraft.isEmpty)
+    }
+
     @Test func linksRouteThroughTheViewAndCodeUsesTheHostClipboard() throws {
         let model = SessionChatModel()
         let prompt = item(1, .request(from: .person, body: ChatText("Read README.md")))

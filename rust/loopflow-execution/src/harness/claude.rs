@@ -283,7 +283,7 @@ impl Driver {
                             if turn_in_progress.load(Ordering::SeqCst) =>
                         {
                             let _ = events.send(ConversationEvent::Error {
-                                code: "provider_rate_limited".to_string(),
+                                code: "provider_usage_limit".to_string(),
                                 message: reason,
                                 evidence: None,
                             });

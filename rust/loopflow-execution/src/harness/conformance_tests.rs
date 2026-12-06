@@ -424,7 +424,7 @@ fn each_harness_classifies_its_own_refusals() {
     for harness in HarnessKind::ALL {
         let cases: &[(&str, &str, crate::agent::AgentFailure)] = match harness {
             Claude | Codex => &[
-                ("provider_rate_limited", "rejected: seven_day", UsageLimit),
+                ("provider_usage_limit", "rejected: seven_day", UsageLimit),
                 ("provider_credential_invalidated", "", CredentialInvalidated),
                 ("provider_model_unavailable", "", ModelUnavailable),
             ],
@@ -459,6 +459,50 @@ fn each_harness_classifies_its_own_refusals() {
             assert_eq!(classified, Some(failure), "{harness:?}: {code}: {message}");
         }
     }
+}
+
+#[test]
+fn codex_uses_provider_evidence_not_quota_phrases() {
+    use crate::agent::AgentFailure::{RateLimit, Transport, UsageLimit};
+    let codex = super::launcher(HarnessKind::Codex);
+    for message in [
+        "You’ve hit your usage limit",
+        "quota exceeded",
+        "rate_limit_reached",
+    ] {
+        assert_ne!(
+            codex.classify_failure("codex_error", message),
+            Some(UsageLimit)
+        );
+        assert_eq!(
+            codex.classify_failure("provider_usage_limit", message),
+            Some(UsageLimit)
+        );
+    }
+    assert_eq!(
+        codex.classify_failure("provider_rate_limit", "quota exceeded"),
+        Some(RateLimit)
+    );
+    assert_eq!(
+        codex.classify_failure("codex_error", "stream disconnected before completion"),
+        Some(Transport)
+    );
+    assert_eq!(
+        codex.classify_failure("codex_disconnected", "socket EOF"),
+        Some(Transport)
+    );
+    assert_eq!(
+        codex.classify_failure(
+            loopflow_harness::codex_decode::TYPED_ERROR,
+            "stream disconnected before completion: HTTP 401"
+        ),
+        None
+    );
+    assert_eq!(
+        super::launcher(HarnessKind::Claude)
+            .classify_failure("claude_result", "You’ve hit your usage limit"),
+        Some(UsageLimit)
+    );
 }
 
 /// Claude and Codex leave a transient failure to lf; the others retry their own.

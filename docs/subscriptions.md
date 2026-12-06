@@ -36,18 +36,17 @@ lf set --global agents claude,codex
 lf -b implement
 ```
 
-When headless work hits a classified usage-limit or model-unavailable error,
-Loopflow moves to the next entry in your `agents` order (`codex: provider usage
-limit; continuing on claude`). Switching harnesses seeds the new conversation
-with a plain log of the work so far. See
-[Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
+When headless work moves to the next agent, it prints the provider's error.
+Switching harnesses starts the new conversation with a plain log of the work so
+far. See [Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
 
-| Launch | After a classified refusal |
+| Situation | What Loopflow does |
 |---|---|
 | Graph step, with or without a Task | Follows configured model/harness fallbacks |
 | Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks and stops when the order runs out |
 | Interactive, with or without a Task | Keeps the thread and refusal visible; wait for your retry or `lf -a <harness> resume` |
 | Explicit agent (`-a` or `agent:`) | Keeps the harness (bare Claude still tries its other models; `claude:opus` pins the model) |
+| Transient failure handled by Loopflow (rate limit, overload, 5xx, disconnect, startup timeout) | Retries the same agent 4 times (2 s, 5 s, 15 s, 30 s), then follows fallbacks without entering the usage-limit wait |
 | Graph step's order exhausted on a usage limit | Wait 5, 15, 30, then 60 minutes, retrying from the first entry after each; then stop with the error |
 | Revoked or missing login | Skips that provider's remaining models and tries the next provider, or stops with sign-in instructions |
 | Configured harness missing or unsigned-in on this Machine | Falls back to the first usable configured fallback, then a usable installed native harness; explicit `-a` and established threads keep their harness |
@@ -129,8 +128,9 @@ mini has no Codex login; run `lf machine login codex mini`
 mini has no Claude login; launch where CLAUDE_CODE_OAUTH_TOKEN has a value (`doppler secrets set CLAUDE_CODE_OAUTH_TOKEN`, or run under `doppler run`) and `forward.env` names it (`lf set --global forward.env`)
 ```
 
-An unknown answer launches anyway. To sign Codex in again wherever it is
-signed out, or refused a launch with no Codex launch since:
+An unknown answer launches anyway. The following command signs Codex in again
+on Machines where it is signed out or its last launch was refused. A refusal
+means a usage limit, a revoked login, or an unavailable model.
 
 ```bash
 lf machine login codex --refused

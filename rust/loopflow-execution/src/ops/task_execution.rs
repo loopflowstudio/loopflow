@@ -527,7 +527,7 @@ mod tests {
     fn snapshot(state: TaskExecutionState) -> TaskExecutionSnapshot {
         TaskExecutionSnapshot {
             state,
-            reason: "implement: provider_rate_limited".into(),
+            reason: "implement: provider_usage_limit".into(),
             step: Some("implement".into()),
             captured: None,
             died: None,
@@ -560,7 +560,7 @@ mod tests {
         let mut running = snapshot(TaskExecutionState::Running);
         apply_limit_recovery(&mut running, &recovery(None), "LOO-1", || true);
         assert_eq!(running.state, TaskExecutionState::Running);
-        assert_eq!(running.reason, "implement: provider_rate_limited");
+        assert_eq!(running.reason, "implement: provider_usage_limit");
 
         let mut moved = snapshot(TaskExecutionState::Running);
         let codex = AgentLimitRecovery {

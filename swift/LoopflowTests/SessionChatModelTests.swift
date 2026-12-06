@@ -1,0 +1,338 @@
+import Foundation
+import Testing
+@testable import Loopflow
+
+@MainActor
+struct SessionChatModelTests {
+    @Test func clustersOnlyAdjacentReadsWithCompleteTiming() throws {
+        let items = [
+            tool(1, .reads, duration: .milliseconds(100)),
+            tool(2, .reads, status: .pending, duration: .milliseconds(200)),
+            tool(3, .reads, status: .failed),
+            tool(4, .reads, duration: .milliseconds(500)),
+            tool(5, .reads),
+            tool(6, .other),
+            tool(7, .other),
+            tool(8, .reads),
+            item(9, .thought(body: ChatText("thinking"))),
+            tool(10, .reads)
+        ]
+        let turns = [turn(items), turn([tool(11, .reads)])]
+        let timeline = ChatTimelineProjection(turns: turns)
+        let first = try #require(timeline.turns.first)
+        #expect(first.rows.map(\.id) == [
+            .reads(key(1)), .item(key(3)), .reads(key(4)), .item(key(6)), .item(key(7)),
+            .reads(key(8)), .item(key(9)), .reads(key(10))
+        ])
+        let clusters = first.rows.compactMap { row -> ChatTimelineProjection.ReadCluster? in
+            if case .reads(let cluster) = row { return cluster }
+            return nil
+        }
+        #expect(clusters.map(\.label) == ["Read 2 files", "Read 2 files", "Read 1 file", "Read 1 file"])
+        #expect(clusters.map(\.duration) == [.milliseconds(300), nil, nil, nil])
+        #expect(clusters.first?.durationLabel == 0.3.formatted(.number.precision(.fractionLength(1))) + "s")
+        #expect(timeline.turns.last?.rows.map(\.id) == [.reads(key(11))])
+    }
+
+    @Test func densityDoesNotHideFailuresOrOmittedRecords() {
+        let items = [
+            item(1, .request(from: .person, body: ChatText("review it"))),
+            item(2, .thought(body: ChatText("thinking"))),
+            tool(3, .reads), tool(4, .runs), tool(5, .edits), tool(6, .other),
+            tool(7, .reads, status: .failed), tool(8, .runs, status: .failed),
+            item(9, .message(body: ChatText("found it"))),
+            item(10, .omittedRecord(reason: "too large", sourceBytes: 16_000_000))
+        ]
+        let model = SessionChatModel()
+        model.apply(.available(transcript([turn(items)])))
+        #expect(model.density == .compact)
+        #expect(model.timeline.turns.first?.rows.count == items.count)
+        model.density = .zen
+        #expect(model.timeline.turns.first?.rows.map(\.id) == [1, 5, 7, 8, 9, 10].map { .item(key($0)) })
+        model.density = .all
+        #expect(model.timeline.turns.first?.rows == items.map(ChatTimelineProjection.Row.item))
+        #expect(model.reading.value?.turns.first?.items == items)
+    }
+
+    @Test func preservesDisclosuresThroughResolutionAndPrependAndPrunesRemovedKeys() throws {
+        let pending = tool(2, .reads, status: .pending)
+        let model = SessionChatModel()
+        model.apply(.available(transcript([turn([pending, tool(3, .reads)])], hasOlder: true)))
+        guard case .reads(let cluster) = try #require(model.timeline.turns.first?.rows.first) else {
+            Issue.record("Expected a folded read cluster")
+            return
+        }
+        model.toggleExpanded(cluster)
+        model.toggleExpanded(pending.key)
+
+        let resolved = tool(2, .reads, status: .completed, output: ChatText("result"))
+        model.apply(.available(transcript([turn([tool(1, .reads), resolved, tool(3, .reads)])])))
+        guard case .reads(let prepended) = try #require(model.timeline.turns.first?.rows.first) else {
+            Issue.record("Expected one cluster after prepending an adjacent read")
+            return
+        }
+        #expect(model.isExpanded(prepended))
+        #expect(model.expandedKeys == [resolved.key])
+        #expect(prepended.items[1] == resolved)
+
+        model.apply(.available(transcript([turn([tool(2, .reads, generation: "new")])])))
+        #expect(model.expandedKeys.isEmpty)
+        #expect(!model.isExpanded(prepended))
+        model.apply(.available(transcript([turn([resolved])])))
+        guard case .reads(let returned) = try #require(model.timeline.turns.first?.rows.first) else {
+            Issue.record("Expected a folded read after returning to the earlier window")
+            return
+        }
+        #expect(!model.isExpanded(returned))
+        #expect(model.expandedKeys.isEmpty)
+    }
+
+    @Test func countsOnlyItemsAfterTheSeenKeyAndDoesNotGuessAfterReplacement() {
+        let model = SessionChatModel()
+        let pending = tool(2, .runs, status: .pending)
+        model.apply(.available(transcript([turn([pending], state: .ended)], hasOlder: true)))
+        model.setFollowingLatest(false)
+
+        let resolved = tool(2, .runs, status: .completed, output: ChatText("done"))
+        model.apply(.available(transcript([turn([tool(1, .reads), resolved], state: .running)])))
+        #expect(model.lastSeenKey == resolved.key)
+        #expect(model.unreadCount == 0)
+        #expect(model.latestLabel == "Latest")
+
+        // Reused provider locator, different part of the same record.
+        let reply = ChatItem(key: key(2, part: 1), content: .message(body: ChatText("Hello")))
+        model.apply(.available(transcript([turn([tool(1, .reads), resolved, reply])])))
+        model.density = .zen
+        #expect(model.unreadCount == 1)
+        #expect(model.latestLabel == "Latest (1 new)")
+
+        let replacement = tool(2, .runs, generation: "new")
+        model.apply(.available(transcript([turn([replacement])])))
+        #expect(!model.isFollowingLatest)
+        #expect(model.unreadCount == nil)
+        #expect(model.latestLabel == "Latest")
+        model.setFollowingLatest(true)
+        #expect(model.lastSeenKey == replacement.key)
+        #expect(model.latestLabel == nil)
+        #expect(model.unreadCount == 0)
+    }
+
+    @Test func aSeamMeansProviderConversationChangeNotGenerationChange() {
+        let claude = ChatConversation(harness: "claude", agentSessionID: "one")
+        let codex = ChatConversation(harness: "codex", agentSessionID: "one")
+        let next = ChatConversation(harness: "codex", agentSessionID: "two")
+        let prompt = item(1, .request(from: .person, body: ChatText("look at the log")))
+        let tailRequest = item(0, .request(from: .injected, body: ChatText("not the opening prompt")))
+        let injected = item(2, .request(from: .injected, body: ChatText("new steer")), generation: "codex")
+        let nextPrompt = item(1, .request(from: .person, body: ChatText("continue")), generation: "new thread")
+        let turns = [
+            ChatTurn(key: nil, conversation: claude, state: .ended, items: [tailRequest]),
+            turn([prompt], in: claude),
+            turn([item(1, .message(body: ChatText("reply")), generation: "reloaded")], in: claude),
+            turn([injected], in: codex),
+            turn([nextPrompt], in: next)
+        ]
+        let timeline = ChatTimelineProjection(turns: turns)
+        #expect(timeline.turns.map(\.seam) == [nil, nil, nil, codex, next])
+        #expect(timeline.turns.map(\.answeringPrompt) == [nil, prompt, nil, injected, nextPrompt])
+    }
+
+    @Test func copyTurnKeepsMarkdownAndMarksMissingTextWithoutCopyingToolChrome() throws {
+        let items = [
+            item(1, .request(from: .person, body: ChatText("**Why?**"))),
+            item(2, .thought(body: ChatText("private to the transcript"))),
+            tool(3, .runs, status: .failed, output: ChatText("error")),
+            item(4, .message(body: ChatText("🧪", totalBytes: 19, hasMore: true))),
+            item(5, .omittedRecord(reason: "too large", sourceBytes: 100))
+        ]
+        let bounded = ChatTurn(key: nil, conversation: conversation, state: .ended, items: items)
+        let projected = try #require(ChatTimelineProjection(turns: [bounded], density: .zen).turns.first)
+        #expect(projected.markdown == """
+            > The start of this turn is not loaded.
+
+            **Why?**
+
+            🧪
+
+            > 15 bytes not loaded.
+
+            > Record not shown (100 bytes). too large
+            """)
+    }
+
+    @Test func unreadableAndFailedReadsKeepTheLastGoodRowsAndReceiptTime() {
+        let model = SessionChatModel()
+        let unreadable = ChatTranscript(source: .unreadable(reason: "SQLite busy"))
+        model.apply(.available(unreadable))
+        #expect(model.reading.value == nil)
+        #expect(model.reading.failure == "SQLite busy")
+
+        let good = transcript([turn([tool(1, .runs)], state: .running)], hasOlder: true)
+        let readAt = Date(timeIntervalSince1970: 1_000)
+        model.apply(.available(good), receivedAt: readAt)
+        model.toggleExpanded(key(1))
+        model.draft = "wait until you're back"
+        #expect(model.canSubmit)
+        #expect(model.submitLabel == "Steer")
+
+        let later = readAt.addingTimeInterval(30)
+        model.apply(.available(unreadable), receivedAt: later)
+        #expect(model.reading == Reading.available(good).failed("SQLite busy"))
+        #expect(model.receivedAt == readAt)
+        #expect(model.expandedKeys == [key(1)])
+        #expect(!model.canSubmit)
+
+        model.apply(.unavailable(lastGood: nil, reason: "connection lost"), receivedAt: later)
+        #expect(model.reading == Reading.available(good).failed("connection lost"))
+        #expect(model.receivedAt == readAt)
+
+        let facts = ChatTranscript(source: .factsOnly(reason: "expired", turnCount: 7))
+        model.apply(.available(facts), receivedAt: later)
+        #expect(model.reading.current == facts)
+        #expect(model.receivedAt == later)
+        #expect(model.submitLabel == "Send")
+        #expect(model.draft == "wait until you're back")
+        #expect(model.canSubmit)
+        #expect(model.timeline.turns.isEmpty)
+    }
+
+    @Test func sourceAbsenceDoesNotConfuseEmptyHistoryWithMissingText() {
+        #expect(ChatTranscript(source: .noConversation).emptyTitle == "No conversation yet")
+        #expect(ChatTranscript(source: .read).emptyTitle == "No messages yet")
+        #expect(ChatTranscript(source: .factsOnly(reason: "expired", turnCount: 7)).emptyTitle == nil)
+        #expect(ChatTranscript(source: .unreadable(reason: "SQLite busy")).emptyTitle == nil)
+    }
+
+    @Test func recallsTheLastWholePersonPromptOnlyIntoAnEmptyDraft() {
+        let model = SessionChatModel()
+        let earlier = item(1, .request(from: .person, body: ChatText("Earlier")))
+        let prompt = item(2, .request(from: .person, body: ChatText("  Keep the spaces\n")))
+        let injected = item(3, .request(from: .injected, body: ChatText("Workflow notice")))
+        model.apply(.available(transcript([turn([earlier]), turn([prompt, injected])])))
+        #expect(model.recallLastPrompt())
+        #expect(model.draft == "  Keep the spaces\n")
+        model.draft = "new draft"
+        #expect(!model.recallLastPrompt())
+        #expect(model.draft == "new draft")
+
+        let cut = item(4, .request(from: .person, body: ChatText("partial", totalBytes: 500, hasMore: true)))
+        model.apply(.available(transcript([turn([earlier]), turn([cut])])))
+        model.draft = ""
+        #expect(!model.recallLastPrompt())
+        #expect(model.draft.isEmpty)
+    }
+
+    @Test func oneExplicitSubmitKeepsTheExactBodyAndServerSentence() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .noConversation)))
+        model.draft = " \n "
+        await model.submit { _, _ in Issue.record("Whitespace is not a steer"); return "" }
+        #expect(model.submissions.isEmpty)
+        model.draft = "  **Review**\n"
+        let sentence = "Saved. The Session is set to wake in its terminal."
+        await model.submit { body, id in
+            #expect(body == "  **Review**\n")
+            #expect(model.submissions.count == 1)
+            #expect(model.submissions.first?.id == id)
+            #expect(model.submissions.first?.body == body)
+            #expect(model.submissions.first?.state == .submitting)
+            model.dismiss(id)
+            #expect(!model.submissions.isEmpty)
+            model.draft = "next draft"
+            #expect(!model.canSubmit)
+            await model.submit { _, _ in Issue.record("Duplicate in-flight submit"); return "" }
+            return sentence
+        }
+        #expect(model.draft == "next draft")
+        #expect(try #require(model.submissions.first).state == .saved(sentence: sentence))
+        #expect(model.canSubmit)
+    }
+
+    @Test func rejectedSteerRestoresTheDraftUnlessThereIsNewText() async {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "keep this"
+        await model.submit { _, _ in throw SessionChatModel.SteerRejected("Session unavailable") }
+        #expect(model.draft == "keep this")
+        #expect(model.submissions.last?.state == .failed(reason: "Session unavailable"))
+        await model.submit { _, _ in
+            model.draft = "new text"
+            throw SessionChatModel.SteerRejected("Session unavailable")
+        }
+        #expect(model.draft == "new text")
+    }
+
+    @Test func uncertainSteerIsNeverReplayedOnRecoveryAndResendReusesItsID() async throws {
+        let model = SessionChatModel()
+        let fresh = Reading.available(ChatTranscript(source: .read))
+        model.apply(fresh)
+        model.draft = "check the queue"
+        let lost = URLError(.networkConnectionLost)
+        var attempts = 0
+        await model.submit { _, _ in attempts += 1; throw lost }
+        let unconfirmed = try #require(model.submissions.first)
+        #expect(unconfirmed.state == .unconfirmed(reason: lost.localizedDescription))
+        #expect(unconfirmed.body == "check the queue")
+        #expect(model.draft.isEmpty)
+
+        model.apply(fresh.failed("offline"))
+        model.draft = "another draft"
+        await model.submit { _, _ in Issue.record("A stale reading must not submit"); return "" }
+        await model.resend(unconfirmed.id) { _, _ in Issue.record("A stale reading must not resend"); return "" }
+        model.apply(fresh)
+        #expect(attempts == 1)
+        #expect(model.submissions == [unconfirmed])
+
+        await model.resend(unconfirmed.id) { body, id in
+            attempts += 1
+            #expect(body == unconfirmed.body)
+            #expect(id == unconfirmed.id)
+            throw SessionChatModel.SteerRejected("Session unavailable")
+        }
+        #expect(model.submissions.first?.state == .unconfirmed(reason: "Resend rejected. Session unavailable"))
+        #expect(model.draft == "another draft")
+
+        await model.resend(unconfirmed.id) { body, id in
+            attempts += 1
+            #expect(body == unconfirmed.body)
+            #expect(id == unconfirmed.id)
+            return "Saved exactly as requested"
+        }
+        #expect(attempts == 3)
+        #expect(model.submissions.first?.state == .saved(sentence: "Saved exactly as requested"))
+        #expect(model.draft == "another draft")
+
+        await model.submit { _, _ in throw lost }
+        let dismissed = try #require(model.submissions.last)
+        model.dismiss(dismissed.id)
+        await model.resend(dismissed.id) { _, _ in Issue.record("A dismissed steer must not resend"); return "" }
+        #expect(model.submissions.count == 1)
+    }
+
+    private var conversation: ChatConversation { ChatConversation(harness: "codex", agentSessionID: "thread") }
+
+    private func key(_ record: Int, generation: String = "current", part: UInt32 = 0) -> ChatItemKey {
+        ChatItemKey(sourceGen: generation, recordLocator: String(record), partOrdinal: part)
+    }
+
+    private func item(_ record: Int, _ content: ChatItem.Content, generation: String = "current") -> ChatItem {
+        ChatItem(key: key(record, generation: generation), content: content)
+    }
+
+    private func tool(
+        _ record: Int, _ effect: ChatItem.ToolEffect, status: ChatItem.ToolStatus = .completed,
+        output: ChatText? = nil, duration: Duration? = nil, generation: String = "current"
+    ) -> ChatItem {
+        // Use the same name for each effect so the projection cannot pass by guessing names.
+        item(record, .tool(name: "provider-tool", effect: effect, status: status, input: nil, output: output, duration: duration),
+             generation: generation)
+    }
+
+    private func turn(_ items: [ChatItem], in conversation: ChatConversation? = nil, state: ChatTurn.State = .ended) -> ChatTurn {
+        ChatTurn(key: items.first?.key, conversation: conversation ?? self.conversation, state: state, items: items)
+    }
+
+    private func transcript(_ turns: [ChatTurn], hasOlder: Bool = false) -> ChatTranscript {
+        ChatTranscript(source: .read, hasOlder: hasOlder, turns: turns)
+    }
+}

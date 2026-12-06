@@ -1,0 +1,198 @@
+import Foundation
+import Observation
+
+/// Owned by the host for one (Machine, Session), not by the chat pane.
+@MainActor
+@Observable
+public final class SessionChatModel {
+    public typealias Steer = @MainActor (_ body: String, _ requestID: String) async throws -> String
+
+    /// The host throws this only when it knows the write did not take effect.
+    /// A lost or undecodable reply is not a rejection.
+    public struct SteerRejected: Error, Sendable {
+        public let reason: String
+        public init(_ reason: String) { self.reason = reason }
+    }
+
+    public struct Submission: Identifiable, Equatable, Sendable {
+        public enum State: Equatable, Sendable {
+            case submitting
+            case saved(sentence: String)
+            case unconfirmed(reason: String)
+            case failed(reason: String)
+        }
+
+        public let id: String
+        public let body: String
+        public fileprivate(set) var state: State
+    }
+
+    public private(set) var reading: Reading<ChatTranscript> = .loading
+    public private(set) var receivedAt: Date?
+    public var density: ChatDensity = .compact {
+        didSet { if density != oldValue { projectTimeline() } }
+    }
+    public var draft = ""
+    public private(set) var submissions: [Submission] = []
+
+    private(set) var timeline = ChatTimelineProjection()
+    private(set) var expandedKeys: Set<ChatItemKey> = []
+    private var expandedReadKeys: Set<ChatItemKey> = []
+    @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
+
+    public private(set) var isFollowingLatest = true
+    private(set) var lastSeenKey: ChatItemKey?
+
+    public init() {}
+
+    /// `receivedAt` dates the value, not a failed attempt to replace it.
+    public func apply(_ next: Reading<ChatTranscript>, receivedAt: Date? = nil) {
+        if next.isLoading { return }
+        if case .unreadable(let reason) = next.value?.source {
+            reading = reading.failed(next.failure ?? reason)
+            return
+        }
+        if let reason = next.failure, next.value == nil {
+            reading = reading.failed(reason)
+            return
+        }
+
+        let changed = next.value != reading.value
+        reading = next
+        if changed || receivedAt != nil { self.receivedAt = receivedAt }
+        if changed {
+            projectTimeline()
+            presentKeys = Set((next.value?.turns ?? []).lazy.flatMap { $0.items.lazy.map(\.key) })
+            expandedKeys.formIntersection(presentKeys)
+            expandedReadKeys.formIntersection(presentKeys)
+            if isFollowingLatest { lastSeenKey = latestKey }
+        }
+    }
+
+    private func projectTimeline() {
+        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density)
+    }
+
+    func toggleExpanded(_ key: ChatItemKey) {
+        guard presentKeys.contains(key) else { return }
+        if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
+    }
+
+    func isExpanded(_ cluster: ChatTimelineProjection.ReadCluster) -> Bool {
+        cluster.items.contains { expandedReadKeys.contains($0.key) }
+    }
+
+    func toggleExpanded(_ cluster: ChatTimelineProjection.ReadCluster) {
+        let keys = cluster.items.compactMap { presentKeys.contains($0.key) ? $0.key : nil }
+        if isExpanded(cluster) {
+            expandedReadKeys.subtract(keys)
+        } else {
+            expandedReadKeys.formUnion(keys)
+        }
+    }
+
+    var latestKey: ChatItemKey? {
+        reading.value?.turns.reversed().lazy.compactMap { $0.items.last?.key }.first
+    }
+
+    public func setFollowingLatest(_ following: Bool) {
+        isFollowingLatest = following
+        if following { lastSeenKey = latestKey }
+    }
+
+    /// Nil when the old anchor is outside the loaded window. We can't know the
+    /// count then, even if we can show the way back to the latest item.
+    var unreadCount: Int? {
+        if isFollowingLatest { return 0 }
+        guard let lastSeenKey, let turns = reading.value?.turns else { return nil }
+        var count = 0
+        for turn in turns.reversed() {
+            for item in turn.items.reversed() {
+                if item.key == lastSeenKey { return count }
+                count += 1
+            }
+        }
+        return nil
+    }
+
+    var latestLabel: String? {
+        guard !isFollowingLatest else { return nil }
+        if let unreadCount, unreadCount > 0 { return "Latest (\(unreadCount) new)" }
+        return "Latest"
+    }
+
+    var submitLabel: String {
+        reading.value?.turns.last?.state == .running ? "Steer" : "Send"
+    }
+
+    private var canWrite: Bool {
+        reading.current != nil && !submissions.contains { $0.state == .submitting }
+    }
+
+    var canSubmit: Bool {
+        canWrite && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Do not recall an injected request or turn a bounded preview into a draft.
+    @discardableResult
+    func recallLastPrompt() -> Bool {
+        guard draft.isEmpty, let turns = reading.value?.turns else { return false }
+        for turn in turns.reversed() {
+            for item in turn.items.reversed() {
+                if case .request(.person, let body) = item.content {
+                    guard !body.hasMore else { return false }
+                    draft = body.text
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    public func submit(using steer: Steer) async {
+        guard canSubmit else { return }
+        let submission = Submission(id: UUID().uuidString, body: draft, state: .submitting)
+        draft = ""
+        submissions.append(submission)
+        await send(submission, using: steer)
+    }
+
+    func canResend(_ submission: Submission) -> Bool {
+        if case .unconfirmed = submission.state { return canWrite }
+        return false
+    }
+
+    /// Explicit only. Reuse the original request ID so a remembered answer is
+    /// returned without another steer. Never requeue it on a transcript update.
+    public func resend(_ id: String, using steer: Steer) async {
+        guard let index = submissions.firstIndex(where: { $0.id == id }),
+              canResend(submissions[index]) else { return }
+        let submission = submissions[index]
+        submissions[index].state = .submitting
+        await send(submission, using: steer)
+    }
+
+    public func dismiss(_ id: String) {
+        submissions.removeAll { $0.id == id && $0.state != .submitting }
+    }
+
+    private func send(_ submission: Submission, using steer: Steer) async {
+        let state: Submission.State
+        do {
+            state = .saved(sentence: try await steer(submission.body, submission.id))
+        } catch let rejection as SteerRejected {
+            if case .unconfirmed = submission.state {
+                // A rejected resend does not establish what the first attempt did.
+                state = .unconfirmed(reason: "Resend rejected. \(rejection.reason)")
+            } else {
+                state = .failed(reason: rejection.reason)
+                if draft.isEmpty { draft = submission.body }
+            }
+        } catch {
+            state = .unconfirmed(reason: error.localizedDescription)
+        }
+        if let index = submissions.firstIndex(where: { $0.id == submission.id }) {
+            submissions[index].state = state
+        }
+    }
+}

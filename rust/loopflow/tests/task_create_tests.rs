@@ -1118,7 +1118,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         area["parent"]["id"].as_str().unwrap(),
         "--json",
     ]);
-    assert!(root["parent"].is_null());
+    assert_eq!(root["parent"]["title"], "My Work");
+    assert_eq!(root["parent"]["id"], root["task"]["parent_id"]);
+    assert!(root["parent"]["parent_id"].is_null());
+    assert!(root["parent"]["lifecycle"].is_null());
     let twin = fixture.run(&["work", "create", "--name", "Platform"]);
     assert!(!twin.status.success());
     let error = String::from_utf8_lossy(&twin.stderr);

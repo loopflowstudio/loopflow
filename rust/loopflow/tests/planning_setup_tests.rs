@@ -156,8 +156,12 @@ fn a_checkout_miss_without_a_tracker_ignores_retained_linear_bindings() {
     assert!(error.contains("not found"), "{error}");
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
-        conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-            .unwrap(),
+        conn.query_row(
+            "SELECT count(*) FROM tasks WHERE repository_id IS NOT NULL",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
         0
     );
     assert_eq!(

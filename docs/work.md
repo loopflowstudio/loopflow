@@ -876,8 +876,8 @@ a unique hex prefix of at least four digits.
 `lf work update`. Plain creation files under the repository root.
 `lf work update <selector> --parent none` moves Work to the root.
 Create and status JSON carry the direct tree parent in `task.parent_id`
-and its row in `parent`. The repository root has a null parent. Named Work
-carries its flat segment in `task.short_name`. Status also includes
+and its row in `parent`. A repository's parent is its Org Area or `My Work`.
+Named Work carries its flat segment in `task.short_name`. Status also includes
 `children`, tracker `links`, and recorded `spend_usd`.
 
 **Graph selection.** A Task keeps the graph it took up. Before its first run:

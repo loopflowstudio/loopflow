@@ -2119,7 +2119,7 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -2457,7 +2457,7 @@
               "type": "null"
             }
           ],
-          "description": "The tree parent; `null` for the repository root."
+          "description": "The direct tree parent, which may sit above the repository."
         },
         "plan_error": {
           "type": [
@@ -9394,7 +9394,7 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -17214,7 +17214,7 @@
           "type": "string"
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -17843,7 +17843,7 @@
           "type": "array"
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"

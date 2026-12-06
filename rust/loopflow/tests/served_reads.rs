@@ -3601,7 +3601,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
         conn.query_row(
-            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL",
+            "SELECT count(*) FROM tasks WHERE id <> repository_id",
             [],
             |row| row.get::<_, i64>(0)
         )
@@ -3700,7 +3700,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
     assert!(connection.request(Operation::Write(changed)).is_err());
     assert_eq!(
         conn.query_row(
-            "SELECT count(*) FROM tasks WHERE parent_task_id IS NOT NULL AND planning_deleted_at IS NULL",
+            "SELECT count(*) FROM tasks WHERE id <> repository_id AND planning_deleted_at IS NULL",
             [],
             |row| row.get::<_, i64>(0)
         )

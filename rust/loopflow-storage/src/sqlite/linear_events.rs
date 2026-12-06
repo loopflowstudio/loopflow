@@ -2129,8 +2129,12 @@ mod tests {
             (item.project_id.clone(), item.project_id.clone(), 18)
         );
         assert_eq!(
-            conn.query_row("SELECT count(*) FROM tasks", [], |row| row.get::<_, i64>(0))
-                .unwrap(),
+            conn.query_row(
+                "SELECT count(*) FROM tasks WHERE repository_id IS NOT NULL",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
             0
         );
     }

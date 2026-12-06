@@ -22,7 +22,7 @@ pub struct TaskRow {
     /// The flat name segment, when this Work has one.
     #[serde(deserialize_with = "Option::deserialize")]
     pub short_name: Option<String>,
-    /// The direct tree parent. Only the repository root has no parent.
+    /// The direct tree parent. Only the Personal Root has no parent.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -103,7 +103,7 @@ pub struct TaskDetail {
     /// The Task this one is stacked on; `null` when it builds on the default branch.
     #[serde(deserialize_with = "Option::deserialize")]
     pub stack_parent: Option<loopflow_execution::ops::task::TaskStackParent>,
-    /// The tree parent; `null` for the repository root.
+    /// The direct tree parent, which may sit above the repository.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<RelatedWork>,
     /// The Tasks filed from this one, in filing order.

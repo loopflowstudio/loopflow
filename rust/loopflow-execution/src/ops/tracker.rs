@@ -210,7 +210,7 @@ pub async fn link_work_project(
         })?,
         None => {
             let id = creation_id(work.id.as_str())?;
-            let carries_issue = work.parent_id.is_some()
+            let carries_issue = !work.id.is_repository()
                 && (work.short_name.is_none()
                     || store
                         .sqlite

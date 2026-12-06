@@ -1079,7 +1079,10 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
         completed["children"][0]["task"]["parent_id"],
         freed["task"]["parent_id"],
     );
-    assert!(freed["parent"]["parent_id"].is_null());
+    assert_eq!(
+        freed["parent"]["parent_id"],
+        loopflow_model::id::WorkId::personal_root().as_str()
+    );
     assert_eq!(freed["parent"]["id"], freed["task"]["parent_id"]);
 }
 

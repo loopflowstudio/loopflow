@@ -31,10 +31,10 @@ impl TargetArgs {
         if let Some(address) = self.work.as_deref().or(global_work) {
             let work = super::work::lookup(directory, address)?
                 .with_context(|| format!("unknown Work {address:?}"))?;
-            return Ok(if work.parent_id.is_some() {
-                Target::Task(work.id.to_string())
-            } else {
+            return Ok(if work.id.is_repository() {
                 Target::Repository
+            } else {
+                Target::Task(work.id.to_string())
             });
         }
         Ok(if self.repository {

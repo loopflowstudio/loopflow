@@ -428,7 +428,8 @@ If the checkouts have different IDs, run `lf config repo` in the checkout
 holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
 When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
 in a rebound checkout keep their old ID and disappear from `lf work list`
-and the Desktop dashboard.
+and the Desktop dashboard. Rebinding a checkout to another repository ID starts
+its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
@@ -536,10 +537,29 @@ plan records.
   `lf config repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
 - **Protocol version mismatch:** if a Machine and its hub speak different plan
-  protocol versions, the exchange fails with no partial writes and names which
-  side to upgrade (`upgrade the hub` or `upgrade this Machine`).
-  Before upgrading to the Work exchange, let `lf repo tracker` reach zero
-  unsent edits, then upgrade the hub and its spokes.
+  protocol versions, or an older `lf` runs against a store whose planning rows
+  are already at a newer protocol version, Plan Sync refuses every read and
+  write before changing any row, cursor, staged page, or receipt. Ordinary local
+  reads still open the store, and `lf repo tracker` reports the mismatch and
+  which side to upgrade:
+
+  ```text
+  $ lf repo tracker
+  Hub mini, failing since Dec 5 14:02.
+    this store's plan is at protocol v3; this lf speaks v2; upgrade this Machine
+  ```
+
+  Once the older side is upgraded, exchange resumes with nothing to reset by
+  hand. Before upgrading across plan protocol versions, let `lf repo tracker`
+  reach zero unsent edits, then upgrade the hub and its spokes.
+- **Malformed record in an exchange page:** if a peer sends a record whose ID
+  or fields do not match its kind, Loopflow refuses the whole page before
+  changing any row, cursor, staged page, or receipt. `lf repo tracker` reports
+  the kind and ID (for example, `Work task_… carries a field of another kind`),
+  and sync for that repository stays stopped until the bad record is fixed;
+  nothing needs to be reset by hand. Other conflicts on valid records (such as
+  an unknown parent or a name collision) still skip only the affected record as
+  `not taken`.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
 

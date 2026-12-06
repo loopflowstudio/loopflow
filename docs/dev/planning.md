@@ -42,11 +42,20 @@ Each Machine is its own hub by default. Spokes send pages through `plan.apply`
 with increasing sender sequences and read `plan.changes` with a separate
 hub-assigned cursor. The hub assigns plan order and deduplicates replays in the
 transaction that saves the receipt. `plan.watch` signals when the cursor can
-advance. `plan.apply` and `plan.changes` require matching protocol versions.
+advance. `plan.apply`, `plan.changes`, and every local Plan Sync read and write
+require the store's planning epoch (`schema_migrations.planning_epoch`) and the
+wire `protocol_version` to match the build's `PLAN_PROTOCOL_VERSION`, refusing
+before changing any row, cursor, staged page, or receipt. Ordinary store opens
+and diagnostic carrier reads stay permissive. Rebinding a checkout to another
+repository ID resets that path's hub carrier cursor.
 
 [Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
 `WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed
-`fields`. Parent and memory owner fields carry Work IDs, including the root ID
+`fields`. Ingress decodes the whole page before touching storage: a record
+whose ID or fields do not match its kind (or with empty or repeated fields)
+refuses the entire page naming kind and ID, while stateful conflicts (unknown
+parent, cycle, name collision, another repository's Work) remain per-record
+`not_taken` skips. Parent and memory owner fields carry Work IDs, including the root ID
 for repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new
 one. Work carries the planned branch and last published pull request. Checkout

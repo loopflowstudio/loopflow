@@ -6581,19 +6581,26 @@ impl PairedPhone {
             .unwrap();
     }
 
-    fn request(&mut self, operation: loopflow::server::wire::ServerOperation) -> Value {
-        use loopflow::server::wire::{ClientMessage, Operation};
+    fn request_frame(
+        &mut self,
+        operation: loopflow::server::wire::Operation,
+        request_id: Option<&str>,
+    ) -> Value {
         Self::send(
             &mut self.control,
-            ClientMessage::Request {
+            loopflow::server::wire::ClientMessage::Request {
                 id: "phone".into(),
-                operation: Operation::Server(operation),
+                operation,
                 sender: None,
                 select: None,
-                request_id: None,
+                request_id: request_id.map(str::to_owned),
             },
         );
-        let mut answer = tailscale::text(&mut self.control);
+        tailscale::text(&mut self.control)
+    }
+
+    fn request(&mut self, operation: loopflow::server::wire::Operation) -> Value {
+        let mut answer = self.request_frame(operation, None);
         assert_eq!(answer["type"], "response", "{answer}");
         answer["result"].take()
     }
@@ -6604,7 +6611,7 @@ impl PairedPhone {
         terminal: &Value,
     ) -> tailscale::PhoneSocket {
         use tokio_tungstenite::tungstenite::Message;
-        let issued = self.request(operation);
+        let issued = self.request(loopflow::server::wire::Operation::Server(operation));
         assert_eq!(&issued["terminal_id"], terminal);
         let mut socket = tailscale::connect(self.port, &self.pem, "/v1/ticket").unwrap();
         Self::send(
@@ -6899,11 +6906,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     use serde_json::json;
 
     let fixture = preview_machines();
-    let plan = SharedPlan::new(&fixture);
-    let task = plan.task();
+    let (plan, task) = task_on_mini(&fixture);
     let laptop = machines::local_machine(&plan.local).unwrap();
-    ownership::claim_task(&plan.remote, &task).unwrap();
-    plan.exchange();
     git(&plan.local_path, &["config", "user.name", "Phone caller"]);
     git(&plan.remote_path, &["config", "user.name", "Mini resident"]);
 
@@ -6914,12 +6918,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
                         text: &str| {
         store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
         let home = fixture.root.path().join(machine);
-        let database = if machine == "remote" {
-            home.join("store/loopflow.db")
-        } else {
-            home.join("loopflow.db")
-        };
-        rusqlite::Connection::open(database)
+        rusqlite::Connection::open(store.path().unwrap())
             .unwrap()
             .execute(
                 "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0 WHERE id=?3",
@@ -6965,40 +6964,19 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let (_laptop, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
-    let send = |phone: &mut PairedPhone, operation, request_id: Option<&str>| {
-        PairedPhone::send(
-            &mut phone.control,
-            ClientMessage::Request {
-                id: "phone-command".into(),
-                operation,
-                sender: None,
-                select: None,
-                request_id: request_id.map(str::to_owned),
-            },
-        );
-        tailscale::text(&mut phone.control)
-    };
-    let request = |phone: &mut PairedPhone, query| send(phone, Operation::Read(query), None);
-    let result = |mut frame: Value| {
-        assert_eq!(frame["type"], "response", "{frame}");
-        frame["result"].take()
-    };
     let tail = Read::SessionTranscript {
         id: id.into(),
         task: Some(task.to_string()),
         before: None,
     };
-    let page = result(request(&mut phone, tail.clone()));
+    let page = phone.request(Operation::Read(tail.clone()));
     assert_eq!(page["agent_session_id"], remote_thread, "{page}");
     let before = page["window"]["older"].as_str().unwrap();
-    let earlier = result(request(
-        &mut phone,
-        Read::SessionTranscript {
-            id: id.into(),
-            task: Some(task.to_string()),
-            before: Some(before.into()),
-        },
-    ));
+    let earlier = phone.request(Operation::Read(Read::SessionTranscript {
+        id: id.into(),
+        task: Some(task.to_string()),
+        before: Some(before.into()),
+    }));
     assert_eq!(
         earlier["turns"][0]["items"][0]["content"]["body"]["text"],
         "opening on mini"
@@ -7008,14 +6986,11 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .unwrap()
         .last()
         .unwrap()["content"]["body"];
-    let chunk = result(request(
-        &mut phone,
-        Read::SessionTranscriptChunk {
-            id: id.into(),
-            task: Some(task.to_string()),
-            more: cut["more"].as_str().unwrap().into(),
-        },
-    ));
+    let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
+        id: id.into(),
+        task: Some(task.to_string()),
+        more: cut["more"].as_str().unwrap().into(),
+    }));
     assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
 
     let cli = fixture
@@ -7043,8 +7018,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         message: message.into(),
     };
     let mut steer_there = |message, request_id| {
-        send(
-            &mut phone,
+        phone.request_frame(
             Operation::Write(steer(Some(task.to_string()), message)),
             Some(request_id),
         )
@@ -7072,15 +7046,16 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .deliver_session_steers(id, std::slice::from_ref(&receipt.steer_id))
         .unwrap();
     fs::remove_file(drop_reply).unwrap();
-    let resent = result(steer_there(message, request_id));
-    assert_eq!(resent, json!(receipt));
+    let resent = steer_there(message, request_id);
+    assert_eq!(resent["type"], "response", "{resent}");
+    assert_eq!(resent["result"], json!(receipt));
     assert_eq!(
         plan.remote.session_steers(id, 0, 32).unwrap().items.len(),
         1
     );
     let delivery = |steer: SteerId, task| ServerOperation::SteerDelivery { steer, task };
     let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
-    let delivered = phone.request(delivery_there());
+    let delivered = phone.request(Operation::Server(delivery_there()));
     assert_eq!(delivered["sessions"][0]["session"], id, "{delivered}");
     assert!(
         delivered["summary"]
@@ -7787,7 +7762,10 @@ exit 1
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let held = client.request(&resume).unwrap().result["terminal_id"].clone();
     assert!(held.is_string());
-    assert_eq!(phone.request(resume)["terminal_id"], held);
+    assert_eq!(
+        phone.request(loopflow::server::wire::Operation::Server(resume))["terminal_id"],
+        held
+    );
     let attach = |task| loopflow::server::wire::ServerOperation::SessionAttach {
         session: session.into(),
         terminal_id: None,

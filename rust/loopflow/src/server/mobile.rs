@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::wire::{Operation, ServerOperation};
 use anyhow::{Context, Result};
 use fs2::FileExt;
-use loopflow_execution::machine::client::Connection;
+use loopflow_execution::machine::client::{service_is_stopped, Connection};
 
 mod tailscale;
 pub(super) use tailscale::Tailscale;
@@ -37,18 +37,6 @@ pub fn status() -> Result<Status> {
         }
         Err(error) => Err(error),
     }
-}
-
-fn service_is_stopped(error: &anyhow::Error) -> bool {
-    error
-        .root_cause()
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(|io| {
-            matches!(
-                io.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-            )
-        })
 }
 
 pub fn configured() -> Result<Option<Configuration>> {

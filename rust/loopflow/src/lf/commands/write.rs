@@ -1363,24 +1363,11 @@ pub(super) fn steer_delivery(
 pub(super) fn steer_read<T: DeserializeOwned>(
     operation: loopflow_execution::machine::wire::ServerOperation,
 ) -> anyhow::Result<Option<T>> {
-    use loopflow_execution::machine::client::Connection;
-    use std::io::{Error, ErrorKind};
+    use loopflow_execution::machine::client::{service_is_stopped, Connection};
 
     let mut server = match Connection::open() {
         Ok(server) => server,
-        Err(error)
-            if error
-                .root_cause()
-                .downcast_ref::<Error>()
-                .is_some_and(|io| {
-                    matches!(
-                        io.kind(),
-                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                    )
-                }) =>
-        {
-            return Ok(None)
-        }
+        Err(error) if service_is_stopped(&error) => return Ok(None),
         Err(error) => return Err(error),
     };
     let answer = server.query(operation)?;

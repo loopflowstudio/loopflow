@@ -653,17 +653,12 @@ switch between a Task's interactive Sessions).
   a provider picker. A confirmation notes that opening the terminal takes over
   the held terminal's grid size while active. Tap **Back to Chat** to return to
   the transcript and close the phone's terminal view.
-- **Tasks on another Machine.** One pairing covers every Machine. For a Task
-  running on another Machine (`mini` or a rental), **Session**, **Files**,
-  **Changes**, and **Shell** all route through the paired server to the Machine
-  running the Task — streaming the live transcript, paging earlier turns and
-  long-text chunks, saving explicit steers with `request_id` idempotency, and
-  refreshing delivery status without attaching a terminal. When the Task moves,
-  the live transcript follows it automatically. If the owning Machine is
-  unreachable, **Session** keeps cached rows visible under an unavailable banner
-  naming that Machine (never claiming the Session is missing) with **Retry**
-  ready; if the owning Machine reports the Session absent, **Session** shows it
-  missing with **Retry** and **Use terminal here**.
+- **Tasks on another Machine.** The paired server routes all four views to the
+  Machine running the Task. When the Task moves, the live transcript follows
+  it. If that Machine is unreachable, **Session** keeps cached rows visible,
+  names the Machine, and offers **Retry**. If the Machine answers that the
+  conversation is missing, **Session** shows **Session not found** with
+  **Retry** and **Use terminal here**.
 
 ## Script Desktop
 

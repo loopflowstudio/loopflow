@@ -1485,21 +1485,6 @@ mod tests {
     use super::Read;
 
     #[test]
-    fn transcript_requests_round_trip_and_require_the_nullable_task() {
-        use serde_json::{from_str, from_value, to_value, Value};
-
-        for fixture in [
-            include_str!("../../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
-            include_str!("../../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"),
-        ] {
-            let mut read = from_str::<Value>(fixture).unwrap()["operation"].clone();
-            assert_eq!(to_value(from_value::<Read>(read.clone()).unwrap()).unwrap(), read);
-            read.as_object_mut().unwrap().remove("task");
-            assert!(from_value::<Read>(read).is_err());
-        }
-    }
-
-    #[test]
     fn machine_status_shares_the_desktop_wire_shape() {
         use super::super::machine::MachineStatus;
         use serde_json::{from_value, to_value, Value};

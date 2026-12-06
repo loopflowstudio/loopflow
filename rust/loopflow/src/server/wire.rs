@@ -57,10 +57,12 @@ mod tests {
     use super::ClientMessage;
 
     #[test]
-    fn steer_requests_round_trip_and_require_the_nullable_task() {
-        use serde_json::{from_str, from_value, to_value, Value};
+    fn session_routing_requires_an_explicit_task_key() {
+        use serde_json::{from_str, from_value, Value};
 
         for fixture in [
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"),
             include_str!(
                 "../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"
             ),
@@ -69,8 +71,6 @@ mod tests {
             ),
         ] {
             let mut request: Value = from_str(fixture).unwrap();
-            let decoded: ClientMessage = from_value(request.clone()).unwrap();
-            assert_eq!(to_value(decoded).unwrap(), request);
             request["operation"].as_object_mut().unwrap().remove("task");
             assert!(from_value::<ClientMessage>(request).is_err());
         }

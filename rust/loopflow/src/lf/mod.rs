@@ -1876,7 +1876,7 @@ pub enum SessionCommand {
     },
     /// Read a tracked Session's recent conversation without attaching
     Transcript {
-        /// Loopflow Session ID on this Machine
+        /// Loopflow Session ID, read on the Task's Machine when --work is given
         id: String,
         /// Read the preceding page using its older token
         #[arg(long, conflicts_with = "more")]

@@ -1,10 +1,7 @@
 use std::io::{self, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use anyhow::Result;
 use loopflow_execution::engine::{Error, ErrorCode};
-use loopflow_execution::machine::client::Connection;
 use loopflow_execution::observe::Cache;
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::read_existing_registry;
@@ -26,28 +23,32 @@ pub(super) fn run(
     json: bool,
     follow: bool,
 ) -> Result<()> {
-    let tail = Read::SessionTranscript {
-        id: id.into(),
-        task: task.map(str::to_owned),
-        before: before.map(str::to_owned),
-    };
-    if follow {
-        if task.is_some() {
-            return follow_task(tail);
-        }
-        let observations = Cache::shared();
-        let _transcripts = transcript::watch::watch(&observations);
-        return subscribe(id.to_owned(), Transport::Stdio).map(drop);
-    }
-
     let read = match more {
         Some(more) => Read::SessionTranscriptChunk {
             id: id.into(),
             task: task.map(str::to_owned),
             more: more.into(),
         },
-        None => tail,
+        None => Read::SessionTranscript {
+            id: id.into(),
+            task: task.map(str::to_owned),
+            before: before.map(str::to_owned),
+        },
     };
+    if follow {
+        if task.is_some() {
+            // The local server follows the Task when its owner changes.
+            return super::server::print_subscription(
+                super::server::connect_or_start()?,
+                read,
+                read_stream::selected(),
+                |_| {},
+            );
+        }
+        let _transcripts = transcript::watch::watch(&Cache::shared());
+        return subscribe(id.to_owned(), Transport::Stdio).map(drop);
+    }
+
     let reading = Cache::shared().read_once(|| read.read())?;
     let mut out = io::stdout().lock();
     if !json {
@@ -59,46 +60,6 @@ pub(super) fn run(
     }
     serde_json::to_writer(&mut out, &reading)?;
     writeln!(out)?;
-    Ok(())
-}
-
-fn follow_task(read: Read) -> Result<()> {
-    // Subscribe here so a change of Task ownership can replace the peer.
-    let mut connection = match Connection::open() {
-        Ok(connection) => connection,
-        Err(error)
-            if error.downcast_ref::<io::Error>().is_some_and(|error| {
-                matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
-                )
-            }) =>
-        {
-            loopflow_execution::installation::server::ensure()?;
-            Connection::open()?
-        }
-        Err(error) => return Err(error),
-    };
-    let id = connection.subscribe(read, read_stream::selected())?;
-    // Closing stdin ends the stream, after its first reading.
-    let first_or_eof = Arc::new(AtomicBool::new(false));
-    let on_eof = first_or_eof.clone();
-    std::thread::spawn(move || {
-        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
-        if on_eof.swap(true, Ordering::SeqCst) {
-            std::process::exit(0);
-        }
-    });
-    let mut out = io::stdout().lock();
-    let mut first = true;
-    while let Some(frame) = connection.reading(&id)? {
-        serde_json::to_writer(&mut out, &frame)?;
-        writeln!(out)?;
-        out.flush()?;
-        if std::mem::take(&mut first) && first_or_eof.swap(true, Ordering::SeqCst) {
-            break;
-        }
-    }
     Ok(())
 }
 

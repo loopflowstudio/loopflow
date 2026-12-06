@@ -113,7 +113,7 @@ mod operation_spellings {
             assert!(matches!(
                 cli.command,
                 Some(Commands::Task {
-                    cmd: TaskCommand::Run { json: true, .. }
+                    cmd: TaskCommand::Run(crate::lf::TaskRunArgs { json: true, .. })
                 })
             ));
             for noun in ["graph", "skill"] {

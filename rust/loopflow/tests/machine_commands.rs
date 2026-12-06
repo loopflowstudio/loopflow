@@ -10525,6 +10525,19 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         );
         assert_eq!(captured_input["usage"]["cost_usd"], Value::Null);
     }
+    // An earlier collector may already hold the input under its legacy key.
+    let mut legacy_input = pod
+        .export_session_records(id)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.key == format!("input:{captured}"))
+        .unwrap();
+    legacy_input.key = captured.to_string();
+    let scope = ["--task", task.identifier.as_str()];
+    let usage = scoped_usage(&scope);
+    local.import_records(&origin, &[legacy_input]).unwrap();
+    assert_eq!(scoped_usage(&scope), usage);
+
     let mut connection =
         loopflow_execution::machine::client::Connection::open_at(Path::new(&socket)).unwrap();
     let desktop = connection

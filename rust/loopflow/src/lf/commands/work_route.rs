@@ -173,27 +173,27 @@ pub fn resolve_repository_selection(cli: &mut Cli) -> Result<()> {
     let takes_checkout = matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. },
+            cmd: TaskCommand::Run(_) | TaskCommand::Checkout { .. },
         })
     );
     let (command_task, parent_task, listed_work) = match &mut cli.command {
         Some(Commands::Task {
             cmd:
-                TaskCommand::Run {
+                TaskCommand::Run(crate::lf::TaskRunArgs {
                     issue, stack_on, ..
-                }
+                })
                 | TaskCommand::Checkout {
                     issue, stack_on, ..
                 },
         }) => (issue.as_mut(), stack_on.as_mut(), None),
         Some(Commands::Task {
-            cmd: TaskCommand::Create { parent, .. },
+            cmd: TaskCommand::Create(crate::lf::TaskCreateArgs { parent, .. }),
         }) => (None, parent.as_mut(), None),
         Some(Commands::Task {
             cmd: TaskCommand::Update { issue, parent, .. },
         }) => (Some(issue), parent.as_mut(), None),
         Some(Commands::Task {
-            cmd: TaskCommand::List { work, .. },
+            cmd: TaskCommand::List(crate::lf::TaskListArgs { work, .. }),
         }) => (None, None, work.as_mut()),
         Some(Commands::Task { cmd }) => (cmd.selector_mut(), None, None),
         Some(Commands::Session {
@@ -275,7 +275,7 @@ pub(crate) fn resolve_navigation(cli: &mut Cli, directory: &Path) -> Result<()> 
     let execution = matches!(
         &cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { .. } | TaskCommand::Checkout { .. } | TaskCommand::Auto { .. }
+            cmd: TaskCommand::Run(_) | TaskCommand::Checkout { .. } | TaskCommand::Auto { .. }
         })
     );
     if !connects
@@ -391,7 +391,9 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             cmd: SessionCommand::Transcript { .. },
         }) => None,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { issue, .. } | TaskCommand::Checkout { issue, .. },
+            cmd:
+                TaskCommand::Run(crate::lf::TaskRunArgs { issue, .. })
+                | TaskCommand::Checkout { issue, .. },
         }) => issue.as_deref().or(cli.task.as_deref()),
         Some(Commands::Task {
             cmd:
@@ -488,7 +490,7 @@ pub fn dispatch(cli: &Cli, args: &[String], placed: Option<&PlacedTask>) -> Resu
     let task_run = matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { .. }
+            cmd: TaskCommand::Run(_)
         })
     );
     let mut machine = placed.map(|placed| placed.machine.id.clone());
@@ -607,7 +609,7 @@ pub fn forward(cli: &Cli, args: &[String], directory: &Path) -> Result<Option<Fo
     if matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { .. }
+            cmd: TaskCommand::Run(_)
         })
     ) {
         // Placement already chose this Machine; the destination runs in place.

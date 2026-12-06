@@ -336,6 +336,10 @@ struct ServerProtocolTests {
                                                 select: nil, requestID: nil)
         #expect(try encoded(read) == value("work_get"))
         #expect(try encoded(write) == value("run_admit"))
+        let flow = "- cmd: help task\n- checkpoint: review\n"
+        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(directory: "/repo", requestId: "req-2", work: "LOO-12",
+            graph: nil, flow: flow, from: nil, agent: nil, approve: false))
+        #expect(ephemeral.argv?.contains("--flow=\(flow)") == true)
     }
 
     @Test func taskCompletionNamesWhatHappensToOpenChildren() throws {
@@ -375,7 +379,7 @@ struct ServerProtocolTests {
                 #expect(try encoded(.request(id: id, operation: .command(write), select: nil, requestID: requestID)) == value(name), "\(name)")
             } catch { Issue.record("\(name): \(error)") }
         }
-        #expect(ServedWrite.taskRun(directory: "/repo", issue: "LOO-1", graph: nil, flow: nil, from: nil, agent: nil, approve: true, atArrival: nil, decision: nil, reason: nil).argv
+        #expect(ServedWrite.taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: nil, agent: nil, approve: true, atArrival: nil, decision: nil, reason: nil).argv
             == ["--batch", "task", "run", "LOO-1", "--json"])
         guard case .response(_, _, .object(let running)) = try answer("task_running") else {
             Issue.record("Missing task.run result"); return

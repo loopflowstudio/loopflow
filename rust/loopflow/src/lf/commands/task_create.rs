@@ -179,7 +179,7 @@ pub fn create(
     approve: bool,
     agent: Option<&str>,
 ) -> Result<()> {
-    let TaskCommand::Create {
+    let TaskCommand::Create(crate::lf::TaskCreateArgs {
         session,
         worktree,
         request,
@@ -194,7 +194,7 @@ pub fn create(
         graph,
         request_id,
         json,
-    } = command
+    }) = command
     else {
         bail!("expected work create");
     };

@@ -377,6 +377,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             var argv = request.approve ? ["--batch"] : []
             argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
             if let from = request.from { argv.append("--from=\(from)") }
+            if let flow = request.flow { argv.append("--flow=\(flow)") }
             return argv + ["--", request.work] + argument(nil, request.graph)
         case .taskRun(_, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             var argv = (approve ? ["--batch"] : []) + argument("--agent", agent) + ["task", "run", issue]
@@ -490,7 +491,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
-                "work": request.work, "graph": request.graph, "from": request.from, "agent": request.agent,
+                "work": request.work, "graph": request.graph, "flow": request.flow, "from": request.from, "agent": request.agent,
                 "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve, let arrival, let decision, let reason):
             TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,

@@ -1038,7 +1038,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             println!("{status}");
             Ok(())
         }
-        TaskCommand::List {
+        TaskCommand::List(loopflow::lf::TaskListArgs {
             query,
             named,
             pinned,
@@ -1052,7 +1052,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             limit,
             subscribe,
             ..
-        } => {
+        }) => {
             use loopflow::lf::commands::waves::{
                 list_work, subscribe_tasks, ClosedWorkArgs, TaskListArgs,
             };
@@ -1117,7 +1117,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             session.clone(),
             *json,
         ),
-        TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),
+        TaskCommand::Run(_) => unreachable!("task run dispatches as an ordinary run"),
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
@@ -1170,7 +1170,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Create { .. } => {
+        TaskCommand::Create(_) => {
             let mut stdin = std::io::stdin();
             let mut empty = std::io::empty();
             loopflow::lf::commands::task_create::create(
@@ -2119,7 +2119,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
     }
     if let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 graph,
                 from,
                 at_arrival,
@@ -2129,7 +2129,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                 directive,
                 reason,
                 ..
-            },
+            }),
     }) = &cli.command
     {
         let report = loopflow::lf::commands::context::explain_task_run(
@@ -2201,14 +2201,14 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
     let planning = match &cli.command {
         Some(Commands::Task {
             cmd:
-                TaskCommand::Create {
+                TaskCommand::Create(loopflow::lf::TaskCreateArgs {
                     request,
                     title,
                     notes,
                     wave,
                     no_wave,
                     ..
-                },
+                }),
         }) => {
             piped_notes = match request {
                 Some(request) => Some(request.clone()),
@@ -2382,12 +2382,12 @@ struct TaskRunOpen {
 fn task_run_open_args(cli: &Cli) -> Option<TaskRunOpen> {
     let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 open: true,
                 quote: false,
                 json,
                 ..
-            },
+            }),
     }) = &cli.command
     else {
         return None;
@@ -2499,7 +2499,7 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
     if (matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { .. }
+            cmd: TaskCommand::Run(_)
         })
     ) || cli.turns_auto_on())
         && loopflow_execution::transport::detach_current()?
@@ -2533,9 +2533,7 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. }
-                    | TaskCommand::Admit { .. }
-                    | TaskCommand::Reply { .. }
+                cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply { .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
             }) | Some(Commands::Skill {
@@ -2573,7 +2571,7 @@ fn dispatch_here(
             && matches!(
                 cli.command,
                 Some(Commands::Task {
-                    cmd: TaskCommand::Create { .. }
+                    cmd: TaskCommand::Create(_)
                 })
             );
         return loopflow::lf::commands::mutation::run(
@@ -2661,7 +2659,7 @@ fn dispatch_here(
         || matches!(
             &cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { issue: None, .. }
+                cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
                     | TaskCommand::Checkout { issue: None, .. }
             })
         ))
@@ -2690,7 +2688,7 @@ fn dispatch_here(
     // then forwards the run to its new owner.
     let placed = if let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 issue,
                 pool,
                 rent,
@@ -2698,7 +2696,7 @@ fn dispatch_here(
                 graph,
                 from,
                 ..
-            },
+            }),
     }) = &cli.command
     {
         use loopflow::lf::commands::rental::{self, Placement, PlacementOutcome};
@@ -2790,7 +2788,7 @@ fn dispatch_here(
     // `lf --task ISSUE graph GRAPH`.
     if let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 issue,
                 graph,
                 from,
@@ -2802,7 +2800,7 @@ fn dispatch_here(
                 reason,
                 json,
                 ..
-            },
+            }),
     }) = &cli.command
     {
         journal::admit_process(&std::env::current_dir()?, args);
@@ -3749,7 +3747,7 @@ mod tests {
         assert!(matches!(
             Cli::try_parse_from(reordered).unwrap().command,
             Some(Commands::Task {
-                cmd: TaskCommand::Create { .. }
+                cmd: TaskCommand::Create(_)
             })
         ));
 

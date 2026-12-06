@@ -106,7 +106,7 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Show { .. }
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Save { .. }
-                | crate::lf::TaskCommand::Create { run: false, .. }
+                | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
         }) | Some(crate::lf::Commands::Plan {
             cmd: crate::lf::PlanCommand::Board { .. }
         }) | Some(crate::lf::Commands::Desktop {
@@ -142,7 +142,7 @@ pub(super) fn run_with_io(
         Some(forwarded),
         Some(route),
         Some(crate::lf::Commands::Task {
-            cmd: crate::lf::TaskCommand::Run { .. },
+            cmd: crate::lf::TaskCommand::Run(_),
         }),
     ) = (&mut forwarded, &work_route, &cli.command)
     {
@@ -380,11 +380,11 @@ pub(super) fn run_with_io(
                 &cli.command,
                 Some(crate::lf::Commands::Task {
                     cmd: crate::lf::TaskCommand::Save { .. }
-                        | crate::lf::TaskCommand::Create {
+                        | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
                             request: None,
                             notes: None,
                             ..
-                        },
+                        }),
                 })
             );
             loopflow_execution::machine::ssh::run_ssh_io(

@@ -94,10 +94,11 @@ pub(crate) fn session_projection_inputs_in(
     session: Option<&str>,
 ) -> StoreResult<SessionProjectionInputs> {
     // Reading all Sessions starts from the unended agents, never from history.
-    let (sessions, selected, graphs) = if session.is_some() {
+    let (sessions, selected, attempts, graphs) = if session.is_some() {
         (
             "agent_sessions s",
             "s.id=?1",
+            "run_attempts g",
             format!(
                 "g.lf_process_id IN (SELECT {SESSION_GRAPH} FROM agent_sessions s WHERE s.id=?1)"
             ),
@@ -106,6 +107,7 @@ pub(crate) fn session_projection_inputs_in(
         (
             "agent_sessions s INDEXED BY agent_sessions_unended_agent",
             "?1 IS NULL AND s.agent_process_id IS NOT NULL",
+            "run_attempts g INDEXED BY run_attempts_unended",
             "?1 IS NULL".to_owned(),
         )
     };
@@ -136,7 +138,7 @@ pub(crate) fn session_projection_inputs_in(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut query = conn.prepare_cached(&format!(
-        "SELECT {} FROM run_attempts g WHERE g.ended_at IS NULL AND {graphs}
+        "SELECT {} FROM {attempts} WHERE g.ended_at IS NULL AND {graphs}
          ORDER BY g.lf_process_id",
         super::graph_inventory::run_columns("g")
     ))?;
@@ -1450,13 +1452,14 @@ impl SqliteStore {
                         CAST(CASE r.kind WHEN 'session_event' THEN json_extract(r.row,'$.seq')
                             ELSE json_extract(r.row,'$.captured_event') END AS TEXT) AS key
                     FROM copied_window w CROSS JOIN machine_records r ON r.rowid=w.record_id) k
-                CROSS JOIN machine_records cap ON cap.origin_machine_id=k.origin AND cap.kind='session_event' AND cap.key=k.key
+                CROSS JOIN machine_records cap ON cap.origin_machine_id=k.origin AND cap.kind='session_event'
+                    AND cap.key IN ('input:'||k.key,k.key)
                 WHERE json_extract(cap.row,'$.kind')='captured'
                   AND NOT EXISTS (SELECT 1 FROM session_inputs l WHERE l.receipt_key=json_extract(cap.row,'$.receipt_key'))
-                  AND cap.origin_machine_id=(SELECT o.origin_machine_id FROM machine_records o
+                  AND cap.rowid=(SELECT o.rowid FROM machine_records o
                       WHERE o.kind='session_event' AND json_extract(o.row,'$.kind')='captured'
                         AND json_extract(o.row,'$.receipt_key')=json_extract(cap.row,'$.receipt_key')
-                      ORDER BY o.origin_machine_id LIMIT 1)),
+                      ORDER BY o.origin_machine_id, (o.key GLOB 'input:*') DESC LIMIT 1)),
             -- Each copied input's turns and observations, read once.
             copied_turns AS MATERIALIZED (
                 SELECT c.record_id,SUM(json_extract(t.row,'$.ended_at') IS NULL) AS open,

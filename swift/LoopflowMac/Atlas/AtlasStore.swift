@@ -101,7 +101,8 @@ final class AtlasStore {
         case .session(let machine, _):
             return projection.session(selection) != nil && isLive(machine)
         case .workspace(let machine, _):
-            return projection.workspace(selection) != nil && isLive(machine)
+            guard let workspace = projection.workspace(selection) else { return false }
+            return workspace.value.workId == nil && isLive(machine)
         }
     }
 
@@ -119,9 +120,60 @@ final class AtlasStore {
         if canvas == .page(selection) { show(.page(.work(work))) }
     }
 
-    private func isLive(_ id: String) -> Bool {
+    func isLive(_ id: String) -> Bool {
         if case .live = machineStates[id] { return true }
         return false
+    }
+
+    func reply(_ request: CheckpointReplyRequest, on machine: String) async throws -> CheckpointReplyResult {
+        guard isLive(machine) else { throw AtlasMachineUnavailable() }
+        // Send the exact previewed generation, even if another answer is
+        // already visible. The holder decides the CAS and names the winner.
+        return try await transport.reply(request, on: machine)
+    }
+
+    func machineName(_ id: String) -> String {
+        machines[id].map(atlasMachineName) ?? id
+    }
+
+    func machineFreshness(_ id: String) -> String {
+        atlasFreshness(machineStates[id])
+    }
+
+    func canSteer(_ target: SteerTarget, on machine: String?) -> Bool {
+        switch target {
+        case .work(let work): return !projection.steerReach(for: work).sessions.isEmpty
+        case .session(let id):
+            guard let machine else { return false }
+            return projection.hasLiveSession(.init(machine: machine, id: id))
+        }
+    }
+
+    func sendSteer(_ body: String, to target: SteerTarget, on machine: String?) async throws -> Steer {
+        guard canSteer(target, on: machine) else { throw AtlasMachineUnavailable() }
+        return try await transport.sendSteer(body, to: target)
+    }
+
+    func observeSteer(_ id: String) async -> AsyncStream<Steer> {
+        await transport.observeSteer(id)
+    }
+
+    func retractSteer(_ id: String) async throws -> Steer {
+        try await transport.retractSteer(id)
+    }
+
+    func observeSession(_ address: AtlasTreeProjection.SessionAddress) async -> AsyncThrowingStream<Session, any Error> {
+        await transport.observeSession(address.id, on: address.machine)
+    }
+
+    func attachment(for address: AtlasTreeProjection.SessionAddress) async throws -> AtlasTerminalAttachment? {
+        guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
+        return try await transport.attachment(for: address.id, on: address.machine)
+    }
+
+    func openViewer(_ viewer: AtlasTerminalViewer, for address: AtlasTreeProjection.SessionAddress) async throws {
+        guard projection.hasLiveSession(address) else { throw AtlasMachineUnavailable() }
+        try await transport.openViewer(viewer, argv: ["lf", "session", "attach", address.id], on: address.machine)
     }
 
     private func refreshWorkList() async {
@@ -225,4 +277,8 @@ final class AtlasStore {
 
 private struct AtlasBindingUnavailable: LocalizedError {
     var errorDescription: String? { "Binding requires a live Machine and an unbound Session or Workspace." }
+}
+
+private struct AtlasMachineUnavailable: LocalizedError {
+    var errorDescription: String? { "The target Machine is not live." }
 }

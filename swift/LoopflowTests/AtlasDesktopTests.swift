@@ -126,8 +126,9 @@ struct AtlasDesktopTests {
                 try await awaitAtlasChange { store.canBind(resource) }
                 try await store.bind(resource, to: task)
                 try await awaitAtlasChange {
-                    store.projection.workspace(resource) == nil && store.projection.worklessReady.count == 1
+                    store.projection.workspace(resource)?.value.workId == task && store.projection.worklessReady.count == 1
                 }
+                #expect(!store.projection.unboundWorkspaces.contains { $0.value.id == workspace.value.id })
                 #expect(store.projection.ready[task]?.contains { $0.machine.id == workspaceMachine } == true)
                 _ = try taskPage.inspect().find(text: workspace.value.path)
 
@@ -140,6 +141,143 @@ struct AtlasDesktopTests {
                 _ = try planning.find(text: "Set by Studio")
                 _ = try planning.find(text: "Use the existing checkout.")
                 #expect(planning.findAll(ViewType.Text.self).compactMap { try? $0.string() }.contains { $0.hasSuffix(" · —") })
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func checkpointDraftKeepsItsGenerationAndNamesTheWinningAnswer() async throws {
+        try await withLiveFixture { store, _ in
+            let work = try #require(store.projection.ready.keys.first)
+            let report = try #require(store.projection.checkpoint(for: work))
+            let machine = try #require(report.machine.id)
+            let line = AtlasInputLineView(store: store, selection: .work(work))
+            _ = try line.inspect().find(text: "Checkpoint · Land the checked head?")
+            _ = try line.inspect().find(button: "Steer instead")
+
+            let winner = AtlasComposer()
+            let losingDraft = AtlasComposer()
+            let target = AtlasInputTarget.checkpoint(machine: machine, stop: report.value)
+            winner.edit("hold", to: target)
+            losingDraft.edit("land", to: target)
+            await winner.submit(to: store)
+            let accepted = try #require(winner.receipt)
+            _ = try AtlasInputReceiptView(receipt: accepted, canRetract: true, retract: {})
+                .inspect().find(text: "Accepted · hold")
+            try await awaitAtlasChange { store.projection.checkpoint(for: work) == nil && store.readyCount == 3 }
+            _ = try line.inspect().find(button: "Steer")
+
+            await losingDraft.submit(to: store)
+            let lost = try #require(losingDraft.receipt)
+            _ = try AtlasInputReceiptView(receipt: lost, canRetract: true, retract: {})
+                .inspect().find(text: "Already answered · hold from \(machine)")
+            #expect(losingDraft.steer == nil)
+            #expect(losingDraft.draft.isEmpty)
+            let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,
+                generation: report.value.generation + 1, value: "land")
+            await #expect(throws: (any Error).self) { try await store.reply(invalidGeneration, on: machine) }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func subtreeSteerPreviewsBothMachinesAndRetractsBeforeClaim() async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.ready.keys.first)
+            let area = try #require(store.projection.ancestors(of: work).first)
+            let line = AtlasInputLineView(store: store, selection: .work(area.id))
+            _ = try line.inspect().find(text: "Steer · Delivery and its subtree")
+            _ = try line.inspect().find(text: "Laptop (1) · Studio Mac (2)")
+            let composer = AtlasComposer()
+            composer.edit("Summarize the checked head.", to: .steer(.work(workId: area.id), title: area.title, machine: nil))
+            await composer.submit(to: store)
+            let sent = try #require(composer.steer)
+            #expect(sent.deliveries.count == 3)
+            #expect(sent.deliveries.allSatisfy { $0.sentence == "Saved for its next turn." })
+            let receipt = try #require(composer.receipt)
+            let controls = AtlasInputReceiptView(receipt: receipt, canRetract: true, retract: {})
+            #expect(try !controls.inspect().find(button: "Take it back").isDisabled())
+            await composer.retract(through: store)
+            let retracted = try #require(composer.steer)
+            #expect(retracted.retractedAt != nil)
+            #expect(retracted.deliveries.allSatisfy { $0.sentence == "Taken back before its next turn." })
+            let now = AtlasInputReceiptView(receipt: try #require(composer.receipt), canRetract: true, retract: {})
+            #expect(throws: (any Error).self) { try now.inspect().find(button: "Take it back") }
+
+            let studio = try #require(store.machines.values.first { $0.label == "Studio Mac" }?.id)
+            await fixture.disconnect(studio)
+            try await awaitAtlasChange { !store.isLive(studio) }
+            _ = try line.inspect().find(text: "Laptop (1)")
+            #expect(try line.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+                .contains { $0.hasPrefix("Cannot confirm Studio Mac (unreachable") })
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func terminalReadsHolderViewersAndUsesSeparateAttachment() async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.ready.keys.first)
+            let live = store.projection.liveSessions(for: .work(work))
+            #expect(live.count == 2)
+            let address = try #require(live.first { store.machineName($0.machine) == "Laptop" })
+            var stream = await store.observeSession(address).makeAsyncIterator()
+            let first = try #require(try await stream.next())
+            let workspace = try #require(first.workspaceId)
+            let workspaceSelection = AtlasSelection.workspace(machineId: address.machine, id: workspace)
+            #expect(store.projection.liveSessions(for: workspaceSelection) == [address])
+            let strip = AtlasTerminalStrip(session: first, machine: "Laptop", open: { _ in })
+            _ = try strip.inspect().find(text: "Sized by desktop-view-8 · 1 view")
+            _ = try strip.inspect().find(text: "Available")
+            let attachment = try #require(try await store.attachment(for: address))
+            #expect(attachment.argv.first == "/bin/sh")
+
+            try await store.openViewer(.ghostty, for: address)
+            try await store.openViewer(.rex, for: address)
+            let launches = await fixture.viewerLaunches
+            #expect(launches.map(\.viewer) == [.ghostty, .rex])
+            #expect(launches.allSatisfy { $0.argv == ["lf", "session", "attach", address.id] && $0.machine == address.machine })
+            let updated = try #require(try await stream.next())
+            _ = try AtlasTerminalStrip(session: updated, machine: "Laptop", open: { _ in })
+                .inspect().find(text: "Sized by desktop-view-8 · 3 views")
+            await fixture.disconnect(address.machine)
+            try await awaitAtlasChange { !store.isLive(address.machine) }
+            #expect(store.projection.liveSessions(for: .work(work)).count == 1)
+            #expect(store.projection.liveSessions(for: workspaceSelection).isEmpty)
+            await #expect(throws: (any Error).self) { try await store.openViewer(.herdr, for: address) }
+        }
+    }
+
+    @Test func reconcilingLivePanesKeepsTheSurvivingPaneAndItsFocus() {
+        let first = PaneState(id: "laptop/session-a", content: .session(id: "session-a"))
+        let second = PaneState(id: "studio/session-b", content: .session(id: "session-b"))
+        let third = PaneState(id: "studio/session-c", content: .session(id: "session-c"))
+        let layout = MultiplexerStore(layout: .leaf(first))
+        layout.reconcileSessionPanes([first, second])
+        layout.setFocusedPane(second.id)
+        layout.updateRatio(between: first.id, and: second.id, ratio: 0.64)
+        let split = layout.layout
+        layout.reconcileSessionPanes([first, second, third])
+        #expect(layout.layout.pane(for: second.id) == second)
+        #expect(layout.focusedPaneId == second.id)
+        layout.reconcileSessionPanes([first, second])
+        #expect(layout.layout == split)
+        layout.reconcileSessionPanes([first])
+        #expect(layout.focusedPaneId == first.id)
+    }
+
+    private func withLiveFixture(
+        _ test: (AtlasStore, AtlasFixtureTransport) async throws -> Void
+    ) async throws {
+        try await withFixture { store, fixture in
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { await store.observe() }
+                defer { group.cancelAll() }
+                try await awaitAtlasChange {
+                    store.machines.count == 2 && store.machines.keys.allSatisfy { id in
+                        if case .live = store.readyLists[id] { return store.isLive(id) }
+                        return false
+                    }
+                }
+                try await test(store, fixture)
             }
         }
     }

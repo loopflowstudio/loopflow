@@ -168,6 +168,7 @@ final class SessionsWorkspace {
         case legacy(WorkWorkspaceKey)
         case work(WorkId)
         case workspace(WorkspaceId)
+        case session(String, machineId: String)
 
         var legacy: WorkWorkspaceKey? {
             if case .legacy(let key) = self { return key }

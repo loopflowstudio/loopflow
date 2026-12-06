@@ -37,7 +37,7 @@ struct AtlasStoreTests {
         let runningWork = WorkId("atlas-fixture-4")
         #expect(ids(store.projection.rows(.running)) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
-        #expect(store.projection.states[task]?.first?.value.sentence == "Waiting for review.")
+        #expect(store.projection.states[task]?.first { $0.machine.id == laptop }?.value.sentence == "Waiting for review.")
         #expect(store.projection.ready[task]?.count == 2)
         #expect(store.projection.worklessReady.count == 2)
         let quota = try #require(store.projection.worklessReady.first { $0.id == .quota("quota:codex-personal:five_hour") })

@@ -6,8 +6,40 @@ public protocol AtlasTransport: Sendable {
     func run(_ id: RunId, on machine: String) async throws -> Run
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws -> Session
     func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws -> Workspace
+    func reply(_ request: CheckpointReplyRequest, on machine: String) async throws -> CheckpointReplyResult
+    func sendSteer(_ body: String, to target: SteerTarget) async throws -> Steer
+    func observeSteer(_ id: String) async -> AsyncStream<Steer>
+    func retractSteer(_ id: String) async throws -> Steer
+    func observeSession(_ id: String, on machine: String) async -> AsyncThrowingStream<Session, any Error>
+    func attachment(for session: String, on machine: String) async throws -> AtlasTerminalAttachment?
+    func openViewer(_ viewer: AtlasTerminalViewer, argv: [String], on machine: String) async throws
     func machines() async throws -> [MachineRef]
     func observeMachine(_ id: String) async -> AsyncThrowingStream<AtlasMachineUpdate, any Error>
+}
+
+extension CheckpointReplyRequest {
+    public init(runStepId: RunStepId, generation: UInt64, value: String) {
+        self.runStepId = runStepId
+        self.generation = generation
+        self.value = value
+    }
+}
+
+/// Launch data is obtained from the terminal transport, not from Session presence.
+public struct AtlasTerminalAttachment: Equatable, Sendable {
+    public let workingDirectory: String
+    public let argv: [String]
+
+    public init(workingDirectory: String, executable: String, arguments: [String] = []) {
+        self.workingDirectory = workingDirectory
+        argv = [executable] + arguments
+    }
+}
+
+public enum AtlasTerminalViewer: String, CaseIterable, Sendable {
+    case ghostty = "Ghostty"
+    case herdr
+    case rex
 }
 
 public enum AtlasMachineUpdate: Sendable {

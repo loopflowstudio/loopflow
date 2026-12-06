@@ -29,7 +29,6 @@ struct PaneContext {
 
 /// Render a Work’s retained pane layout and content stores.
 struct WorkspacePanesView: View {
-    @Environment(\.palette) private var palette
     let workspace: SessionsWorkspace
     let isFocused: Bool
     let sessions: SessionsStore
@@ -37,6 +36,30 @@ struct WorkspacePanesView: View {
     let onFocus: (String, String?) -> Void
     var face: PaneState? = nil
     var onEnter: (() -> Void)? = nil
+
+    var body: some View {
+        WorkspacePaneLayout(workspace: workspace, isFocused: isFocused, face: face,
+            show: { pane in onFocus(pane.id, pane.sessionId) }) { pane, focused in
+                SessionPaneView(pane: pane, isFocused: focused, sessions: sessions,
+                    workspace: workspace, context: context, onFocus: onFocus, onEnter: onEnter)
+            } recovery: {
+                if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id))) {
+                    ConversationOpenButton(failed: workspace.conversationError != nil, open: context.openConversation)
+                }
+            }
+    }
+}
+
+/// The split tree, focus, and geometry are shared. Each surface owns its leaf
+/// content and recovery actions, so Atlas does not prepare legacy records.
+struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
+    @Environment(\.palette) private var palette
+    let workspace: SessionsWorkspace
+    let isFocused: Bool
+    var face: PaneState? = nil
+    let show: (PaneState) -> Void
+    @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
+    @ViewBuilder let recovery: () -> Recovery
 
     var body: some View {
         let store = workspace.multiplexer
@@ -48,13 +71,8 @@ struct WorkspacePanesView: View {
                 panes(layout)
             } else {
                 EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
-                    if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id))) {
-                        ConversationOpenButton(failed: workspace.conversationError != nil, open: context.openConversation)
-                    }
-                    Button("Show pane") {
-                        let pane = store.focusedPane
-                        onFocus(pane.id, pane.sessionId)
-                    }
+                    recovery()
+                    Button("Show pane") { show(store.focusedPane) }
                 }
             }
         }
@@ -66,8 +84,7 @@ struct WorkspacePanesView: View {
     private func panes(_ layout: LayoutNode) -> some View {
         MultiplexerNodeView(node: layout,
             focusedPaneId: isFocused ? workspace.multiplexer.focusedPaneId : "",
-            sessions: sessions, workspace: workspace, context: context,
-            onFocus: onFocus, onEnter: onEnter)
+            store: workspace.multiplexer, paneContent: paneContent)
             .padding(PaneGeometry.spacing)
             .background(palette.surfaceMuted)
             .accessibilityIdentifier("sessions-multiplexer")
@@ -206,28 +223,17 @@ enum PaneGeometry {
         bottomTrailingRadius: workspaceCornerRadius, topTrailingRadius: 0)
 }
 
-private struct MultiplexerNodeView: View {
+private struct MultiplexerNodeView<Pane: View>: View {
     let node: LayoutNode
     let focusedPaneId: String
-    let sessions: SessionsStore
-    let workspace: SessionsWorkspace
-    let context: PaneContext
-    let onFocus: (String, String?) -> Void
-    let onEnter: (() -> Void)?
-
-    private var store: MultiplexerStore { workspace.multiplexer }
+    let store: MultiplexerStore
+    @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
 
     // Structural, not AnyView: SwiftUI diffs panes and splits by their types.
     @ViewBuilder var body: some View {
         switch node {
         case .leaf(let pane):
-            SessionPaneView(
-                pane: pane,
-                isFocused: pane.id == focusedPaneId,
-                sessions: sessions,
-                workspace: workspace, context: context, onFocus: onFocus, onEnter: onEnter
-            )
-            .id(pane.id)
+            paneContent(pane, pane.id == focusedPaneId).id(pane.id)
         case .split(let axis, let first, let second, let ratio):
             GeometryReader { geometry in
                 let vertical = axis == .vertical
@@ -256,12 +262,7 @@ private struct MultiplexerNodeView: View {
     }
 
     private func _child(_ child: LayoutNode) -> MultiplexerNodeView {
-        MultiplexerNodeView(
-            node: child,
-            focusedPaneId: focusedPaneId,
-            sessions: sessions,
-            workspace: workspace, context: context, onFocus: onFocus, onEnter: onEnter
-        )
+        MultiplexerNodeView(node: child, focusedPaneId: focusedPaneId, store: store, paneContent: paneContent)
     }
 }
 

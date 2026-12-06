@@ -55,6 +55,26 @@ public final class MultiplexerStore {
         zoomedPaneId = nil
     }
 
+    /// Atlas's live Sessions join and leave independently of the pane layout.
+    /// Keep surviving leaves, split ratios and focus when that inventory changes.
+    func reconcileSessionPanes(_ panes: [PaneState]) {
+        guard let first = panes.first else { return }
+        let ids = Set(panes.map(\.id))
+        var next = layout.removing(Set(layout.allPanes.map(\.id)).subtracting(ids)) ?? .leaf(first)
+        let existing = Set(next.allPanes.map(\.id))
+        for pane in panes where !existing.contains(pane.id) {
+            let axis: SplitAxis = next.allPanes.count.isMultiple(of: 2) ? .vertical : .horizontal
+            next = next.splitting(next.allPanes.last?.id ?? first.id, axis: axis, newPane: pane)
+        }
+        if next != layout { layout = next }
+        if let zoomedPaneId, !ids.contains(zoomedPaneId) { self.zoomedPaneId = nil }
+        let collapsed = collapsedPaneIds.intersection(ids)
+        if collapsed != collapsedPaneIds { collapsedPaneIds = collapsed }
+        if !ids.contains(focusedPaneId) {
+            setFocusedPane((visibleLayout ?? next).firstPane.id)
+        }
+    }
+
     public var focusedPane: PaneState {
         guard let pane = layout.pane(for: focusedPaneId) else {
             preconditionFailure("Focused pane must belong to the layout")

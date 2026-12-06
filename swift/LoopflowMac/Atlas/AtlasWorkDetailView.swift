@@ -24,6 +24,11 @@ struct AtlasWorkDetailView: View {
                         Button(ancestor.title) { store.show(.page(.work(ancestor.id))) }
                             .lineLimit(1)
                     }
+                } else if let workId = store.projection.workspace(selection)?.value.workId,
+                          let owner = store.projection.work(workId) {
+                    Text("/")
+                    Button(owner.title) { store.show(.page(.work(workId))) }
+                        .lineLimit(1)
                 }
                 Spacer()
                 if let work {
@@ -48,7 +53,7 @@ struct AtlasWorkDetailView: View {
                     } else if let report = store.projection.workspace(selection) {
                         heading(report.value.branch, atlasEvidence(report))
                         workspaceFacet(report)
-                        bindFacet
+                        if report.value.workId == nil { bindFacet }
                     } else if let report = store.projection.session(selection) {
                         heading(report.value.title, atlasEvidence(report))
                         AtlasFacet("Session") { sessionLine(report.value, evidence: atlasEvidence(report)) }
@@ -164,7 +169,12 @@ struct AtlasWorkDetailView: View {
         let workspace = report.value
         return AtlasFacet("Workspace") {
             Text(atlasEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
-            Text(workspace.branch).font(Typography.textStrong)
+            if case .work = selection, let machine = report.machine.id {
+                Button(workspace.branch) { store.show(.page(.workspace(machineId: machine, id: workspace.id))) }
+                    .buttonStyle(.borderless).font(Typography.textStrong)
+            } else {
+                Text(workspace.branch).font(Typography.textStrong)
+            }
             Text(workspace.path).font(Typography.mono).textSelection(.enabled)
             if let branch = workspace.stackParentBranch { Text("Stacked on \(branch)") }
             if let pr = workspace.pullRequest {
@@ -186,8 +196,7 @@ struct AtlasWorkDetailView: View {
     private func sessionLine(_ session: SessionStatus, evidence: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(session.title)
-            let activity = session.availability.map { " · \($0.rawValue)" } ?? ""
-            Text("\(evidence) · \(session.state.rawValue)\(activity)")
+            Text("\(evidence) · \(session.state.rawValue)")
                 .font(Typography.meta)
                 .foregroundStyle(palette.textSecondary)
         }

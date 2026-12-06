@@ -17,6 +17,11 @@ struct AtlasTreeProjection {
         }
     }
 
+    struct SessionAddress: Hashable, Sendable {
+        let machine: String
+        let id: String
+    }
+
     struct Row: Identifiable {
         let work: Work
         let children: [Row]
@@ -60,6 +65,7 @@ struct AtlasTreeProjection {
     private(set) var worklessReady: [ReadyLine] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
+    private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
     init(works: [Work], machines: [String: MachineRef],
          states machineStates: [String: Remote<MachineState>],
@@ -84,8 +90,14 @@ struct AtlasTreeProjection {
             if let state = Self.report(machineStates[id], machine: machines[id]) {
                 for work in state.value.works {
                     states[work.workId, default: []].append(state.map { _ in work })
+                    for workspace in work.workspaces {
+                        workspaces[id, default: [:]][workspace.id] = state.map { _ in workspace }
+                    }
                 }
                 unboundWorkspaces += state.value.unboundWorkspaces.map { workspace in state.map { _ in workspace } }
+                for workspace in state.value.unboundWorkspaces {
+                    workspaces[id, default: [:]][workspace.id] = state.map { _ in workspace }
+                }
                 unboundSessions += state.value.unboundSessions.map { session in state.map { _ in session } }
             }
             guard let list = Self.report(readyLists[id], machine: machines[id]) else { continue }
@@ -118,7 +130,7 @@ struct AtlasTreeProjection {
 
     func workspace(_ selection: AtlasSelection) -> Report<Workspace>? {
         guard case .workspace(let machine, let id) = selection else { return nil }
-        return unboundWorkspaces.first { $0.machine.id == machine && $0.value.id == id }
+        return workspaces[machine]?[id]
     }
 
     func session(_ selection: AtlasSelection) -> Report<SessionStatus>? {
@@ -250,19 +262,71 @@ struct AtlasTreeProjection {
     }
 
     func steerReach(for id: WorkId) -> SteerReach {
-        var sessions: [Report<SessionStatus>] = []
-        for work in subtree(id) {
-            for report in states[work] ?? [] where report.cachedAt == nil {
-                for session in report.value.sessions where session.state == .active || session.state == .detached {
-                    sessions.append(report.map { _ in session })
-                }
-            }
-        }
+        let sessions = subtree(id).flatMap(workSessions).filter(Self.liveSession)
         let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
             if case .live = machineStates[id] { return nil }
             return machines[id]
         }
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
+    }
+
+    func liveSessions(for selection: AtlasSelection) -> [SessionAddress] {
+        let reports: [Report<SessionStatus>]
+        switch selection {
+        case .work(let id):
+            reports = workSessions(id)
+        case .workspace(let machine, _):
+            guard let workspace = workspace(selection), workspace.cachedAt == nil else { return [] }
+            let candidates = workspace.value.workId.map(workSessions) ?? unboundSessions
+            reports = candidates.filter { $0.machine.id == machine }
+        case .session:
+            reports = session(selection).map { [$0] } ?? []
+        }
+        var seen: Set<SessionAddress> = []
+        return reports.filter(Self.liveSession).compactMap { report in
+            guard let machine = report.machine.id else { return nil }
+            let address = SessionAddress(machine: machine, id: report.value.id)
+            return seen.insert(address).inserted ? address : nil
+        }
+    }
+
+    func hasLiveSession(_ address: SessionAddress) -> Bool {
+        guard case .live(let state) = machineStates[address.machine] else { return false }
+        func matches(_ session: SessionStatus) -> Bool {
+            session.id == address.id && Self.isAttachable(session)
+        }
+        return state.unboundSessions.contains(where: matches)
+            || state.works.contains { $0.sessions.contains(where: matches) }
+    }
+
+    func checkpoint(for work: WorkId) -> Report<Checkpoint>? {
+        let reports = states[work] ?? []
+        // Prefer a live current step over a cached one. Within the same
+        // freshness, Machine order is stable and the composer names its choice.
+        for cached in [false, true] {
+            for report in reports where (report.cachedAt != nil) == cached {
+                guard let step = report.value.primaryRun?.currentStepId,
+                      let checkpoint = report.value.checkpoints.first(where: {
+                          $0.runStepId == step && $0.answeredAt == nil
+                      }) else { continue }
+                return report.map { _ in checkpoint }
+            }
+        }
+        return nil
+    }
+
+    private func workSessions(_ id: WorkId) -> [Report<SessionStatus>] {
+        (states[id] ?? []).flatMap { report in
+            report.value.sessions.map { session in report.map { _ in session } }
+        }
+    }
+
+    private static func liveSession(_ report: Report<SessionStatus>) -> Bool {
+        report.cachedAt == nil && isAttachable(report.value)
+    }
+
+    static func isAttachable(_ session: SessionStatus) -> Bool {
+        session.state == .active || session.state == .detached
     }
 
     private func subtree(_ root: WorkId) -> [WorkId] {

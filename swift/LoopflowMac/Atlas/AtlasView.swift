@@ -19,7 +19,7 @@ struct AtlasView: View {
                 case .ready:
                     AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
                 case .page(let selection):
-                    AtlasWorkDetailView(store: store, selection: selection)
+                    AtlasPage(store: store, selection: selection)
                         .id(selection)
                 }
             }
@@ -90,19 +90,20 @@ struct AtlasFreshnessStrip: View {
     }
 
     private func status(_ id: String) -> String {
-        let state = freshness(store.machineStates[id])
-        let ready = freshness(store.readyLists[id])
+        let state = atlasFreshness(store.machineStates[id])
+        let ready = atlasFreshness(store.readyLists[id])
         return state == ready ? state : "State \(state) · Ready \(ready)"
     }
 
-    private func freshness<Value>(_ reading: Remote<Value>?) -> String {
-        switch reading {
-        case .live: "live"
-        case .cached(let at, _): atlasAsOf(at)
-        case .unreachable(_, let at, let reason):
-            ["unreachable", at.map(atlasAsOf), reason].compactMap { $0 }.joined(separator: " · ")
-        case nil: "awaiting report"
-        }
+}
+
+func atlasFreshness<Value>(_ reading: Remote<Value>?) -> String {
+    switch reading {
+    case .live: "live"
+    case .cached(let at, _): atlasAsOf(at)
+    case .unreachable(_, let at, let reason):
+        ["unreachable", at.map(atlasAsOf), reason].compactMap { $0 }.joined(separator: " · ")
+    case nil: "awaiting report"
     }
 }
 

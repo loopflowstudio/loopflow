@@ -1098,6 +1098,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             step,
             generation,
             value,
+            session,
             json,
         } => loopflow::lf::commands::graph::reply_checkpoint(
             cli,
@@ -1107,6 +1108,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 generation: *generation,
                 value: value.clone(),
             },
+            session.clone(),
             *json,
         ),
         TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),

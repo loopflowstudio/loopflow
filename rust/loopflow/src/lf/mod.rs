@@ -2338,6 +2338,9 @@ pub enum TaskCommand {
         generation: u64,
         /// `continue`, or a loop decision: advance, iterate, blocked
         value: String,
+        /// The Session answering; a person answers without one
+        #[arg(long)]
+        session: Option<loopflow_model::id::LfSessionId>,
         #[arg(long)]
         json: bool,
     },

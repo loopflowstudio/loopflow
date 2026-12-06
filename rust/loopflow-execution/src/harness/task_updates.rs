@@ -184,6 +184,7 @@ pub fn write(store: &SqliteStore, session_id: &str) -> StoreResult<()> {
     if !session.interactive || session.completed_at.is_some() {
         return Ok(());
     }
+    store.save_checkpoint_notices(&session.id)?;
     let revision = store.task_update_revision()?;
     if let Some(task) = store.session_task(session_id)? {
         let quiet = quiet_key(store, &task);

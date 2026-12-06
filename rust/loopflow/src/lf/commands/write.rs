@@ -253,16 +253,21 @@ writes! {
         directory: PathBuf,
         #[serde(flatten)]
         reply: CheckpointReplyRequest,
+        /// The Session answering, accepted only while the checkpoint is
+        /// addressed to it; `null` is the person, who may always answer.
+        #[serde(deserialize_with = "Option::deserialize")]
+        session: Option<loopflow_model::id::LfSessionId>,
     } => CheckpointReplyResult;
-    { reply, .. } => launch::start_with(directory, &[
+    { reply, session, .. } => launch::start_with(directory, &[
         "task".into(),
         "reply".into(),
         "--json".into(),
         format!("--generation={}", reply.generation),
+    ].into_iter().chain(session.iter().map(|session| format!("--session={session}"))).chain([
         "--".into(),
         reply.run_step_id.to_string(),
         reply.value.clone(),
-    ], environment)?,
+    ]).collect::<Vec<String>>(), environment)?,
 
     /// Open the Work to the person on this Machine, or close it: its
     /// checkpoints then address the person, or an open ancestor's Session.
@@ -1648,7 +1653,7 @@ mod tests {
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"checkpoint.reply","directory":"/r","run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue"}"#,
+            r#"{"kind":"checkpoint.reply","directory":"/r","run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
             r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","open":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,

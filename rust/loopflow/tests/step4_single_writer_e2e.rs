@@ -17,7 +17,7 @@ use loopflow_model::contract::{
     CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, MachineState,
     ReadyItemKind, ReadyList, Run, RunState, RunStepState, WorkState,
 };
-use loopflow_model::id::{RunId, RunStepId, WorkId};
+use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 
@@ -86,7 +86,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         })
     };
     let (stop, generation) = waiting("review");
-    let reply = |generation, value: &str| {
+    let reply_by = |generation, value: &str, session: Option<LfSessionId>| {
         Operation::Write(Write::CheckpointReply {
             directory: path.to_owned(),
             reply: CheckpointReplyRequest {
@@ -94,8 +94,10 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
                 generation,
                 value: value.into(),
             },
+            session,
         })
     };
+    let reply = |generation, value: &str| reply_by(generation, value, None);
 
     let mut first = Connection::open().unwrap();
     // The Work has no open parent, so its checkpoint waits for the person.
@@ -131,6 +133,21 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
         error.downcast_ref::<Error>().expect("typed refusal").code
     };
     assert_eq!(refused("continue", generation + 1), ErrorCode::Conflict);
+    // The person may always answer; a Session only what is addressed to it.
+    let error = Connection::open()
+        .unwrap()
+        .request(reply_by(
+            generation,
+            "continue",
+            Some(LfSessionId::from("session-not-addressed".to_owned())),
+        ))
+        .unwrap_err();
+    let error = error.downcast_ref::<Error>().expect("typed refusal");
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert!(
+        error.message.contains("addressed to the person"),
+        "{error:?}"
+    );
     // `review` closes no loop, so only the step's own proposal answers it.
     assert_eq!(refused("advance", generation), ErrorCode::Invalid);
 

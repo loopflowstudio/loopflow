@@ -94,7 +94,8 @@ writes:
   "directory": "/repo",
   "run_step_id": "step_00000000000000000000000000000001",
   "generation": 2,
-  "value": "continue"
+  "value": "continue",
+  "session": null
 }
 
 // checkpoint.reply result — winning caller receives `accepted`;
@@ -117,7 +118,7 @@ writes:
 | `ready.list` | Strictly Flow-driven `ReadyList`: unanswered `checkpoint` stops addressed to you, `landing_blocked` PR landings, and exhausted `quota_limit` recoveries. Never includes Session turn completions (those stay on `SessionStatus`) or `external_wait` stops. |
 | `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, routing/fallback agent, viewers, and `Usage`), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
 | `steer.preview` | Runs the same eligibility resolver as steer delivery and reports unreachable peer Machines explicitly instead of dropping them. |
-| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`); a generation that no longer waits is a `conflict`. `value` is `continue` (take the step's own proposal) or a loop decision (`advance`, `iterate`, `blocked`) where the checkpoint closes a loop; anything else is `invalid`. The winner's Run starts in a detached `lf task reply` process. Refuses a parent Session with `conflict` once you open the child Work. |
+| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`); a generation that no longer waits is a `conflict`. `value` is `continue` (take the step's own proposal) or a loop decision (`advance`, `iterate`, `blocked`) where the checkpoint closes a loop; anything else is `invalid`. The winner's Run starts in a detached `lf task reply` process. `session` names the answering Session (`null` is you, who may always answer); a Session is accepted only while the checkpoint is addressed to it, so a parent Session gets `conflict` once you open the child Work. `lf task reply` from inside an agent's conversation answers as that Session. |
 | `steer.retract` | Atomically retracts a steer before any Session claims it; refused once claimed. |
 | `work.open` | Sets a Work's Machine-local `open \| closed` state (bumping `planning` only, never `runs` or `sessions`) and answers when it was opened here, `null` once closed. Opening an open Work keeps its first time. |
 

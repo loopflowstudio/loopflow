@@ -66,6 +66,7 @@ impl SqliteStore {
         &self,
         reply: &CheckpointReplyRequest,
         from: &MachineId,
+        by: Option<&LfSessionId>,
         next: &InitialRun,
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -73,7 +74,7 @@ impl SqliteStore {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let result = answer_in(&tx, reply, from, next)?;
+        let result = answer_in(&tx, reply, from, by, next)?;
         if matches!(result, CheckpointReplyResult::Accepted { .. }) {
             tx.commit()?;
         }
@@ -108,6 +109,82 @@ impl SqliteStore {
     pub fn checkpoint_addressee(&self, work: &TaskId) -> StoreResult<CheckpointAddressee> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         addressee_in(&conn, work)
+    }
+
+    /// `Stale` unless `work`'s checkpoint is addressed to `session` now.
+    pub fn require_addressed(&self, work: &TaskId, session: &LfSessionId) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        require_addressed_in(&conn, work, session)
+    }
+
+    /// Save one notice for each waiting checkpoint addressed to `session`.
+    /// A notice is once per (step, generation, Session): a checkpoint that
+    /// moves to another Session tells that one too. Returns how many were new.
+    pub fn save_checkpoint_notices(&self, session: &LfSessionId) -> StoreResult<usize> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let addressed = CheckpointAddressee::Session {
+            session_id: session.clone(),
+        };
+        let mut saved = 0;
+        for waiting in waiting_checkpoints_in(&tx)? {
+            let checkpoint = &waiting.checkpoint;
+            if checkpoint.addressee != addressed {
+                continue;
+            }
+            let source = format!("checkpoint:{}", checkpoint.run_step_id);
+            let revision = format!("{}:{session}", checkpoint.generation);
+            if tx
+                .query_row(
+                    "SELECT 1 FROM steers WHERE source=?1 AND revision=?2",
+                    params![source, revision],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some()
+            {
+                continue;
+            }
+            let (identifier, title): (String, String) = tx.query_row(
+                "SELECT coalesce(issue_identifier,id),coalesce(issue_title,'') FROM tasks WHERE id=?1",
+                params![waiting.work.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let text = format!(
+                "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
+                 {:?} and is closed, so it is yours to answer. Read it with \
+                 lf task status {identifier}, then answer: lf task reply --generation={} {} continue",
+                checkpoint.question, checkpoint.generation, checkpoint.run_step_id,
+            );
+            super::steers::save_in(
+                &tx,
+                ("session", session.as_str()),
+                &source,
+                &revision,
+                &loopflow_model::durable::Author::Named("Loopflow".into()),
+                &text,
+                crate::steer::SteerDeliveryMode::Immediate,
+            )?;
+            saved += 1;
+        }
+        tx.commit()?;
+        Ok(saved)
+    }
+}
+
+fn require_addressed_in(
+    conn: &Connection,
+    work: &TaskId,
+    session: &LfSessionId,
+) -> StoreResult<()> {
+    match addressee_in(conn, work)? {
+        CheckpointAddressee::Session { session_id } if &session_id == session => Ok(()),
+        CheckpointAddressee::Session { session_id } => Err(StoreError::Stale(format!(
+            "this checkpoint is addressed to Session {session_id}, not {session}"
+        ))),
+        _ => Err(StoreError::Stale(format!(
+            "this checkpoint is addressed to the person, not Session {session}"
+        ))),
     }
 }
 
@@ -431,6 +508,7 @@ fn answer_in(
     tx: &Transaction<'_>,
     reply: &CheckpointReplyRequest,
     from: &MachineId,
+    by: Option<&LfSessionId>,
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
     let (task, run_id, arrival) = match checkpoint_in(tx, reply)? {
@@ -443,6 +521,9 @@ fn answer_in(
             arrival,
         } => (task, run_id, arrival),
     };
+    if let Some(session) = by {
+        require_addressed_in(tx, &task, session)?;
+    }
     let saved = task_work::task_graph_row(tx, &task)?
         .filter(|saved| saved.run_id.as_str() == run_id && saved.run.is_none())
         .ok_or_else(|| stale(reply))?;
@@ -560,16 +641,43 @@ mod tests {
             CheckpointAddressee::Person,
             "no open ancestor asks the person"
         );
+        let session = LfSessionId::from("parent-session".to_owned());
+        let notices = || {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT count(*) FROM steers WHERE session_id='parent-session'
+                       AND source='checkpoint:step_00000000000000000000000000000001'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 0);
+        assert!(matches!(
+            store.require_addressed(&child, &session),
+            Err(StoreError::Stale(_))
+        ));
         set_open(&parent, true);
         let parent_session = CheckpointAddressee::Session {
-            session_id: LfSessionId::from("parent-session".to_owned()),
+            session_id: session.clone(),
         };
         assert_eq!(addressee(), parent_session);
+        store.require_addressed(&child, &session).unwrap();
+        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 1);
+        assert_eq!(store.save_checkpoint_notices(&session).unwrap(), 0);
+        assert_eq!(notices(), 1, "the parent Session is told once");
         set_open(&child, true);
         assert_eq!(
             addressee(),
             CheckpointAddressee::Person,
             "the person opened the child"
+        );
+        assert!(
+            matches!(store.require_addressed(&child, &session), Err(StoreError::Stale(message)) if message.contains("person")),
+            "a parent's late reply is refused once the person opened the child"
         );
         set_open(&child, false);
         assert_eq!(addressee(), parent_session);
@@ -707,6 +815,7 @@ mod tests {
             store.answer_checkpoint(
                 &reply(2, "stale"),
                 &MachineId::new(),
+                None,
                 &prepare(&LfProcessId::new())
             ),
             Err(StoreError::Stale(_))
@@ -723,7 +832,7 @@ mod tests {
                 let statements = crate::query_plans::statements(store, || {
                     result = Some(
                         store
-                            .answer_checkpoint(&reply(1, value), from, &prepare(carrier))
+                            .answer_checkpoint(&reply(1, value), from, None, &prepare(carrier))
                             .unwrap(),
                     );
                 });
@@ -770,7 +879,12 @@ mod tests {
         crate::query_plans::assert_no_empty_writes(&store, || {
             assert_eq!(
                 store
-                    .answer_checkpoint(&reply(1, "replayed"), &MachineId::new(), &prepare(&loser))
+                    .answer_checkpoint(
+                        &reply(1, "replayed"),
+                        &MachineId::new(),
+                        None,
+                        &prepare(&loser)
+                    )
                     .unwrap(),
                 CheckpointReplyResult::AlreadyAnswered { answer }
             );

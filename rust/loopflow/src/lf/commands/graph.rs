@@ -491,14 +491,18 @@ pub fn reply_checkpoint(
     cli: &Cli,
     directory: &Path,
     request: loopflow_model::contract::CheckpointReplyRequest,
+    session: Option<loopflow_model::id::LfSessionId>,
     json: bool,
 ) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
     if !launch::expected() {
+        // Asked from inside an agent's conversation, that Session answers.
+        let session = session.or_else(loopflow_execution::journal::caller_session_id);
         let super::write::WriteResult::CheckpointReply(reply) =
             super::write::Write::CheckpointReply {
                 directory: directory.to_path_buf(),
                 reply: request,
+                session,
             }
             .run()?
         else {
@@ -518,7 +522,11 @@ pub fn reply_checkpoint(
         }
         return Ok(());
     }
-    let reply = task::reply_checkpoint(&request, crate::lf::navigation::command_merges)?;
+    let reply = task::reply_checkpoint(
+        &request,
+        session.as_ref(),
+        crate::lf::navigation::command_merges,
+    )?;
     let Some((task, label, cursor)) = reply.start else {
         launch::report(Ok(&reply.result));
         return Ok(());

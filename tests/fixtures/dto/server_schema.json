@@ -21987,6 +21987,7 @@
               "generation": 2,
               "kind": "checkpoint.reply",
               "run_step_id": "step_00000000000000000000000000000001",
+              "session": null,
               "value": "continue"
             }
           ],
@@ -22006,6 +22007,17 @@
             "run_step_id": {
               "type": "string"
             },
+            "session": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LfSessionId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session answering, accepted only while the checkpoint is\naddressed to it; `null` is the person, who may always answer."
+            },
             "value": {
               "type": "string"
             }
@@ -22015,7 +22027,8 @@
             "directory",
             "run_step_id",
             "generation",
-            "value"
+            "value",
+            "session"
           ],
           "type": "object",
           "x-result": {

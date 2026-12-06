@@ -3,6 +3,7 @@
 //! once exactly one advances the Run and the other reads the winning answer.
 
 use loopflow_model::contract::{CheckpointReplyRequest, CheckpointReplyResult};
+use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::run_admission::InitialRun;
 use loopflow_storage::sqlite::runs::CheckpointReading;
 use loopflow_storage::work::task::Task;
@@ -40,6 +41,7 @@ fn decision(value: &str) -> Result<Option<GraphDecision>, Error> {
 pub(in crate::ops) async fn reply(
     store: &SharedStore,
     request: &CheckpointReplyRequest,
+    by: Option<&LfSessionId>,
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<CheckpointReply> {
     let sqlite = &store.sqlite;
@@ -51,6 +53,10 @@ pub(in crate::ops) async fn reply(
         CheckpointReading::Answered(answer) => return Ok(answered(answer)),
         CheckpointReading::Waiting { task, arrival, .. } => (task, arrival),
     };
+    // Refused before preparing; the answering transaction asks again.
+    if let Some(session) = by {
+        sqlite.require_addressed(&task, session).map_err(written)?;
+    }
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
     let (task, selection, next) = match prepare(store, &task, arrival, request, merges) {
@@ -62,7 +68,7 @@ pub(in crate::ops) async fn reply(
     };
     let from = crate::store::machines::local_machine(sqlite)?.id;
     let result = sqlite
-        .answer_checkpoint(request, &from, &next)
+        .answer_checkpoint(request, &from, by, &next)
         .map_err(written)?;
     let start = match (&result, &next) {
         (CheckpointReplyResult::Accepted { .. }, InitialRun::Carried { .. }) => {

@@ -1,8 +1,10 @@
 # Configuration
 
-Use `lf config set` or its shortcut `lf set` to save settings on Work and
-sync them across your Machines. Use `--global`, `--local`, or `--shared`
-to save in a YAML file. Launch settings can target a Skill or Graph step.
+Use `lf config set` or its shortcut `lf set` to save portable settings on Work
+(including `--global` on `My Work`) and sync them across your Machines.
+Machine-local settings stay in `~/.lf/config.yaml` or `.lf/config.local.yaml`,
+and committed repository defaults live in `.lf/config.yaml`. Launch settings can
+target a Skill or Graph step.
 
 ## Common recipes
 
@@ -84,12 +86,33 @@ lf set --global skill.review.agents codex    # review: Codex only, everywhere
 ### Save settings on Work or in a file
 
 ```bash
-lf config set skill.design.agent claude
+lf config set --global skill.implement.agent codex   # My Work: synced across Machines
+lf config set skill.design.agent claude              # this repository: synced across Machines
 lf config set --work frontend skill.implement.agent claude
-lf config set --local chrome false
-lf config set --shared default_agent claude
+lf config set --local chrome false                   # this checkout's Machine file only
 lf config unset --work frontend skill.implement.agent
 ```
+
+Each leaf key (`agent`, `context.diff`, `skill.implement.agent`) is stored and
+synced on its own. Editing `skill.implement.agent` on one offline Machine and
+`skill.review.agent` on another keeps both values after sync. Running
+`lf config unset` records a clearing tombstone for that key on the Work so the
+removal reaches offline Machines and falls through to the next lower layer.
+
+Machine-local keys (`hub`, `repo_root`, `chrome`, `context.paste`,
+`scratch.backup`, `machine.jobs`, `logs.*`, `stream`, `session.terminal`,
+`approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
+Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
+(`.lf/config.local.yaml`).
+
+```text
+$ lf config set --work frontend chrome true
+Error: `chrome` is Machine-local and cannot be saved on Work; use `--global` (or `--local` for this checkout).
+```
+
+Repository defaults in `.lf/config.yaml` are parsed strictly: syntax errors and
+duplicate keys fail rather than falling back silently. Normal `lf` commands
+never edit `.lf/config.yaml`; change it in Git.
 
 ### Target one step inside a Graph
 
@@ -143,16 +166,38 @@ earlier contributions.
 ## Inspect effective settings
 
 ```bash
+lf config explain --work platform/sync agent --json # trace one key through the positional chain
 lf config settings --skill implement           # effective values and where they came from
 lf config settings --skill implement --explain # every candidate, file, and why it won
 lf config settings --skill implement --all     # include built-in defaults
 lf config settings --graph release --step write-code --json
-lf config explain --work platform/sync agent --json # trace one key up the Work tree
 lf config catalog --json                       # every supported key, type, and scope
 lf config scope --json                         # checkout settings and editable declarations
 lf --work frontend config scope --skill design --json
 lf context --json                              # context budgets and current usage
 ```
+
+`lf config explain` uses the exact same positional resolver as launches, showing
+every layer from highest to lowest (`set`, `cleared`, or `inherited`):
+
+```json
+{
+  "key": "agent",
+  "value": "claude",
+  "layers": [
+    { "source": { "kind": "invocation" }, "value": { "kind": "inherited" } },
+    { "source": { "kind": "work_setting", "work_id": "a1b2c3..." }, "value": { "kind": "cleared" } },
+    { "source": { "kind": "repo_git_config", "repository_id": "repo_..." }, "value": { "kind": "set", "value": "claude" } },
+    { "source": { "kind": "personal_global", "work_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769" }, "value": { "kind": "set", "value": "codex" } },
+    { "source": { "kind": "builtin" }, "value": { "kind": "inherited" } }
+  ]
+}
+```
+
+Here, clearing `agent` on `platform/sync` leaves a `cleared` tombstone that
+falls through to `.lf/config.yaml`'s `"claude"` instead of setting the value to
+`null`. For Machine-local keys, text output names `~/.lf/config.yaml` beside the
+global layer.
 
 From the repository, `--work sync` selects a top-level `sync` or a unique
 nested match. Use `--work platform/sync` to select the nested Work explicitly.
@@ -176,41 +221,51 @@ picker to remove its saved choice and see the inherited value. A picker shows
 
 | Destination | Applies to | Delivery |
 |---|---|---|
-| Work settings (`work_settings`) | The repository root or selected Work and its descendants | Syncs across your Machines |
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Your global preferences | Machine file |
-| `.lf/config.local.yaml` | Your repo and Work overrides across linked checkouts | Machine file, excluded from Git |
-| `.lf/config.yaml` | Repository defaults | Git |
+| `My Work` & Org Area settings (`work_settings`, `lf set --global` for portable keys) | Personal global defaults and optional org areas above repositories | Syncs across your Machines (Personal channel) |
+| Work settings (`work_settings`, `lf set` / `--work`) | The repository root or selected Work and its descendants | Syncs across your Machines (Repository channel) |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `chrome`, `machine.jobs`, `logs.*`, `approvers`, pools, rentals) | Machine file (never synced) |
+| `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
+| `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
 ## Which value wins
 
-Each setting resolves independently:
+Each setting resolves strictly by position in the Work tree, from highest to
+lowest:
 
 1. Command-line flags (`-a`, `--setting`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
-3. Personal settings (Work declarations, `.lf/config.local.yaml`, `~/.lf/config.yaml`)
+3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
 4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
-5. Built-in defaults
+5. Ancestor Org Areas above the repository (nearest Org Area up toward `My Work`)
+6. Personal global defaults on `My Work` (and `~/.lf/config.yaml` for Machine-local keys)
+7. Built-in defaults
 
-Within one source, a child Work wins over its parent, then the repository, then
-global. At each level a Graph step wins over a Skill, then the general setting.
-A Machine file wins over the synced value at the same scope and target. The
-order also applies across related keys. For example, a child's `machine.tasks`
-wins over its parent's `machine.capacity`.
+Position comes first, then target: within one position, a Graph step wins over a
+Skill, which wins over the general setting. Clearing a key with `lf config unset`
+marks that layer `cleared` and falls through to the next lower layer. The same
+order applies across related keys (for example, a child's `machine.tasks` wins
+over its parent's `machine.capacity`).
 
-For agent selection, every applicable `agent` (pinned choice) beats every
-`default_agent` (preferred starting agent). Within each class, the order above
-applies. `default_agent` jumps to the front of `agents`, keeping the rest of
-`agents` behind it as fallbacks, whenever its declaration ranks at least as
-high as `agents`.
+For agent selection, every applicable `agent` (pinned choice) still beats every
+`default_agent` (preferred starting agent) across positions. Within each class,
+the positional order above applies. `default_agent` jumps to the front of
+`agents`, keeping the rest of `agents` behind it as fallbacks, whenever its
+declaration ranks at least as high as `agents`.
+
+Because `.lf/config.yaml` sits above `My Work` and below repository Work
+settings, a repository's committed `agent` outranks a global `skill.<name>.agent`
+on `My Work`. Override it for that repository with `lf set skill.<name>.agent …`
+on the repository or a Work inside it.
 
 | Declarations | Effective order |
 |---|---|
-| Personal `default_agent: codex`; repo implement `agent: claude` | Claude |
-| Personal implement `agent: codex`; repo step `agent: claude` | Codex |
-| Personal `agents: [claude, codex]`; personal implement `default_agent: codex` | Codex, then Claude |
-| Personal `agents: [claude, codex]`; repo implement `default_agent: codex` | Claude, then Codex |
-| Personal global `default_agent: claude`; personal review `agents: [codex]` | Codex |
+| `My Work` `default_agent: codex`; `.lf/config.yaml` implement `agent: claude` | Claude |
+| Repo Work implement `agent: codex`; `.lf/config.yaml` step `agent: claude` | Codex |
+| `My Work` implement `agent: codex`; `.lf/config.yaml` `agent: claude` | Claude (`.lf/config.yaml` sits above `My Work`) |
+| `My Work` `agents: [claude, codex]`; `My Work` implement `default_agent: codex` | Codex, then Claude |
+| Repo Work `agents: [claude, codex]`; `.lf/config.yaml` implement `default_agent: codex` | Claude, then Codex |
+| `My Work` `default_agent: claude`; `My Work` review `agents: [codex]` | Codex |
 
 ## Quick reference
 
@@ -547,10 +602,14 @@ Saved settings follow the immutable Work ID through a rename or move. Reusing
 a retired name starts a new Work with its own settings.
 
 **What stays in files vs. the database?**
-YAML files hold declared preferences (agents, context, machines, pools,
-rentals). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) holds live state,
-Tasks, work memory, Sessions, turns, and usage. Desktop pane layouts live
-locally on each Mac.
+Portable settings declared with `lf set` / `lf config set` (including `--global`
+defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
+`~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
+repository defaults (`.lf/config.yaml`) and Machine-local settings
+(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, Chrome, `machine.jobs`,
+pools, rentals, approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
+also holds live state, Tasks, work memory, Sessions, turns, and usage rollups.
+Desktop pane layouts live locally on each Mac.
 
 **Migrating older preferences?**
 Run `lf config migrate` to inspect or apply legacy preference migrations, or

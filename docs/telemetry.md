@@ -1,10 +1,11 @@
 # Telemetry
 
 Your agents have been working: launched by hand, running Tasks, landing PRs.
-This Machine keeps local records and the history it collected from rentals.
-Telemetry shows what each conversation cost, what each command did, what is running, and
-whether Loopflow's own records are sound. Desktop's Telemetry view shows the
-same records; it keeps no copy of its own.
+This Machine keeps local turn history, transcripts collected from rentals, and
+daily spend rollups synced from your other Machines over the Personal hub
+channel. Telemetry shows what each conversation cost, what each command did,
+what is running, and whether Loopflow's own records are sound. Desktop's
+Telemetry view shows the same records; it keeps no copy of its own.
 
 In **Go → Telemetry**, the usage card shows up to 30 of the latest inputs
 across all repositories in the last 30 days, beside ledger health and provider retention.
@@ -32,9 +33,28 @@ report tokens, plus Claude's running `total_cost_usd`; an Antigravity row
 counts the conversation lf started, not its subagents'), finished streams (`FINAL`),
 and any recording gaps (`GAPS`).
 
-`lf work status <selector>` sums costs recorded on this Machine for the
-selected Work and its descendants. The `spend_usd` field is `null` when
-no turn recorded a cost.
+### Cross-Machine daily spend rollups
+
+Before syncing the Personal channel, each Machine summarizes its own turns from
+`~/.lf/history.db` into daily rollups by `(machine, UTC day, work, skill, agent)`
+and sends only its own rows through the hub (including turns drained from a
+rental before it returns). Raw repository paths are normalized to canonical
+repository IDs so local paths never leave the Machine.
+
+Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
+Skill × Agent breakdowns, top tasks, and average spend per task — keeps token
+totals and a completeness label beside `cost_usd`:
+
+| `completeness` | Meaning |
+|---|---|
+| `complete` | Every counted turn reported a provider cost |
+| `partial` | Some turns reported a cost and others (for example Codex or Antigravity) reported tokens without a cost |
+| `unavailable` | No counted turn reported a cost (`cost_usd` is `null`, never `$0.00`) |
+
+Averages over tasks exclude unpriced (`null`-cost) tasks and report how many
+tasks had measured cost alongside the total count. `lf work status <selector>`
+shows subtree spend and leaves `spend_usd` as `null` when no turn recorded a
+cost.
 
 When a rental disappears, its inputs and provider turns still appear under
 their original Work and date. An input counts the turns recorded for the

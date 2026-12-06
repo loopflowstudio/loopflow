@@ -275,7 +275,8 @@ impl Output {
 /// wait for as long as the work runs. Marking an already close-on-exec or
 /// closed number (the listing's own) again is harmless.
 pub(crate) fn inherited_descriptors() -> Vec<RawFd> {
-    let Ok(entries) = std::fs::read_dir("/dev/fd") else {
+    let Ok(entries) = std::fs::read_dir("/dev/fd").or_else(|_| std::fs::read_dir("/proc/self/fd"))
+    else {
         return Vec::new();
     };
     entries

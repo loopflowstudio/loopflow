@@ -212,6 +212,10 @@ impl ArtifactSet {
             .iter()
             .find(|artifact| &artifact.role == role)
     }
+
+    pub fn lf_helper(&self) -> Option<&ArtifactIdentity> {
+        self.artifact(&ArtifactRole::AppHelper("lf".into()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -310,7 +314,8 @@ impl ActiveInstall {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+/// In promotion order, including intermediate phases written by earlier releases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SwitchPhase {
@@ -320,19 +325,6 @@ pub enum SwitchPhase {
     Advancing,
     Activated,
     Settled,
-}
-
-impl SwitchPhase {
-    fn order(self) -> u8 {
-        match self {
-            Self::Planned => 0,
-            Self::Quiesced => 1,
-            Self::TargetPrepared => 2,
-            Self::Advancing => 3,
-            Self::Activated => 4,
-            Self::Settled => 5,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -382,6 +374,30 @@ impl ActivationTargets {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ServerFence {
+    pub target_planning_epoch: u32,
+    pub was_running: bool,
+}
+
+/// The planning epoch this candidate would move an initialized store to.
+pub fn pending_planning_epoch(store: &Path) -> Result<Option<u32>> {
+    use crate::store::migrations::{catalog_planning_epoch, store_planning_epoch};
+    use rusqlite::OpenFlags;
+
+    if !path_exists(store)? {
+        return Ok(None);
+    }
+    let connection = rusqlite::Connection::open_with_flags(
+        store,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let target = catalog_planning_epoch();
+    Ok(store_planning_epoch(&connection)?
+        .is_some_and(|epoch| epoch < target)
+        .then_some(target))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SwitchReceipt {
     pub schema_version: u32,
     pub id: String,
@@ -399,9 +415,18 @@ pub struct SwitchReceipt {
     pub activation: ActivationTargets,
     pub app_was_running: bool,
     pub disposable_store_owned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_fence: Option<ServerFence>,
 }
 
 impl SwitchReceipt {
+    pub fn recovery_artifact(&self) -> &ArtifactIdentity {
+        match self.recovery_owner {
+            RecoveryOwner::Coordinator => &self.coordinator,
+            RecoveryOwner::Candidate => &self.candidate,
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         require_schema(self.schema_version)?;
         if self.id.is_empty() {
@@ -514,16 +539,20 @@ impl SwitchReceipt {
                 self.id
             ));
         }
-        if self.phase.order() >= SwitchPhase::Advancing.order()
-            && !self.target_store_advance_started
-        {
+        if self.server_fence.is_some() && self.recovery_owner != RecoveryOwner::Candidate {
+            bail!(
+                "install switch {} fences the server without candidate recovery ownership",
+                self.id
+            );
+        }
+        if self.phase >= SwitchPhase::Advancing && !self.target_store_advance_started {
             return Err(anyhow!(
                 "install switch {} reached {:?} before target advance started",
                 self.id,
                 self.phase
             ));
         }
-        if self.phase.order() >= SwitchPhase::Activated.order() && !self.target_store_advanced {
+        if self.phase >= SwitchPhase::Activated && !self.target_store_advanced {
             return Err(anyhow!(
                 "install switch {} reached {:?} before target advance committed",
                 self.id,
@@ -552,6 +581,7 @@ impl SwitchReceipt {
             || self.coordinator != prior.coordinator
             || self.candidate != prior.candidate
             || self.activation != prior.activation
+            || self.server_fence != prior.server_fence
             || self.target.installation_id != prior.target.installation_id
             || self.target.source != prior.target.source
             || self.target.store != prior.target.store
@@ -600,7 +630,7 @@ impl SwitchReceipt {
                 self.id
             ));
         }
-        if self.phase.order() < prior.phase.order() {
+        if self.phase < prior.phase {
             return Err(anyhow!(
                 "install switch {} cannot regress from {:?} to {:?}",
                 self.id,
@@ -869,6 +899,7 @@ pub fn dispatch_entry_gate(role: &ArtifactRole) -> Result<()> {
     }
 
     let selection = gate_selection(&root, _switch_capability(role).as_deref())
+        .and_then(|selection| selection.context("no settled install receipt"))
         .with_context(|| format!("installation entry gate {}", gate.display()))?;
     let artifact = gate_artifact(&selection, role)?;
     artifact.verify()?;
@@ -905,21 +936,24 @@ pub fn dispatch_entry_gate(role: &ArtifactRole) -> Result<()> {
 
 /// The install the gate dispatches to: the switch this process drives once it
 /// is activated, else the last good install.
-fn gate_selection(root: &Path, switch_capability: Option<&str>) -> Result<InstallSelection> {
+fn gate_selection(
+    root: &Path,
+    switch_capability: Option<&str>,
+) -> Result<Option<InstallSelection>> {
     Ok(match read_state(root)? {
-        InstallationState::Legacy => bail!("no settled install receipt"),
+        InstallationState::Legacy => None,
         InstallationState::Switching(receipt)
             if switch_capability == Some(receipt.id.as_str())
-                && receipt.phase.order() >= SwitchPhase::Activated.order()
+                && receipt.phase >= SwitchPhase::Activated
                 && receipt.target_store_advanced =>
         {
-            receipt.target
+            Some(receipt.target)
         }
         // A switch this process is not driving (typically one that failed or was
         // abandoned mid-flight) must not brick ordinary startup: dispatch through
         // the last good install instead of refusing.
-        InstallationState::Switching(receipt) => startup_selection_during_switch(&receipt)?,
-        InstallationState::Settled(active) => active.selection,
+        InstallationState::Switching(receipt) => Some(startup_selection_during_switch(&receipt)?),
+        InstallationState::Settled(active) => Some(active.selection),
     })
 }
 
@@ -955,7 +989,31 @@ pub fn launch_target() -> Result<PathBuf> {
 
 /// The account's promoted CLI, independent of a development app's helper.
 pub fn installed_cli() -> Result<PathBuf> {
-    resolve_entry_target(&account_home()?.join(".local/bin/lf"))
+    installed_cli_at(&account_home()?)
+}
+
+fn installed_cli_at(home: &Path) -> Result<PathBuf> {
+    let entry = home.join(".local/bin/lf");
+    let Some(selection) = gate_selection(&root_for_home(home), None)? else {
+        return fs::canonicalize(&entry)
+            .with_context(|| format!("resolve lf entry {}", entry.display()));
+    };
+    // SMAppService must register from the live app, not its retained copy or
+    // the standalone CLI. A stale public link must not select another build.
+    if let Some(helper) = selection.artifact_set.lf_helper() {
+        let live = fs::canonicalize(&entry).with_context(|| {
+            format!("resolve the installed app helper from {}", entry.display())
+        })?;
+        anyhow::ensure!(
+            is_app_helper(&live) && file_sha256(&live)? == helper.sha256,
+            "{} does not name the selected app helper; run `lf install`",
+            entry.display()
+        );
+        return Ok(live);
+    }
+    let cli = gate_artifact(&selection, &ArtifactRole::Cli)?;
+    cli.verify()?;
+    Ok(cli.path.clone())
 }
 
 fn resolve_entry_target(entry: &Path) -> Result<PathBuf> {
@@ -966,7 +1024,7 @@ fn resolve_entry_target(entry: &Path) -> Result<PathBuf> {
     if !fs::canonicalize(&gate).is_ok_and(|gate| gate == canonical) {
         return Ok(canonical);
     }
-    let selection = gate_selection(&root, None)?;
+    let selection = gate_selection(&root, None)?.context("no settled install receipt")?;
     let artifact = gate_artifact(&selection, &ArtifactRole::Cli)?;
     fs::canonicalize(&artifact.path)
         .with_context(|| format!("resolve selected lf {}", artifact.path.display()))
@@ -989,10 +1047,7 @@ fn same_build(a: &Path, b: &Path) -> bool {
 }
 
 pub fn read_state(root: &Path) -> Result<InstallationState> {
-    let switch_path = root.join(SWITCH_FILE);
-    if path_exists(&switch_path)? {
-        let receipt: SwitchReceipt = read_json(&switch_path)?;
-        receipt.validate()?;
+    if let Some(receipt) = read_switch(root)? {
         return Ok(InstallationState::Switching(Box::new(receipt)));
     }
     let active_path = root.join(ACTIVE_FILE);
@@ -1002,6 +1057,55 @@ pub fn read_state(root: &Path) -> Result<InstallationState> {
         return Ok(InstallationState::Settled(Box::new(active)));
     }
     Ok(InstallationState::Legacy)
+}
+
+fn read_switch(root: &Path) -> Result<Option<SwitchReceipt>> {
+    let receipt: SwitchReceipt = match read_json(&root.join(SWITCH_FILE)) {
+        Ok(receipt) => receipt,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == ErrorKind::NotFound) =>
+        {
+            return Ok(None)
+        }
+        Err(error) => return Err(error),
+    };
+    receipt.validate()?;
+    Ok(Some(receipt))
+}
+
+/// The receipt protects the store being switched, including aliases of it.
+/// Existing clients and non-server commands do not use this startup gate.
+pub fn authorize_server_start(executable_sha256: &str) -> Result<()> {
+    authorize_server_start_at(
+        &root()?,
+        &crate::store::default_db_path(),
+        executable_sha256,
+    )
+}
+
+fn authorize_server_start_at(root: &Path, store: &Path, executable_sha256: &str) -> Result<()> {
+    let Some(receipt) = read_switch(root)? else {
+        return Ok(());
+    };
+    let Some(fence) = &receipt.server_fence else {
+        return Ok(());
+    };
+    if crate::store::same_database_file(store, &receipt.target.store)? {
+        let candidate = receipt.candidate.sha256 == executable_sha256
+            || receipt
+                .target
+                .artifact_set
+                .lf_helper()
+                .is_some_and(|lf| lf.sha256 == executable_sha256);
+        anyhow::ensure!(
+            receipt.target_store_advanced && candidate,
+            "Loopflow server cannot start during the switch to planning epoch {}. Run `lf install` to finish or recover the switch.",
+            fence.target_planning_epoch
+        );
+    }
+    Ok(())
 }
 
 /// The install selection ordinary startup should use while a switch receipt is
@@ -1045,9 +1149,7 @@ fn startup_active_during_switch(receipt: &SwitchReceipt) -> Result<ActiveInstall
 pub fn write_switch(root: &Path, receipt: &SwitchReceipt) -> Result<()> {
     receipt.validate()?;
     let path = root.join(SWITCH_FILE);
-    if path_exists(&path)? {
-        let existing: SwitchReceipt = read_json(&path)?;
-        existing.validate()?;
+    if let Some(existing) = read_switch(root)? {
         if existing.id != receipt.id {
             return Err(anyhow!(
                 "install switch {} is already unsettled; refusing switch {}",
@@ -1091,9 +1193,20 @@ pub fn clear_switch(root: &Path, switch_id: &str) -> Result<()> {
             switch_id
         ));
     }
-    if receipt.target_store_advance_started {
+    // A failed advance can leave the started marker without changing SQLite.
+    // Read the ledger, not just the later receipt write, before allowing rollback.
+    let unadvanced = !receipt.target_store_advance_started
+        || match &receipt.server_fence {
+            Some(fence)
+                if !receipt.target_store_advanced && !receipt.active_selection_committed =>
+            {
+                pending_planning_epoch(&receipt.target.store)? == Some(fence.target_planning_epoch)
+            }
+            _ => false,
+        };
+    if !unadvanced {
         return Err(anyhow!(
-            "install switch {} handed recovery to the candidate and cannot be cleared",
+            "install switch {} cannot be cleared without evidence its store did not advance",
             receipt.id
         ));
     }
@@ -1169,7 +1282,7 @@ fn authorize_for_switch(
         InstallationState::Legacy => return Ok(None),
         InstallationState::Switching(receipt) => {
             if switch_id == Some(receipt.id.as_str())
-                && receipt.phase.order() >= SwitchPhase::Advancing.order()
+                && receipt.phase >= SwitchPhase::Advancing
                 && receipt.target_store_advance_started
             {
                 let actual = fs::canonicalize(executable).with_context(|| {
@@ -1663,6 +1776,7 @@ mod tests {
             },
             app_was_running: false,
             disposable_store_owned: false,
+            server_fence: None,
         }
     }
 
@@ -1673,6 +1787,134 @@ mod tests {
             root_for_home(account_home),
             Path::new("/Users/example/.lf-machine/install")
         );
+    }
+
+    #[test]
+    fn installed_cli_follows_selection_even_when_the_default_entry_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        let root = root_for_home(home);
+        let entry = home.join(".local/bin/lf");
+        let prior = selection(home, "prior", InstallSource::Published);
+        let target = selection(home, "target", InstallSource::Published);
+        let prior_cli = gate_artifact(&prior, &ArtifactRole::Cli).unwrap();
+        let target_cli = gate_artifact(&target, &ArtifactRole::Cli).unwrap();
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&prior_cli.path, &entry).unwrap();
+        assert_eq!(installed_cli_at(home).unwrap(), prior_cli.path);
+
+        let mut receipt = switch(prior.clone(), target.clone(), prior.artifact_set.clone());
+        write_switch(&root, &receipt).unwrap();
+        assert_eq!(installed_cli_at(home).unwrap(), prior_cli.path);
+
+        receipt.phase = SwitchPhase::Settled;
+        receipt.recovery_owner = RecoveryOwner::Candidate;
+        receipt.target_store_advance_started = true;
+        receipt.target_store_advanced = true;
+        receipt.active_selection_committed = true;
+        let active = active_install_from_switch(&receipt);
+        receipt.published_fallback = Some(active.published_fallback.clone());
+        write_switch(&root, &receipt).unwrap();
+        assert_eq!(installed_cli_at(home).unwrap(), target_cli.path);
+        settle_switch(&root, &receipt, &active).unwrap();
+        assert_eq!(fs::canonicalize(&entry).unwrap(), prior_cli.path);
+        assert_eq!(installed_cli_at(home).unwrap(), target_cli.path);
+    }
+
+    #[test]
+    fn installed_cli_uses_the_live_copy_of_the_selected_app_helper() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        let entry = home.join(".local/bin/lf");
+        let live = home.join("Loopflow.app/Contents/MacOS/lf");
+        let retained = home.join("retained/Loopflow.app/Contents/MacOS/lf");
+        for (path, bytes) in [(&live, "old helper"), (&retained, "selected helper")] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&live, &entry).unwrap();
+
+        let mut target = selection(home, "app", InstallSource::Published);
+        target.artifact_set.artifacts.push(
+            ArtifactIdentity::capture(ArtifactRole::AppHelper("lf".into()), &retained).unwrap(),
+        );
+        let active = active(target.clone(), target.artifact_set);
+        write_active(&root_for_home(home), &active).unwrap();
+        assert!(installed_cli_at(home)
+            .unwrap_err()
+            .to_string()
+            .contains("does not name the selected app helper"));
+        fs::copy(retained, &live).unwrap();
+        assert_eq!(
+            installed_cli_at(home).unwrap(),
+            fs::canonicalize(live).unwrap()
+        );
+    }
+
+    #[test]
+    fn server_start_requires_the_advanced_store_and_candidate_build_when_fenced() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("installation");
+        let prior = selection(directory.path(), "prior", InstallSource::Published);
+        let mut target = selection(directory.path(), "target", InstallSource::Published);
+        target.store = prior.store.clone();
+        let mut receipt = switch(prior.clone(), target, prior.artifact_set.clone());
+        let old_sha = receipt.coordinator.sha256.clone();
+        let new_sha = receipt.candidate.sha256.clone();
+        let store = receipt.target.store.clone();
+        let start = |store: &Path, sha: &str| authorize_server_start_at(&root, store, sha);
+
+        // Schema 1 from a released coordinator has no fence field.
+        let released = serde_json::to_value(&receipt).unwrap();
+        assert!(released.get("server_fence").is_none());
+        assert_eq!(
+            serde_json::from_value::<SwitchReceipt>(released)
+                .unwrap()
+                .server_fence,
+            None
+        );
+        write_switch(&root, &receipt).unwrap();
+        start(&store, &old_sha).unwrap();
+        clear_switch(&root, &receipt.id).unwrap();
+
+        receipt.server_fence = Some(ServerFence {
+            target_planning_epoch: 2,
+            was_running: true,
+        });
+        assert!(write_switch(&root, &receipt).is_err());
+        receipt.recovery_owner = RecoveryOwner::Candidate;
+        write_switch(&root, &receipt).unwrap();
+        // The released reader ignores the new key. Its schema and coordinator
+        // stay unchanged, and recovery is routed to the pinned candidate.
+        let mut released = serde_json::to_value(&receipt).unwrap();
+        released.as_object_mut().unwrap().remove("server_fence");
+        let released: SwitchReceipt = serde_json::from_value(released).unwrap();
+        released.validate().unwrap();
+        assert_eq!(released.schema_version, 1);
+        assert_eq!(released.coordinator.sha256, old_sha);
+        assert_eq!(released.recovery_owner, RecoveryOwner::Candidate);
+        for sha in [&old_sha, &new_sha] {
+            let message = start(&store, sha).unwrap_err().to_string();
+            assert!(message.contains("planning epoch 2") && message.contains("lf install"));
+        }
+        start(&directory.path().join("private.db"), &old_sha).unwrap();
+        fs::write(&store, "").unwrap();
+        let alias = directory.path().join("alias.db");
+        fs::hard_link(&store, &alias).unwrap();
+        assert!(start(&alias, &old_sha).is_err());
+
+        let mut erased = receipt.clone();
+        erased.server_fence = None;
+        assert!(write_switch(&root, &erased).is_err());
+        receipt.phase = SwitchPhase::Advancing;
+        receipt.target_store_advance_started = true;
+        write_switch(&root, &receipt).unwrap();
+        assert!(start(&store, &new_sha).is_err());
+        receipt.target_store_advanced = true;
+        write_switch(&root, &receipt).unwrap();
+        assert!(start(&store, &old_sha).is_err());
+        start(&store, &new_sha).unwrap();
     }
 
     #[test]

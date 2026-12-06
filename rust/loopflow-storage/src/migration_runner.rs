@@ -437,16 +437,26 @@ pub(crate) fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResul
             "slots_json",
         )?);
     }
+    // A historical migration prefix has not moved delivery into pull_requests yet.
+    let pr_table = if conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='pull_requests')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        "pull_requests"
+    } else {
+        "task_prs"
+    };
     failures.extend(validate_json_column::<crate::work::task::CiObservation>(
         conn,
-        "task_prs",
+        pr_table,
         "id",
         "ci_observation",
     )?);
     failures.extend(
         validate_json_column::<crate::work::task::GithubObservation>(
             conn,
-            "task_prs",
+            pr_table,
             "id",
             "github_observation",
         )?,

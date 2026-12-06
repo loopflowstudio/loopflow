@@ -1444,7 +1444,8 @@ async fn stack_existing_task(
     requested: &str,
 ) -> OpsResult<String> {
     fetch_task_refs(main_repo)?;
-    let (parent, note) = record_stack_parent(store, main_repo, task, requested).await?;
+    let (parent, parent_label, note) =
+        record_stack_parent(store, main_repo, task, requested).await?;
     let _mutation = lock_task_pr_mutation(task.worktree()?)?;
     let base_commit = if task
         .parent_pr_id
@@ -1462,7 +1463,7 @@ async fn stack_existing_task(
         .stack_task_placement(task, &parent.id, &base_commit)
         .await
         .map_err(|error| task_error(error.to_string()))?;
-    let mut line = format!("Stacked {} on {requested}", task.identifier);
+    let mut line = format!("Stacked {} on {parent_label}", task.identifier);
     if let Some(note) = note {
         line.push_str(&format!("; {note}"));
     }
@@ -1576,7 +1577,7 @@ pub(super) async fn record_stack_parent(
     main_repo: &Path,
     task: &Task,
     requested: &str,
-) -> OpsResult<(TaskPr, Option<String>)> {
+) -> OpsResult<(TaskPr, String, Option<String>)> {
     let mut parent = select_stack_parent(store, task, requested).await?;
     if parent.has_open_pr()
         && crate::git::has_origin(main_repo)?
@@ -1598,7 +1599,11 @@ pub(super) async fn record_stack_parent(
     // A retry keeps its historical parent identity for sync.
     // Its branch may already be deleted and must not be republished.
     if parent.pr.as_ref().is_some_and(TaskPr::is_settled) {
-        return Ok((parent.pr.expect("settled parent has a PR record"), None));
+        return Ok((
+            parent.pr.expect("settled parent has a PR record"),
+            parent.task.identifier,
+            None,
+        ));
     }
     let state = stack_parent_branch(main_repo, &parent)?;
     let mut revoked = None;
@@ -1640,7 +1645,7 @@ pub(super) async fn record_stack_parent(
         None => pushed,
     });
     if let Some(pr) = parent.pr {
-        return Ok((pr, note));
+        return Ok((pr, parent.task.identifier, note));
     }
     let pr = delivery::next_task_pr(store, &parent.task)?;
     if let Err(error) = store.insert_task_pr(&pr).await {
@@ -1651,9 +1656,9 @@ pub(super) async fn record_stack_parent(
             .map_err(task_error)?
             .filter(|active| !active.is_settled())
             .ok_or_else(|| task_error(format!("failed to record stack parent PR: {error}")))?;
-        return Ok((active, note));
+        return Ok((active, parent.task.identifier, note));
     }
-    Ok((pr, note))
+    Ok((pr, parent.task.identifier, note))
 }
 
 /// A parent's merge request recorded for a head other than its branch's.

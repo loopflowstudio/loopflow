@@ -642,6 +642,11 @@ fn register_task_fixture(
     branch: &str,
     base_commit: &str,
 ) -> RegisteredTask {
+    let repo = if repo == worktree && worktree.join(".git").is_file() {
+        loopflow::git::worktrees::main_repo_root(worktree).expect("locate the fixture repository")
+    } else {
+        recorded_checkout(repo)
+    };
     let worktree = &recorded_checkout(worktree);
     // Register fixture Tasks before starting the Machine server so its startup
     // and this open cannot compete for the migration write lock.
@@ -656,7 +661,7 @@ fn register_task_fixture(
     let wave = Wave::new(
         WaveId::new(),
         "task-pr-tests".to_string(),
-        recorded_checkout(repo).display().to_string(),
+        repo.display().to_string(),
     );
     // The Wave's own Project, which creating the Wave makes.
     let project = Project {

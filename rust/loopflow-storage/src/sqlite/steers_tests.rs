@@ -1031,7 +1031,8 @@ fn breakpoint_arrival_scoping_lifecycle_and_query_plans() {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/brk')",
+            "INSERT INTO workspaces(work_id,repo_id,path)
+             SELECT id,repository_id,'/brk' FROM tasks WHERE id=?1",
             [task.as_str()],
         )
         .unwrap();

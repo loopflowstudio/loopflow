@@ -6401,11 +6401,15 @@ fn a_moved_session_clones_its_repository_where_none_is_checked_out() {
         .join("remote/src")
         .canonicalize()
         .unwrap();
-    assert!(
-        arrived.cwd.canonicalize().unwrap().starts_with(&src),
-        "{}",
-        arrived.cwd.display()
-    );
+    let main = loopflow_execution::git::worktrees::main_repo_root(&arrived.cwd).unwrap();
+    assert!(main.starts_with(&src), "{}", main.display());
+    let workspace_root = fixture
+        .root
+        .path()
+        .join("remote/store/workspaces")
+        .canonicalize()
+        .unwrap();
+    assert!(arrived.cwd.starts_with(workspace_root));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "clone-demo"

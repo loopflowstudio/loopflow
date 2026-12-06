@@ -549,7 +549,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     // The Task, with no checkout here, takes the one the Graph is running in.
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM workspaces WHERE work_id=?1",
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();
@@ -1039,7 +1039,7 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
         .unwrap();
     connection
         .execute(
-            "DELETE FROM workspaces WHERE work_id=?1",
+            "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
             [fixture.task.id.as_str()],
         )
         .unwrap();
@@ -1630,7 +1630,7 @@ async fn checkout_resolution_reads_only_this_machines_checkouts() {
     assert_eq!(resolved.id, fixture.task.id);
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM workspaces WHERE work_id=?1",
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();
@@ -2376,11 +2376,12 @@ async fn stacking_retry_keeps_a_merged_parent_without_republishing_its_branch() 
         if local_branch {
             repo.create_branch(&pr.branch);
         }
-        let (selected, note) =
+        let (selected, label, note) =
             super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
                 .await
                 .unwrap();
         assert_eq!(selected, pr);
+        assert_eq!(label, "FIX-1");
         assert_eq!(note, None);
         assert!(
             !super::ref_exists(repo.bare_path(), &format!("refs/heads/{}", pr.branch)).unwrap()
@@ -2800,7 +2801,7 @@ async fn task_preparation_stacks_without_moving_a_published_parents_merge_reques
     .unwrap();
     assert_eq!(prepared.plan.base_ref, published_tip);
     assert_eq!(prepared.pr(&child.id).parent_pr_id, Some(pr.id.clone()));
-    let (_, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
+    let (_, _, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
         .await
         .unwrap();
     let note = note.unwrap();
@@ -3085,7 +3086,7 @@ async fn task_preparation_stacks_on_origin_when_the_parent_branch_diverged() {
             .await
             .unwrap();
     assert_eq!(prepared.plan.base_ref, origin_tip);
-    let (_, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
+    let (_, _, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
         .await
         .unwrap();
     assert_eq!(

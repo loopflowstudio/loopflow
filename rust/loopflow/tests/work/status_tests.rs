@@ -307,8 +307,8 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         )
         .expect("move persisted Task into the current PM Project");
     connection.execute(
-        "INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
-         SELECT 'pr-copy-fixture',tasks.id,1,coalesce(c.slug,''),coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
+        "INSERT INTO pull_requests(id,task_id,workspace_id,sequence,slug,branch,base_commit,created_at,updated_at)
+         SELECT 'pr-copy-fixture',tasks.id,c.id,1,coalesce(c.slug,''),coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
          FROM tasks LEFT JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
         rusqlite::params![PERSISTED_TASK_ID, now],
     ).unwrap();
@@ -316,7 +316,6 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         .execute(
             "UPDATE pull_requests SET
                 publication_requested_at=?2,
-                after_merge='continue_task',
                 github_number=240,
                 github_url='https://github.com/loopflowstudio/loopflow/pull/240',
                 github_head_sha='head-240',

@@ -410,9 +410,10 @@ pub(super) async fn prepare_task_placement(
     }
     let stack_parent = match options.stack_on.as_deref() {
         Some(requested) => {
-            let (parent, note) = record_stack_parent(store, main_repo, task, requested).await?;
+            let (parent, label, note) =
+                record_stack_parent(store, main_repo, task, requested).await?;
             if let Some(note) = note {
-                eprintln!("Task {} stacks on {requested}: {note}.", task.identifier);
+                eprintln!("Task {} stacks on {label}: {note}.", task.identifier);
             }
             Some(parent)
         }

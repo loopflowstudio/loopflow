@@ -367,7 +367,7 @@ fn promotion_binding_survives_completion_after_placement_preparation() {
         .lock()
         .unwrap()
         .execute_batch(&format!(
-            "DELETE FROM workspaces WHERE work_id='{task_id}';
+            "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id='{task_id}';
              UPDATE tasks SET planning_state='completed' WHERE id='{task_id}';"
         ))
         .unwrap();

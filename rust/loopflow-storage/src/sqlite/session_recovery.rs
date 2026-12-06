@@ -157,7 +157,7 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT OR REPLACE INTO workspaces(work_id,path,repo_id) VALUES(?1,'/repo.task',(SELECT repository_id FROM tasks WHERE id=?1))",
+                "UPDATE workspaces SET path='/repo.task' WHERE work_id=?1",
                 [task.as_str()],
             )
             .unwrap();
@@ -212,12 +212,15 @@ mod tests {
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
 
-        // Removing the local checkout row excludes the Task on both paths.
+        // Ending the local checkout excludes the Task on both paths.
         store
             .conn
             .lock()
             .unwrap()
-            .execute("DELETE FROM workspaces WHERE work_id=?1", [task.as_str()])
+            .execute(
+                "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
+                [task.as_str()],
+            )
             .unwrap();
         assert!(store.task_conversations_here().unwrap().is_empty());
         assert!(!summary_checked_out_here(session.as_str()));

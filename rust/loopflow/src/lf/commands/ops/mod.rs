@@ -333,6 +333,16 @@ pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
             stack,
             json,
         } => {
+            if *json {
+                return print_json(&loopflow_execution::engine::checkout::create(
+                    repo,
+                    name,
+                    *plan,
+                    *persistent,
+                    *stack,
+                    &JsonProgress,
+                )?);
+            }
             let checkout = loopflow_execution::engine::checkout::create(
                 repo,
                 name,
@@ -341,10 +351,6 @@ pub fn run_wt(repo: &Path, cmd: &WtCommand, agent: Option<&str>) -> Result<()> {
                 *stack,
                 &CliProgress,
             )?;
-            if *json {
-                println!("{}", serde_json::to_string(&checkout)?);
-                return Ok(());
-            }
             print_checkout(name, *persistent, &checkout)?;
             Ok(())
         }

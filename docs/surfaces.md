@@ -135,7 +135,9 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   The chip beside ▶ shows **Pausing…** or **Unpausing…** while the Machine answers.
   `lf work run` resumes from the saved position.
   The Auto switch can be turned off during a hold.
-- **Task workspace:** three resizable panes: `session` (conversation), `shell`
+- **Task workspace:** three resizable panes: `session` (conversation — **TUI**
+  by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
+  on **⌘⇧G**), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
   log, local dev URLs). **Files** opens files read-only by default with one-key
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
@@ -192,6 +194,63 @@ lf desktop dashboard query attention 'state:available or state:blocked'
 Queries support `wave:`, `task:`, `kind:task|wave`, and
 `state:open|available|busy|blocked|error|unstarted|idle|active|moving|backlog|working|done|auto`
 (`auto`: an open Task with auto on), combined with whitespace (AND), `or`, and parentheses.
+
+### Chat and TUI in a Session pane
+
+Session panes open in **TUI** by default so terminal workflows stay untouched.
+Click **Chat** in the pane strip or press **⌘⇧G** (`lf desktop do toggle-chat -p session`)
+to view the same Session's live transcript in place without restarting the agent
+or detaching its terminal:
+
+```text
+Claude ▾   ↻   +                                            [Chat | TUI]
+Transcript                                           [All | Compact | Zen]
+  Read 3 files · Ran cargo test (passed)
+  Updated swift/LoopflowMac/DesktopActions.swift:688 and added the unit test.
+
+Steer Session
+  0199a318 · "Desktop Chat toggle" will read it at the next turn
+  [ Also check remote Task links…                                   ]  [Steer]
+```
+
+Switching to **Chat** unmounts the terminal view while keeping its live surface
+pooled in memory; no attach, focus, resize, or keystroke frames reach the PTY.
+**Chat** works even before a terminal is open in that pane.
+
+- **Toggle and peek.** Switch with `[Chat | TUI]` in the pane strip or **⌘⇧G**.
+  While reading in Chat (with focus outside text fields), hold `` ` `` to peek
+  at the TUI without moving terminal focus; release `` ` `` to return to Chat.
+  Typing `` ` `` in the **Message** box inserts a backtick as usual. Returning
+  to **TUI** shows the pane's pooled terminal immediately when one is already
+  open, or the pane's existing placeholder with its open button — toggling
+  never attaches or starts a terminal on its own.
+- **Keep your place.** Reading position, expanded rows, transcript detail
+  (**All**, **Compact**, **Zen**), composer draft, and steer receipts survive
+  Chat ↔ TUI switches, `` ` `` peeks, pane zoom or hide, and Work switches.
+  **Load earlier** walks backward through older pages (crossing earlier provider
+  threads when present), and long message bodies or tool outputs expand in
+  chunks on demand.
+- **Open references beside the pane.** Click an inline file reference in Chat
+  to open a checkout file in **Files** beside the Session pane (at its line
+  number when given) or reveal a safe local document in Finder; remote Task
+  paths resolve on the Task's Machine. Task links (`loopflow://…`) open the
+  Task in Desktop, and PR references open the Task's diff or pull request.
+- **Steer Session.** The composer sends through `session.steer` rather than
+  pasting text into the terminal. The button reads **Steer** while a turn is
+  running and **Send** when idle; pressing `↑` in an empty draft recalls your
+  last prompt. Each submission shows its steer ID and live delivery status as
+  the Machine records delivery. A rejected steer shows **Steer failed** with
+  the Machine's reason and restores your draft; a dropped or unconfirmed reply
+  shows **Delivery unconfirmed** with an explicit **Resend** button that reuses
+  the same request ID so the server never duplicates the steer.
+
+| Condition | Chat shows |
+|---|---|
+| Provider blocked on a terminal prompt | **Waiting in terminal** banner with **Open TUI** |
+| Transcript source missing or expired | **N recorded turns** with the Machine's reason |
+| Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available |
+| Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
+| Transcript lives on another Machine | The served state from that Machine; TUI stays one toggle away |
 
 ### Links in terminal panes
 
@@ -572,6 +631,7 @@ lf desktop run 'cargo test -p loopflow'           # new shell tab in this Task's
 lf desktop wait -p shell:2 --for 5m               # wait and exit with that command's status
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
 lf --task LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
+lf desktop do toggle-chat -p session              # flip the Session pane between TUI and Chat (⌘⇧G)
 lf desktop browse http://localhost:5173
 lf desktop move -p browser --destination session --axis vertical
 lf desktop goto 2                                 # same as ⌘2

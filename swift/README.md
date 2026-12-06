@@ -15,6 +15,24 @@ uv run python scripts/check_desktop_launch.py
 - Keep `Package.swift`, `project.yml`, and `ios.yml` target/file/GhosttyKit lists aligned.
 - Use `LOOPFLOW_NATIVE_TESTS=1` for native process tests; beware `--skip-build` running stale binaries.
 
+## Atlas surface (fixture mode)
+
+The next Desktop surface (`swift/LoopflowMac/Atlas/`) builds directly on the frozen wire contracts in `swift/Loopflow/Models/Contract/` behind `AtlasTransport` (`swift/Loopflow/Services/AtlasTransport.swift`). It has no menu entry in the shipped app until a live server transport replaces the fixture transport; user-facing Desktop docs in `docs/surfaces.md` stay on the current surface until that cutover.
+
+```bash
+# Visual launch against tests/fixtures/dto/contract_*.json and a 2-Machine scenario
+LOOPFLOW_UI_TEST_MODE=atlas swift run --package-path swift LoopflowMac
+
+# Headless store, ViewInspector, and wire-contract suites
+swift test --package-path swift --filter AtlasStoreTests
+swift test --package-path swift --filter AtlasDesktopTests
+swift test --package-path swift --filter ContractFixtureTests
+```
+
+- **What opens:** one recursive `Work` sidebar (`My Work` → Repos → Areas → Tasks, plus `Unbound Workspaces & Sessions`) with an `All · Ready · Running` filter, a kind-less detail view rendering facets by presence, tiled Rex Session panes with `Viewers` readouts, a shared Checkpoint/Steer input line, and a Skill → Agent routing and spend view.
+- **Readiness & freshness:** `Ready` lists only Flow Checkpoints, blocked landings, and folded quota limits — never Session turn completions, count badges, or obligation copy. Cached snapshots paint as `as of HH:mm` before any transport call; unreachable Machines read `unreachable` (never `stopped` or `$0`), and missing spend reads `—`.
+- **Local persistence:** `desktop-preferences.json` (filter, expanded nodes, selection, column widths) and cached wire snapshots live under `<LF_HOME>/desktop-cache/` beside `pane-layouts/` and never write `.lf/config.yaml` or `loopflow.db`.
+
 ## macOS & Swift traps
 
 - `/usr/bin/log` is shadowed by zsh's builtin `log`; spell the full path.

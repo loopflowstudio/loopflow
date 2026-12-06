@@ -1,167 +1,150 @@
 <h1>Concept review: tracker credentials on a Machine driven over ssh</h1>
 
 <p>
-  Area: how a Machine holds and uses its Linear or Asana login. Setup it serves: one laptop and one
-  always-on Mac mini (<code>mini-heart</code>) that is its own hub, has a console login, and is driven
-  over ssh. This is a plan review; no code exists on the branch yet. The plan in
-  <code>.lf/scratch/plan.md</code> has been corrected in place.
+  Area: how a Machine holds and uses its stored service logins (Linear, Asana, stored GitHub and
+  OpenCode keys). Setup it serves: one laptop and one always-on Mac mini (<code>mini-heart</code>) that
+  is its own hub, has a console login, and is driven over ssh. This is a built review of the three
+  implementation commits on the branch, at <code>2565f670c0</code>.
 </p>
 
 <h2>Verdict</h2>
 <p>
-  The plan's mechanism holds: keep the token key in an owner-only file so every <code>lf</code> process
-  the OS user starts can use it. One of its premises was wrong, and correcting it exposes the larger
-  mismatch in this area, which stays out of this Task.
+  The code now matches the domain model the plan chose: one key, in one owner-only file, readable by
+  every <code>lf</code> process the OS user starts. Nothing found blocks the outcome. The plan had no
+  <code>## Review targets</code>; none are added. One decision still belongs to a person (question 1),
+  and the live upgrade on the mini has not been run by anyone.
 </p>
 
-<h2>What the Mac mini shows</h2>
-<p>Read-only, 2026-12-06 16:18 UTC, <code>lf 0.16.1</code>:</p>
+<h2>Domain against code</h2>
 <table>
-  <tr><th>Reading</th><th>Result</th></tr>
-  <tr><td><code>security find-generic-password … -w</code> in the ssh session</td><td>exit <code>36</code>, "User interaction is not allowed"</td></tr>
-  <tr><td><code>~/.lf/provider-token.key</code></td><td>absent (<code>v0.16.1</code> moved it into the Keychain)</td></tr>
-  <tr><td>Machine server</td><td>LaunchAgent <code>gui/&lt;uid&gt;/com.loopflow.server</code>, console login present</td></tr>
-  <tr><td><code>provider_tokens</code> Linear row</td><td>refreshed 02:46 UTC today</td></tr>
-  <tr><td><code>tracker_actions</code></td><td>last sent 16:16 UTC, last confirmed-row send 16:08 UTC</td></tr>
-  <tr><td>Rows carrying <code>Could not read the credential</code></td><td>4,283, of which 4,266 are already <code>confirmed</code></td></tr>
-  <tr><td><code>lf.log</code></td><td><code>stored provider credentials are unavailable … Keychain unavaila…</code> from ssh-session launches</td></tr>
-</table>
-<p>
-  The Machine server reads the Keychain and has been publishing to Linear the whole time. Only
-  <code>lf</code> processes started in an ssh session fail. The plan said the server failed too and
-  used that to reject the server route; that sentence is replaced with these readings.
-</p>
-
-<h2>Domain concepts against the code</h2>
-<table>
-  <tr><th>Domain</th><th>Code</th><th>Match</th></tr>
+  <tr><th>Domain concept</th><th>Code</th><th>Aligned</th></tr>
   <tr>
-    <td>A Machine's credentials belong to its OS user (<code>docs/security.md</code>).</td>
-    <td>Since <code>#2081</code> the key belongs to the user's <em>GUI session</em>. An ssh session of the same user is a second, weaker principal.</td>
-    <td>Mismatch. The plan fixes it.</td>
+    <td>A Machine has one credential key</td>
+    <td><code>store::token_key::encryption_key</code> reads <code>$LF_HOME/provider-token.key</code> on every call. No process cache, no Linux keyring read, no Keychain write.</td>
+    <td>Yes</td>
   </tr>
   <tr>
-    <td>The hub is "the one Machine that talks to the tracker".</td>
-    <td>On a hub, the server loop and every CLI process each talk to the tracker with their own credential read.</td>
-    <td>Mismatch. Biggest one; separate outcome.</td>
+    <td>The Keychain is where <code>v0.16.1</code> left the key</td>
+    <td><code>load_key_from_macos_keychain</code>, reached only when the file is missing, encrypted rows exist, the home is the default one, and no path override is set.</td>
+    <td>Yes, migration-only. The item is never deleted or rewritten, so it can go stale (finding 1).</td>
   </tr>
   <tr>
-    <td>"Signed in" means the Machine can act as that account.</td>
-    <td><code>lf machine logins</code> reads unencrypted row metadata; <code>lf repo tracker</code> checks the row exists; only real use decrypts.</td>
-    <td>Mismatch. The plan makes <code>logins</code> decrypt.</td>
+    <td>A stored login is signed in when it can be used</td>
+    <td><code>service_login</code> decrypts the row; a key failure is <code>unknown</code> with the command to run.</td>
+    <td>Yes. The recovery text rides in <code>account</code>, a column whose name no longer says what it holds (finding 3).</td>
   </tr>
   <tr>
-    <td>One key, one home.</td>
-    <td>macOS: Keychain. Linux: file, with a <code>secret-tool</code> read left from before <code>#1493</code>. Override: <code>LF_PROVIDER_TOKEN_KEY_PATH</code>.</td>
-    <td>Mismatch. The plan unifies; this review trims the leftovers.</td>
+    <td>A sync failure says why</td>
+    <td><code>StoreError::ProviderTokenRead</code> carries the key error through <code>ops::linear</code>; base64 decode errors no longer reach diagnostics.</td>
+    <td>Yes</td>
+  </tr>
+  <tr>
+    <td>One Machine talks to the tracker</td>
+    <td><code>ops/task.rs</code> in the CLI process and <code>server/plan_sync.rs</code> every 15 seconds both do.</td>
+    <td>No. Untouched by this work; already under <code>## Deferred findings</code>.</td>
   </tr>
 </table>
 
-<h2>Biggest mismatch: two tracker clients on one hub</h2>
+<h2>What the preceding passes set out to do, and what the branch shows</h2>
+<table>
+  <tr><th>Pass</th><th>Set out to</th><th>Seen here</th></tr>
+  <tr>
+    <td>1</td>
+    <td>Retain the key in a file on both platforms; delete Keychain writes, <code>secret-tool</code>, <code>CACHED_KEY</code>.</td>
+    <td>All gone from <code>token_key.rs</code>. <code>store::token_key::</code> rerun during this review: 3 passed, including a locked Keychain (exit <code>36</code>), a missing item (exit <code>44</code>), and the file deleted under a running process.</td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td><code>unknown</code> for unreadable logins; receive stays fail-closed; errors survive to <code>lf task sync</code>.</td>
+    <td>Present in <code>login.rs</code>, <code>ops/linear.rs</code>, <code>sqlite.rs</code>. The CLI test receives, publishes, loses the key, recovers, signs out and receives again, and asserts <code>security</code> was never run. Not rerun here; the plan records it passing.</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td>Docs match the CLI; a native login must not hide an unreadable stored row.</td>
+    <td>Present. The printed command for OpenCode is <code>lf machine logout opencodezen</code>; run against an empty isolated home during this review, it parses and signs out.</td>
+  </tr>
+</table>
 <p>
-  <code>lf work sync</code> asks the local server to exchange. <code>lf task sync</code> and the sync
-  after <code>lf task create</code> do the tracker I/O themselves. The server does the same work every
-  15 seconds.
+  Not seen by anyone: the real Keychain read on <code>mini-heart</code> after an install. Agents do not
+  install on a live Machine, so the four lines in the plan's demo remain release verification.
 </p>
-<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="2966-2976"></lf-file>
-<lf-file path="rust/loopflow/src/server/plan_sync.rs" lines="110-131"></lf-file>
 
+<h2>Biggest mismatch that remains inside this work</h2>
+<p>
+  The key has one owner in the code and, for about 30 days, a second copy the code never updates.
+</p>
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Today</strong></p>
-    <p>
-      <code>mini$ lf task sync d518ea</code> opens the store in the ssh process, decrypts the Linear
-      token there, and calls Linear. On the mini that fails with
-      <code>Could not read the credential</code> and writes the error onto the queued action, while
-      the server, seconds later, sends the same action successfully. A file lock
-      (<code>planning_refresh_lock</code>) exists so the two do not refresh the token at once.
-    </p>
+    <p><strong><code>v0.16.1</code>.</strong> The Keychain owns the key. A file with the same key is deleted on sight. An ssh session has no key.</p>
+    <table>
+      <tr><th>Process</th><th>Key</th></tr>
+      <tr><td>Machine server (console login)</td><td>Keychain</td></tr>
+      <tr><td><code>lf</code> in an ssh session</td><td>none: exit <code>36</code></td></tr>
+    </table>
   </div>
   <div slot="after">
-    <p><strong>Proposed, as its own Task</strong></p>
-    <p>
-      <code>mini$ lf task sync d518ea</code> asks the Machine server to exchange that Task now and
-      prints what the server reports, the way <code>lf work sync</code> does. One process talks to the
-      tracker, one process refreshes the token, and the error on an action is always the hub's own.
-    </p>
+    <p><strong>This branch.</strong> The file owns the key. The Keychain item is read once to fill a missing file and otherwise ignored.</p>
+    <table>
+      <tr><th>Process</th><th>Key</th></tr>
+      <tr><td>Machine server (console login)</td><td>file, filled from the Keychain on its next tracker pass</td></tr>
+      <tr><td><code>lf</code> in an ssh session</td><td>file</td></tr>
+    </table>
   </div>
 </lf-component>
-
-<p>
-  This does not replace the key file. Three other ssh-session paths need the key in their own
-  process: <code>lf machine credentials receive</code> (how <code>lf machine login linear mini</code>
-  installs a login from the laptop), the launch environment built by
-  <code>provider_auth::provider_env_vars</code>, and <code>lf machine logins</code>. With the key file
-  in place the second tracker client works again, so the duplication stops hurting and can wait.
-</p>
-
-<h2>The key today</h2>
-<lf-file path="rust/loopflow-execution/src/store/token_key.rs" lines="44-77"></lf-file>
-<p>
-  The plan replaces this with: read <code>~/.lf/provider-token.key</code>; if absent on macOS, read the
-  Keychain item once and write the file; if neither exists and no encrypted row exists, create the
-  file; otherwise fail closed with what to run.
-</p>
+<lf-file path="rust/loopflow-execution/src/store/token_key.rs" lines="10-51"></lf-file>
+<p>How a stored login is judged, as changed:</p>
+<lf-diff path="rust/loopflow-execution/src/machine/login.rs"></lf-diff>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. A v0.16.1 process still running deletes the new key file" recommendation="Fix here">
+<lf-component name="decision" id="f1" title="1. A stale Keychain item can refill the file with the wrong key" recommendation="File Task">
   <p>
-    <code>v0.16.1</code> removes <code>provider-token.key</code> whenever the Keychain holds the same
-    key (lines 51-56 above). During an upgrade, an old held Session or unrestarted server does that to
-    the file the new build just wrote. The new server would keep working from <code>CACHED_KEY</code>
-    and never write the file back, so ssh sessions fail closed until it restarts.
-  </p>
-  <p>
-    <em>This work.</em> Applied to the plan: delete <code>CACHED_KEY</code>. Every read starts at the
-    file, so the server rewrites it on its next 15-second pass. One piece of state fewer, plus a test
-    for the file disappearing under a live process.
+    <em>Note; separate outcome, covered by the removal Task.</em> After the no-unlock recovery
+    (<code>lf machine logout</code>, then <code>lf machine login</code>), the file holds a new key and
+    the Keychain still holds the old one. If the file is later lost while the Keychain is readable,
+    line 24 retains the old key and every stored login reads <code>unknown</code> until signed out and
+    in again. No token is lost that was not already lost with the file, and the same two commands
+    recover. It ends when the removal Task deletes the Keychain read. No case of this exists today.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. `linear unknown` gives nothing to run" recommendation="Fix here">
+<lf-component name="decision" id="f2" title="2. An unrecoverable key means one logout per service" recommendation="Drop">
   <p>
-    The plan reported an unreadable login as <code>unknown</code> with an empty account column. The
-    column already carries non-account text (<code>CLAUDE_CODE_OAUTH_TOKEN has no value here</code>).
-  </p>
-  <lf-file path="rust/loopflow-execution/src/machine/login.rs" lines="351-358"></lf-file>
-  <p>
-    <em>This work.</em> Applied to the plan: a fixed phrase in that column, for example
-    <code>stored login unreadable; lf machine login linear</code>. No wire change. The column's name
-    no longer describes what it holds; renaming it is a wire change and not worth it here.
+    <em>Note.</em> The key is shared, so one unreadable row blocks every new sign-in until each
+    unreadable service is signed out. <code>lf machine logins</code> prints the command on each row
+    and the receive error names the rule. One command that clears all of them would be more behavior
+    for a case with one known Machine and at most two stored services on it. Leave it.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. Migration-only pieces, named" recommendation="Fix here">
-  <p><em>This work.</em> Applied to the plan:</p>
-  <ul>
-    <li><strong>macOS Keychain read</strong>: survives for <code>v0.16.1</code> installs, default home only. Leaves with a removal Task about 30 days after release, which also deletes the Keychain item. Until then the key lives in two places on purpose.</li>
-    <li><strong>Linux <code>secret-tool</code> read</strong>: served installs older than 2026-10-08. Deleted in this diff. A Machine that still depends on it signs in again.</li>
-    <li><strong>Custom-home isolation</strong>: stays, because without it any test or private install with a temporary <code>LF_HOME</code> would copy the real key out of the Keychain into its own directory.</li>
-  </ul>
+<lf-component name="decision" id="f3" title="3. `account` carries recovery text" recommendation="Drop">
+  <p>
+    <em>Note; a wire change if ever taken.</em> The column already held
+    <code>CLAUDE_CODE_OAUTH_TOKEN has no value here</code> before this work. Renaming it changes the
+    <code>lf machine logins --json</code> shape for no behavior.
+  </p>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="4. Route `lf task sync` and post-create sync through the Machine server" recommendation="File Task">
   <p>
-    <em>Separate outcome, medium.</em> A served operation plus relaying its result; removes the
-    in-process tracker client from <code>ops/task.rs</code> and likely
-    <code>planning_refresh_lock</code>. Recorded under <code>## Deferred findings</code>.
+    <em>Separate outcome, medium.</em> Unchanged from the plan review. A served operation plus relaying
+    its result; removes the in-process tracker client from <code>ops/task.rs</code> and likely
+    <code>planning_refresh_lock</code>.
   </p>
 </lf-component>
 
 <lf-component name="decision" id="f5" title="5. Confirmed tracker actions keep a stale error" recommendation="File Task">
   <p>
-    <em>Separate outcome, small.</em> 4,266 <code>confirmed</code> rows on the mini still say
-    <code>Could not read the credential</code>. Clear <code>tracker_actions.error</code> when an action
-    advances. They are hidden from <code>lf repo tracker</code> today, so nobody sees them.
+    <em>Separate outcome, small.</em> Unchanged. 4,266 <code>confirmed</code> rows on the mini still
+    say <code>Could not read the credential</code>. Clear <code>tracker_actions.error</code> when an
+    action advances.
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f6" title="6. The demo was tests only" recommendation="Fix here">
+<lf-component name="decision" id="f6" title="6. Remove the Keychain read about 30 days after release" recommendation="File Task">
   <p>
-    <em>This work.</em> Applied to the plan: four lines a person runs on the mini after installing
-    there (<code>ls -l ~/.lf/provider-token.key</code>, <code>lf machine logins</code>,
-    <code>lf task create</code>, <code>lf task sync</code>). An agent never installs on a live Machine.
+    <em>Separate outcome, small; file at ship.</em> Deletes <code>load_key_from_macos_keychain</code>,
+    the wording that names the Keychain, and the Keychain item itself. Closes finding 1.
   </p>
 </lf-component>
 
@@ -171,15 +154,16 @@
     <strong>1. This reverses <code>#2081</code> three days after it shipped.</strong> That PR said
     "fail closed … instead of silently downgrading to a plaintext key file", and the
     <code>v0.16.1</code> notes announce the Keychain move. The Task brief allows "a file-backed store
-    the daemon can read", so the plan proceeds on (a).
+    the daemon can read", so the branch is built on (a). It is reversible: one module and a release
+    note.
   </p>
-  <button data-value="a">1a. Key file for everyone (plan). Signing a Mac in from the laptop, launches, <code>lf machine logins</code> and <code>lf task sync</code> all work over ssh. Anyone running as you on the Mac, including over ssh, can decrypt the Linear token.</button>
-  <button data-value="b">1b. Keep Keychain-only. An ssh-only process cannot decrypt the token. Every one of those four commands has to be served by the Machine server instead, and a Mac with no console login cannot hold a tracker login at all.</button>
+  <button data-value="a">1a. Key file for everyone (built). Signing a Mac in from the laptop, launches, <code>lf machine logins</code> and <code>lf task sync</code> all work over ssh. Anyone running as you on the Mac, including over ssh, can decrypt the Linear token.</button>
+  <button data-value="b">1b. Keep Keychain-only. An ssh-only process cannot decrypt the token. Each of those four commands has to be served by the Machine server instead, and a Mac with no console login cannot hold a tracker login at all.</button>
 </div>
 
 <h2>Notes</h2>
 <ul>
-  <li>A Mac with no console login has no <code>gui/&lt;uid&gt;</code> launchd domain and nothing that can read the Keychain. No such Machine exists today; <code>lf machine logout</code> then <code>lf machine login</code> covers it under the plan.</li>
-  <li>An expired access token reads as <code>signed out</code> even when a refresh token would renew it. This is today's rule and the plan keeps it; a hub refreshes every 15 seconds, so it does not show there.</li>
-  <li><code>lf task sync d518ea</code> was run once on the mini from the wrong checkout during this review and answered <code>Task d518ea is unavailable</code>. Nothing was changed.</li>
+  <li>A Mac with no console login has nothing that can read the Keychain. No such Machine exists today; signing out and in again covers it.</li>
+  <li>An expired access token reads as <code>signed out</code> even when a refresh token would renew it. This was the rule before; a hub refreshes every 15 seconds, so it does not show there.</li>
+  <li><code>LF_TEST_MACHINE_LINEAR_URL</code> is compiled only with the <code>test-support</code> feature, which the shipped <code>lf</code> does not enable; it sits beside the existing <code>LF_TEST_MACHINE_ZEN_URL</code>.</li>
 </ul>

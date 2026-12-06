@@ -850,206 +850,214 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <h1>Concept review: tracker credentials on a Machine driven over ssh</h1>
 
 <p>
-  Area: how a Machine holds and uses its Linear or Asana login. Setup it serves: one laptop and one
-  always-on Mac mini (<code>mini-heart</code>) that is its own hub, has a console login, and is driven
-  over ssh. This is a plan review; no code exists on the branch yet. The plan in
-  <code>.lf/scratch/plan.md</code> has been corrected in place.
+  Area: how a Machine holds and uses its stored service logins (Linear, Asana, stored GitHub and
+  OpenCode keys). Setup it serves: one laptop and one always-on Mac mini (<code>mini-heart</code>) that
+  is its own hub, has a console login, and is driven over ssh. This is a built review of the three
+  implementation commits on the branch, at <code>2565f670c0</code>.
 </p>
 
 <h2>Verdict</h2>
 <p>
-  The plan's mechanism holds: keep the token key in an owner-only file so every <code>lf</code> process
-  the OS user starts can use it. One of its premises was wrong, and correcting it exposes the larger
-  mismatch in this area, which stays out of this Task.
+  The code now matches the domain model the plan chose: one key, in one owner-only file, readable by
+  every <code>lf</code> process the OS user starts. Nothing found blocks the outcome. The plan had no
+  <code>## Review targets</code>; none are added. One decision still belongs to a person (question 1),
+  and the live upgrade on the mini has not been run by anyone.
 </p>
 
-<h2>What the Mac mini shows</h2>
-<p>Read-only, 2026-12-06 16:18 UTC, <code>lf 0.16.1</code>:</p>
+<h2>Domain against code</h2>
 <table>
-  <tr><th>Reading</th><th>Result</th></tr>
-  <tr><td><code>security find-generic-password … -w</code> in the ssh session</td><td>exit <code>36</code>, "User interaction is not allowed"</td></tr>
-  <tr><td><code>~/.lf/provider-token.key</code></td><td>absent (<code>v0.16.1</code> moved it into the Keychain)</td></tr>
-  <tr><td>Machine server</td><td>LaunchAgent <code>gui/&lt;uid&gt;/com.loopflow.server</code>, console login present</td></tr>
-  <tr><td><code>provider_tokens</code> Linear row</td><td>refreshed 02:46 UTC today</td></tr>
-  <tr><td><code>tracker_actions</code></td><td>last sent 16:16 UTC, last confirmed-row send 16:08 UTC</td></tr>
-  <tr><td>Rows carrying <code>Could not read the credential</code></td><td>4,283, of which 4,266 are already <code>confirmed</code></td></tr>
-  <tr><td><code>lf.log</code></td><td><code>stored provider credentials are unavailable … Keychain unavaila…</code> from ssh-session launches</td></tr>
-</table>
-<p>
-  The Machine server reads the Keychain and has been publishing to Linear the whole time. Only
-  <code>lf</code> processes started in an ssh session fail. The plan said the server failed too and
-  used that to reject the server route; that sentence is replaced with these readings.
-</p>
-
-<h2>Domain concepts against the code</h2>
-<table>
-  <tr><th>Domain</th><th>Code</th><th>Match</th></tr>
+  <tr><th>Domain concept</th><th>Code</th><th>Aligned</th></tr>
   <tr>
-    <td>A Machine's credentials belong to its OS user (<code>docs/security.md</code>).</td>
-    <td>Since <code>#2081</code> the key belongs to the user's <em>GUI session</em>. An ssh session of the same user is a second, weaker principal.</td>
-    <td>Mismatch. The plan fixes it.</td>
+    <td>A Machine has one credential key</td>
+    <td><code>store::token_key::encryption_key</code> reads <code>$LF_HOME/provider-token.key</code> on every call. No process cache, no Linux keyring read, no Keychain write.</td>
+    <td>Yes</td>
   </tr>
   <tr>
-    <td>The hub is "the one Machine that talks to the tracker".</td>
-    <td>On a hub, the server loop and every CLI process each talk to the tracker with their own credential read.</td>
-    <td>Mismatch. Biggest one; separate outcome.</td>
+    <td>The Keychain is where <code>v0.16.1</code> left the key</td>
+    <td><code>load_key_from_macos_keychain</code>, reached only when the file is missing, encrypted rows exist, the home is the default one, and no path override is set.</td>
+    <td>Yes, migration-only. The item is never deleted or rewritten, so it can go stale (finding 1).</td>
   </tr>
   <tr>
-    <td>"Signed in" means the Machine can act as that account.</td>
-    <td><code>lf machine logins</code> reads unencrypted row metadata; <code>lf repo tracker</code> checks the row exists; only real use decrypts.</td>
-    <td>Mismatch. The plan makes <code>logins</code> decrypt.</td>
+    <td>A stored login is signed in when it can be used</td>
+    <td><code>service_login</code> decrypts the row; a key failure is <code>unknown</code> with the command to run.</td>
+    <td>Yes. The recovery text rides in <code>account</code>, a column whose name no longer says what it holds (finding 3).</td>
   </tr>
   <tr>
-    <td>One key, one home.</td>
-    <td>macOS: Keychain. Linux: file, with a <code>secret-tool</code> read left from before <code>#1493</code>. Override: <code>LF_PROVIDER_TOKEN_KEY_PATH</code>.</td>
-    <td>Mismatch. The plan unifies; this review trims the leftovers.</td>
+    <td>A sync failure says why</td>
+    <td><code>StoreError::ProviderTokenRead</code> carries the key error through <code>ops::linear</code>; base64 decode errors no longer reach diagnostics.</td>
+    <td>Yes</td>
+  </tr>
+  <tr>
+    <td>One Machine talks to the tracker</td>
+    <td><code>ops/task.rs</code> in the CLI process and <code>server/plan_sync.rs</code> every 15 seconds both do.</td>
+    <td>No. Untouched by this work; already under <code>## Deferred findings</code>.</td>
   </tr>
 </table>
 
-<h2>Biggest mismatch: two tracker clients on one hub</h2>
+<h2>What the preceding passes set out to do, and what the branch shows</h2>
+<table>
+  <tr><th>Pass</th><th>Set out to</th><th>Seen here</th></tr>
+  <tr>
+    <td>1</td>
+    <td>Retain the key in a file on both platforms; delete Keychain writes, <code>secret-tool</code>, <code>CACHED_KEY</code>.</td>
+    <td>All gone from <code>token_key.rs</code>. <code>store::token_key::</code> rerun during this review: 3 passed, including a locked Keychain (exit <code>36</code>), a missing item (exit <code>44</code>), and the file deleted under a running process.</td>
+  </tr>
+  <tr>
+    <td>2</td>
+    <td><code>unknown</code> for unreadable logins; receive stays fail-closed; errors survive to <code>lf task sync</code>.</td>
+    <td>Present in <code>login.rs</code>, <code>ops/linear.rs</code>, <code>sqlite.rs</code>. The CLI test receives, publishes, loses the key, recovers, signs out and receives again, and asserts <code>security</code> was never run. Not rerun here; the plan records it passing.</td>
+  </tr>
+  <tr>
+    <td>3</td>
+    <td>Docs match the CLI; a native login must not hide an unreadable stored row.</td>
+    <td>Present. The printed command for OpenCode is <code>lf machine logout opencodezen</code>; run against an empty isolated home during this review, it parses and signs out.</td>
+  </tr>
+</table>
 <p>
-  <code>lf work sync</code> asks the local server to exchange. <code>lf task sync</code> and the sync
-  after <code>lf task create</code> do the tracker I/O themselves. The server does the same work every
-  15 seconds.
+  Not seen by anyone: the real Keychain read on <code>mini-heart</code> after an install. Agents do not
+  install on a live Machine, so the four lines in the plan's demo remain release verification.
 </p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs:2966-2976</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2966"><td class="lf-ln lf-ln-single">2966</td><td>/// `lf task sync` on the hub: exchange the Task with its tracker now. Linear</td></tr>
-<tr class="lf-code-row" data-line="2967"><td class="lf-ln lf-ln-single">2967</td><td>/// and Asana look for every sent action and resend what the tracker lacks.</td></tr>
-<tr class="lf-code-row" data-line="2968"><td class="lf-ln lf-ln-single">2968</td><td>pub fn task_sync(repo: &amp;Path, issue: &amp;str) -&gt; OpsResult&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="2969"><td class="lf-ln lf-ln-single">2969</td><td>    block_on_task(async move {</td></tr>
-<tr class="lf-code-row" data-line="2970"><td class="lf-ln lf-ln-single">2970</td><td>        let store = task_store().await?;</td></tr>
-<tr class="lf-code-row" data-line="2971"><td class="lf-ln lf-ln-single">2971</td><td>        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;</td></tr>
-<tr class="lf-code-row" data-line="2972"><td class="lf-ln lf-ln-single">2972</td><td>        let repo = repository.to_string_lossy();</td></tr>
-<tr class="lf-code-row" data-line="2973"><td class="lf-ln lf-ln-single">2973</td><td>        let tracker = super::tracker::local_tracker(&amp;store.sqlite, &amp;repository);</td></tr>
-<tr class="lf-code-row" data-line="2974"><td class="lf-ln lf-ln-single">2974</td><td>        let task = super::planning_sync::find_task(&amp;store, &amp;repo, issue)?</td></tr>
-<tr class="lf-code-row" data-line="2975"><td class="lf-ln lf-ln-single">2975</td><td>            .ok_or_else(|| task_error(format!(&quot;Task {issue} is unavailable&quot;)))?;</td></tr>
-<tr class="lf-code-row" data-line="2976"><td class="lf-ln lf-ln-single">2976</td><td>        let Some(tracker) = tracker else {</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/plan_sync.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/server/plan_sync.rs:110-131</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>/// The hub checks the trackers for its bound repositories even while its</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>/// spokes sleep. Tracker I/O stays off the thread that exchanges their plan.</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>async fn watch_trackers(sequence: watch::Receiver&lt;Result&lt;Option&lt;i64&gt;, Error&gt;&gt;) {</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>    while sequence.has_changed().is_ok() {</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        tokio::time::sleep(PULL_EVERY).await;</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        let checked = loopflow_execution::journal::request::spawn_blocking(|| {</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>            loopflow_execution::runtime::block_on(async {</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                let Some(store) = store::open_existing_store().await? else {</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>                    return Ok::&lt;_, anyhow::Error&gt;(());</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>                };</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                for repo in store.sqlite.repository_paths()? {</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>                    if loopflow_execution::ops::tracker::local_tracker(&amp;store.sqlite, &amp;repo)</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>                        .is_some()</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                    {</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>                        loopflow_execution::ops::tracker_events::sync_repository(</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>                            &amp;store,</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>                            &amp;repo.to_string_lossy(),</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>                        )</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>                        .await;</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>                Ok(())</td></tr>
-</tbody></table></div></div>
 
+<h2>Biggest mismatch that remains inside this work</h2>
+<p>
+  The key has one owner in the code and, for about 30 days, a second copy the code never updates.
+</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p><strong>Today</strong></p>
-    <p>
-      <code>mini$ lf task sync d518ea</code> opens the store in the ssh process, decrypts the Linear
-      token there, and calls Linear. On the mini that fails with
-      <code>Could not read the credential</code> and writes the error onto the queued action, while
-      the server, seconds later, sends the same action successfully. A file lock
-      (<code>planning_refresh_lock</code>) exists so the two do not refresh the token at once.
-    </p>
+    <p><strong><code>v0.16.1</code>.</strong> The Keychain owns the key. A file with the same key is deleted on sight. An ssh session has no key.</p>
+    <table>
+      <tr><th>Process</th><th>Key</th></tr>
+      <tr><td>Machine server (console login)</td><td>Keychain</td></tr>
+      <tr><td><code>lf</code> in an ssh session</td><td>none: exit <code>36</code></td></tr>
+    </table>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p><strong>Proposed, as its own Task</strong></p>
-    <p>
-      <code>mini$ lf task sync d518ea</code> asks the Machine server to exchange that Task now and
-      prints what the server reports, the way <code>lf work sync</code> does. One process talks to the
-      tracker, one process refreshes the token, and the error on an action is always the hub's own.
-    </p>
+    <p><strong>This branch.</strong> The file owns the key. The Keychain item is read once to fill a missing file and otherwise ignored.</p>
+    <table>
+      <tr><th>Process</th><th>Key</th></tr>
+      <tr><td>Machine server (console login)</td><td>file, filled from the Keychain on its next tracker pass</td></tr>
+      <tr><td><code>lf</code> in an ssh session</td><td>file</td></tr>
+    </table>
   
   </div>
 </div>
 
-
-<p>
-  This does not replace the key file. Three other ssh-session paths need the key in their own
-  process: <code>lf machine credentials receive</code> (how <code>lf machine login linear mini</code>
-  installs a login from the laptop), the launch environment built by
-  <code>provider_auth::provider_env_vars</code>, and <code>lf machine logins</code>. With the key file
-  in place the second tracker client works again, so the duplication stops hurting and can wait.
-</p>
-
-<h2>The key today</h2>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/store/token_key.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/store/token_key.rs:44-77</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>#[cfg(target_os = &quot;macos&quot;)]</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>fn load_or_create_macos_key(</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    legacy_path: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    check_encrypted_tokens: impl FnOnce() -&gt; Result&lt;bool, TokenCryptoError&gt;,</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>) -&gt; Result&lt;[u8; KEY_BYTES], TokenCryptoError&gt; {</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>    if let Some(value) = load_key_from_macos_keychain()? {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        let key = parse_key(&amp;value)?;</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        // Remove a redundant legacy plaintext key file once Keychain holds the same key.</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        if let Ok(Some(legacy)) = load_key_from_path(legacy_path) {</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>            if parse_key(&amp;legacy).ok() == Some(key) {</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>                let _ = std::fs::remove_file(legacy_path);</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        return Ok(key);</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td></td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>    if let Some(legacy) = load_key_from_path(legacy_path)? {</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        let key = parse_key(&amp;legacy)?;</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        let stored = store_or_load_macos_keychain_key(key)?;</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>        if stored == key {</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            let _ = std::fs::remove_file(legacy_path);</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        return Ok(stored);</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td></td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    if check_encrypted_tokens()? {</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        return Err(TokenCryptoError::KeyRetrieval(</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            &quot;existing encrypted credentials have no readable key; unlock the login Keychain or set LF_PROVIDER_TOKEN_KEY_PATH&quot;.into(),</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        ));</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td></td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>    let key = generate_key();</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>    store_or_load_macos_keychain_key(key)</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/store/token_key.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/store/token_key.rs:10-51</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>pub fn encryption_key() -&gt; Result&lt;[u8; KEY_BYTES], TokenCryptoError&gt; {</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>    let override_path = env_key_path_override();</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    #[cfg(target_os = &quot;macos&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    let allow_keychain = override_path.is_none() &amp;&amp; !cfg!(test);</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    let path = override_path.unwrap_or_else(default_key_path);</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    load_or_create_retained_key(</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        &amp;path,</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        || {</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>            if cfg!(test) {</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>                return Ok(false);</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>            has_encrypted_tokens(&amp;super::lf_home_dir().join(&quot;loopflow.db&quot;))</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        },</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        || {</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>            #[cfg(target_os = &quot;macos&quot;)]</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>            if allow_keychain &amp;&amp; !super::custom_home_selected() {</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>                return load_key_from_macos_keychain();</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>            Err(missing_key(&quot;restore the retained key file&quot;))</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>        },</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>    )</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td></td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>fn load_or_create_retained_key(</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>    path: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>    check_encrypted_tokens: impl FnOnce() -&gt; Result&lt;bool, TokenCryptoError&gt;,</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>    recover_key: impl FnOnce() -&gt; Result&lt;[u8; KEY_BYTES], TokenCryptoError&gt;,</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>) -&gt; Result&lt;[u8; KEY_BYTES], TokenCryptoError&gt; {</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    match std::fs::read_to_string(path) {</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        Ok(value) =&gt; return parse_key(&amp;value),</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        Err(error) if error.kind() == ErrorKind::NotFound =&gt; {}</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        Err(error) =&gt; return Err(error.into()),</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td></td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>    let key = if check_encrypted_tokens()? {</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        recover_key()?</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>        let mut key = [0u8; KEY_BYTES];</td></tr>
+<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        OsRng.fill_bytes(&amp;mut key);</td></tr>
+<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        key</td></tr>
+<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>    write_key_file(path, key)</td></tr>
 </tbody></table></div></div>
-<p>
-  The plan replaces this with: read <code>~/.lf/provider-token.key</code>; if absent on macOS, read the
-  Keychain item once and write the file; if neither exists and no encrypted row exists, create the
-  file; otherwise fail closed with what to run.
-</p>
+<p>How a stored login is judged, as changed:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/login.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/login.rs</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -340,22 +340,30 @@ pub async fn logins(machine: &amp;Machine) -&gt; Result&lt;Vec&lt;LoginRow&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="340" data-line="340"><td class="lf-ln lf-ln-old">340</td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign"> </td><td>    Ok(rows)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="341" data-line="341"><td class="lf-ln lf-ln-old">341</td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="342" data-line="342"><td class="lf-ln lf-ln-old">342</td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="343"><td class="lf-ln lf-ln-old">343</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// A service&#39;s login where its client keeps one (gh&#39;s hosts file, OpenCode&#39;s</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="344"><td class="lf-ln lf-ln-old">344</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// own store), else what this Machine&#39;s store saved for it.</td></tr>
+<tr class="lf-add lf-code-row" data-line="343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign">+</td><td>/// Prefer the native login when available, but surface unreadable stored</td></tr>
+<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>/// credentials even then. They can prevent another service from signing in.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="345" data-line="345"><td class="lf-ln lf-ln-old">345</td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign"> </td><td>async fn service_login(store: &amp;crate::store::SharedStore, provider: Provider) -&gt; Result&lt;LoginRow&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="346"><td class="lf-ln lf-ln-old">346</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let installed = match provider {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="347"><td class="lf-ln lf-ln-old">347</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Provider::GitHub =&gt; crate::machine::credentials::github_user()?,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="348"><td class="lf-ln lf-ln-old">348</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Provider::OpenCodeZen =&gt; crate::machine::credentials::opencode_login(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="349"><td class="lf-ln lf-ln-old">349</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="350"><td class="lf-ln lf-ln-old">350</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="351"><td class="lf-ln lf-ln-old">351</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let (state, account) = match installed {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="352"><td class="lf-ln lf-ln-old">352</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Some(account) =&gt; (LoginState::SignedIn, Some(account)),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="353"><td class="lf-ln lf-ln-old">353</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        None =&gt; match store.provider_auth_snapshot(provider).await? {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="354"><td class="lf-ln lf-ln-old">354</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Some(snapshot) if snapshot.status.as_str() == &quot;active&quot; =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="355"><td class="lf-ln lf-ln-old">355</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                (LoginState::SignedIn, snapshot.status.login())</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>    let (state, account) = match store.get_provider_token(provider.as_str()).await {</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>        Ok(stored) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">348</td><td class="lf-sign">+</td><td>            let installed = match provider {</td></tr>
+<tr class="lf-add lf-code-row" data-line="349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">349</td><td class="lf-sign">+</td><td>                Provider::GitHub =&gt; crate::machine::credentials::github_user()?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">350</td><td class="lf-sign">+</td><td>                Provider::OpenCodeZen =&gt; crate::machine::credentials::opencode_login(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">351</td><td class="lf-sign">+</td><td>                _ =&gt; None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">352</td><td class="lf-sign">+</td><td>            };</td></tr>
+<tr class="lf-add lf-code-row" data-line="353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">353</td><td class="lf-sign">+</td><td>            let now = time::OffsetDateTime::now_utc().unix_timestamp();</td></tr>
+<tr class="lf-add lf-code-row" data-line="354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">354</td><td class="lf-sign">+</td><td>            match (installed, stored) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">355</td><td class="lf-sign">+</td><td>                (Some(account), _) =&gt; (LoginState::SignedIn, Some(account)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">356</td><td class="lf-sign">+</td><td>                (None, Some(token)) if token.is_usable_at(now) =&gt; (LoginState::SignedIn, token.login),</td></tr>
+<tr class="lf-add lf-code-row" data-line="357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">357</td><td class="lf-sign">+</td><td>                _ =&gt; (LoginState::SignedOut, None),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="356" data-line="358"><td class="lf-ln lf-ln-old">356</td><td class="lf-ln lf-ln-new">358</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="357"><td class="lf-ln lf-ln-old">357</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            _ =&gt; (LoginState::SignedOut, None),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="358"><td class="lf-ln lf-ln-old">358</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        },</td></tr>
+<tr class="lf-add lf-code-row" data-line="359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">359</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">360</td><td class="lf-sign">+</td><td>        Err(crate::store::StoreError::ProviderTokenRead(_)) =&gt; (</td></tr>
+<tr class="lf-add lf-code-row" data-line="361"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">361</td><td class="lf-sign">+</td><td>            LoginState::Unknown,</td></tr>
+<tr class="lf-add lf-code-row" data-line="362"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">362</td><td class="lf-sign">+</td><td>            Some(format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="363"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">363</td><td class="lf-sign">+</td><td>                &quot;stored login unreadable. Restore the key or sign out unreadable services (`lf machine logout {provider}`) on this Machine before signing in again&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="364"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">364</td><td class="lf-sign">+</td><td>            )),</td></tr>
+<tr class="lf-add lf-code-row" data-line="365"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">365</td><td class="lf-sign">+</td><td>        ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="366"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">366</td><td class="lf-sign">+</td><td>        Err(error) =&gt; return Err(error.into()),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="359" data-line="367"><td class="lf-ln lf-ln-old">359</td><td class="lf-ln lf-ln-new">367</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="360" data-line="368"><td class="lf-ln lf-ln-old">360</td><td class="lf-ln lf-ln-new">368</td><td class="lf-sign"> </td><td>    Ok(LoginRow {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="361" data-line="369"><td class="lf-ln lf-ln-old">361</td><td class="lf-ln lf-ln-new">369</td><td class="lf-sign"> </td><td>        provider,</td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. A v0.16.1 process still running deletes the new key file</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. A stale Keychain item can refill the file with the wrong key</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    <code>v0.16.1</code> removes <code>provider-token.key</code> whenever the Keychain holds the same
-    key (lines 51-56 above). During an upgrade, an old held Session or unrestarted server does that to
-    the file the new build just wrote. The new server would keep working from <code>CACHED_KEY</code>
-    and never write the file back, so ssh sessions fail closed until it restarts.
-  </p>
-  <p>
-    <em>This work.</em> Applied to the plan: delete <code>CACHED_KEY</code>. Every read starts at the
-    file, so the server rewrites it on its next 15-second pass. One piece of state fewer, plus a test
-    for the file disappearing under a live process.
+    <em>Note; separate outcome, covered by the removal Task.</em> After the no-unlock recovery
+    (<code>lf machine logout</code>, then <code>lf machine login</code>), the file holds a new key and
+    the Keychain still holds the old one. If the file is later lost while the Keychain is readable,
+    line 24 retains the old key and every stored login reads <code>unknown</code> until signed out and
+    in again. No token is lost that was not already lost with the file, and the same two commands
+    recover. It ends when the removal Task deletes the Keychain read. No case of this exists today.
   </p>
 </div>
-  <div data-choice="f1" data-label="1. A v0.16.1 process still running deletes the new key file">
+  <div data-choice="f1" data-label="1. A stale Keychain item can refill the file with the wrong key">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1059,31 +1067,18 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. `linear unknown` gives nothing to run</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. An unrecoverable key means one logout per service</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    The plan reported an unreadable login as <code>unknown</code> with an empty account column. The
-    column already carries non-account text (<code>CLAUDE_CODE_OAUTH_TOKEN has no value here</code>).
-  </p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/machine/login.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/machine/login.rs:351-358</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>    let (state, account) = match installed {</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>        Some(account) =&gt; (LoginState::SignedIn, Some(account)),</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>        None =&gt; match store.provider_auth_snapshot(provider).await? {</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>            Some(snapshot) if snapshot.status.as_str() == &quot;active&quot; =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>                (LoginState::SignedIn, snapshot.status.login())</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>            _ =&gt; (LoginState::SignedOut, None),</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        },</td></tr>
-</tbody></table></div></div>
-  <p>
-    <em>This work.</em> Applied to the plan: a fixed phrase in that column, for example
-    <code>stored login unreadable; lf machine login linear</code>. No wire change. The column's name
-    no longer describes what it holds; renaming it is a wire change and not worth it here.
+    <em>Note.</em> The key is shared, so one unreadable row blocks every new sign-in until each
+    unreadable service is signed out. <code>lf machine logins</code> prints the command on each row
+    and the receive error names the rule. One command that clears all of them would be more behavior
+    for a case with one known Machine and at most two stored services on it. Leave it.
   </p>
 </div>
-  <div data-choice="f2" data-label="2. `linear unknown` gives nothing to run">
+  <div data-choice="f2" data-label="2. An unrecoverable key means one logout per service">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1093,18 +1088,17 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Migration-only pieces, named</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. `account` carries recovery text</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> Applied to the plan:</p>
-  <ul>
-    <li><strong>macOS Keychain read</strong>: survives for <code>v0.16.1</code> installs, default home only. Leaves with a removal Task about 30 days after release, which also deletes the Keychain item. Until then the key lives in two places on purpose.</li>
-    <li><strong>Linux <code>secret-tool</code> read</strong>: served installs older than 2026-10-08. Deleted in this diff. A Machine that still depends on it signs in again.</li>
-    <li><strong>Custom-home isolation</strong>: stays, because without it any test or private install with a temporary <code>LF_HOME</code> would copy the real key out of the Keychain into its own directory.</li>
-  </ul>
+  <p>
+    <em>Note; a wire change if ever taken.</em> The column already held
+    <code>CLAUDE_CODE_OAUTH_TOKEN has no value here</code> before this work. Renaming it changes the
+    <code>lf machine logins --json</code> shape for no behavior.
+  </p>
 </div>
-  <div data-choice="f3" data-label="3. Migration-only pieces, named">
+  <div data-choice="f3" data-label="3. `account` carries recovery text">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1119,9 +1113,9 @@ button.lf-btn-quiet[aria-pressed="true"] {
   </div>
   <div class="lf-decision-body">
   <p>
-    <em>Separate outcome, medium.</em> A served operation plus relaying its result; removes the
-    in-process tracker client from <code>ops/task.rs</code> and likely
-    <code>planning_refresh_lock</code>. Recorded under <code>## Deferred findings</code>.
+    <em>Separate outcome, medium.</em> Unchanged from the plan review. A served operation plus relaying
+    its result; removes the in-process tracker client from <code>ops/task.rs</code> and likely
+    <code>planning_refresh_lock</code>.
   </p>
 </div>
   <div data-choice="f4" data-label="4. Route `lf task sync` and post-create sync through the Machine server">
@@ -1139,9 +1133,9 @@ button.lf-btn-quiet[aria-pressed="true"] {
   </div>
   <div class="lf-decision-body">
   <p>
-    <em>Separate outcome, small.</em> 4,266 <code>confirmed</code> rows on the mini still say
-    <code>Could not read the credential</code>. Clear <code>tracker_actions.error</code> when an action
-    advances. They are hidden from <code>lf repo tracker</code> today, so nobody sees them.
+    <em>Separate outcome, small.</em> Unchanged. 4,266 <code>confirmed</code> rows on the mini still
+    say <code>Could not read the credential</code>. Clear <code>tracker_actions.error</code> when an
+    action advances.
   </p>
 </div>
   <div data-choice="f5" data-label="5. Confirmed tracker actions keep a stale error">
@@ -1154,17 +1148,16 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. The demo was tests only</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">6. Remove the Keychain read about 30 days after release</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
   <p>
-    <em>This work.</em> Applied to the plan: four lines a person runs on the mini after installing
-    there (<code>ls -l ~/.lf/provider-token.key</code>, <code>lf machine logins</code>,
-    <code>lf task create</code>, <code>lf task sync</code>). An agent never installs on a live Machine.
+    <em>Separate outcome, small; file at ship.</em> Deletes <code>load_key_from_macos_keychain</code>,
+    the wording that names the Keychain, and the Keychain item itself. Closes finding 1.
   </p>
 </div>
-  <div data-choice="f6" data-label="6. The demo was tests only">
+  <div data-choice="f6" data-label="6. Remove the Keychain read about 30 days after release">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1178,20 +1171,21 @@ button.lf-btn-quiet[aria-pressed="true"] {
     <strong>1. This reverses <code>#2081</code> three days after it shipped.</strong> That PR said
     "fail closed … instead of silently downgrading to a plaintext key file", and the
     <code>v0.16.1</code> notes announce the Keychain move. The Task brief allows "a file-backed store
-    the daemon can read", so the plan proceeds on (a).
+    the daemon can read", so the branch is built on (a). It is reversible: one module and a release
+    note.
   </p>
-  <button data-value="a">1a. Key file for everyone (plan). Signing a Mac in from the laptop, launches, <code>lf machine logins</code> and <code>lf task sync</code> all work over ssh. Anyone running as you on the Mac, including over ssh, can decrypt the Linear token.</button>
-  <button data-value="b">1b. Keep Keychain-only. An ssh-only process cannot decrypt the token. Every one of those four commands has to be served by the Machine server instead, and a Mac with no console login cannot hold a tracker login at all.</button>
+  <button data-value="a">1a. Key file for everyone (built). Signing a Mac in from the laptop, launches, <code>lf machine logins</code> and <code>lf task sync</code> all work over ssh. Anyone running as you on the Mac, including over ssh, can decrypt the Linear token.</button>
+  <button data-value="b">1b. Keep Keychain-only. An ssh-only process cannot decrypt the token. Each of those four commands has to be served by the Machine server instead, and a Mac with no console login cannot hold a tracker login at all.</button>
 </div>
 
 <h2>Notes</h2>
 <ul>
-  <li>A Mac with no console login has no <code>gui/&lt;uid&gt;</code> launchd domain and nothing that can read the Keychain. No such Machine exists today; <code>lf machine logout</code> then <code>lf machine login</code> covers it under the plan.</li>
-  <li>An expired access token reads as <code>signed out</code> even when a refresh token would renew it. This is today's rule and the plan keeps it; a hub refreshes every 15 seconds, so it does not show there.</li>
-  <li><code>lf task sync d518ea</code> was run once on the mini from the wrong checkout during this review and answered <code>Task d518ea is unavailable</code>. Nothing was changed.</li>
+  <li>A Mac with no console login has nothing that can read the Keychain. No such Machine exists today; signing out and in again covers it.</li>
+  <li>An expired access token reads as <code>signed out</code> even when a refresh token would renew it. This was the rule before; a hub refreshes every 15 seconds, so it does not show there.</li>
+  <li><code>LF_TEST_MACHINE_LINEAR_URL</code> is compiled only with the <code>test-support</code> feature, which the shipped <code>lf</code> does not enable; it sits beside the existing <code>LF_TEST_MACHINE_ZEN_URL</code>.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8cfc3f"},"directory":"/Users/jack/src/loopflow.8cfc3f-reach-linear-from","base":"e7966415a2d9c30cf5e4097301fb50ff109263f8","head":"e7966415a2","path":".lf/scratch/concept-review.html","build_id":"d316bfcd3241af14","protocol":{"revision":15,"min_revision":10}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"8cfc3f"},"directory":"/Users/jack/src/loopflow.8cfc3f-reach-linear-from","base":"e7966415a2d9c30cf5e4097301fb50ff109263f8","head":"2565f670c0","path":".lf/scratch/concept-review.html","build_id":"1e697cd6c835f35d","protocol":{"revision":15,"min_revision":10}}</script>
 <script>
 (function () {
   "use strict";

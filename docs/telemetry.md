@@ -139,11 +139,13 @@ to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity
 without resizing held terminals.
 For collected copies, use `lf session history show <id> --transcript`.
 
-Each JSON page contains `session_id` and `conversation`. Before a provider
-thread exists, `conversation` is `null`. An empty provider page looks like this.
+Each JSON page contains `session_id`, `session`, and `conversation`. Before a
+provider thread exists, `conversation` is `null`. An empty provider page for a
+running headless `implement` step looks like this:
 
 ```json
 {"session_id": "session_21fe…",
+ "session": {"interactive": false, "title": "LOO-12 implement", "skill": "implement", "ended_at": null},
  "conversation": {
    "harness": "claude",
    "agent_session_id": "0199a213",
@@ -163,6 +165,11 @@ required-nullable `duration_ms`:
  "duration_ms": 18}
 ```
 
+- **Session metadata.** `session` carries `interactive` (`false` for headless
+  Graph steps and batches), `title`, required-nullable `skill` (for example
+  `"implement"`, or `null` when absent), and required-nullable `ended_at` (Unix
+  seconds when the Session stopped reading steers — its completion time, else
+  its agent's end time — or `null` while active).
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.
@@ -180,7 +187,8 @@ required-nullable `duration_ms`:
   byte offset, text, total bytes, and next token. A null token marks the end.
   Without `--json`, pages print paging hints and chunks print just their text.
 - **Live updates.** Subscribe to the tail with `--subscribe`. Each update
-  replaces the previous page. An item's key (`source_gen`, `record_locator`,
+  replaces the previous page, including when a headless Session ends and
+  `session.ended_at` becomes non-null. An item's key (`source_gen`, `record_locator`,
   `part_ordinal`) stays stable as its tool result and `duration_ms` arrive. Echo
   paging and text tokens verbatim. A stale token returns `cursor_expired`, for
   example after file replacement or a Pi fork. An OpenCode row update preserves

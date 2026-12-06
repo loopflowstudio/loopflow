@@ -197,7 +197,7 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Chat and TUI in a Session pane
 
-Session panes open in **TUI** by default. Click **Chat** in the pane strip or
+Interactive Session panes open in **TUI** by default. Click **Chat** in the pane strip or
 press **⌘⇧G** to read the same Session’s live transcript. The shortcut also
 works from a companion Shell or Browser pane. Chat works before a terminal has
 opened. An open terminal keeps running while Chat is visible and receives no
@@ -237,13 +237,36 @@ keystrokes or resizes.
   ID. The Machine that saved the steer remembers its receipt for one day.
   Resending after the Task moves can save a second steer on the new Machine.
 
+Suppose `LOO-12` is running an `implement` Graph step in the background. Open it
+in Desktop from the Task detail page's **Headless Sessions** section (the full
+list, running first then ended newest-first), from the Task actions menu
+(**⌘/**) or Dashboard menu, or from the Session pane switcher (which lists
+running headless Sessions and the five most recently ended alongside the Task's
+interactive conversations):
+
+- **Chat only, no terminal.** Headless Sessions (Graph steps and standalone
+  batches) open directly in **Chat** with no **Chat | TUI** toggle, no backtick
+  peek, no **⌘⇧G** / `toggle-chat`, and no Refresh, Reset, or agent controls.
+  Opening one starts no terminal. Split panes can view different headless
+  Sessions side by side, a saved layout reopens a headless Session's transcript
+  after a Desktop restart, and switching back to an interactive Session in the
+  same pane restores its terminal without restarting it.
+- **Step label and live steering.** The Chat header shows the Session's skill
+  (`implement`, falling back to its title when no skill is recorded) beside a
+  **Headless** badge, plus **Ended** once it stops. While running, **Steer
+  Session** stays active and streams live delivery receipts. When the step ends,
+  the composer switches to **Ended · read-only** while keeping prior receipts
+  visible and dismissible.
+
 | Condition | Chat shows |
 |---|---|
-| Provider blocked on a terminal prompt | **Waiting in terminal** banner with **Open TUI** |
+| Provider blocked on a terminal prompt (interactive only) | **Waiting in terminal** banner with **Open TUI** |
+| Running headless Session before its first message | **No conversation yet** (`Waiting for this Session to start.`) |
+| Ended headless Session | **Ended** badge and **Ended · read-only** footer (or `This Session ended with no recorded messages.` when empty); prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
-| Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available |
+| Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
-| Task runs on another Machine | Live transcript, paging, and steers routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away |
+| Task runs on another Machine | Live transcript, paging, and steers routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -624,8 +647,11 @@ terminal: your held terminal keeps its full grid width while you read, scroll,
 rotate, load older turns, or send a steer.
 
 Each Task has four views: **Session**, **Files**, **Changes**, and **Shell**
-(opening on **Changes** until a conversation exists; use the `···` menu to
-switch between a Task's interactive Sessions).
+(opening on **Changes** until a conversation exists). Open the `···` menu to
+switch between the Task's interactive Sessions and its **Headless Sessions**
+section (running headless Sessions and the five most recently ended, labeled
+with **Headless** or **Ended**, followed by **All Sessions…** for the full
+list).
 
 - **Read and browse history.** **Transcript** streams bounded tail updates and
   switches detail between **All**, **Compact**, and **Zen**
@@ -634,17 +660,20 @@ switch between a Task's interactive Sessions).
   sticky **Answering** header naming the prompt you are reading under. Tap
   **Load earlier** to fetch older pages across earlier provider threads (up to
   8 older pages in memory; backgrounding the app or leaving the Session releases
-  them back to the live tail, and a notice points to the terminal if you need
-  further history). Long replies and tool outputs expand in chunks on tap.
-  Tapping a file path in the transcript opens its diff if changed on the branch,
-  or the file itself otherwise.
+  them back to the live tail, and on interactive Sessions a notice points to the
+  terminal if you need further history). Long replies and tool outputs expand in
+  chunks on tap. Tapping a file path in the transcript opens its diff if changed
+  on the branch, or the file itself otherwise.
 - **Steer without opening a terminal.** Below the transcript, **Steer Session**
   accepts typed or iOS-dictated text and submits an explicit Session steer
   (**Send**, or **Steer** while a turn is running). Once the Machine confirms
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
   their last receipt while offline. Drafts survive tab switches, backgrounding,
-  and app relaunches.
+  and app relaunches. On a running headless Session, the header shows its skill
+  (or title) with a **Headless** badge and **Steer Session** works the same way;
+  once it ends, the header adds **Ended** and the composer switches to **Ended ·
+  read-only** while keeping prior receipts visible.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
@@ -656,25 +685,29 @@ switch between a Task's interactive Sessions).
   previous pairing until you reconnect it, and forgetting a Machine deletes its
   cached transcripts, drafts, and unconfirmed steers from the phone.
 - **Offline and missing states stay honest.** The phone caches the last tail
-  page per conversation. Offline or after a failed read, those rows stay
-  visible under **As of HH:MM:SS · Nothing here says it stopped** (or **Was
-  working as of HH:MM:SS** if a turn was running), with **Send** / **Steer**
-  and **Resend** disabled and **Retry** ready. Source states never collapse to
-  an empty chat: a Session with no provider thread yet reads **No conversation
-  yet**, an expired or missing provider transcript reports **\<n\> recorded
-  turns**, and an unreadable source shows **Transcript unreadable** with
-  **Retry**.
-- **Use the raw terminal when needed.** Tap **Use terminal here** in the
-  Session header when you need direct terminal input, an interactive prompt, or
-  a provider picker. A confirmation notes that opening the terminal takes over
-  the held terminal's grid size while active. Tap **Back to Chat** to return to
-  the transcript and close the phone's terminal view.
+  page per conversation, including headless metadata and ended state. Offline or
+  after a failed read, those rows stay visible under **As of HH:MM:SS · Nothing
+  here says it stopped** (or **Was working as of HH:MM:SS** if a turn was
+  running), with **Send** / **Steer** and **Resend** disabled and **Retry**
+  ready. Source states never collapse to an empty chat: a running Session with
+  no provider thread yet reads **No conversation yet**, an ended headless
+  Session with no messages reads **This Session ended with no recorded
+  messages.**, an expired or missing provider transcript reports **\<n\>
+  recorded turns**, and an unreadable source shows **Transcript unreadable**
+  with **Retry**.
+- **Use the raw terminal when needed.** On interactive Sessions, tap **Use
+  terminal here** in the Session header when you need direct terminal input, an
+  interactive prompt, or a provider picker. A confirmation notes that opening
+  the terminal takes over the held terminal's grid size while active. Tap **Back
+  to Chat** to return to the transcript and close the phone's terminal view.
+  Headless Sessions have no terminal to take over, so **Use terminal here** is
+  omitted.
 - **Tasks on another Machine.** The paired server routes all four views to the
   Machine running the Task. When the Task moves, the live transcript follows
   it. If that Machine is unreachable, **Session** keeps cached rows visible,
   names the Machine, and offers **Retry**. If the Machine answers that the
   conversation is missing, **Session** shows **Session not found** with
-  **Retry** and **Use terminal here**.
+  **Retry** (and **Use terminal here** on interactive Sessions).
 
 ## Script Desktop
 
@@ -686,7 +719,7 @@ lf desktop run 'cargo test -p loopflow'           # new shell tab in this Task's
 lf desktop wait -p shell:2 --for 5m               # wait and exit with that command's status
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
 lf --task LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
-lf desktop do toggle-chat -p session              # flip the Session pane between TUI and Chat (⌘⇧G)
+lf desktop do toggle-chat -p session              # flip an interactive Session pane between TUI and Chat (⌘⇧G)
 lf desktop browse http://localhost:5173
 lf desktop move -p browser --destination session --axis vertical
 lf desktop goto 2                                 # same as ⌘2

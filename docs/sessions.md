@@ -353,8 +353,16 @@ pending until delivery is recorded.
   Wave and repository steers wait for the next boundary. Several steers saved
   while the server is down arrive together when it returns. Attach with
   `lf resume <session>` to see the reply.
-- **Finished batches** keep direct steers in their history. Their receipts
-  say there is no reader.
+- **Ended headless Sessions** (finished Graph steps and batches) refuse direct
+  steers (`lf steer <session>`) because they never run again; when the Session
+  belongs to a Task, the error points to `lf steer <task>` to reach the Task's
+  next step. (Steers saved before a batch finished remain in its history with a
+  receipt saying there is no reader.)
+
+  ```console
+  $ lf steer session_8a4c… "add a test for empty input"
+  Session session_8a4c… has ended and reads no more steers; `lf steer LOO-12` reaches its Task's next step
+  ```
 
 Run one more turn on a stopped interactive Session in its saved workspace,
 and print the reply in the calling terminal:
@@ -417,7 +425,9 @@ See [Native authentication](subscriptions.md).
 - **Preparing a terminal.** `lf resume <session> --prepare --json` prints the
   attach command (SSH for remote Machines) without launching a provider.
 - **Headless sessions.** `lf resume` refuses headless Sessions and points you
-  to `lf resume --work <ID>`.
+  to `lf resume --work <ID>`. Read a headless Session's live transcript with
+  `lf session transcript <session>` or open it in Chat on Desktop or iPhone
+  ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 - **History and transcripts.** `lf session history <session>` prints recorded
   turns and events, including starts, resumes in a new process, forks, provider
   switches, and completions. `lf session history search "retry budget" --work

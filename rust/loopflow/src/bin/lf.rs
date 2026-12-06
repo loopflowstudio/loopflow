@@ -1088,12 +1088,16 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             json,
         } => loopflow::lf::commands::graph::admit_task_run(
             cli,
-            repo,
-            issue,
-            graph.as_deref(),
-            flow.as_deref(),
-            from.as_deref(),
-            request_id,
+            loopflow_model::contract::RunAdmitRequest {
+                directory: repo.to_path_buf(),
+                request_id: request_id.clone(),
+                work: issue.clone(),
+                graph: graph.clone(),
+                flow: flow.clone(),
+                from: from.clone(),
+                agent: cli.agent.clone(),
+                approve: cli.batch,
+            },
             *json,
         ),
         TaskCommand::Reply {

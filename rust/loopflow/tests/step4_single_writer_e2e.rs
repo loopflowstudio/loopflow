@@ -593,8 +593,8 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     );
     assert!(child_state().open);
     assert_eq!(
-        ready(),
-        [second.0.clone()],
+        ready().as_slice(),
+        std::slice::from_ref(&second.0),
         "the opened child's checkpoint is the person's"
     );
     let late = reply(&second, Some(&session)).unwrap_err();

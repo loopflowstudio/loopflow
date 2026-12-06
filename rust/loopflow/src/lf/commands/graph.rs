@@ -27,6 +27,7 @@ use loopflow_execution::process::launch_log::{release_launcher, PendingLog};
 use loopflow_execution::process::GraphHeld;
 use loopflow_execution::store::SharedStore;
 use loopflow_execution::task_graph::CapturedGraph;
+use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::graph_process::{GraphContinuation, RunOwner};
@@ -438,27 +439,8 @@ fn stopped_step(store: &SqliteStore, task: &Task) -> Result<Option<String>> {
 }
 
 /// Both adapters use the same detached CLI carrier and typed answer.
-pub fn admit_task_run(
-    cli: &Cli,
-    directory: &Path,
-    issue: &str,
-    graph: Option<&str>,
-    flow: Option<&str>,
-    from: Option<&str>,
-    request_id: &str,
-    json: bool,
-) -> Result<()> {
+pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
-    let request = loopflow_model::contract::RunAdmitRequest {
-        directory: directory.to_path_buf(),
-        request_id: request_id.to_owned(),
-        work: issue.to_owned(),
-        graph: graph.map(str::to_owned),
-        flow: flow.map(str::to_owned),
-        from: from.map(str::to_owned),
-        agent: cli.agent.clone(),
-        approve: cli.batch,
-    };
     if !launch::expected() {
         let super::write::WriteResult::RunAdmit(reply) =
             super::write::Write::RunAdmit(request).run()?

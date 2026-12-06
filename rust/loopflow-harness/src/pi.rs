@@ -2,9 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
-use crate::transcript::{self, Turn};
 use crate::{command_program, Harness, HarnessKind, Pi};
 
 impl Harness for Pi {
@@ -36,9 +33,6 @@ impl Harness for Pi {
     /// Pi honors `PI_CODING_AGENT_DIR`.
     fn transcript_home(&self) -> PathBuf {
         crate::home_from_env("PI_CODING_AGENT_DIR", ".pi/agent")
-    }
-    fn transcript_reader(&self) -> fn(&[Value]) -> Vec<Turn> {
-        transcript::pi::read
     }
     fn transcript_root(&self, home: &Path) -> (PathBuf, usize) {
         (home.join("sessions"), 1)

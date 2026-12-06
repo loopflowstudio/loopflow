@@ -4,16 +4,23 @@
 use serde_json::{json, Value};
 
 use super::live::{TurnState, TurnUsage};
-use super::{text_of, RequestSource, Turn, Turns};
+use super::{text_of, RequestSource, Row, Turns};
 
 /// A turn ends on `end_turn` or a tool result marked `toolEndsTurn`. Claude can
 /// resume that turn with a meta nudge. The turn's id is the `uuid` of the row
 /// that started it. A question or tool permission prompt reads as running:
 /// Claude writes the call's row only with its result.
-pub fn read(rows: &[Value]) -> Vec<Turn> {
-    let mut turns = Turns::default();
+#[cfg(test)]
+fn read(rows: &[Value]) -> Vec<super::Turn> {
+    super::read_values(crate::HarnessKind::Claude, rows)
+}
+
+pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turns) -> Turns {
     let mut tally = Tally::default();
     for row in rows {
+        let Some(row) = turns.enter(row) else {
+            continue;
+        };
         if row["isSidechain"].as_bool() == Some(true) {
             continue;
         }
@@ -38,7 +45,7 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                     if block["type"] == "tool_result" {
                         answered = true;
                         turns.resolve(
-                            block["tool_use_id"].as_str().unwrap_or_default(),
+                            Some(block["tool_use_id"].as_str().unwrap_or_default()),
                             block["is_error"].as_bool() == Some(true),
                             text_of(&block["content"]),
                         );
@@ -86,7 +93,7 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
                     turn.ended_at = stamp();
                 }
             }
-            Some("system") => match (row["subtype"].as_str(), turns.turns.last_mut()) {
+            Some("system") => match (row["subtype"].as_str(), turns.last_mut()) {
                 (Some("turn_duration"), Some(turn)) if turn.state == TurnState::Ended => {
                     turn.receipt.duration_ms = row["durationMs"].as_u64();
                 }
@@ -98,7 +105,7 @@ pub fn read(rows: &[Value]) -> Vec<Turn> {
             _ => {}
         }
     }
-    turns.finish()
+    turns
 }
 
 /// One turn's model calls.

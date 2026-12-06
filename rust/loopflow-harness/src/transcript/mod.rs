@@ -8,6 +8,7 @@ pub(crate) mod claude;
 pub(crate) mod codex;
 pub mod live;
 pub mod opencode;
+pub mod page;
 pub(crate) mod pi;
 
 use std::collections::{BTreeMap, HashMap};
@@ -26,7 +27,7 @@ use loopflow_model::chat::types::{ConversationItem, Lifecycle};
 /// One turn: from what woke the agent until it hands back, across every
 /// request, model call and tool between.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Turn {
+pub struct Turn<I = TurnItem> {
     /// The provider's name for it: Claude's request row, Codex's turn, Pi's
     /// entry, OpenCode's user message. Loopflow's own recording uses the same
     /// name for all but Pi's.
@@ -40,7 +41,7 @@ pub struct Turn {
     /// Tokens across the turn's model calls; absent when the transcript
     /// reports none.
     pub usage: Option<live::TurnUsage>,
-    pub items: Vec<TurnItem>,
+    pub items: Vec<I>,
     /// A background-task notification woke this turn within the same answer.
     #[serde(skip)]
     pub continuation: bool,
@@ -248,13 +249,69 @@ pub fn read(harness: HarnessKind, source: &Source) -> Result<Vec<Turn>> {
     };
     let file =
         fs::File::open(path).with_context(|| format!("open transcript {}", path.display()))?;
-    Ok(reader(harness)(&rows(file).collect::<Vec<_>>()))
+    Ok(read_values(harness, &rows(file).collect::<Vec<_>>()))
 }
 
-/// The reader of a harness's transcript rows; OpenCode's rows are the
-/// messages of its store.
-pub(crate) fn reader(harness: HarnessKind) -> fn(&[Value]) -> Vec<Turn> {
-    harness.harness().transcript_reader()
+fn read_values(harness: HarnessKind, rows: &[Value]) -> Vec<Turn> {
+    let row = |number, value| Row {
+        record: Record {
+            number,
+            ..Record::default()
+        },
+        value: Some(value),
+    };
+    let turns = if harness == HarnessKind::Pi {
+        let mut branch = pi::Branch::default();
+        for (index, value) in rows.iter().enumerate() {
+            branch.add(
+                value["type"].as_str(),
+                value["id"].as_str(),
+                value["parentId"].as_str(),
+                index,
+            );
+        }
+        normalize(
+            harness,
+            branch
+                .active()
+                .unwrap_or_default()
+                .0
+                .into_iter()
+                .map(|index| row(index as u64, &rows[index])),
+            None,
+        )
+    } else {
+        normalize(
+            harness,
+            rows.iter()
+                .enumerate()
+                .map(|(index, value)| row(index as u64, value)),
+            None,
+        )
+    };
+    turns
+        .finish()
+        .into_iter()
+        .map(|built| built.turn.into_turn())
+        .collect()
+}
+
+fn normalize<'a>(
+    harness: HarnessKind,
+    rows: impl Iterator<Item = Row<'a>>,
+    output: Option<Position>,
+) -> Turns {
+    let turns = Turns {
+        select_output: output,
+        ..Turns::default()
+    };
+    match harness {
+        HarnessKind::Claude => claude::normalize(rows, turns),
+        HarnessKind::Codex => codex::normalize(rows, turns),
+        HarnessKind::Antigravity => antigravity::normalize(rows, turns),
+        HarnessKind::Pi => pi::normalize(rows, turns),
+        HarnessKind::OpenCode => opencode::normalize(rows, turns),
+    }
 }
 
 /// Rows of a JSONL file, skipping what does not parse.
@@ -556,7 +613,7 @@ impl Calls {
         counts: [u64; 5],
         cost: Option<f64>,
         model: Option<&str>,
-    ) -> &'a mut Turn {
+    ) -> &'a mut Turn<LocatedItem> {
         turns.current();
         let index = turns.turns.len();
         if self.turn != index {
@@ -601,14 +658,88 @@ impl Calls {
     }
 }
 
-/// Builds turns in transcript order.
+/// A record's file offset (or database sequence), size, and content check.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+struct Record {
+    number: u64,
+    bytes: u64,
+    digest: u64,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct Position {
+    record: Record,
+    part: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Row<'a> {
+    record: Record,
+    /// Missing only for a record that exceeded the parser's size limit.
+    value: Option<&'a Value>,
+}
+
+#[derive(Debug)]
+struct BuiltTurn {
+    start: Option<Position>,
+    turn: Turn<LocatedItem>,
+}
+
+#[derive(Debug)]
+struct LocatedItem {
+    position: Position,
+    output: Option<Position>,
+    at: Option<String>,
+    request_id: Option<String>,
+    /// None represents one oversized record, not an absent item.
+    item: Option<TurnItem>,
+}
+
+impl Turn<LocatedItem> {
+    fn into_turn(self) -> Turn {
+        let Self {
+            id,
+            state,
+            started_at,
+            ended_at,
+            model,
+            usage,
+            items,
+            continuation,
+            receipt,
+        } = self;
+        Turn {
+            id,
+            state,
+            started_at,
+            ended_at,
+            model,
+            usage,
+            continuation,
+            receipt,
+            items: items.into_iter().filter_map(|item| item.item).collect(),
+        }
+    }
+}
+
+/// Builds turns in transcript order. A tool result updates the call in place
+/// while retaining its own position for fetching the output independently.
 #[derive(Debug, Default)]
 struct Turns {
-    turns: Vec<Turn>,
+    turns: Vec<BuiltTurn>,
     /// What no turn holds yet; the next one to open takes it.
-    waiting: Vec<TurnItem>,
+    waiting: Vec<LocatedItem>,
     /// A row that wakes the agent if a model call follows.
     woke: Option<Wake>,
+    record: Record,
+    at: Option<String>,
+    request_id: Option<String>,
+    part: u32,
+    output_part: u32,
+    select_output: Option<Position>,
+    selected_output: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -616,26 +747,69 @@ struct Wake {
     id: Option<String>,
     at: Option<String>,
     continuation: bool,
+    start: Option<Position>,
 }
 
 impl Turns {
-    fn open(&mut self) -> Option<&mut Turn> {
-        self.turns
-            .last_mut()
+    fn enter<'a>(&mut self, row: Row<'a>) -> Option<&'a Value> {
+        self.record = row.record;
+        self.part = 0;
+        self.output_part = 0;
+        self.at = None;
+        self.request_id = None;
+        let Some(value) = row.value else {
+            let item = self.locate(None);
+            self.item(item);
+            return None;
+        };
+        self.at = value["timestamp"]
+            .as_str()
+            .or_else(|| value["created_at"].as_str())
+            .map(str::to_owned)
+            .or_else(|| rfc3339(value["time"]["created"].as_i64()? / 1000));
+        self.request_id = value["uuid"]
+            .as_str()
+            .or_else(|| value["id"].as_str())
+            .or_else(|| value["payload"]["id"].as_str())
+            .map(str::to_owned)
+            .or_else(|| {
+                value["step_index"]
+                    .as_u64()
+                    .map(|step| format!("step-{step}"))
+            });
+        Some(value)
+    }
+
+    fn beginning(&self) -> Option<Position> {
+        Some(Position {
+            record: self.record,
+            part: 0,
+        })
+    }
+
+    fn last_mut(&mut self) -> Option<&mut Turn<LocatedItem>> {
+        self.turns.last_mut().map(|built| &mut built.turn)
+    }
+
+    fn open(&mut self) -> Option<&mut Turn<LocatedItem>> {
+        self.last_mut()
             .filter(|turn| turn.state == live::TurnState::Running)
     }
 
     fn push(&mut self, wake: Wake, state: live::TurnState) {
-        self.turns.push(Turn {
-            id: wake.id,
-            state,
-            started_at: wake.at,
-            ended_at: None,
-            model: None,
-            usage: None,
-            items: std::mem::take(&mut self.waiting),
-            continuation: wake.continuation,
-            receipt: Receipt::default(),
+        self.turns.push(BuiltTurn {
+            start: wake.start,
+            turn: Turn {
+                id: wake.id,
+                state,
+                started_at: wake.at,
+                ended_at: None,
+                model: None,
+                usage: None,
+                items: std::mem::take(&mut self.waiting),
+                continuation: wake.continuation,
+                receipt: Receipt::default(),
+            },
         });
     }
 
@@ -651,6 +825,7 @@ impl Turns {
                 id,
                 at,
                 continuation: false,
+                start: self.beginning(),
             },
             live::TurnState::Running,
         );
@@ -664,6 +839,7 @@ impl Turns {
                 id,
                 at,
                 continuation,
+                start: self.beginning(),
             });
         }
     }
@@ -671,18 +847,18 @@ impl Turns {
     /// The turn a model call or tool result belongs to. With none open that is
     /// what last woke the agent, else the last turn going on, else one begun
     /// before the rows read.
-    fn current(&mut self) -> &mut Turn {
+    fn current(&mut self) -> &mut Turn<LocatedItem> {
         if self.open().is_none() {
             if let Some(wake) = self.woke.take() {
                 self.push(wake, live::TurnState::Running);
-            } else if let Some(turn) = self.turns.last_mut() {
+            } else if let Some(turn) = self.last_mut() {
                 turn.state = live::TurnState::Running;
                 turn.ended_at = None;
             } else {
                 self.push(Wake::default(), live::TurnState::Running);
             }
         }
-        self.turns.last_mut().expect("a turn was just ensured")
+        self.last_mut().expect("a turn was just ensured")
     }
 
     fn end(&mut self, state: live::TurnState, at: Option<String>) {
@@ -691,80 +867,112 @@ impl Turns {
         turn.ended_at = at;
     }
 
+    fn locate(&mut self, item: Option<TurnItem>) -> LocatedItem {
+        let part = self.part;
+        self.part += 1;
+        LocatedItem {
+            position: Position {
+                record: self.record,
+                part,
+            },
+            output: None,
+            at: self.at.clone(),
+            request_id: self.request_id.clone(),
+            item,
+        }
+    }
+
     /// A request: part of the open turn, or of the next one to open.
     fn request(&mut self, at: Option<String>, text: String, from: RequestSource) {
-        let request = TurnItem::Request(Request { at, text, from });
+        let request = self.locate(Some(TurnItem::Request(Request { at, text, from })));
         match self.open() {
             Some(turn) => turn.items.push(request),
             None => self.waiting.push(request),
         }
     }
 
-    fn item(&mut self, item: TurnItem) {
-        match self.turns.last_mut() {
+    fn item(&mut self, item: LocatedItem) {
+        match self.last_mut() {
             Some(turn) => turn.items.push(item),
             None => self.waiting.push(item),
         }
     }
 
+    fn agent(&mut self, item: ConversationItem) {
+        let located = self.locate(Some(TurnItem::Agent(item)));
+        self.item(located);
+    }
+
     fn message(&mut self, id: &str, text: &str) {
         if !text.trim().is_empty() {
-            self.item(TurnItem::Agent(ConversationItem::Message {
+            self.agent(ConversationItem::Message {
                 id: id.to_owned(),
                 text: text.to_owned(),
                 phase: None,
-            }));
+            });
         }
     }
 
     fn thought(&mut self, id: &str, text: &str) {
         if !text.trim().is_empty() {
-            self.item(TurnItem::Agent(ConversationItem::Thought {
+            self.agent(ConversationItem::Thought {
                 id: id.to_owned(),
                 text: text.to_owned(),
-            }));
+            });
         }
     }
 
     fn tool(&mut self, id: Option<&str>, name: Option<&str>, input: Value) {
-        self.item(TurnItem::Agent(ConversationItem::Tool {
+        self.agent(ConversationItem::Tool {
             id: id.unwrap_or_default().to_owned(),
             name: name.unwrap_or("unknown").to_owned(),
             status: Lifecycle::Running,
             input: Some(input),
             output: None,
-        }));
+        });
     }
 
-    /// Settle the latest call `call` with its result.
-    fn resolve(&mut self, call: &str, failed: bool, text: String) {
+    fn resolve(&mut self, call: Option<&str>, failed: bool, text: String) {
+        let position = Position {
+            record: self.record,
+            part: self.output_part,
+        };
+        self.output_part += 1;
+        if self.select_output == Some(position) {
+            self.selected_output = Some(text.clone());
+        }
+        let Some(call) = call else { return };
         let found = self
             .turns
             .iter_mut()
             .rev()
-            .flat_map(|turn| turn.items.iter_mut().rev())
+            .flat_map(|turn| turn.turn.items.iter_mut().rev())
             .chain(self.waiting.iter_mut().rev())
-            .find_map(|item| match item {
-                TurnItem::Agent(ConversationItem::Tool {
-                    id, status, output, ..
-                }) if id == call => Some((status, output)),
-                _ => None,
+            .find(|item| {
+                matches!(&item.item,
+                    Some(TurnItem::Agent(ConversationItem::Tool { id, .. })) if id == call
+                )
             });
-        if let Some((status, output)) = found {
-            *status = if failed {
-                Lifecycle::Failed
-            } else {
-                Lifecycle::Completed
-            };
-            *output = Some(text);
+        if let Some(item) = found {
+            if let Some(TurnItem::Agent(ConversationItem::Tool { status, output, .. })) =
+                &mut item.item
+            {
+                *status = if failed {
+                    Lifecycle::Failed
+                } else {
+                    Lifecycle::Completed
+                };
+                *output = Some(text);
+                item.output = Some(position);
+            }
         }
     }
 
     /// The turns read. What woke nothing stays with the turn before it.
-    fn finish(mut self) -> Vec<Turn> {
+    fn finish(mut self) -> Vec<BuiltTurn> {
         if !self.waiting.is_empty() {
-            if let Some(turn) = self.turns.last_mut() {
-                turn.items.append(&mut self.waiting);
+            if let Some(built) = self.turns.last_mut() {
+                built.turn.items.append(&mut self.waiting);
             } else {
                 self.push(Wake::default(), live::TurnState::Ended);
             }

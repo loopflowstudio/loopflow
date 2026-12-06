@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 
 use super::live::TurnState;
-use super::{text_of, Calls, Launch, RequestSource, Turn, Turns};
+use super::{text_of, Calls, Launch, RequestSource, Row, Turns};
 
 /// The store in OpenCode's home.
 pub fn store(home: &Path) -> PathBuf {
@@ -106,10 +106,16 @@ pub fn written_in(store: &Path, cwd: &Path, since: i64) -> Vec<(String, i64)> {
 /// assistant message is one model call with its usage and cost; one that
 /// completed with any `finish` but `tool-calls` hands back, and an `idle` row
 /// says how the turn ended.
-pub fn read(messages: &[Value]) -> Vec<Turn> {
-    let mut turns = Turns::default();
+pub fn read(rows: &[Value]) -> Vec<super::Turn> {
+    super::read_values(crate::HarnessKind::OpenCode, rows)
+}
+
+pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turns) -> Turns {
     let mut calls = Calls::default();
-    for message in messages {
+    for row in rows {
+        let Some(message) = turns.enter(row) else {
+            continue;
+        };
         let id = message["id"].as_str().unwrap_or_default();
         let time = |key: &str| super::rfc3339(message["time"][key].as_i64()? / 1000);
         match message["type"].as_str() {
@@ -170,7 +176,7 @@ pub fn read(messages: &[Value]) -> Vec<Turn> {
             _ => {}
         }
     }
-    turns.finish()
+    turns
 }
 
 fn parts(turns: &mut Turns, id: &str, content: &Value) {
@@ -183,13 +189,13 @@ fn parts(turns: &mut Turns, id: &str, content: &Value) {
                 let call = part["id"].as_str().unwrap_or_default();
                 turns.tool(Some(call), part["name"].as_str(), state["input"].clone());
                 match state["status"].as_str() {
-                    Some("error") => turns.resolve(call, true, text_of(&state["error"])),
+                    Some("error") => turns.resolve(Some(call), true, text_of(&state["error"])),
                     Some("completed") => {
                         let output = match state["output"].as_str() {
                             Some(output) => output.to_owned(),
                             None => text_of(&state["content"]),
                         };
-                        turns.resolve(call, false, output);
+                        turns.resolve(Some(call), false, output);
                     }
                     _ => {}
                 }

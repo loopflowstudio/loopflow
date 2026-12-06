@@ -128,7 +128,6 @@ pub trait Harness: Sync + std::fmt::Debug {
 
     /// Where the client keeps its conversations on this Machine.
     fn transcript_home(&self) -> PathBuf;
-    fn transcript_reader(&self) -> fn(&[Value]) -> Vec<transcript::Turn>;
     /// The conversation a transcript file name holds.
     fn transcript_id<'a>(&self, _name: &'a str) -> Option<&'a str> {
         None

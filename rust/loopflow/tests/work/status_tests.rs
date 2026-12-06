@@ -608,7 +608,7 @@ fn reserved_session_does_not_claim_task_in_status_and_roadmap() {
                 .unwrap();
             connection
                 .execute(
-                    "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES(?1,'captured',?2,1,'{}')",
+                    "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES(?1,?2,1,'{}')",
                     rusqlite::params![session, uuid::Uuid::new_v4().simple().to_string()],
                 )
                 .unwrap();
@@ -701,7 +701,7 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
     conn.execute("DELETE FROM pull_requests", []).unwrap();
     let before: (i64, i64, i64) = conn
         .query_row(
-            "SELECT (SELECT COUNT(*) FROM task_events), (SELECT COUNT(*) FROM agent_sessions), (SELECT COUNT(*) FROM graph_processes)",
+            "SELECT (SELECT COUNT(*) FROM task_events), (SELECT COUNT(*) FROM agent_sessions), (SELECT COUNT(*) FROM run_attempts)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -745,7 +745,7 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
     }
     let after: (i64, i64, i64) = conn
         .query_row(
-            "SELECT (SELECT COUNT(*) FROM task_events), (SELECT COUNT(*) FROM agent_sessions), (SELECT COUNT(*) FROM graph_processes)",
+            "SELECT (SELECT COUNT(*) FROM task_events), (SELECT COUNT(*) FROM agent_sessions), (SELECT COUNT(*) FROM run_attempts)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )

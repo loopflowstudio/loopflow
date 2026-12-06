@@ -1594,8 +1594,7 @@ async fn task_detail(
         .unwrap_or_default();
     let mut sessions = Vec::new();
     for session in overview_sessions {
-        if let Some(record) =
-            loopflow_execution::ops::human_session::listed(store, session.id.as_str())?
+        if let Some(record) = loopflow_execution::ops::session::listed(store, session.id.as_str())?
         {
             sessions.push(SessionFacts::of(record));
         }
@@ -1686,10 +1685,7 @@ fn task_conversation(
     else {
         return Ok(None);
     };
-    Ok(
-        loopflow_execution::ops::human_session::listed(store, session.id.as_str())?
-            .map(SessionFacts::of),
-    )
+    Ok(loopflow_execution::ops::session::listed(store, session.id.as_str())?.map(SessionFacts::of))
 }
 
 /// `lf task status`'s conversation line for `task`, as the server wrote it;
@@ -3419,7 +3415,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         db.execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
             rusqlite::params![active, serde_json::to_string(&graph).unwrap()],
         )
         .unwrap();
@@ -3460,7 +3456,7 @@ mod tests {
                     &shared,
                 )
                 .unwrap();
-                let sessions = loopflow_execution::ops::human_session::list(
+                let sessions = loopflow_execution::ops::session::list(
                     store,
                     &loopflow_execution::session::SessionFilter {
                         repo: Some("/repo".into()),
@@ -3692,7 +3688,7 @@ mod tests {
                 [id],
             ).unwrap();
         }
-        db.execute("INSERT INTO task_pauses(task_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [other]).unwrap();
+        db.execute("INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [other]).unwrap();
         let grouped = read(&store, "shipping_and_paused").await;
         check_order(&grouped, [active, other]);
         let plan = selections::view_plan(
@@ -4897,7 +4893,7 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2, run_start='{}', breakpoint=NULL WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
                 rusqlite::params![task.id.as_str(), carrier.as_str()],
             )
             .unwrap();

@@ -1525,6 +1525,7 @@
       wave: work.kind === "wave" ? work.wave || null : null,
       task: null,
       message,
+      delivery: "immediate",
     };
   }
 

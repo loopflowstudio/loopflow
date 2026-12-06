@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{provider_conversation, session_by_id, session_not_found};
 use crate::machine::files::MovedFile;
+use crate::ops::session::{provider_conversation, session_by_id, session_not_found};
 use crate::process::Departure;
 use crate::provider_auth::Provider;
 use crate::repository::CanonicalRepo;
@@ -27,10 +27,10 @@ use crate::store::SharedStore;
 use crate::transcript::Located;
 use loopflow_harness::transcript::Source;
 use loopflow_harness::HarnessKind;
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId, TaskOwnershipEntry};
+use loopflow_model::durable::{MachineId, MoveId, RepositoryId, TaskId, TaskOwnershipEntry};
 use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::graph_process::Execution;
-use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
+use loopflow_storage::sqlite::work_moves::{ArrivalReceipt, MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
@@ -50,7 +50,8 @@ pub struct Move {
 
 impl Move {
     /// Read persisted moves and moves from released peers. Their working notes are on
-    /// the pushed branch, so receiving them leaves local untracked notes alone.
+    /// the pushed branch, so receiving them leaves local untracked notes alone,
+    /// and they name no move.
     /// LOO-1233 removes this after those senders and persisted moves drain.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if let Ok(moved) = serde_json::from_slice(bytes) {
@@ -63,6 +64,16 @@ impl Move {
         {
             checkout.entry("scratch").or_insert(serde_json::Value::Null);
         }
+        // A released sender names no move; its arrival gets its own ID here.
+        if let Some(task) = wire
+            .get_mut("task")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            task.entry("move_id")
+                .or_insert_with(|| MoveId::new().as_str().into());
+            task.entry("open_at").or_insert(serde_json::Value::Null);
+            task.entry("steers").or_insert(serde_json::json!([]));
+        }
         Ok(serde_json::from_value(wire)?)
     }
 }
@@ -71,6 +82,9 @@ impl Move {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedTask {
     pub task_id: TaskId,
+    /// The move this packet belongs to; its arrival receipt names it, and
+    /// only that receipt settles the move where it was sent from.
+    pub move_id: MoveId,
     pub identifier: String,
     /// The move's claim, as the marked comment planning would deliver later.
     pub ownership_marker: String,
@@ -80,6 +94,12 @@ pub struct MovedTask {
     /// sender, whose Task arrives with none.
     pub auto: Option<loopflow_storage::sqlite::Auto>,
     pub paused: Option<loopflow_storage::sqlite::task_pause::TaskPause>,
+    /// When the Task was opened to a person; absent while it is closed, and
+    /// from a released sender, whose Task arrives closed.
+    pub open_at: Option<i64>,
+    /// Steers a person left that no Session read before the move; the Task
+    /// reads them where it arrives.
+    pub steers: Vec<loopflow_storage::steer::PendingSteer>,
     /// Absent unless the move stopped a running Graph, which continues where
     /// the Task arrives.
     pub stopped: Option<StoppedGraph>,
@@ -137,6 +157,8 @@ pub struct MovedCheckout {
 
 /// The provider's own transcript, file by file. Claude's paths are relative to
 /// its project directory, which is named for the checkout; Codex's to its home.
+/// Empty for a harness whose transcript does not move (Antigravity, OpenCode,
+/// Pi): the receiver seeds a fresh conversation from `log`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedHistory {
     pub agent_session_id: AgentSessionId,
@@ -226,12 +248,12 @@ pub async fn send_task(
     let moving = store.sqlite.task_move_in_flight(&task.id)?;
     if let Some(MoveInFlight {
         to_machine_id,
-        stage: MoveStage::Sent { payload },
+        stage: MoveStage::Sent { packet },
         ..
     }) = &moving
     {
         if to_machine_id == to {
-            let moved: Move = Move::decode(payload.as_bytes()).context("read the sent move")?;
+            let moved: Move = Move::decode(packet.as_bytes()).context("read the sent move")?;
             if let Some(session) = &moved.session {
                 store
                     .sqlite
@@ -275,6 +297,11 @@ pub async fn send_task(
         ),
         _ => (claim_for(&store.sqlite, &task, to)?, None),
     };
+    let move_id = store
+        .sqlite
+        .task_move_in_flight(&task.id)?
+        .ok_or_else(|| anyhow!("{name}'s move is no longer leaving"))?
+        .move_id;
     drop(cleanup); // Pause may still stop the source while its checkpoint is pushed.
     let (stopped, checkout, conversation, taken) =
         match leave(store, &task, worktree.as_deref(), to, conversation, stopped).await {
@@ -286,7 +313,7 @@ pub async fn send_task(
         };
     let (session, history) =
         taken.map_or((None, None), |(session, history)| (Some(session), history));
-    // A pause on the sender either joins this payload or sees the sent move.
+    // A pause on the sender either joins this packet or sees the sent move.
     let _cleanup = crate::ops::task::pause::cleanup_lock(&task.id)?;
     let auto = store.sqlite.task_auto(&task.id)?;
     let moved = Move {
@@ -296,10 +323,13 @@ pub async fn send_task(
         history,
         task: Some(MovedTask {
             task_id: task.id.clone(),
+            move_id,
             identifier: task.identifier.clone(),
             ownership_marker: loopflow_storage::sqlite::task_ownership::marker(&claim)?,
             graph: crate::store::task_work::task_graph_record(&store.sqlite, &task.id)?,
             paused: store.sqlite.task_pause(&task.id)?,
+            open_at: store.sqlite.task_open_at(&task.id)?,
+            steers: store.sqlite.pending_task_steers(&task.id)?,
             auto: auto.clone(),
             stopped,
             approval: auto
@@ -325,14 +355,11 @@ pub async fn send_task(
     Ok(moved)
 }
 
-/// The Task this Machine sent to `to` arrived there: nothing is in flight.
-pub async fn sent_task_arrived(store: &SharedStore, issue: &str, to: &MachineId) -> Result<()> {
-    let task = store
-        .get_task_by_issue(issue)
-        .await?
-        .ok_or_else(|| anyhow!("no Task {issue} on this Machine"))?;
-    let here = crate::store::machines::local_machine(&store.sqlite)?.id;
-    Ok(store.sqlite.record_move_arrived(&task.id, &here, to)?)
+/// The target's receipt for a move this Machine sent: that move, and only
+/// that one, is no longer in flight.
+pub fn sent_task_arrived(store: &SharedStore, receipt: &ArrivalReceipt) -> Result<()> {
+    store.sqlite.record_move_arrived(receipt)?;
+    Ok(())
 }
 
 type Left = (
@@ -373,7 +400,7 @@ async fn leave(
                 .await?
                 .ok_or_else(|| session_not_found(id))?,
         ),
-        None => super::primary::task_conversation(store, &task.id).await?,
+        None => crate::ops::session::primary::task_conversation(store, &task.id).await?,
     };
     let taken = match conversation.as_ref() {
         Some(session) => {
@@ -594,13 +621,22 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
         return Ok(None);
     };
     let named = session.provider.as_deref().unwrap_or_default();
-    let (Ok(provider), Some(harness)) = (named.parse::<Provider>(), HarnessKind::parse(named))
-    else {
+    let Some(harness) = HarnessKind::parse(named) else {
         bail!(
             "Session {} runs on {}, whose conversations do not move between Machines",
             session.id,
             session.provider.as_deref().unwrap_or("an unknown provider")
         );
+    };
+    let log = || crate::ops::session::conversation_log::read(store, session);
+    let Ok(provider) = named.parse::<Provider>() else {
+        // No provider here can take this harness's transcript files: the
+        // receiver starts a fresh conversation from the log.
+        return Ok(Some(MovedHistory {
+            agent_session_id: reference.agent_session,
+            files: Vec::new(),
+            log: log()?,
+        }));
     };
     let thread = reference.agent_session;
     let located = crate::transcript::locate(store, harness, &thread, &session.cwd)?;
@@ -630,7 +666,7 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
     Ok(Some(MovedHistory {
         agent_session_id: thread,
         files,
-        log: super::conversation_log::read(store, session)?,
+        log: log()?,
     }))
 }
 
@@ -678,30 +714,47 @@ pub async fn arriving_task(
     Ok(arriving)
 }
 
+/// What arrived here: the Session, when one moved, and the receipt for a
+/// moved Task, which settles its move where it was sent from.
+#[derive(Debug)]
+pub struct Received {
+    pub session: Option<LfSession>,
+    pub receipt: Option<ArrivalReceipt>,
+}
+
 /// Check out the moved branch in a worktree of this repository, admit the
 /// same Session there and place its transcript where its provider resumes it.
 /// A moved Task is taken in first: its claim, its checkout on the carried
-/// branch and its Graph. Returns the Session, when one moved.
-pub async fn receive(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {
+/// branch and its Graph.
+pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
     let Some(task) = moved.task.as_ref() else {
-        return receive_move(store, moved).await;
+        return Ok(Received {
+            session: receive_move(store, moved).await?,
+            receipt: None,
+        });
     };
-    let task = task.task_id.clone();
+    let (task, move_id) = (task.task_id.clone(), task.move_id.clone());
     let _cleanup = crate::ops::task::pause::cleanup_lock(&task)?;
-    let here = crate::store::machines::local_machine(&store.sqlite)?.id;
     // After a lost reply the Task may already have run here.
     // Acknowledge the original arrival without reapplying its settings.
-    if store.sqlite.task_move_arrived_on(&task, &here)? {
-        return match &moved.session {
-            Some(session) => Ok(store.session(&session.id).await?),
-            None => Ok(None),
+    if let Some(receipt) = store.sqlite.move_arrival(&move_id)? {
+        let session = match &moved.session {
+            Some(session) => store.session(&session.id).await?,
+            None => None,
         };
+        return Ok(Received {
+            session,
+            receipt: Some(receipt),
+        });
     }
     let from = moved.from_machine_id.clone();
-    let received = receive_move(store, moved).await?;
+    let session = receive_move(store, moved).await?;
     // A failed transcript import must leave the checked move available for retry.
-    store.sqlite.record_move_arrived(&task, &from, &here)?;
-    Ok(received)
+    let receipt = store.sqlite.record_arrival_here(&task, &move_id, &from)?;
+    Ok(Received {
+        session,
+        receipt: Some(receipt),
+    })
 }
 
 async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {
@@ -733,35 +786,44 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
     else {
         return Ok(Some(session));
     };
-    let (Ok(provider), Some(harness)) =
-        (provider.parse::<Provider>(), HarnessKind::parse(provider))
-    else {
+    let Some(harness) = HarnessKind::parse(provider) else {
         bail!("unknown provider {provider}");
     };
-    let home =
-        crate::transcript::conversation_home(&store.sqlite, provider, &history.agent_session_id)?
-            .unwrap_or_else(|| crate::transcript::native_home(provider));
-    let base = match provider {
-        Provider::Claude => loopflow_harness::transcript::live::claude_project(&home, &cwd),
-        _ => home,
+    let placed = match provider.parse::<Provider>() {
+        Ok(native) => {
+            let home = crate::transcript::conversation_home(
+                &store.sqlite,
+                native,
+                &history.agent_session_id,
+            )?
+            .unwrap_or_else(|| crate::transcript::native_home(native));
+            let base = match native {
+                Provider::Claude => loopflow_harness::transcript::live::claude_project(&home, &cwd),
+                _ => home,
+            };
+            for file in &history.files {
+                file.write(&base)?;
+            }
+            readable(harness, &base, &history.files).then_some(native)
+        }
+        Err(_) => None,
     };
-    for file in &history.files {
-        file.write(&base)?;
-    }
-    if !readable(harness, &base, &history.files) {
-        // This Machine's provider cannot read the transcript: a fresh
-        // conversation starts from its log instead.
+    let Some(native) = placed else {
+        // This Machine's provider cannot read the transcript, or the harness
+        // keeps none that moves: a fresh conversation starts from its log.
         let request =
-            super::conversation_log::continue_from(&session, provider.as_str(), &history.log)?;
+            crate::ops::session::conversation_log::continue_from(&session, provider, &history.log)?;
         let mut next = session;
         next.skill = None;
         next.request = Some(request);
-        return super::append_input(store, next).await.map(Some);
-    }
+        return crate::ops::session::append_input(store, next)
+            .await
+            .map(Some);
+    };
     provider_conversation::select(
         store,
         &session,
-        provider,
+        native,
         history.agent_session_id.as_str(),
         None,
     )
@@ -812,6 +874,12 @@ async fn take_in_task(
     store
         .sqlite
         .place_moved_task_auto(&moved.task_id, moved.auto.as_ref())?;
+    store
+        .sqlite
+        .place_moved_task_open(&moved.task_id, moved.open_at)?;
+    store
+        .sqlite
+        .place_moved_task_steers(&moved.task_id, &moved.steers)?;
     if let Some(graph) = &moved.graph {
         crate::store::task_work::place_moved_task_graph(
             &store.sqlite,
@@ -964,7 +1032,23 @@ mod tests {
         assert!(serde_json::from_value::<Move>(missing_scratch.clone()).is_err());
         let old = Move::decode(&serde_json::to_vec(&missing_scratch).unwrap()).unwrap();
         assert!(old.checkout.unwrap().scratch.is_none());
+        let mut released: serde_json::Value = serde_json::from_str(json).unwrap();
+        released["task"].as_object_mut().unwrap().remove("move_id");
+        assert!(serde_json::from_value::<Move>(released.clone()).is_err());
+        released["task"].as_object_mut().unwrap().remove("open_at");
+        released["task"].as_object_mut().unwrap().remove("steers");
+        let minted = Move::decode(&serde_json::to_vec(&released).unwrap())
+            .unwrap()
+            .task
+            .unwrap();
+        assert_ne!(minted.move_id, moved.task.as_ref().unwrap().move_id);
+        assert!(minted.open_at.is_none() && minted.steers.is_empty());
         let task = moved.task.unwrap();
+        assert_eq!(task.open_at, Some(1767225600));
+        assert_eq!(
+            task.steers[0].delivery,
+            loopflow_storage::steer::SteerDeliveryMode::AfterTurn
+        );
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));
         let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();

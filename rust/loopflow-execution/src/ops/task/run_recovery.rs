@@ -2,8 +2,8 @@
 //! Task run is recovered here, whatever its auto setting.
 
 use crate::ops::error::OpsResult;
-use crate::ops::human_session::{clock, left_reason, SessionOutlook, SessionOutlookKind};
 use crate::ops::recovery::{server_start, DownConversation, ServerStart};
+use crate::ops::session::{clock, left_reason, SessionOutlook, SessionOutlookKind};
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::work::task::Task;
 
@@ -227,8 +227,8 @@ async fn continuable(
 
 #[cfg(test)]
 mod tests {
-    use crate::ops::human_session::{clock, SessionOutlookKind};
     use crate::ops::recovery::ServerStart;
+    use crate::ops::session::{clock, SessionOutlookKind};
     use loopflow_model::id::LfProcessId;
     use loopflow_storage::sqlite::task_work::TaskRunRestarts;
 

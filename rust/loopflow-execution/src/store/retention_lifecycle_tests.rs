@@ -28,7 +28,7 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     let dead = exited_pid();
     let run = |id: &str, pid: Option<u32>, os: Option<i64>, at: i64| {
         conn.execute(
-            "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at)
+            "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at)
              VALUES(?1,'code','{}',?2,?3,?4,?5)",
             params![id, task.as_str(), at, pid, os],
         )
@@ -42,12 +42,12 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     run(before_boot, None, None, now - 7_200);
     let carrier = "00000000-0000-4000-8000-000000000004";
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
+        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
          VALUES(?1,'{\"name\":\"test\",\"steps\":[]}','start','{\"index\":0}',?2,?3,?4,1)",
         params![task.as_str(), carrier, dead, now - 5],
     )
     .unwrap();
-    conn.execute("DELETE FROM graph_processes WHERE lf_process_id=?1", [live])
+    conn.execute("DELETE FROM run_attempts WHERE lf_process_id=?1", [live])
         .unwrap();
     assert_eq!(store.task_state(&task).unwrap(), TaskState::Moving);
 
@@ -56,7 +56,7 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
 
     let result = |id: &str| {
         conn.query_row(
-            "SELECT ended_at,exit_code,error,pid FROM graph_processes WHERE lf_process_id=?1",
+            "SELECT ended_at,exit_code,error,pid FROM run_attempts WHERE lf_process_id=?1",
             [id],
             |row| {
                 Ok((
@@ -81,13 +81,13 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     assert_eq!(result(live), (None, ExecutionResult::Running, Some(own)));
     let carrier_pid: Option<u32> = conn
         .query_row(
-            "SELECT run_pid FROM task_graphs WHERE task_id=?1",
+            "SELECT run_pid FROM standing_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
         .unwrap();
     assert_eq!(carrier_pid, None);
-    conn.execute("DELETE FROM graph_processes WHERE lf_process_id=?1", [live])
+    conn.execute("DELETE FROM run_attempts WHERE lf_process_id=?1", [live])
         .unwrap();
     assert_eq!(store.task_state(&task).unwrap(), TaskState::Idle);
     // Clearing the carrier kept that it died, so the recovery pass still

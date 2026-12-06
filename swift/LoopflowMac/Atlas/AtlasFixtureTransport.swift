@@ -87,7 +87,7 @@ actor AtlasFixtureTransport: AtlasTransport {
             "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": NSNull(),
         ]
         second["works"] = [running, [
-            "work_id": primaryWorkId, "primary_run": NSNull(), "checkpoints": [],
+            "work_id": primaryWorkId, "open": false, "primary_run": NSNull(), "checkpoints": [],
             "workspaces": [], "sessions": [companionPresence], "sentence": "A Session is attached.",
         ]]
 
@@ -233,7 +233,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         let index = rows.firstIndex { $0["work_id"] as? String == work.rawValue } ?? rows.endIndex
         if index == rows.endIndex {
             rows.append([
-                "work_id": work.rawValue, "primary_run": NSNull(), "checkpoints": [],
+                "work_id": work.rawValue, "open": false, "primary_run": NSNull(), "checkpoints": [],
                 "workspaces": [], "sessions": [], "sentence": "No Run reported.",
             ])
         }
@@ -351,6 +351,7 @@ extension AtlasFixtureTransport {
             "answered_at": existing ?? Int64(Date().timeIntervalSince1970),
             "answered_value": checkpoint.answeredValue ?? request.value,
             "answered_from": checkpoint.answeredFrom ?? machine,
+            "answered_by": try Self.fields(checkpoint.answeredBy ?? .person),
         ]
         let answer: CheckpointAnswer = try Self.decode(answerFields)
         if existing != nil { return .alreadyAnswered(answer: answer) }
@@ -666,7 +667,7 @@ extension AtlasFixtureTransport {
         }
         if let workspace, let work = workspace.workId, !state.works.contains(where: { $0.workId == work }) {
             rows.append([
-                "work_id": work.rawValue, "primary_run": NSNull(), "checkpoints": [],
+                "work_id": work.rawValue, "open": false, "primary_run": NSNull(), "checkpoints": [],
                 "workspaces": [try Self.fields(workspace)], "sessions": [], "sentence": "No Run reported.",
             ])
         }

@@ -215,16 +215,17 @@ impl SqliteStore {
         source: &str,
         revision: &str,
     ) -> StoreResult<Steer> {
-        let steer =
-            super::steers::save_in(tx, ("task", task.as_str()), source, revision, author, text)?;
-        super::children::insert_task_event_in(
+        super::steers::save_task_steer(
             tx,
             task,
-            &TaskEventKind::Steer {
-                steer_id: steer.id.clone(),
+            &crate::steer::PendingSteer {
+                source: source.into(),
+                revision: revision.into(),
+                author: author.clone(),
+                text: text.into(),
+                delivery: crate::steer::SteerDeliveryMode::Immediate,
             },
-        )?;
-        Ok(steer)
+        )
     }
 
     /// Append a Task interrupt. A live run ends its current turn when it sees
@@ -319,14 +320,14 @@ pub(crate) fn task_state_sql(t: &str) -> String {
     format!(
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
          WHEN {done} THEN 'done' \
-         WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'idle' \
-         WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
+         WHEN EXISTS(SELECT 1 FROM work_local p WHERE p.work_id={t}.id AND p.paused_at IS NOT NULL) THEN 'idle' \
+         WHEN EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
          THEN 'moving' \
-         WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id \
+         WHEN EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id={t}.id \
              AND tg.lf_process_id IS NULL AND tg.step NOT IN ('start','end')) THEN 'active' \
          WHEN NOT EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id={t}.id AND c.ended_at IS NULL) \
-             AND NOT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
+             AND NOT EXISTS(SELECT 1 FROM standing_runs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
          ELSE 'idle' END",
         done = ended_as_done(t),
         open_graphs = super::task_work::task_open_graph_pairs(&format!("{t}.id")),

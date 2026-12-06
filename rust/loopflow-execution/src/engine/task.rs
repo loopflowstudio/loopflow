@@ -119,11 +119,18 @@ pub fn admit(
         request_id,
         work,
         graph,
+        flow,
         from,
         agent,
         approve,
     } = request;
     super::creation::validate_id(request_id)?;
+    if graph.is_some() && flow.is_some() {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "admit a named Graph or an ephemeral Flow, not both",
+        ));
+    }
     let mut args = Vec::new();
     if *approve {
         args.push("-b".into());
@@ -139,6 +146,9 @@ pub fn admit(
     ]);
     if let Some(from) = from {
         args.push(format!("--from={from}"));
+    }
+    if let Some(flow) = flow {
+        args.push(format!("--flow={flow}"));
     }
     args.extend(["--".into(), work.clone()]);
     args.extend(graph.iter().cloned());

@@ -81,6 +81,52 @@ to a different repo).
 CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 `lf server receipt <id> --json`.
 
+## Execution reads and writes
+
+Clients (Desktop, iPhone, and browser review pages) read execution state from
+the local server through typed reads, event-driven subscriptions, and atomic
+writes:
+
+```json
+// checkpoint.reply request
+{
+  "kind": "checkpoint.reply",
+  "directory": "/repo",
+  "run_step_id": "step_00000000000000000000000000000001",
+  "generation": 2,
+  "value": "continue",
+  "session": null
+}
+
+// checkpoint.reply result — winning caller receives `accepted`;
+// a second caller racing on the same generation receives `already_answered`
+{
+  "kind": "accepted",
+  "answer": {
+    "run_step_id": "step_00000000000000000000000000000001",
+    "generation": 2,
+    "answered_at": 1796507000,
+    "answered_value": "continue",
+    "answered_from": "home_00000000000000000000000000000002",
+    "answered_by": { "kind": "person" }
+  }
+}
+```
+
+| Operation | What it returns or changes |
+|---|---|
+| `machine.state` | One Machine's `MachineState` (`lf machine state --json`, `--subscribe` for a new reading whenever it changes): a `WorkState` for every Work with a live primary Run, a live Workspace, a running Session, or an `open` view here — `open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces` with their PR, landing and CI incident, and `sessions` — plus unbound Workspaces and Sessions. Closed Sessions are history and stay off it. |
+| `ready.list` | Strictly Flow-driven `ReadyList` (`lf machine ready --json`, `--subscribe` like `machine.state`): unanswered `checkpoint` stops addressed to you, `landing_blocked` PR landings, and exhausted `quota_limit` recoveries. Never includes Session turn completions (those stay on `SessionStatus`) or `external_wait` stops. |
+| `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, viewers, and `Usage`; routing and fallback are `null` until recorded), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
+| `steer.preview` | Who would read a steer sent now to a `target` Work or Session, with the same per-Session sentences as a saved steer's receipt: the resolver delivery uses runs on a steer that is rolled back, so nothing is saved. A Task's preview is read on the Machine that runs it; an unreachable Machine is an error, never an empty list. `null` when the target is not here. |
+| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`); a generation that no longer waits is a `conflict`. `value` is `continue` (take the step's own proposal) or a loop decision (`advance`, `iterate`, `blocked`) where the checkpoint closes a loop; anything else is `invalid`. The winner's Run starts in a detached `lf task reply` process. `session` names the answering Session (`null` is you, who may always answer); a Session is accepted only while the checkpoint is addressed to it, so a parent Session gets `conflict` once you open the child Work. The answer records who gave it in `answered_by` (`person` or `session`). `lf task reply` from inside an agent's conversation answers as that Session. |
+| `steer.retract` | Atomically retracts a steer before any Session claims it; refused once claimed. |
+| `work.open` | Sets a Work's Machine-local `open \| closed` state (bumping `planning` only, never `runs` or `sessions`) and answers when it was opened here, `null` once closed. Opening an open Work keeps its first time. |
+
+`machine.state` and `ready.list` read this Machine only. Their subscriptions
+read again on every `planning`, `sessions`, `graphs`, or `processes` store
+revision, without polling.
+
 ## Updates and disabled background access
 
 `lf install` updates the Machine without ending compatible held conversations

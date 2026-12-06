@@ -80,8 +80,8 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn pin(store: &SqliteStore, id: &WorkId, pinned: bool) -> StoreResult<()> {
-    store.set_work_pin(id, pinned)
+pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<()> {
+    store.set_work_open(id, open)
 }
 
 pub fn retire(store: &SqliteStore, id: &WorkId, reason: &str) -> StoreResult<WorkRetirement> {

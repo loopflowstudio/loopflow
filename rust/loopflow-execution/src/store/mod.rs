@@ -1114,6 +1114,7 @@ mod tests {
                         sources: Vec::new(),
                     },
                 )],
+                ephemeral: false,
             };
             crate::store::task_work::take_up_task_graph(&store.sqlite, &task.id, &definition)
                 .unwrap();

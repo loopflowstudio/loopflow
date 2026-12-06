@@ -433,7 +433,7 @@ fn sidebar_step_follows_the_captured_cursor_and_disappears_without_a_graph() {
     run_from("end", &past_end);
     assert_eq!(row().graph_step, None);
     store.conn.lock().unwrap().execute(
-        "INSERT INTO task_pauses(task_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [id.as_str()]
+        "INSERT INTO work_local(work_id,paused_at,paused_by) VALUES(?1,1,json_object('kind','person','name','Ada'))", [id.as_str()]
     ).unwrap();
     mark(loopflow_storage::sqlite::AutoState::On);
     let matched = view_plan(&store, &repo, Some("kind:task state:idle")).unwrap();
@@ -1125,7 +1125,7 @@ fn saved_selections_upgrade_reload_and_edit_atomically_without_execution() {
     restored.hide(&hidden, false).unwrap();
     assert_eq!(restored.order, arrangement.order);
     let conn = store.conn.lock().unwrap();
-    for table in ["agent_sessions", "processes", "graph_processes"] {
+    for table in ["agent_sessions", "processes", "run_attempts"] {
         assert_eq!(
             conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
                 .get::<_, i64>(0))

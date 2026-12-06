@@ -9,7 +9,7 @@ use loopflow_execution::machine::connection::resolve_target;
 use loopflow_execution::machine::ssh::{build_preamble, request, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
 use loopflow_execution::machine::task::resolve_task_source;
-use loopflow_execution::ops::human_session::SessionRecord;
+use loopflow_execution::ops::session::SessionRecord;
 use loopflow_model::durable::{Machine, TaskId};
 use std::io::IsTerminal;
 
@@ -106,7 +106,7 @@ pub(super) fn run_with_io(
                 | crate::lf::TaskCommand::Show { .. }
                 | crate::lf::TaskCommand::Detail { .. }
                 | crate::lf::TaskCommand::Save { .. }
-                | crate::lf::TaskCommand::Create { run: false, .. }
+                | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs { run: false, .. })
         }) | Some(crate::lf::Commands::Plan {
             cmd: crate::lf::PlanCommand::Board { .. }
         }) | Some(crate::lf::Commands::Desktop {
@@ -122,7 +122,7 @@ pub(super) fn run_with_io(
         .transpose()?;
     if let Some(id) = super::work_route::resumed_session(cli).filter(|_| !preview) {
         // Resuming a Session that lives here, or moved elsewhere, moves it (or its Task) there first.
-        loopflow_execution::ops::session_move::move_session(id, target, super::write::run_task)?;
+        loopflow_execution::ops::work_move::move_session(id, target, super::write::run_task)?;
     }
     // Automatic routing already chose both Machine and plan. Keep that reading
     // together rather than combining its Machine with a second plan reading.
@@ -142,7 +142,7 @@ pub(super) fn run_with_io(
         Some(forwarded),
         Some(route),
         Some(crate::lf::Commands::Task {
-            cmd: crate::lf::TaskCommand::Run { .. },
+            cmd: crate::lf::TaskCommand::Run(_),
         }),
     ) = (&mut forwarded, &work_route, &cli.command)
     {
@@ -187,7 +187,7 @@ pub(super) fn run_with_io(
                 target.id
             ));
         };
-        loopflow_execution::ops::session_move::move_task(
+        loopflow_execution::ops::work_move::move_task(
             task,
             target.id.as_str(),
             None,
@@ -380,11 +380,11 @@ pub(super) fn run_with_io(
                 &cli.command,
                 Some(crate::lf::Commands::Task {
                     cmd: crate::lf::TaskCommand::Save { .. }
-                        | crate::lf::TaskCommand::Create {
+                        | crate::lf::TaskCommand::Create(crate::lf::TaskCreateArgs {
                             request: None,
                             notes: None,
                             ..
-                        },
+                        }),
                 })
             );
             loopflow_execution::machine::ssh::run_ssh_io(

@@ -923,7 +923,7 @@ fn _history_import(process: &ProcessConfig) -> anyhow::Result<Option<String>> {
     let session = store
         .session(&session_id)?
         .ok_or_else(|| anyhow::anyhow!("Session {session_id} is not recorded"))?;
-    crate::ops::human_session::conversation_log::continuation_of_work(&store, &session)
+    crate::ops::session::conversation_log::continuation_of_work(&store, &session)
 }
 
 /// Bound already scrubbed diagnostics for display and structured logs.

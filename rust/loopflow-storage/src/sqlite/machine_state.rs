@@ -1,0 +1,267 @@
+//! Every Work this Machine is carrying or showing, read in one snapshot.
+
+use loopflow_model::durable::TaskId;
+use loopflow_model::id::{RunId, RunStepId};
+use rusqlite::{params, Connection, OptionalExtension};
+
+use super::runs::{StandingPosition, WaitingCheckpoint};
+use super::workspaces::WorkspaceRecord;
+use super::SqliteStore;
+use crate::pr_landing::PrLanding;
+use crate::work::task::TaskPr;
+use crate::{StoreError, StoreResult};
+
+/// A live Workspace with the PR, landing and CI incident it carries now.
+#[derive(Debug)]
+pub struct WorkspaceFacts {
+    pub workspace: WorkspaceRecord,
+    pub pr: Option<TaskPr>,
+    pub landing: Option<PrLanding>,
+    /// Identity, failed head and failing checks of the landing's open incident.
+    pub incident: Option<(String, String, Vec<String>)>,
+    pub primary_run_id: Option<RunId>,
+}
+
+#[derive(Debug)]
+pub struct WorkFacts {
+    pub work: TaskId,
+    pub open: bool,
+    pub standing: Option<(RunId, StandingPosition)>,
+    /// The standing Run's newest unended step, and whether it is a stop.
+    pub current_step: Option<(RunStepId, bool)>,
+    pub workspaces: Vec<WorkspaceFacts>,
+}
+
+#[derive(Debug)]
+pub struct MachineFacts {
+    /// Works with a live primary Run, a live Workspace, or a person's open view.
+    pub works: Vec<WorkFacts>,
+    pub unbound_workspaces: Vec<WorkspaceFacts>,
+    pub checkpoints: Vec<WaitingCheckpoint>,
+}
+
+/// `workspace`'s current PR and the landing and incident on it. An unowned
+/// Workspace's PR is its own; an owned one's is its Work's.
+pub(super) fn workspace_facts_in(
+    conn: &Connection,
+    workspace: WorkspaceRecord,
+) -> StoreResult<WorkspaceFacts> {
+    use super::workspaces::{active_task_pr_on, map_task_pr_row, TASK_PR_COLUMNS};
+    let pr = match &workspace.work_id {
+        Some(work) => active_task_pr_on(conn, work)?,
+        // The row has no Task; only the PR's own facts are read from it.
+        None => conn
+            .prepare_cached(&format!(
+                "{} WHERE workspace_id=?1 AND task_id IS NULL AND historical=0",
+                TASK_PR_COLUMNS.replacen("task_id", "workspace_id", 1)
+            ))?
+            .query_row([workspace.id.as_str()], map_task_pr_row)
+            .optional()?,
+    };
+    let number = pr.as_ref().and_then(TaskPr::github).map(|p| p.number);
+    let landing = number
+        .map(|number| super::pr_landings::workspace_landing_in(conn, &workspace.id, number))
+        .transpose()?
+        .flatten();
+    let incident = match &landing {
+        Some(landing) => conn
+            .prepare_cached(
+                "SELECT identity,failed_head_sha,failure_set_json FROM ci_incidents
+                 WHERE landing_id=?1 AND claimed_landing_generation=?2 AND green_at IS NULL
+                   AND merged_at IS NULL ORDER BY created_at DESC LIMIT 1",
+            )?
+            .query_row(
+                params![landing.id.as_str(), landing.generation as i64],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+            )
+            .optional()?
+            .map(|(id, head, checks)| {
+                Ok::<_, StoreError>((id, head, serde_json::from_str(&checks)?))
+            })
+            .transpose()?,
+        None => None,
+    };
+    let primary_run_id = conn
+        .prepare_cached(
+            "SELECT run_id FROM runs WHERE workspace_id=?1 AND is_primary=1 AND replaced_at IS NULL",
+        )?
+        .query_row([workspace.id.as_str()], |row| row.get::<_, String>(0))
+        .optional()?
+        .map(RunId::from_raw);
+    Ok(WorkspaceFacts {
+        workspace,
+        pr,
+        landing,
+        incident,
+        primary_run_id,
+    })
+}
+
+impl SqliteStore {
+    /// `also` adds Works known to the caller, such as those with a live Session.
+    pub fn machine_facts(&self, also: &[TaskId]) -> StoreResult<MachineFacts> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let checkpoints = super::runs::waiting_checkpoints_in(&tx)?;
+        let works = tx
+            .prepare_cached(
+                "SELECT task_id FROM runs WHERE ended_at IS NULL AND is_primary=1
+                 UNION SELECT work_id FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL
+                 UNION SELECT work_id FROM work_local INDEXED BY work_local_open WHERE open_at IS NOT NULL",
+            )?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<std::collections::BTreeSet<_>>>()?;
+        let works = works
+            .into_iter()
+            .chain(also.iter().map(|work| work.as_str().to_owned()))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|work| work_facts_in(&tx, TaskId::from_raw(work)))
+            .collect::<StoreResult<_>>()?;
+        let unbound_workspaces = super::workspaces::live_workspaces_in(&tx, None)?
+            .into_iter()
+            .map(|workspace| workspace_facts_in(&tx, workspace))
+            .collect::<StoreResult<_>>()?;
+        Ok(MachineFacts {
+            works,
+            unbound_workspaces,
+            checkpoints,
+        })
+    }
+}
+
+fn work_facts_in(conn: &Connection, work: TaskId) -> StoreResult<WorkFacts> {
+    let open = conn
+        .prepare_cached("SELECT open_at IS NOT NULL FROM work_local WHERE work_id=?1")?
+        .query_row([work.as_str()], |row| row.get(0))
+        .optional()?
+        .unwrap_or(false);
+    let standing = super::task_work::task_graph_row(conn, &work)?
+        .map(|saved| -> StoreResult<_> {
+            let latest_attempt = super::run_admission::latest_attempt_in(conn, &work, &saved)?;
+            Ok((
+                saved.run_id.clone(),
+                StandingPosition {
+                    saved,
+                    latest_attempt,
+                },
+            ))
+        })
+        .transpose()?;
+    let current_step = match &standing {
+        Some((run, _)) => conn
+            .prepare_cached(
+                "SELECT id,stop_kind IS NOT NULL FROM run_steps
+                 WHERE run_id=?1 AND ended_at IS NULL ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row([run.as_str()], |row| {
+                Ok((RunStepId::from_raw(row.get::<_, String>(0)?), row.get(1)?))
+            })
+            .optional()?,
+        None => None,
+    };
+    let workspaces = super::workspaces::live_workspaces_in(conn, Some(&work))?
+        .into_iter()
+        .map(|workspace| workspace_facts_in(conn, workspace))
+        .collect::<StoreResult<_>>()?;
+    Ok(WorkFacts {
+        work,
+        open,
+        standing,
+        current_step,
+        workspaces,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use loopflow_model::durable::TaskId;
+
+    use crate::test_fixture;
+
+    #[test]
+    fn machine_facts_cover_live_work_and_unowned_workspaces_by_search() {
+        let home = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&home.path().join("store.db")).unwrap();
+        let [running, open, ended, also] = [(); 4].map(|_| TaskId::new());
+        let repo = "repo_00000000000040008000000000000001";
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute_batch(&format!(
+                "INSERT INTO repository_plans(id,repo,selected) VALUES('{repo}','/repo',1);
+                 INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                     ('{running}','{repo}','M-1',1),('{open}','{repo}','M-2',1),
+                     ('{ended}','{repo}','M-3',1),('{also}','{repo}','M-4',1);
+                 INSERT INTO workspaces(id,work_id,repo_id,path) VALUES
+                     ('ws_00000000000000000000000000000001','{running}','{repo}','/repo/running');
+                 INSERT INTO workspaces(id,work_id,repo_id,path,ended_at) VALUES
+                     ('ws_00000000000000000000000000000003','{ended}','{repo}','/repo/ended',4);
+                 INSERT INTO workspaces(id,repo_id,path,branch,base_commit) VALUES
+                     ('ws_00000000000000000000000000000002','{repo}','/repo/loose','loose','abc');
+                 INSERT INTO pull_requests(id,workspace_id,sequence,slug,branch,base_commit,
+                     github_number,github_url,publication_requested_at,created_at,updated_at)
+                 VALUES('pr_00000000000000000000000000000002','ws_00000000000000000000000000000002',
+                     1,'loose','loose','abc',7,'https://example.com/pull/7',1,1,1);
+                 INSERT INTO runs(run_id,task_id,workspace_id,graph,step,updated_at)
+                 VALUES('run_1','{running}','ws_00000000000000000000000000000001','{{}}','review',2);
+                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}');
+                 INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);"
+            ))
+            .unwrap();
+        let mut facts = None;
+        let statements = crate::query_plans::statements(&store, || {
+            facts = Some(store.machine_facts(std::slice::from_ref(&also)).unwrap());
+        });
+        let facts = facts.unwrap();
+        let mut works = facts
+            .works
+            .iter()
+            .map(|work| (work.work.as_str().to_owned(), work.open))
+            .collect::<Vec<_>>();
+        works.sort();
+        let mut expected = vec![
+            (running.as_str().to_owned(), false),
+            (open.as_str().to_owned(), true),
+            (also.as_str().to_owned(), false),
+        ];
+        expected.sort();
+        assert_eq!(works, expected, "an ended Workspace keeps no Work here");
+        let carried = facts
+            .works
+            .iter()
+            .find(|work| work.work == running)
+            .unwrap();
+        assert_eq!(carried.standing.as_ref().unwrap().0.as_str(), "run_1");
+        let (step, stop) = carried.current_step.as_ref().unwrap();
+        assert_eq!(
+            (step.as_str(), *stop),
+            ("step_00000000000000000000000000000001", true)
+        );
+        assert_eq!(carried.workspaces.len(), 1);
+        assert_eq!(
+            carried.workspaces[0]
+                .primary_run_id
+                .as_ref()
+                .map(|run| run.as_str()),
+            Some("run_1")
+        );
+        assert_eq!(facts.checkpoints.len(), 1);
+        let [loose] = facts.unbound_workspaces.as_slice() else {
+            panic!("one unowned Workspace: {:?}", facts.unbound_workspaces);
+        };
+        assert_eq!(
+            loose
+                .pr
+                .as_ref()
+                .and_then(|pr| pr.github())
+                .map(|pr| pr.number),
+            Some(7)
+        );
+        assert!(loose.primary_run_id.is_none());
+        let scans = crate::query_plans::growing_scans(&store, &statements);
+        assert!(scans.is_empty(), "{scans:#?}");
+    }
+}

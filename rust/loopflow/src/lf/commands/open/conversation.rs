@@ -12,9 +12,7 @@ use super::{
 };
 use crate::lf::commands::desktop::{self, DesktopOpeningStatus};
 use loopflow_execution::machine::client::Connection;
-use loopflow_execution::ops::human_session::{
-    existing_connection, select_connection, SessionTarget,
-};
+use loopflow_execution::ops::session::{existing_connection, select_connection, SessionTarget};
 use loopflow_model::id::LfSessionId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,7 +349,7 @@ fn routed_task_session(
     agent: Option<&str>,
 ) -> Result<(LfSessionId, Option<String>)> {
     use crate::lf::commands::{read::Read, waves::DesktopTaskPane, write::Write};
-    use loopflow_execution::ops::human_session::SessionRecord;
+    use loopflow_execution::ops::session::SessionRecord;
     let pane: DesktopTaskPane = serde_json::from_value(
         client
             .query(Read::TaskGet {

@@ -9,7 +9,7 @@ use loopflow_storage::StoreError;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-use loopflow_execution::ops::human_session::SessionAction;
+use loopflow_execution::ops::session::SessionAction;
 use loopflow_execution::ops::task_actions::TaskActionModel;
 use loopflow_execution::ops::task_run::TaskRunControl;
 use loopflow_execution::read_stream::{Subscription, Transport};

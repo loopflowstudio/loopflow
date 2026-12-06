@@ -20,7 +20,8 @@ pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
 pub use session_transcript::{
     SessionTranscriptPage, TranscriptItem, TranscriptItemChunk, TranscriptItemContent,
     TranscriptItemKey, TranscriptRequestSource, TranscriptRetention, TranscriptRetentionPolicy,
-    TranscriptSourceState, TranscriptText, TranscriptTurn, TranscriptTurnFact, TranscriptTurnState,
+    TranscriptSourceState, TranscriptText, TranscriptToolEffect, TranscriptTurn, TranscriptTurnFact,
+    TranscriptTurnState,
     TranscriptUsage, TranscriptWindow,
 };
 pub use system::{

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::live::TurnState;
-use super::{Calls, Launch, RequestSource, Row, Turns};
+use super::{Calls, Launch, RequestSource, Row, ToolTiming, Turns};
 
 /// Conversation `id`'s transcript in Antigravity's home. Rows carry no
 /// directory, so the id alone finds it.
@@ -93,12 +93,22 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     pending.pop_front().as_deref(),
                     row["status"] == "ERROR",
                     text("content").to_owned(),
+                    // `created_at` is when inference began, not when the tool
+                    // started, so only an explicit duration counts.
+                    ToolTiming::Measured(explicit_duration_ms(row)),
                 );
             }
             None => {}
         }
     }
     turns
+}
+
+fn explicit_duration_ms(row: &Value) -> Option<u64> {
+    row["duration_ms"].as_u64().or_else(|| {
+        let seconds = row["duration_seconds"].as_f64()?;
+        (seconds.is_finite() && seconds >= 0.0).then(|| (seconds * 1000.0).round() as u64)
+    })
 }
 
 /// What the person sent: `agy` wraps it in `<USER_REQUEST>` and appends its

@@ -163,11 +163,27 @@ pub enum TranscriptItemContent {
         input: Option<TranscriptText>,
         #[serde(deserialize_with = "Option::deserialize")]
         output: Option<TranscriptText>,
+        effect: TranscriptToolEffect,
+        /// Null while the tool runs or when the harness recorded no usable timing.
+        #[serde(deserialize_with = "Option::deserialize")]
+        duration_ms: Option<u64>,
     },
     OmittedRecord {
         reason: String,
         source_bytes: u64,
     },
+}
+
+/// What a tool did to the world, decided once by the Machine so every client
+/// folds and filters tools the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TranscriptToolEffect {
+    Reads,
+    Runs,
+    Edits,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

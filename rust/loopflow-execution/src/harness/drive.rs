@@ -45,14 +45,13 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             }
             let mut stdout = String::new();
             let mut stderr = String::new();
-            let mut exit_code = None;
             let mut failure = None;
             let mut input_tick = tokio::time::interval(Duration::from_millis(250));
             input_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut activity_tick =
                 tokio::time::interval(crate::session_record::activity::SAMPLE_INTERVAL);
             activity_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            while exit_code.is_none() {
+            let exit_code = loop {
                 tokio::select! {
                     _ = input_tick.tick(), if process.task_input.is_some() => {
                         process.task_input.as_ref().expect("Task input is enabled")
@@ -71,8 +70,7 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                                 &mut stderr,
                                 &mut failure,
                             );
-                            exit_code = Some(1);
-                            continue;
+                            break 1;
                         };
                         if let Some(runtime) = runtime {
                             runtime.observe_provider(harness.agent_session());
@@ -94,23 +92,22 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
                                     &mut stderr,
                                     &mut failure,
                                 );
-                                if launch.harness.terminal_error(&code)
-                                {
-                                    exit_code = Some(1);
+                                if launch.harness.terminal_error(&code) {
+                                    break 1;
                                 }
                             }
                             ConversationEvent::TurnCompleted { status, .. } => {
-                                exit_code = Some(match status {
+                                break match status {
                                     Lifecycle::Completed => 0,
                                     Lifecycle::Interrupted => 130,
                                     _ => 1,
-                                });
+                                };
                             }
                             _ => {}
                         }
                     }
                 }
-            }
+            };
             // Keep the trailing events in history, but don't let an app-server
             // closing after a completed turn change how that turn is retried.
             if let Some(runtime) = runtime {
@@ -121,7 +118,6 @@ pub fn run(launch: &Launch<'_>, process: &ProcessConfig) -> Result<AgentProcessR
             if process.stream && !stdout.ends_with('\n') {
                 println!();
             }
-            let exit_code = exit_code.expect("event loop stops with an exit code");
             Ok(AgentProcessResult {
                 exit_code,
                 stdout,

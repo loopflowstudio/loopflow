@@ -134,46 +134,42 @@ interrupted update, run `lf install` to finish recovery.
 
 ## Rate limits and usage refusals
 
-For headless Claude and Codex runs, Loopflow retries transient failures
-such as request rate limits, overload, and temporary 5xx errors. For Codex,
-this includes app-server disconnects and startup timeouts. Loopflow retries
-the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next entry
-in `agents` without entering the usage-limit wait. An explicit Codex startup
-rejection stops with Codex's error. Pi, OpenCode, and Antigravity handle
-their own upstream retries.
+Headless Claude and Codex runs retry transient failures on the same agent
+after 2, 5, 15, and 30 seconds, then move to the next configured agent. Pi,
+OpenCode, and Antigravity handle their own upstream retries. If the last agent
+exhausts its transient retries, the step stops.
 
-Classified refusals (usage limit, revoked login, unavailable model) fall back
-without retrying the same agent. If all entries are spent on a usage limit,
-Graph steps wait 5, 15, 30, then 60 minutes before stopping.
+Loopflow classifies a Codex failure as a usage limit when Codex reports an
+explicit usage or spend error, or when the turn fails without a typed cause
+and an observed usage window is at 100%. A usage-window update alone leaves
+the turn running.
 
-Every retry, fallback, wait, and stop logs the sanitized raw provider error
-beside its classification in `~/.lf/logs/lf.log`, and every fallback prints it
-to the step log:
+For each retry, fallback, wait, or stop, `~/.lf/logs/lf.log` records the
+classification and the provider's sanitized error. A fallback also prints the
+evidence in the step log.
 
 ```text
 codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
 codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
 ```
 
-`lf work status` and `lf machine logins` record refusals (usage limit, revoked
-login, unavailable model) and stops. Transient-retry fallbacks appear in the
-Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
+`lf work status` and `lf machine logins` show recorded refusals. Moves after
+transient retries appear in the Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
 
 | Error prefix | Meaning | Graph step behavior |
 |---|---|---|
-| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Moves to next `agents` entry; waits (5, 15, 30, 60 min) if all spent |
+| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Moves to the next agent, then waits 5, 15, 30, and 60 minutes if all are spent |
 | `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
-| `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips provider's models; tries next provider |
-| `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries same agent 4 times (2–30 s), then moves to next `agents` entry (no usage-limit wait) |
-| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
-| `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
-| `provider_transport:`, `codex_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts also count as transport failures and show their own diagnostic. | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
+| `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips to the next provider |
+| `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries, then moves on |
+| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries, then moves on |
+| `provider_unavailable:` | Temporary server error (5xx) | Retries, then moves on |
+| `provider_transport:`, `codex_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts also count as transport failures and show their own diagnostic. | Retries, then moves on |
 | `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
 | `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
 
-For Codex, only an explicit usage or spend error, or a failed turn with no
-typed cause and an observed usage window at 100%, counts as a usage refusal.
-A usage-window update on its own does not end a turn.
+An explicit Codex startup rejection stops with the error from the rejected
+request.
 
 ```bash
 lf set --global agents claude,codex

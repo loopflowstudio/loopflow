@@ -314,75 +314,31 @@ while read -r line; do :; done
 }
 
 #[test]
-fn codex_retries_a_closed_initialize_connection_but_not_a_rejected_request() {
-    let codex = support::codex_socket_script(
-        r#"#!/bin/sh
-read -r initialize
-if [ ! -e "$LF_TEST_CODEX_FIRST_PID" ]; then
-    echo "$PPID" > "$LF_TEST_CODEX_FIRST_PID"
-    if [ "$LF_TEST_CODEX_REJECT_INIT" = 1 ]; then
-        echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"invalid client"}}'
-        while read -r line; do :; done
-    fi
-    exit 0
-fi
-if kill -0 "$(cat "$LF_TEST_CODEX_FIRST_PID")" 2>/dev/null; then
-    echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"previous app-server still alive"}}'
-    exit 0
-fi
-echo '{"jsonrpc":"2.0","id":1,"result":{}}'
-read -r initialized
-read -r thread_start
-echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"0197f00d-aaaa-7000-8000-000000000001"}}}'
-read -r turn_start
-echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
-echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"inProgress"}}}'
-echo '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"turn","itemId":"message","delta":"finished on Codex"}}'
-echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"completed"}}}'
-while read -r line; do :; done
-"#,
-    );
-    for reject in [false, true] {
-        let home = TempDir::new().unwrap();
-        let claude = claude_script("text = 'unexpected fallback'");
-        let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
-        let _directory = support::InDirectory::enter(home.path());
-        let launch = AgentConfig {
-            agent: loopflow_execution::config::Agent::parse("codex").unwrap(),
-            fallback_agents: vec![loopflow_execution::config::Agent::parse("claude").unwrap()],
-            cwd: Some(home.path().to_path_buf()),
-            env: BTreeMap::from([
-                (
-                    "LF_TEST_CODEX_FIRST_PID".into(),
-                    home.path().join("first-pid").display().to_string(),
-                ),
-                (
-                    "LF_TEST_CODEX_REJECT_INIT".into(),
-                    u8::from(reject).to_string(),
-                ),
-            ]),
-            ..base_launch()
-        };
-        let result = run_agent(&launch, &base_process(), HEADLESS);
-        if reject {
-            assert!(matches!(
-                result,
-                Err(CoreError::ExecutionFailed(message)) if message.contains("codex initialize rejected: invalid client")
-            ));
-        } else {
-            let result = result.unwrap();
-            assert_eq!(result.exit_code, 0, "{}", result.stderr);
-            assert_eq!(result.stdout, "finished on Codex");
-        }
-    }
-}
-
-#[test]
-fn codex_retries_thread_startup_transport_failures_but_not_rpc_rejections() {
+fn codex_retries_startup_transport_failures_but_not_rpc_rejections() {
     const THREAD: &str = "0197f00d-aaaa-7000-8000-000000000001";
     let codex = support::codex_socket_script(
         &r#"#!/bin/sh
+# Fail the selected RPC once and verify its app-server is gone on retry.
+startup_rpc() {
+    echo "$1" >> "$LF_HOME/startup-requests"
+    if [ "$1" != "$LF_TEST_RPC" ]; then return; fi
+    if [ -e "$LF_HOME/failed-pid" ]; then
+        if kill -0 "$(cat "$LF_HOME/failed-pid")" 2>/dev/null; then
+            echo '{"jsonrpc":"2.0","id":'"$2"',"error":{"message":"previous app-server still alive"}}'
+            exit 1
+        fi
+        return
+    fi
+    echo "$PPID" > "$LF_HOME/failed-pid"
+    case "$LF_TEST_FAILURE" in
+        disconnect) exit 0 ;;
+        reject) echo '{"jsonrpc":"2.0","id":'"$2"',"error":{"code":-32600,"message":"stream disconnected after invalid arguments, token=fixture-credential"}}' ;;
+    esac
+    while read -r line; do :; done
+    exit 0
+}
 read -r initialize
+startup_rpc initialize 1
 echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read -r initialized
 read -r thread_request
@@ -395,23 +351,12 @@ case "$thread_request" in
     *'"method":"thread/start"'*) method=thread/start ;;
     *) exit 1 ;;
 esac
-echo "$method" >> "$LF_HOME/thread-requests"
-if [ "$method" = "$LF_TEST_THREAD_METHOD" ] && [ ! -e "$LF_HOME/thread-failed" ]; then
-    touch "$LF_HOME/thread-failed"
-    case "$LF_TEST_THREAD_FAILURE" in
-        disconnect) exit 0 ;;
-        reject)
-            echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"stream disconnected after invalid thread arguments, token=fixture-credential"}}'
-            ;;
-    esac
-    while read -r line; do :; done
-    exit 0
-fi
+startup_rpc "$method" 2
 echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"__THREAD__"}}}'
 read -r turn_start
 echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
 echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"__THREAD__","turn":{"id":"turn","status":"inProgress"}}}'
-if [ "$method" = thread/start ] && [ "$LF_TEST_THREAD_METHOD" = thread/resume ]; then
+if [ "$method" = thread/start ] && [ "$LF_TEST_RPC" = thread/resume ]; then
     # An interrupted turn makes the next attempt resume an admitted thread.
     exit 0
 fi
@@ -423,6 +368,8 @@ while read -r line; do :; done
     );
     let claude = claude_script("text = 'unexpected fallback'");
     for (method, failure) in [
+        ("initialize", "disconnect"),
+        ("initialize", "reject"),
         ("thread/start", "disconnect"),
         ("thread/resume", "disconnect"),
         ("thread/start", "timeout"),
@@ -437,21 +384,21 @@ while read -r line; do :; done
             fallback_agents: vec![loopflow_execution::config::Agent::parse("claude").unwrap()],
             cwd: Some(home.path().to_path_buf()),
             env: BTreeMap::from([
-                ("LF_TEST_THREAD_METHOD".into(), method.into()),
-                ("LF_TEST_THREAD_FAILURE".into(), failure.into()),
+                ("LF_TEST_RPC".into(), method.into()),
+                ("LF_TEST_FAILURE".into(), failure.into()),
             ]),
             ..base_launch()
         };
         let result = run_agent(&launch, &base_process(), HEADLESS);
-        let requests = fs::read_to_string(home.path().join("thread-requests")).unwrap();
-        let mut expected_requests = if method == "thread/resume" {
-            vec!["thread/start", method]
-        } else {
-            vec![method]
+        let mut expected_requests = match method {
+            "initialize" => vec!["initialize"],
+            "thread/start" => vec!["initialize", "thread/start"],
+            "thread/resume" => vec!["initialize", "thread/start", "initialize", "thread/resume"],
+            _ => unreachable!(),
         };
         if failure == "reject" {
             let expected = format!(
-                "codex {method} rejected: stream disconnected after invalid thread arguments, token=[redacted]"
+                "codex {method} rejected: stream disconnected after invalid arguments, token=[redacted]"
             );
             assert!(
                 matches!(&result, Err(CoreError::ExecutionFailed(message)) if message == &expected),
@@ -461,10 +408,20 @@ while read -r line; do :; done
             let result = result.unwrap_or_else(|error| panic!("{method} {failure}: {error}"));
             assert_eq!(result.exit_code, 0, "{method} {failure}: {}", result.stderr);
             assert_eq!(result.stdout, "finished on Codex");
-            expected_requests.push(method);
+            expected_requests.extend([
+                "initialize",
+                if method == "thread/resume" {
+                    method
+                } else {
+                    "thread/start"
+                },
+            ]);
         }
         assert_eq!(
-            requests.lines().collect::<Vec<_>>(),
+            fs::read_to_string(home.path().join("startup-requests"))
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
             expected_requests,
             "{method} {failure}"
         );

@@ -36,18 +36,11 @@ lf set --global agents claude,codex
 lf -b implement
 ```
 
-When headless work hits a classified refusal (usage limit, revoked login, or
-unavailable model), Loopflow moves to the next entry in your `agents` order and
-includes the provider's error (`codex: provider usage limit
-(provider_usage_limit: …); continuing on claude`). When Loopflow handles a
-transient failure, it retries the same agent 4 times (2 s, 5 s, 15 s, 30 s)
-before moving to the next entry, without recording a refusal or entering the
-usage-limit wait.
-Switching harnesses seeds the new conversation with a plain log of the work so
-far. See
-[Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
+When headless work moves to the next agent, it prints the provider's error.
+Switching harnesses starts the new conversation with a plain log of the work so
+far. See [Keep going when a provider runs out](config.md#keep-going-when-a-provider-runs-out).
 
-| Launch | After a classified refusal or transient failure |
+| Situation | What Loopflow does |
 |---|---|
 | Graph step, with or without a Task | Follows configured model/harness fallbacks |
 | Other headless work (`lf -b <skill>`, commit/PR copy, sync conflicts) | Follows fallbacks and stops when the order runs out |
@@ -135,9 +128,9 @@ mini has no Codex login; run `lf machine login codex mini`
 mini has no Claude login; launch where CLAUDE_CODE_OAUTH_TOKEN has a value (`doppler secrets set CLAUDE_CODE_OAUTH_TOKEN`, or run under `doppler run`) and `forward.env` names it (`lf set --global forward.env`)
 ```
 
-An unknown answer launches anyway. To sign Codex in again wherever it is
-signed out, or refused a launch (usage limit, revoked login, or unavailable
-model — not transient disconnects or rate limits) with no Codex launch since:
+An unknown answer launches anyway. The following command signs Codex in again
+on Machines where it is signed out or its last launch was refused. A refusal
+means a usage limit, a revoked login, or an unavailable model.
 
 ```bash
 lf machine login codex --refused

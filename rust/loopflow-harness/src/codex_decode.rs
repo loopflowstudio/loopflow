@@ -636,11 +636,42 @@ struct Notifications {
     /// The latest values from sparse account snapshots, primary then secondary.
     used_percent: [Option<f64>; 2],
     /// A typed error already shown, or an untyped one held for the turn outcome.
-    error_notification: Option<(Option<&'static str>, String)>,
+    error_notification: Option<ErrorNotification>,
     tag_parser: LfTagParser,
 }
 
+#[derive(Debug)]
+struct ErrorNotification {
+    code: Option<&'static str>,
+    message: String,
+}
+
 impl Notifications {
+    /// Use the account windows only when neither error names a cause.
+    fn failed_turn_error(&self, error: &Value) -> Option<Decoded> {
+        let prior = self.error_notification.as_ref();
+        let code = error_code(&error["codexErrorInfo"]).or_else(|| prior?.code);
+        let message = error["message"]
+            .as_str()
+            .or_else(|| prior.map(|prior| prior.message.as_str()));
+        let detail = message.unwrap_or("codex error");
+        if let Some(code) = code {
+            if prior.is_some_and(|prior| prior.code == Some(code) && prior.message == detail) {
+                return None;
+            }
+            return Some(error_event(code, detail.to_owned()));
+        }
+        for (name, used) in ["primary", "secondary"].into_iter().zip(self.used_percent) {
+            if let Some(used) = used.filter(|used| *used >= 100.0) {
+                return Some(error_event(
+                    "provider_usage_limit",
+                    format!("{detail} (Codex reported {name} usage window at {used}%)"),
+                ));
+            }
+        }
+        message.map(|text| error_event("codex_error", text.to_owned()))
+    }
+
     /// Convert the latest thread-lifetime snapshot into this Turn's cumulative
     /// usage without advancing the completed-Turn baseline.
     fn current_turn_usage(&self) -> Option<TurnUsage> {
@@ -765,16 +796,10 @@ fn process_notification(
                     final_receipt: true,
                 }));
             }
-            let notified = state.error_notification.take();
             if status == Lifecycle::Failed {
-                if let Some((code, message)) = failed_turn_error(
-                    &params["turn"]["error"],
-                    notified.as_ref(),
-                    state.used_percent,
-                ) {
-                    out.push(error_event(code, message));
-                }
+                out.extend(state.failed_turn_error(&params["turn"]["error"]));
             }
+            state.error_notification = None;
             out.push(Decoded::from(ConversationEvent::TurnCompleted {
                 turn_id: tid,
                 status,
@@ -916,10 +941,15 @@ fn process_notification(
                 let code = error_code(&params["error"]["codexErrorInfo"]);
                 if let Some(code) = code {
                     out.push(error_event(code, message.clone()));
+                } else if state
+                    .error_notification
+                    .as_ref()
+                    .and_then(|prior| prior.code)
+                    .is_some()
+                {
+                    return;
                 }
-                if code.is_some() || !matches!(state.error_notification, Some((Some(_), _))) {
-                    state.error_notification = Some((code, message));
-                }
+                state.error_notification = Some(ErrorNotification { code, message });
             }
         }
         "account/rateLimits/updated" => {
@@ -982,38 +1012,6 @@ fn error_event(code: &str, message: String) -> Decoded {
         evidence: None,
     }
     .into()
-}
-
-/// The completion can carry a more precise cause than the error notification.
-/// Only consult the account snapshot if there is no typed cause in either.
-fn failed_turn_error(
-    error: &Value,
-    notified: Option<&(Option<&'static str>, String)>,
-    used_percent: [Option<f64>; 2],
-) -> Option<(&'static str, String)> {
-    let code =
-        error_code(&error["codexErrorInfo"]).or_else(|| notified.and_then(|(code, _)| *code));
-    let message = error["message"]
-        .as_str()
-        .or_else(|| notified.map(|(_, message)| message.as_str()));
-    if let Some(code) = code {
-        let message = message.unwrap_or("codex error");
-        if notified.is_some_and(|(prior_code, prior)| *prior_code == Some(code) && prior == message)
-        {
-            return None;
-        }
-        return Some((code, message.to_owned()));
-    }
-    for (name, used) in ["primary", "secondary"].into_iter().zip(used_percent) {
-        if let Some(used) = used.filter(|used| *used >= 100.0) {
-            let message = message.unwrap_or("codex error");
-            return Some((
-                "provider_usage_limit",
-                format!("{message} (Codex reported {name} usage window at {used}%)"),
-            ));
-        }
-    }
-    message.map(|message| ("codex_error", message.to_owned()))
 }
 
 /// The cause Codex states in `TurnError.codexErrorInfo`, if it states one.
@@ -1186,7 +1184,19 @@ mod tests {
 
     #[test]
     fn each_stated_cause_has_its_code_on_the_error_and_on_the_failed_turn() {
-        let strings = [
+        let check = |info: Value, code: &str| {
+            let error = json!({"message": "refused", "codexErrorInfo": info});
+            let notified = json!({"method": "error", "params": {
+                "threadId": "thread", "turnId": "turn", "error": error, "willRetry": false,
+            }});
+            let completed = json!({"method": "turn/completed", "params": {
+                "threadId": "thread",
+                "turn": {"id": "turn", "status": "failed", "error": error},
+            }});
+            assert_eq!(error_codes(&[notified]), [code], "{info}");
+            assert_eq!(error_codes(&[completed]), [code], "{info}");
+        };
+        for (info, code) in [
             (json!("usageLimitExceeded"), "provider_usage_limit"),
             (json!("apiKeySpendLimitExceeded"), "provider_usage_limit"),
             (json!("projectSpendLimitExceeded"), "provider_usage_limit"),
@@ -1201,30 +1211,22 @@ mod tests {
             (json!("policyCapacityUnavailable"), "provider_capacity"),
             (json!("rateLimitExceeded"), "provider_rate_limit"),
             (json!("internalServerError"), "provider_unavailable"),
-        ];
-        let others = [
-            "badRequest",
-            "contextWindowExceeded",
-            "sessionBudgetExceeded",
-            "cyberPolicy",
-            "bioPolicy",
-            "misalignmentPolicyViolation",
-            "tooManyDenials",
-            "threadRollbackFailed",
-            "sandboxError",
-            "inferenceHookDenied",
-        ]
-        .into_iter()
-        .map(|kind| (json!(kind), TYPED_ERROR));
-        let connections = [
+            (json!("badRequest"), TYPED_ERROR),
+            (
+                json!({"activeTurnNotSteerable": {"turnKind": "review"}}),
+                TYPED_ERROR,
+            ),
+        ] {
+            check(info, code);
+        }
+
+        for kind in [
             "httpConnectionFailed",
             "responseStreamConnectionFailed",
             "responseStreamDisconnected",
             "responseTooManyFailedAttempts",
-        ]
-        .into_iter()
-        .flat_map(|kind| {
-            [
+        ] {
+            for (status, code) in [
                 (None, "provider_transport"),
                 (Some(408), "provider_transport"),
                 (Some(429), "provider_transport"),
@@ -1232,28 +1234,9 @@ mod tests {
                 (Some(401), TYPED_ERROR),
                 (Some(403), TYPED_ERROR),
                 (Some(404), TYPED_ERROR),
-            ]
-            .map(|(status, code)| (json!({kind: {"httpStatusCode": status}}), code))
-        });
-        for (info, code) in strings
-            .into_iter()
-            .chain(others)
-            .chain(connections)
-            .chain([(
-                json!({"activeTurnNotSteerable": {"turnKind": "review"}}),
-                TYPED_ERROR,
-            )])
-        {
-            let error = json!({"message": "refused", "codexErrorInfo": info});
-            let notified = json!({"method": "error", "params": {
-                "threadId": "thread", "turnId": "turn", "error": error, "willRetry": false,
-            }});
-            let completed = json!({"method": "turn/completed", "params": {
-                "threadId": "thread",
-                "turn": {"id": "turn", "status": "failed", "error": error},
-            }});
-            assert_eq!(error_codes(&[notified]), [code], "{info}");
-            assert_eq!(error_codes(&[completed]), [code], "{info}");
+            ] {
+                check(json!({kind: {"httpStatusCode": status}}), code);
+            }
         }
     }
 

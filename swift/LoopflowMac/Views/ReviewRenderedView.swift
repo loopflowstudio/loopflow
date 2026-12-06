@@ -164,7 +164,7 @@ struct ReviewMarkdown: View, Equatable {
 
         @ViewBuilder private func block(_ column: Column?, index: Int) -> some View {
             if let column {
-                let row = MarkdownBlocks.Row(block: column.block.highlighted(find, index: index, color: palette.keyboardFocus.opacity(0.45)))
+                let row = MarkdownBlocks.Row(block: column.block.highlighted(find?.markdownHighlight, index: index, color: palette.keyboardFocus.opacity(0.45)))
                 Group {
                     if let change = column.change {
                         let tone = change == .removed ? palette.failureTone : palette.successTone

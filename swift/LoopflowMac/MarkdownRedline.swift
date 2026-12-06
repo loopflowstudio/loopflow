@@ -1,4 +1,5 @@
 import Foundation
+import Loopflow
 
 /// Two versions of a Markdown document compared block by block, the way the
 /// Diff compares lines: blocks of the same kind and text anchor the two in

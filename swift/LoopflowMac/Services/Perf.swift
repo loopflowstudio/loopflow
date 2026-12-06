@@ -68,8 +68,6 @@ enum Perf {
 
     /// One `lf` subprocess read; the message names the verb.
     static let lf: StaticString = "lf"
-    /// One Markdown parse into blocks; the message carries the source length.
-    static let markdownParse: StaticString = "markdown_parse"
     /// Terminal key press → the next surface draw after it.
     static let terminalKeyToDraw: StaticString = "terminal_key_to_draw"
 
@@ -286,12 +284,6 @@ enum Perf {
         let work = InteractionTrace.current?.work ?? (candidates.count == 1 ? candidates.first?.work : nil)
         work?.project()
         return operation()
-    }
-
-    static func measure<Value>(_ name: StaticString, _ detail: String, _ body: () throws -> Value) rethrows -> Value {
-        let state = signposter.beginInterval(name, id: signposter.makeSignpostID(), "\(detail, privacy: .public)")
-        defer { signposter.endInterval(name, state) }
-        return try body()
     }
 
     static func measure<Value>(_ name: StaticString, _ detail: String, _ body: () async throws -> Value) async rethrows -> Value {

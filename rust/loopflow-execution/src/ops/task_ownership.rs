@@ -5,8 +5,8 @@ use std::path::Path;
 use crate::ops::{OpsError, OpsResult};
 use crate::store::StoreResult;
 use loopflow_model::durable::{MachineId, TaskId, TaskOwnership, TaskRunsOn};
-use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::work_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +156,7 @@ pub fn not_checked_out_here() -> String {
 
 /// A move of the Task this Machine began that has not arrived, with the
 /// command that carries it on: `Moving to mini since Nov 12 10:42: not sent`
-/// or `…: sent, not arrived`, since when the move began. `None` when no move
+/// or `…: sent, arrival unknown`, since when the move began. `None` when no move
 /// is in flight.
 pub fn moving_here(task: &TaskId, identifier: &str) -> OpsResult<Option<String>> {
     let Some(store) = crate::store::read_existing_registry().map_err(message)? else {
@@ -229,14 +229,14 @@ pub fn move_line(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<Strin
 }
 
 /// The Machine `moving` names and its one line, without the retry:
-/// `Moving to mini since Nov 12 10:42: sent, not arrived`.
+/// `Moving to mini since Nov 12 10:42: sent, arrival unknown`.
 fn moving_to(store: &SqliteStore, moving: &MoveInFlight) -> StoreResult<(String, String)> {
     let to = &moving.to_machine_id;
     let place = crate::store::machines::machine_by_id(store, to)?
         .map_or_else(|| to.to_string(), |machine| machine.name());
     let progress = match moving.stage {
         MoveStage::Leaving { .. } => "not sent",
-        MoveStage::Sent { .. } => "sent, not arrived",
+        MoveStage::Sent { .. } => "sent, arrival unknown",
     };
     let line = format!(
         "Moving to {place} since {}: {progress}",

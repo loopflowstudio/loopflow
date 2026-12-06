@@ -387,13 +387,18 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             let store = open_shared_store().await?;
             let to = loopflow_execution::ops::task_ownership::resolve_machine(&store.sqlite, to)?;
             if *arrived {
-                let task = task
-                    .as_deref()
-                    .expect("Clap requires --task with --arrived");
+                let mut input = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
+                let receipt: loopflow_storage::sqlite::work_moves::ArrivalReceipt =
+                    serde_json::from_str(&input).context("read the arrival receipt")?;
+                anyhow::ensure!(
+                    receipt.to_machine_id == to,
+                    "the arrival receipt is from {}, not {to}",
+                    receipt.to_machine_id
+                );
                 return loopflow_execution::ops::session::moves::sent_task_arrived(
-                    &store, task, &to,
-                )
-                .await;
+                    &store, &receipt,
+                );
             }
             let moved = match (id, task) {
                 (id, Some(task)) => {
@@ -443,17 +448,18 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
         } => {
             let store = open_shared_store().await?;
             let here = loopflow_execution::store::machines::local_machine(&store.sqlite)?.id;
-            anyhow::ensure!(
-                store.sqlite.task_move_arrived_on(task, &here)?,
-                "Task {task} did not arrive here"
-            );
+            let receipt = store
+                .sqlite
+                .task_arrival_on(task, &here)?
+                .ok_or_else(|| anyhow::anyhow!("Task {task} did not arrive here"))?;
+            println!("{}", serde_json::to_string(&receipt)?);
             Ok(())
         }
         SessionCommand::Receive { check: true, .. } => {
             open_shared_store().await?;
             Ok(())
         }
-        SessionCommand::Receive { json, .. } => {
+        SessionCommand::Receive { json, receipt, .. } => {
             let mut input = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
             let moved: loopflow_execution::ops::session::moves::Move =
@@ -461,8 +467,14 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
                     .context("read the moved Session")?;
             let store = open_shared_store().await?;
             let task = moved.task.as_ref().map(|task| task.identifier.clone());
-            let session = loopflow_execution::ops::session::moves::receive(&store, moved).await?;
-            let Some(session) = session else {
+            let received = loopflow_execution::ops::session::moves::receive(&store, moved).await?;
+            if *receipt {
+                if let Some(receipt) = &received.receipt {
+                    println!("{}", serde_json::to_string(receipt)?);
+                }
+                return Ok(());
+            }
+            let Some(session) = received.session else {
                 let task = task.expect("a move without a Session moves a Task");
                 if *json {
                     println!("{}", serde_json::json!({ "task": task }));

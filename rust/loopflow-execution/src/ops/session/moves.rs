@@ -27,10 +27,10 @@ use crate::store::SharedStore;
 use crate::transcript::Located;
 use loopflow_harness::transcript::Source;
 use loopflow_harness::HarnessKind;
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId, TaskOwnershipEntry};
+use loopflow_model::durable::{MachineId, MoveId, RepositoryId, TaskId, TaskOwnershipEntry};
 use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::graph_process::Execution;
-use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
+use loopflow_storage::sqlite::work_moves::{ArrivalReceipt, MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
@@ -50,7 +50,8 @@ pub struct Move {
 
 impl Move {
     /// Read persisted moves and moves from released peers. Their working notes are on
-    /// the pushed branch, so receiving them leaves local untracked notes alone.
+    /// the pushed branch, so receiving them leaves local untracked notes alone,
+    /// and they name no move.
     /// LOO-1233 removes this after those senders and persisted moves drain.
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         if let Ok(moved) = serde_json::from_slice(bytes) {
@@ -63,6 +64,14 @@ impl Move {
         {
             checkout.entry("scratch").or_insert(serde_json::Value::Null);
         }
+        // A released sender names no move; its arrival gets its own ID here.
+        if let Some(task) = wire
+            .get_mut("task")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            task.entry("move_id")
+                .or_insert_with(|| MoveId::new().as_str().into());
+        }
         Ok(serde_json::from_value(wire)?)
     }
 }
@@ -71,6 +80,9 @@ impl Move {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovedTask {
     pub task_id: TaskId,
+    /// The move this packet belongs to; its arrival receipt names it, and
+    /// only that receipt settles the move where it was sent from.
+    pub move_id: MoveId,
     pub identifier: String,
     /// The move's claim, as the marked comment planning would deliver later.
     pub ownership_marker: String,
@@ -226,12 +238,12 @@ pub async fn send_task(
     let moving = store.sqlite.task_move_in_flight(&task.id)?;
     if let Some(MoveInFlight {
         to_machine_id,
-        stage: MoveStage::Sent { payload },
+        stage: MoveStage::Sent { packet },
         ..
     }) = &moving
     {
         if to_machine_id == to {
-            let moved: Move = Move::decode(payload.as_bytes()).context("read the sent move")?;
+            let moved: Move = Move::decode(packet.as_bytes()).context("read the sent move")?;
             if let Some(session) = &moved.session {
                 store
                     .sqlite
@@ -275,6 +287,11 @@ pub async fn send_task(
         ),
         _ => (claim_for(&store.sqlite, &task, to)?, None),
     };
+    let move_id = store
+        .sqlite
+        .task_move_in_flight(&task.id)?
+        .ok_or_else(|| anyhow!("{name}'s move is no longer leaving"))?
+        .move_id;
     drop(cleanup); // Pause may still stop the source while its checkpoint is pushed.
     let (stopped, checkout, conversation, taken) =
         match leave(store, &task, worktree.as_deref(), to, conversation, stopped).await {
@@ -286,7 +303,7 @@ pub async fn send_task(
         };
     let (session, history) =
         taken.map_or((None, None), |(session, history)| (Some(session), history));
-    // A pause on the sender either joins this payload or sees the sent move.
+    // A pause on the sender either joins this packet or sees the sent move.
     let _cleanup = crate::ops::task::pause::cleanup_lock(&task.id)?;
     let auto = store.sqlite.task_auto(&task.id)?;
     let moved = Move {
@@ -296,6 +313,7 @@ pub async fn send_task(
         history,
         task: Some(MovedTask {
             task_id: task.id.clone(),
+            move_id,
             identifier: task.identifier.clone(),
             ownership_marker: loopflow_storage::sqlite::task_ownership::marker(&claim)?,
             graph: crate::store::task_work::task_graph_record(&store.sqlite, &task.id)?,
@@ -325,14 +343,11 @@ pub async fn send_task(
     Ok(moved)
 }
 
-/// The Task this Machine sent to `to` arrived there: nothing is in flight.
-pub async fn sent_task_arrived(store: &SharedStore, issue: &str, to: &MachineId) -> Result<()> {
-    let task = store
-        .get_task_by_issue(issue)
-        .await?
-        .ok_or_else(|| anyhow!("no Task {issue} on this Machine"))?;
-    let here = crate::store::machines::local_machine(&store.sqlite)?.id;
-    Ok(store.sqlite.record_move_arrived(&task.id, &here, to)?)
+/// The target's receipt for a move this Machine sent: that move, and only
+/// that one, is no longer in flight.
+pub fn sent_task_arrived(store: &SharedStore, receipt: &ArrivalReceipt) -> Result<()> {
+    store.sqlite.record_move_arrived(receipt)?;
+    Ok(())
 }
 
 type Left = (
@@ -678,30 +693,47 @@ pub async fn arriving_task(
     Ok(arriving)
 }
 
+/// What arrived here: the Session, when one moved, and the receipt for a
+/// moved Task, which settles its move where it was sent from.
+#[derive(Debug)]
+pub struct Received {
+    pub session: Option<LfSession>,
+    pub receipt: Option<ArrivalReceipt>,
+}
+
 /// Check out the moved branch in a worktree of this repository, admit the
 /// same Session there and place its transcript where its provider resumes it.
 /// A moved Task is taken in first: its claim, its checkout on the carried
-/// branch and its Graph. Returns the Session, when one moved.
-pub async fn receive(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {
+/// branch and its Graph.
+pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
     let Some(task) = moved.task.as_ref() else {
-        return receive_move(store, moved).await;
+        return Ok(Received {
+            session: receive_move(store, moved).await?,
+            receipt: None,
+        });
     };
-    let task = task.task_id.clone();
+    let (task, move_id) = (task.task_id.clone(), task.move_id.clone());
     let _cleanup = crate::ops::task::pause::cleanup_lock(&task)?;
-    let here = crate::store::machines::local_machine(&store.sqlite)?.id;
     // After a lost reply the Task may already have run here.
     // Acknowledge the original arrival without reapplying its settings.
-    if store.sqlite.task_move_arrived_on(&task, &here)? {
-        return match &moved.session {
-            Some(session) => Ok(store.session(&session.id).await?),
-            None => Ok(None),
+    if let Some(receipt) = store.sqlite.move_arrival(&move_id)? {
+        let session = match &moved.session {
+            Some(session) => store.session(&session.id).await?,
+            None => None,
         };
+        return Ok(Received {
+            session,
+            receipt: Some(receipt),
+        });
     }
     let from = moved.from_machine_id.clone();
-    let received = receive_move(store, moved).await?;
+    let session = receive_move(store, moved).await?;
     // A failed transcript import must leave the checked move available for retry.
-    store.sqlite.record_move_arrived(&task, &from, &here)?;
-    Ok(received)
+    let receipt = store.sqlite.record_arrival_here(&task, &move_id, &from)?;
+    Ok(Received {
+        session,
+        receipt: Some(receipt),
+    })
 }
 
 async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSession>> {

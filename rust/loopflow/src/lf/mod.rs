@@ -1988,7 +1988,8 @@ pub enum SessionCommand {
         /// The Machine it moves to, by label or id
         #[arg(long)]
         to: String,
-        /// Send nothing: record that the Task this Machine sent arrived there
+        /// Send nothing: record the arrival receipt read from stdin, which
+        /// settles the move of the Task this Machine sent that it names
         #[arg(long, hide = true, requires = "task")]
         arrived: bool,
     },
@@ -2014,10 +2015,15 @@ pub enum SessionCommand {
         /// The Machine the Task moves from, which a retry here asks for it
         #[arg(long, requires = "task")]
         from: Option<loopflow_model::durable::MachineId>,
-        /// Read no move; exit non-zero unless this Task's last move arrived
-        /// here. A Machine that sent it asks before taking it back.
+        /// Read no move; print the receipt of this Task's last move if it
+        /// arrived here, else exit non-zero. A Machine that sent it asks
+        /// before taking it back.
         #[arg(long, hide = true, value_name = "TASK", conflicts_with = "check")]
         arrived: Option<loopflow_model::durable::TaskId>,
+        /// Print only the arrival receipt of a moved Task, for the Machine
+        /// relaying the move to settle it where it was sent from
+        #[arg(long, hide = true, conflicts_with = "json")]
+        receipt: bool,
         #[arg(long)]
         json: bool,
     },

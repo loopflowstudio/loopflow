@@ -1841,6 +1841,46 @@ mod tests {
     }
 
     #[test]
+    fn work_moves_name_each_move_and_carry_its_id_in_the_sent_packet() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1);
+            INSERT INTO task_moves(task_id,from_machine_id,to_machine_id,state,at,claim_id,payload) VALUES
+                ('task_11111111111111111111111111111111','home_a','home_b','arrived',5,NULL,NULL),
+                ('task_11111111111111111111111111111111','home_b','home_c','sent',9,'own_1','{"task":{"task_id":"t"}}');
+        "#).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let rows: Vec<(String, String, Option<String>, Option<String>)> = conn
+            .prepare(
+                "SELECT move_id,state,packet_json,arrival_receipt_json FROM work_moves ORDER BY id",
+            )
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let [(arrived, _, None, Some(receipt)), (sent, state, Some(packet), None)] = &rows[..]
+        else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(state, "sent");
+        assert_ne!(arrived, sent);
+        loopflow_model::durable::MoveId::parse(sent).unwrap();
+        let receipt: serde_json::Value = serde_json::from_str(receipt).unwrap();
+        assert_eq!(receipt["move_id"], arrived.as_str());
+        assert_eq!(receipt["to_machine_id"], "home_b");
+        let packet: serde_json::Value = serde_json::from_str(packet).unwrap();
+        assert_eq!(packet["task"]["move_id"], sent.as_str());
+    }
+
+    #[test]
     fn session_threads_backfill_to_earliest_session_and_refuse_a_second_owner() {
         let conn = open();
         let slug = "single_writer_run_session_steer_move";

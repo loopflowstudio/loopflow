@@ -210,9 +210,9 @@ pub fn move_awaiting_arrival(store: &SqliteStore, task: &TaskId) -> Result<bool>
     };
     let sent = matches!(
         moving.stage,
-        loopflow_storage::sqlite::task_moves::MoveStage::Sent { .. }
+        loopflow_storage::sqlite::work_moves::MoveStage::Sent { .. }
     );
-    Ok(!sent || !crate::ops::session_move::arrived_on(task, &moving.to_machine_id)?)
+    Ok(!sent || !crate::ops::session_move::arrived_on(task, &moving)?)
 }
 
 pub fn resolve_task_id(

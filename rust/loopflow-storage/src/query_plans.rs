@@ -26,8 +26,8 @@ const GROWING: [&str; 22] = [
     "steers",
     "workspaces",
     "task_events",
-    "task_moves",
     "work_local",
+    "work_moves",
     "task_ownership",
     "task_primary_sessions",
     "task_retirements",
@@ -680,7 +680,16 @@ mod tests {
             assert!(store.task_is_leaving(&task).unwrap());
             store.record_move_sent(&task, "{}").unwrap();
             assert!(!store.task_is_leaving(&task).unwrap());
-            assert!(store.task_move_in_flight(&task).unwrap().is_some());
+            let moving = store.task_move_in_flight(&task).unwrap().unwrap();
+            let receipt = crate::sqlite::work_moves::ArrivalReceipt {
+                move_id: moving.move_id,
+                work_id: task.clone(),
+                from_machine_id: store.saved_local_machine().unwrap().id,
+                to_machine_id: mini.clone(),
+                at: 1,
+            };
+            assert!(store.record_move_arrived(&receipt).unwrap());
+            assert_eq!(store.task_arrival_on(&task, &mini).unwrap(), Some(receipt));
         });
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));

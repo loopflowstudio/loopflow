@@ -834,3 +834,49 @@ BEGIN SELECT RAISE(ABORT,'Steer was already claimed or retracted'); END;
 CREATE TRIGGER steer_claim_after_retraction BEFORE INSERT ON steer_delivered
 WHEN EXISTS(SELECT 1 FROM steers WHERE id=NEW.steer_id AND retracted_at IS NOT NULL)
 BEGIN SELECT RAISE(ABORT,'Steer was retracted'); END;
+
+-- leaving: task_moves LOO-1274
+-- A Work's move between Machines, named by its move ID. The source keeps the
+-- packet it sent until the target's arrival receipt names that same move, so
+-- a receipt for an older move never settles a newer one.
+CREATE TABLE work_moves (
+    id INTEGER PRIMARY KEY,
+    move_id TEXT NOT NULL UNIQUE,
+    work_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    from_machine_id TEXT NOT NULL,
+    to_machine_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('checked', 'leaving', 'sent', 'arrived')),
+    -- When the move was checked or began; when it arrived, once arrived.
+    at INTEGER NOT NULL,
+    -- The ownership entry claiming the Work for the target, until it arrives.
+    claim_id TEXT,
+    -- The Graph the move stopped, while leaving.
+    stopped TEXT CHECK (stopped IS NULL OR json_valid(stopped)),
+    -- The move as sent, while it has not arrived.
+    packet_json TEXT CHECK (packet_json IS NULL OR json_valid(packet_json)),
+    -- The target's receipt for this move. An arrived move ended by the Work
+    -- arriving here under another move has none.
+    arrival_receipt_json TEXT CHECK (arrival_receipt_json IS NULL OR json_valid(arrival_receipt_json)),
+    CHECK ((state IN ('leaving', 'sent')) = (claim_id IS NOT NULL)),
+    CHECK (state = 'leaving' OR stopped IS NULL),
+    CHECK ((state = 'sent') = (packet_json IS NOT NULL)),
+    CHECK (state = 'arrived' OR arrival_receipt_json IS NULL)
+) STRICT;
+CREATE INDEX work_moves_work ON work_moves(work_id, id);
+
+INSERT INTO work_moves(id,move_id,work_id,from_machine_id,to_machine_id,state,at,claim_id,stopped,packet_json,arrival_receipt_json)
+SELECT id,'move_'||lower(hex(randomblob(16))),task_id,from_machine_id,to_machine_id,state,at,claim_id,stopped,payload,NULL
+FROM task_moves;
+UPDATE work_moves SET packet_json=json_set(packet_json,'$.task.move_id',move_id)
+WHERE packet_json IS NOT NULL AND json_type(packet_json,'$.task')='object';
+UPDATE work_moves SET arrival_receipt_json=json_object(
+    'move_id',move_id,'work_id',work_id,'from_machine_id',from_machine_id,
+    'to_machine_id',to_machine_id,'at',at)
+WHERE state='arrived';
+
+CREATE TRIGGER store_revision_work_moves_insert AFTER INSERT ON work_moves
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_work_moves_update AFTER UPDATE ON work_moves
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_work_moves_delete AFTER DELETE ON work_moves
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;

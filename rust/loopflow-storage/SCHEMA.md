@@ -44,7 +44,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_events`: id, task_id, kind_json, created_at
 - `task_linear_ingested_comments`: task_id, comment_id, ingested_at
 - `task_linear_observations`: task_id, last_revision, last_title, last_description, last_success_at, degraded_reason, updated_at
-- `task_moves`: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
+- `task_moves` — **leaving → LOO-1274, single_writer_run_session_steer_move**: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
 - `task_pauses` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, paused_at, paused_by, stopping_sessions
 - `task_primary_sessions`: task_id, session_id
 - `task_retirements`: task_id, completion, checkout, branch, due_at, phase, reason, retry_at, failures
@@ -53,6 +53,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_summaries`: task_id, ended, ended_at, graph, loop_passes, ~~ship_events~~ (leaving → LOO-971, task_auto), wall_seconds, reflect, auto
 - `tasks`: id, repository_id, project_id, external_issue_id, issue_identifier, created_at, issue_title, issue_description, pm_snapshot_synced_at, ~~worktree~~ (leaving → LOO-954, unused_store_members), ~~workspace_slug~~ (leaving → LOO-1199, unify_work_tree), abandon_reason, updated_at, abandoned_at, ~~primary_session_id~~ (leaving → LOO-954, unused_store_members), planning_revision, planning_rank, planning_assignee, planning_state, planning_completed_at, ~~planning_provider_revision~~ (leaving → LOO-877, task_facts_once), planning_url, planning_branch_name, planning_team_id, ~~planning_completed~~ (leaving → LOO-877, task_facts_once), planning_deleted_at, ~~branch~~ (leaving → LOO-954, unused_store_members), ~~base_commit~~ (leaving → LOO-954, unused_store_members), ~~parent_pr_id~~ (leaving → LOO-954, unused_store_members), ~~completion_request~~ (leaving → LOO-1199, unify_work_tree), ~~completion_error~~ (leaving → LOO-1199, unify_work_tree), planning_due_date, ~~checkout_machine_id~~ (leaving → LOO-954, unused_store_members), ~~paused~~ (leaving → LOO-938, plan_hub), ~~shipped_at~~ (leaving → LOO-971, task_auto), ~~ship_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_restarts~~ (leaving → LOO-954, unused_store_members), ~~ship_approved_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_at~~ (leaving → LOO-954, unused_store_members), ~~ship_stopped_lf_process_id~~ (leaving → LOO-954, unused_store_members), ~~regressed_in~~ (leaving → LOO-730, unused_store_members), ~~ship_stopped_person~~ (leaving → LOO-954, unused_store_members), parent_task_id, planning_pull_request, short_name, superseded_by_id, remote_url
 - `tracker_actions`: seq, id, wave_id, project_id, task_id, subject, kind, value_json, base_json, ~~conflict_json~~ (leaving → LOO-1187, work_plan_carrier), phase, tracker, remote_id, confirmed_revision, error, sent_at, looked_at, retired_at, work_id
+- `work_moves`: id, move_id, work_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, packet_json, arrival_receipt_json
 
 ## PR landing
 

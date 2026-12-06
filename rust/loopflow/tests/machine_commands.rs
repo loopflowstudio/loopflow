@@ -4483,7 +4483,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert_success(&status);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(status.contains("Moving to mini since"), "{status}");
-    assert!(status.contains("sent, not arrived"), "{status}");
+    assert!(status.contains("sent, arrival unknown"), "{status}");
     assert!(status.contains(&format!("retry: {retry}")), "{status}");
     assert!(status.contains(&take_back), "{status}");
     // The lists read the move the same way, not as a Task that runs on mini.
@@ -4500,7 +4500,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
             .find(|line| line.contains(&name))
             .unwrap_or_else(|| panic!("{name} missing from:\n{listed}"));
         assert!(row.contains("Moving to mini since"), "{row}");
-        assert!(row.contains("sent, not arrived"), "{row}");
+        assert!(row.contains("sent, arrival unknown"), "{row}");
     }
 
     // The retry delivers what was sent: nothing is committed or pushed again.
@@ -4575,7 +4575,7 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .unwrap();
     assert!(!failed.status.success());
     assert!(plan.remote.task(&task).unwrap().unwrap().worktree.is_some());
-    assert!(!plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert_eq!(plan.remote.task_arrival_on(&task, &mini).unwrap(), None);
 
     fs::remove_file(&blocked).unwrap();
     let retried = fixture
@@ -4584,7 +4584,7 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .output()
         .unwrap();
     assert_success(&retried);
-    assert!(plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
     let arrived = plan.remote.session(&session).unwrap().unwrap();
     let project = fixture
         .root
@@ -4680,7 +4680,7 @@ fn retrying_a_move_after_a_run_keeps_the_destination_running() {
         &remote_lf,
         &working.replacen(
             "exec ",
-            r#"case "$*" in *'session receive') "$LF_BIN" "$@" >/dev/null || exit 1; exit 255;; esac
+            r#"case "$*" in *'session receive --receipt') "$LF_BIN" "$@" >/dev/null || exit 1; exit 255;; esac
 exec "#,
             1,
         ),
@@ -4713,7 +4713,7 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         &remote_lf,
         &working.replacen(
             "exec ",
-            "case \"$*\" in *'session receive') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
             1,
         ),
     );
@@ -4723,7 +4723,7 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         .output()
         .unwrap();
     assert!(!failed.status.success());
-    assert!(plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
     assert!(plan.local.task_move_in_flight(&task).unwrap().is_some());
 
     executable(&remote_lf, &working);
@@ -6253,7 +6253,7 @@ fn resuming_a_task_conversation_on_mini_moves_its_task() {
             rusqlite::Connection::open(fixture.root.path().join(db))
                 .unwrap()
                 .prepare(
-                    "SELECT from_machine_id,to_machine_id,state FROM task_moves WHERE task_id=?1",
+                    "SELECT from_machine_id,to_machine_id,state FROM work_moves WHERE work_id=?1",
                 )
                 .unwrap()
                 .query_map([task.as_str()], |row| {

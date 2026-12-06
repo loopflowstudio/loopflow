@@ -221,8 +221,12 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
     drop(peer);
     // The PID is the private Machine's own admitted carrier, not the server.
     assert!(carrier > 1);
+    // SAFETY: `carrier` is a positive child PID owned by this test's private Machine.
     assert_eq!(unsafe { libc::kill(carrier, libc::SIGKILL) }, 0);
-    wait_for(|| (unsafe { libc::kill(carrier, 0) } == -1).then_some(()));
+    wait_for(|| {
+        // SAFETY: signal 0 only probes whether the child PID is still alive.
+        (unsafe { libc::kill(carrier, 0) } == -1).then_some(())
+    });
     drop(lease);
     let cli: RunAdmitResult = serde_json::from_value(json_cli(
         path,

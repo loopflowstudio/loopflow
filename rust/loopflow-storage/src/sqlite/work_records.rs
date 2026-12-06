@@ -524,6 +524,10 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
             }
             Ok(vec![SettingOwner(owner), SettingValue(value)])
         }
+        super::usage_rollups::TABLE => Ok(vec![UsageRollup(super::usage_rollups::read(
+            conn,
+            &super::usage_rollups::RollupKey::parse(id)?,
+        )?)]),
         "work_links" => {
             let mut query = conn.prepare_cached(
                 "SELECT work_id,domain,provider,external_kind,external_id,external_identifier,
@@ -594,6 +598,7 @@ pub(super) fn table(field: &PlanField) -> &'static str {
         | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
         | SupersededBy(_) | PullRequest(_) | RemoteUrl(_) => "tasks",
         SettingOwner(_) | SettingValue(_) => "work_settings",
+        UsageRollup(_) => super::usage_rollups::TABLE,
         LinkOwner(_)
         | Binding(_)
         | ExternalIdentifier(_)
@@ -620,6 +625,10 @@ pub(super) fn reference(field: &PlanField) -> Option<&WorkId> {
 
 pub(super) fn target(table: &str, id: &str) -> StoreResult<String> {
     match table {
+        super::usage_rollups::TABLE => {
+            super::usage_rollups::RollupKey::parse(id)?;
+            Ok(id.into())
+        }
         "tasks" => WorkId::parse(id).map(|id| id.to_string()).map_err(invalid),
         "work_settings" => {
             let (owner, key) = setting_target(id)?;

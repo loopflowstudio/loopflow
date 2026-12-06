@@ -5822,6 +5822,22 @@
         {
           "properties": {
             "field": {
+              "const": "usage_rollup",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/UsageRollupState"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
               "const": "work_id",
               "type": "string"
             },
@@ -6097,7 +6113,8 @@
         "work_link",
         "work_setting",
         "work_memory",
-        "comment"
+        "comment",
+        "usage_daily_rollup"
       ],
       "type": "string"
     },
@@ -17780,6 +17797,63 @@
     },
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
+    },
+    "UsageRollupState": {
+      "additionalProperties": false,
+      "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
+      "properties": {
+        "cache_write_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "cached_input_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "metered_turns": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "priced_turns": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "reasoning_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "turn_count": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "turn_count",
+        "priced_turns",
+        "metered_turns",
+        "input_tokens",
+        "cached_input_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cost_usd"
+      ],
+      "type": "object"
     },
     "Usd": {
       "description": "US dollars in millionths, so prices like $0.03 per vCPU-hour stay exact.",

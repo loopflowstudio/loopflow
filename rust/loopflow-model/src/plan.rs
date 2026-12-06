@@ -123,6 +123,7 @@ pub enum PlanRecordKind {
     WorkSetting,
     WorkMemory,
     Comment,
+    UsageDailyRollup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -280,6 +281,23 @@ pub struct LinkBinding {
     pub external_id: String,
 }
 
+/// One Machine's measurement for a UTC day, Work, Skill and agent.
+/// A zero-turn value retracts a bucket whose attributed turns moved.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageRollupState {
+    pub turn_count: i64,
+    pub priced_turns: i64,
+    pub metered_turns: i64,
+    pub input_tokens: i64,
+    pub cached_input_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub output_tokens: i64,
+    pub reasoning_tokens: i64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cost_usd: Option<f64>,
+}
+
 plan_fields! {
     PlanField;
     (Parent, "parent_id", Option<crate::id::WorkId>),
@@ -299,6 +317,7 @@ plan_fields! {
     (RemoteUrl, "remote_url", Option<String>),
     (SettingOwner, "setting_owner", WorkId),
     (SettingValue, "value", Option<Value>),
+    (UsageRollup, "usage_rollup", UsageRollupState),
     (LinkOwner, "work_id", crate::id::WorkId),
     (Binding, "binding", LinkBinding),
     (ExternalIdentifier, "external_identifier", Option<String>),
@@ -359,6 +378,21 @@ mod tests {
     use serde_json::json;
 
     use super::{PlanChangesRequest, PlanField, PlanRecord, PLAN_PROTOCOL_VERSION};
+
+    #[test]
+    fn usage_rollup_preserves_an_explicit_unpriced_cost_on_the_wire() {
+        let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/plan_usage_daily_rollup.json"
+        ))
+        .unwrap();
+        let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(record).unwrap(), wire);
+        wire["fields"][0]["value"]
+            .as_object_mut()
+            .unwrap()
+            .remove("cost_usd");
+        assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+    }
 
     #[test]
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {

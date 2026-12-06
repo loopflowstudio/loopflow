@@ -54,6 +54,19 @@ pub(crate) fn subtree(root: &str) -> String {
     )
 }
 
+/// Usage follows the full Personal tree, including repositories placed below
+/// Org Areas. Repository-local selectors still use the narrower subtree.
+pub(crate) fn spend_subtree(root: &str) -> String {
+    format!(
+        "WITH RECURSIVE subtree(id,repository,depth) AS (
+            SELECT id,repository_id,0 FROM tasks WHERE id={root}
+            UNION ALL
+            SELECT t.id,t.repository_id,b.depth+1 FROM subtree b
+            CROSS JOIN tasks t ON t.parent_task_id=b.id WHERE b.depth<64
+        )"
+    )
+}
+
 /// Resolve Work in this repository, preferring open Work at a matching name.
 pub(crate) fn select_in(
     conn: &Connection,

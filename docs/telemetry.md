@@ -40,6 +40,9 @@ Before syncing the Personal channel, each Machine summarizes its own turns from
 and sends only its own rows through the hub (including turns drained from a
 rental before it returns). Raw repository paths are normalized to canonical
 repository IDs so local paths never leave the Machine.
+Turns without a usable start date are still local evidence, but cannot go in a
+daily bucket. A Work detail uses live local history when it can read it and
+shows synced spend from other Machines as cached.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
 Skill × Agent breakdowns, top tasks, and average spend per task — keeps token
@@ -51,8 +54,9 @@ totals and a completeness label beside `cost_usd`:
 | `partial` | Some turns reported a cost and others (for example Codex or Antigravity) reported tokens without a cost |
 | `unavailable` | No counted turn reported a cost (`cost_usd` is `null`, never `$0.00`) |
 
-Averages over tasks exclude unpriced (`null`-cost) tasks and report how many
-tasks had measured cost alongside the total count. `lf work status <selector>`
+Averages cover tasks with recorded turns in the selected period. Unpriced
+(`null`-cost) tasks do not contribute to the average, and the measured count
+is shown alongside the total. `lf work status <selector>`
 shows subtree spend and leaves `spend_usd` as `null` when no turn recorded a
 cost.
 

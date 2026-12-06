@@ -11,7 +11,7 @@ use loopflow_execution::machine::client::{Connection, RequestError};
 use loopflow_execution::machine::wire::{
     PlanReplicaAction, PlanReplicaAnswer, ServerMessage, ServerOperation,
 };
-use loopflow_execution::ops::plan_hub;
+use loopflow_execution::ops::{plan_hub, work};
 use loopflow_execution::repository::location;
 use loopflow_execution::store;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
@@ -158,6 +158,7 @@ fn watch(
             };
             if refresh {
                 worker.set_hub(store, plan_hub::hub(store)?)?;
+                work::refresh_local_usage_rollups(store)?;
             }
             if reconfigure {
                 worker.reset();
@@ -325,9 +326,6 @@ impl Worker {
                     continue;
                 };
                 let repositories = store.rental_repositories(&id)?;
-                if repositories.is_empty() {
-                    continue;
-                }
                 let Some(machine) = store::machines::machine_by_id(store, &id)? else {
                     continue;
                 };
@@ -930,6 +928,9 @@ pub(super) fn replica_here(
         Cursor { scope } => {
             let repo = channel(store, &scope)?;
             let held = store.select_carrier(&repo, hub.as_str())?;
+            if scope == SyncScope::personal_root() {
+                work::refresh_local_usage_rollups(store)?;
+            }
             PlanReplicaAnswer::Cursor {
                 since: held.seen_seq,
                 bootstrapped: held.may_upload(),
@@ -981,9 +982,6 @@ pub(super) fn replica_here(
 /// frozen page and sender sequence, or ordinary hub records after its cursor.
 pub(crate) fn drain_rental(store: &SqliteStore, rental: &Machine) -> Result<()> {
     let repositories = store.rental_repositories(&rental.id)?;
-    if repositories.is_empty() {
-        return Ok(());
-    }
     exchange_rental(
         store,
         &mut PlanConnection::new(rental.clone()),
@@ -1534,6 +1532,129 @@ mod tests {
         assert_eq!(
             spoke
                 .plan_unsent(channel, hub_id.as_str(), 0)
+                .unwrap()
+                .count,
+            0
+        );
+    }
+
+    #[test]
+    fn usage_rollups_follow_personal_exchange_and_rental_closeout_without_a_checkout() {
+        use loopflow_model::contract::{Remote, SpendCompleteness};
+        use loopflow_storage::sqlite::work_detail::work_detail;
+
+        let root = tempfile::tempdir().unwrap();
+        let open = |name: &str| {
+            opening::open_ephemeral(&root.path().join(name).join("loopflow.db")).unwrap()
+        };
+        let (hub, spoke, rental) = (open("hub"), open("laptop"), open("rental"));
+        let hub_id = hub.saved_local_machine().unwrap().id;
+        let rental_id = rental.saved_local_machine().unwrap().id;
+        let repo = root.path().join("hub");
+        let repo = repo.to_str().unwrap();
+        let repository = loopflow_storage::test_fixture::repository(&hub, repo);
+        let spoke_repo = root.path().join("laptop");
+        let spoke_repo = spoke_repo.to_str().unwrap();
+        let registration = spoke.repository_registration(spoke_repo).unwrap();
+        spoke
+            .register_repository(spoke_repo, &registration, &repository, true)
+            .unwrap();
+        let measured = TaskId::new();
+        let unpriced = TaskId::new();
+        for task in [&measured, &unpriced] {
+            hub.create_task(&NewTask {
+                id: task.clone(),
+                repository_id: repository.clone(),
+                parent_task_id: None,
+                project_id: None,
+                title: "Task".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        }
+        let insert = |store: &SqliteStore,
+                      turn: &str,
+                      task: &TaskId,
+                      skill: &str,
+                      provider: &str,
+                      cost: Option<f64>| {
+            store
+                .execute_history(
+                    "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,
+                                   started_at,skill,provider,input_tokens,output_tokens,cost_usd)
+                 VALUES('fixture','native',?1,?2,1796428800,?3,?4,10,3,?5)",
+                    rusqlite::params![turn, task.as_str(), skill, provider, cost],
+                )
+                .unwrap();
+        };
+        insert(&hub, "hub", &measured, "implement", "claude", Some(1.0));
+        insert(&spoke, "spoke", &measured, "implement", "codex", None);
+        insert(
+            &rental,
+            "rental",
+            &measured,
+            "implement",
+            "claude",
+            Some(2.0),
+        );
+        insert(&rental, "unpriced", &unpriced, "verify", "codex", None);
+
+        super::work::refresh_local_usage_rollups(&hub).unwrap();
+        super::work::refresh_local_usage_rollups(&spoke).unwrap();
+        assert!(rental.repository_paths().unwrap().is_empty());
+        exchange_replica(
+            &hub,
+            &rental_id,
+            &SyncScope::personal_root(),
+            &mut |action| replica_here(&rental, PLAN_PROTOCOL_VERSION, &hub_id, action),
+        )
+        .unwrap();
+        let mut client = TestHub(&hub, |request| changes_here(&hub, &request));
+        exchange(&spoke, super::PERSONAL_CHANNEL, &hub_id, &mut client).unwrap();
+        exchange(&spoke, spoke_repo, &hub_id, &mut client).unwrap();
+        let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
+        for store in [&hub, &spoke] {
+            let next = day.next_day().unwrap();
+            let rank = store.top_task_spend(day, next).unwrap();
+            let [first, second] = rank.as_slice() else {
+                panic!("two tasks with turns: {rank:?}")
+            };
+            assert_eq!(first.work_id.as_str(), measured.as_str());
+            assert_eq!(first.spend.completeness, SpendCompleteness::Partial);
+            assert_eq!(first.spend.totals.input_tokens, 30);
+            assert_eq!(first.spend.totals.cost_usd, Some(3.0));
+            assert_eq!(second.spend.completeness, SpendCompleteness::Unavailable);
+            assert_eq!(second.spend.totals.cost_usd, None);
+            let average = store.average_task_spend(day, next).unwrap();
+            assert_eq!((average.measured_tasks, average.total_tasks), (1, 2));
+            assert_eq!(average.average_cost_usd, Some(3.0));
+            assert_eq!(store.skill_agent_spend(day, next).unwrap().len(), 3);
+        }
+        let detail = work_detail(&hub.path().unwrap(), repo, measured.as_str())
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.spend.machines.len(), 3);
+        assert!(detail.spend.machines.iter().any(|row| matches!(
+            row, Remote::Cached { value, .. }
+                if value.machine_id == rental_id && value.cost_usd == Some(2.0)
+        )));
+        let personal = hub.work_spend(&WorkId::personal_root()).unwrap();
+        assert_eq!(personal.machines.len(), 3);
+        assert!(personal.machines.iter().any(|row| matches!(
+            row, Remote::Cached { value, .. }
+                if value.machine_id == rental_id
+                    && value.completeness == SpendCompleteness::Partial
+                    && value.input_tokens == Some(20)
+        )));
+        assert_eq!(
+            hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
+                .unwrap(),
+            Some(3.0)
+        );
+        assert_eq!(
+            spoke
+                .plan_unsent(super::PERSONAL_CHANNEL, hub_id.as_str(), 0)
                 .unwrap()
                 .count,
             0

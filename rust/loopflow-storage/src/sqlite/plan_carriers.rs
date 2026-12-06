@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::planning_write::WriteOrigin;
+use super::usage_rollups::{self, RollupKey};
 use super::work_records;
 use super::SqliteStore;
 use crate::rows::now_unix;
@@ -15,7 +16,7 @@ use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField, PlanRecord, PlanRecordKind,
     SyncScope, WorkValue, PLAN_PROTOCOL_VERSION,
 };
-use PlanRecordKind::{Comment, Work, WorkLink, WorkMemory, WorkSetting};
+use PlanRecordKind::{Comment, UsageDailyRollup, Work, WorkLink, WorkMemory, WorkSetting};
 
 pub const PERSONAL_CHANNEL: &str = "personal";
 
@@ -37,6 +38,7 @@ pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
         Comment => "task_comments",
         WorkMemory => "work_memories",
         WorkSetting => "work_settings",
+        UsageDailyRollup => usage_rollups::TABLE,
     }
 }
 
@@ -47,6 +49,7 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
         "task_comments" => Comment,
         "work_memories" => WorkMemory,
         "work_settings" => WorkSetting,
+        usage_rollups::TABLE => UsageDailyRollup,
         _ => unreachable!("Work tables are exhaustive"),
     }
 }
@@ -134,6 +137,9 @@ pub struct Unsent {
 }
 
 pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
+    if table == usage_rollups::TABLE {
+        return Ok(Some(PERSONAL_CHANNEL.into()));
+    }
     if matches!(table, "tasks" | "waves" | "work_settings") {
         let setting_owner = (table == "work_settings")
             .then(|| work_records::setting_target(id))
@@ -903,7 +909,10 @@ impl SqliteStore {
             repo,
             &request.records,
             ImportFields::All,
-            WriteOrigin::Spoke(tracker),
+            Arrival::Spoke {
+                sender: &request.sender_machine,
+                tracker,
+            },
             names,
         )?;
         tx.prepare_cached(
@@ -939,12 +948,15 @@ fn import_hub_page(
         tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
         tx.execute(
             "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
-                 SELECT repo,owner_table,owner_id,'' FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects')",
+                 SELECT repo,owner_table,owner_id,'' FROM plan_changes
+                 WHERE repo=?1 AND owner_table NOT IN ('waves','projects')
+                   AND (owner_table<>'usage_daily_rollups' OR
+                        json_extract(owner_id,'$[0]')=(SELECT id FROM machines WHERE is_local=1))",
             [repo],
         )?;
         ImportFields::All
     };
-    let skipped = apply_changes(tx, repo, records, fields, WriteOrigin::Hub, names)?;
+    let skipped = apply_changes(tx, repo, records, fields, Arrival::Hub, names)?;
     if !held.bootstrapped {
         let refused: BTreeSet<_> = skipped
             .iter()
@@ -959,6 +971,11 @@ fn import_hub_page(
              WHERE id=?2 AND planning_pull_request IS NOT NULL",
         )?;
         for record in records {
+            // Rollups already honor the source Machine, even on the first
+            // pull. A Hub copy of our own row cannot clear our local offer.
+            if record.kind == UsageDailyRollup {
+                continue;
+            }
             let table = table(record.kind);
             if refused.contains(&(table, record.id.as_str())) {
                 continue;
@@ -990,23 +1007,41 @@ fn import_hub_page(
     Ok(skipped)
 }
 
+#[derive(Clone, Copy)]
+enum Arrival<'a> {
+    Hub,
+    Spoke {
+        sender: &'a MachineId,
+        tracker: Option<TrackerKind>,
+    },
+}
+
+impl Arrival<'_> {
+    fn origin(self) -> WriteOrigin {
+        match self {
+            Self::Hub => WriteOrigin::Hub,
+            Self::Spoke { tracker, .. } => WriteOrigin::Spoke(tracker),
+        }
+    }
+}
+
 fn apply_changes(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
     records: &[PlanRecord],
     fields: ImportFields,
-    origin: WriteOrigin,
+    arrival: Arrival<'_>,
     names: &MachineNames,
 ) -> StoreResult<Vec<NotTakenRecord>> {
     let arriving = new_comments(tx, records)?;
     let records: Vec<_> = records.iter().collect();
-    let (written, skipped) = apply_each(tx, repo, &records, fields, origin)?;
+    let (written, skipped) = apply_each(tx, repo, &records, fields, arrival)?;
     comments_arrived(
         tx,
         &written,
         &arriving,
         names,
-        matches!(origin, WriteOrigin::Spoke(Some(_))),
+        matches!(arrival.origin(), WriteOrigin::Spoke(Some(_))),
     )?;
     Ok(skipped)
 }
@@ -1106,8 +1141,9 @@ fn apply_records(
     repo: &str,
     records: &[&PlanRecord],
     import: ImportFields,
-    origin: WriteOrigin,
+    arrival: Arrival<'_>,
 ) -> StoreResult<Vec<WorkEdit>> {
+    let origin = arrival.origin();
     let mut comments = Vec::new();
     let mut rank_changes = BTreeSet::new();
     let mut created = Vec::new();
@@ -1140,6 +1176,28 @@ fn apply_records(
                 }
             }
             WorkSetting => work_records::apply_setting(conn, repo, &id, &fields, origin)?,
+            UsageDailyRollup => {
+                let key = RollupKey::parse(&id)?;
+                let [PlanField::UsageRollup(state)] = fields.as_slice() else {
+                    return Err(StoreError::InvalidData(
+                        "usage rollup measurement missing".into(),
+                    ));
+                };
+                let local: bool = conn
+                    .prepare_cached(
+                        "SELECT EXISTS(SELECT 1 FROM machines WHERE id=?1 AND is_local=1)",
+                    )?
+                    .query_row([key.machine.as_str()], |row| row.get(0))?;
+                match arrival {
+                    Arrival::Hub if local => continue,
+                    Arrival::Spoke { sender, .. } if local || sender != &key.machine => {
+                        return Err(StoreError::InvalidAuthority(
+                            "only the originating Machine can upload its usage rollups".into(),
+                        ));
+                    }
+                    _ => usage_rollups::save(conn, &key, state, origin)?,
+                }
+            }
             WorkLink => work_records::apply_link(conn, repo, &id, &fields, origin)?,
             WorkMemory => work_records::apply_memory(conn, repo, &id, &fields, origin)?,
             Comment => comments.extend(work_records::apply_comment(
@@ -1234,10 +1292,10 @@ fn apply_each(
     repo: &str,
     records: &[&PlanRecord],
     fields: ImportFields,
-    origin: WriteOrigin,
+    arrival: Arrival<'_>,
 ) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
     let together = tx.savepoint()?;
-    if let Ok(written) = apply_records(&together, repo, records, fields, origin) {
+    if let Ok(written) = apply_records(&together, repo, records, fields, arrival) {
         together.commit()?;
         return Ok((written, Vec::new()));
     }
@@ -1245,7 +1303,7 @@ fn apply_each(
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for record in dependencies_first(records) {
         let one = tx.savepoint()?;
-        match apply_records(&one, repo, &[record], fields, origin) {
+        match apply_records(&one, repo, &[record], fields, arrival) {
             Ok(edits) => {
                 one.commit()?;
                 written.extend(edits);

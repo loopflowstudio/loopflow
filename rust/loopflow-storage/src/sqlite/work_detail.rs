@@ -1,17 +1,13 @@
 //! One planning snapshot, with optional Machine-local usage evidence.
 
 use std::path::Path;
-use std::time::Duration;
 
-use loopflow_model::contract::{
-    Comment, MachineSpend, MemoryNote, Remote, Setting, SpendCompleteness, Work, WorkDetail,
-    WorkSpend,
-};
-use loopflow_model::durable::{MachineId, MemoryId, RepositoryId};
+use loopflow_model::contract::{Comment, MemoryNote, Setting, Work, WorkDetail, WorkSpend};
+use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::{WorkId, WorkSelector};
 use rusqlite::{params, Connection};
 
-use super::work_tree::{usage_owners, USAGE_SCOPE};
+use super::usage_rollups::subtree_spend;
 use crate::work::ancestry::{full_lineage, select_in};
 use crate::{StoreError, StoreResult};
 
@@ -54,24 +50,7 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
         );
     }
     let comments = comments_in(&snapshot, &id)?;
-    let machine_id = super::durable::map_local_machine(&snapshot)?.id;
-    // Optional evidence must not delay the planning read behind a history lock.
-    snapshot.busy_timeout(Duration::ZERO)?;
-    let spend = match crate::history::attach_existing(&snapshot, path)
-        .and_then(|()| spend_in(&snapshot, machine_id.clone(), &id))
-    {
-        Ok(spend) => spend,
-        Err(error) => {
-            tracing::debug!(%error, "Work spend unavailable");
-            MachineSpend {
-                machine_id,
-                completeness: SpendCompleteness::Unavailable,
-                cost_usd: None,
-                input_tokens: None,
-                output_tokens: None,
-            }
-        }
-    };
+    let machines = subtree_spend(&snapshot, path, &id)?;
     Ok(Some(WorkDetail {
         work,
         lineage,
@@ -79,9 +58,7 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
         memory,
         settings,
         comments,
-        spend: WorkSpend {
-            machines: vec![Remote::Live { value: spend }],
-        },
+        spend: WorkSpend { machines },
     }))
 }
 
@@ -150,47 +127,13 @@ fn comments_in(conn: &Connection, id: &WorkId) -> StoreResult<Vec<Comment>> {
     Ok(comments)
 }
 
-fn spend_sql() -> String {
-    format!(
-        "{} SELECT SUM(input_tokens),SUM(output_tokens),SUM(cost_usd),
-             COUNT(CASE WHEN started_at IS NULL OR usage_final IS NOT 1
-                          OR usage_partial IS NOT 0 OR input_tokens IS NULL
-                          OR output_tokens IS NULL OR cost_usd IS NULL THEN 1 END)
-         FROM history.turns WHERE {USAGE_SCOPE}",
-        usage_owners()
-    )
-}
-
-fn spend_in(conn: &Connection, machine_id: MachineId, id: &WorkId) -> StoreResult<MachineSpend> {
-    let (input, output, cost_usd, incomplete): (Option<i64>, Option<i64>, _, i64) = conn
-        .query_row(&spend_sql(), [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?;
-    let tokens = |count: Option<i64>| {
-        count
-            .map(u64::try_from)
-            .transpose()
-            .map_err(|_| StoreError::InvalidData("negative Work token count".into()))
-    };
-    Ok(MachineSpend {
-        machine_id,
-        completeness: if incomplete == 0 {
-            SpendCompleteness::Complete
-        } else {
-            SpendCompleteness::Partial
-        },
-        input_tokens: tokens(input)?,
-        output_tokens: tokens(output)?,
-        cost_usd,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sqlite::SqliteStore;
     use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
-    use loopflow_model::durable::TaskId;
+    use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness};
+    use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::plan::PlanField;
     use serde_json::{json, Value};
 
@@ -424,7 +367,10 @@ mod tests {
         let snapshot = conn.savepoint().unwrap();
         crate::history::attach_existing(&snapshot, &path).unwrap();
         let plan = snapshot
-            .prepare(&format!("EXPLAIN QUERY PLAN {}", spend_sql()))
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN {}",
+                super::super::usage_rollups::live_spend_sql()
+            ))
             .unwrap()
             .query_map([&root], |row| row.get::<_, String>(3))
             .unwrap()

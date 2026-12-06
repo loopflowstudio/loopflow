@@ -28,6 +28,10 @@ final class FileFind {
     private(set) var searching = false
     private var pages: [Int: Int] = [:]
     var current: Match? { matches.indices.contains(index) ? matches[index] : nil }
+    var markdownHighlight: MarkdownBlocks.Highlight? {
+        guard let current, case .markdown(let block, let cell) = current.cell else { return nil }
+        return .init(block: block, cell: cell, range: current.range)
+    }
     var label: String {
         guard !query.isEmpty else { return "" }
         if searching { return "Searching…" }
@@ -114,6 +118,12 @@ final class FileFind {
         var highlighted = text
         highlighted[range].backgroundColor = color
         return highlighted
+    }
+}
+
+extension MarkdownBlocks.Block {
+    func searchCells(index: Int) -> [(FileFind.Cell, String)] {
+        cells.enumerated().map { (.markdown(block: index, cell: $0.offset), String($0.element.characters)) }
     }
 }
 

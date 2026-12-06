@@ -222,6 +222,7 @@ pub fn select_work(repo: &Path, address: &str) -> Result<WorkId> {
         repository: None,
         selectors: &[address],
         home: &crate::store::lf_home_dir(),
+        inspect_checkout: false,
     })?
     .matched_work()
     .map(|work| work.id.clone())
@@ -265,6 +266,7 @@ pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
         repository: None,
         selectors: &[address],
         home: &home,
+        inspect_checkout: false,
     })?;
     let discovered;
     let main = match walk.repository_path.as_deref() {
@@ -348,6 +350,7 @@ pub fn work_declaration(
         repository: None,
         selectors: address.as_slice(),
         home: &home,
+        inspect_checkout: false,
     })?;
     let saved = match address {
         Some(address) => Some(walk.matched_work().ok_or_else(|| {

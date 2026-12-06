@@ -2161,7 +2161,7 @@ mod tests {
         let (wave, task) = task(&laptop, "Inherit settings");
         exchange(&laptop, &hub);
         let root = laptop
-            .work_context_walk(Some(REPO), &[])
+            .work_context_walk(Some(REPO), &[], None)
             .unwrap()
             .nodes
             .pop()
@@ -2181,7 +2181,7 @@ mod tests {
         exchange(&laptop, &hub);
         let inherited = |store: &SqliteStore| {
             store
-                .work_context_walk(Some(REPO), &[task.as_str()])
+                .work_context_walk(Some(REPO), &[task.as_str()], None)
                 .unwrap()
                 .nodes
                 .into_iter()

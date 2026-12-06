@@ -218,10 +218,6 @@ impl SqliteStore {
         )
     }
 
-    pub fn context_memory(&self, repo: &str, selected: &WorkId) -> StoreResult<Vec<MemoryEntry>> {
-        Ok(self.read_memory(repo, selected, MemoryFilter::default())?.1)
-    }
-
     pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -424,7 +420,7 @@ mod tests {
              ANALYZE main;",
         ).unwrap();
         let walk = store
-            .work_context_walk(Some(repo), &[owner.as_str()])
+            .work_context_walk(Some(repo), &[owner.as_str()], None)
             .unwrap();
         let notes = walk
             .nodes
@@ -554,7 +550,15 @@ mod tests {
         let shown = store.show_memory("/repo", id.as_str()).unwrap();
         assert_eq!(shown.owner, wave);
         assert_eq!(shown.owner_name, "probe");
-        assert_eq!(store.context_memory("/repo", &task).unwrap(), [shown]);
+        let walk = store
+            .work_context_walk(Some("/repo"), &[task.as_str()], None)
+            .unwrap();
+        let inherited = walk
+            .nodes
+            .iter()
+            .flat_map(|node| &node.memories)
+            .collect::<Vec<_>>();
+        assert_eq!(inherited, [&shown]);
         assert!(store
             .list_memory("/repo", &task, true, false)
             .unwrap()
@@ -600,13 +604,16 @@ mod tests {
             store.add_memory(repo, &owner, body, "test").unwrap();
         }
 
-        let notes = store.context_memory(repo, &child).unwrap();
+        let walk = store
+            .work_context_walk(Some(repo), &[child.as_str()], None)
+            .unwrap();
         assert_eq!(
-            notes
+            walk.nodes
                 .iter()
+                .flat_map(|node| &node.memories)
                 .map(|note| note.body.as_str())
                 .collect::<Vec<_>>(),
-            ["Parent task", "Parent wave"]
+            ["Parent wave", "Parent task"]
         );
     }
 

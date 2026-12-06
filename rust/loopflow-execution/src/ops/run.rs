@@ -97,7 +97,7 @@ pub struct WorkSelection<'a> {
 }
 
 impl<'a> WorkSelection<'a> {
-    fn parse(selector: &'a str) -> OpsResult<Self> {
+    pub fn parse(selector: &'a str) -> OpsResult<Self> {
         let (kind, value) = selector.split_once(':').ok_or_else(|| {
             run_error(format!(
                 "invalid Work selector {selector:?}; expected task:<selector> or wave:<selector>"

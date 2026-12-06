@@ -825,7 +825,11 @@ mod tests {
             .unwrap();
         let traced = statements(&store, || {
             let walk = store
-                .work_context_walk(Some("/repo"), &["LOO-999999", "platform/sync", "PROBE-1"])
+                .work_context_walk(
+                    Some("/repo"),
+                    &["LOO-999999", "platform/sync", "PROBE-1"],
+                    None,
+                )
                 .unwrap();
             assert_eq!(walk.matched_selector, Some(2));
             assert_eq!(walk.nodes.last().unwrap().memories.len(), 1);
@@ -833,8 +837,16 @@ mod tests {
                 walk.workspace_root.as_deref(),
                 Some(std::path::Path::new("/repo.probe"))
             );
+            let inspected = store
+                .work_context_walk(
+                    Some("/repo"),
+                    &[],
+                    Some(std::path::Path::new("/repo.probe")),
+                )
+                .unwrap();
+            assert_eq!(inspected.nodes.last().unwrap().settings.id, work);
             let _ = store
-                .work_context_walk(None, &["org-area", "abcd"])
+                .work_context_walk(None, &["org-area", "abcd"], None)
                 .unwrap();
         });
         let scans = growing_scans(&store, &traced);

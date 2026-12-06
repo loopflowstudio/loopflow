@@ -698,9 +698,13 @@ exit 23
     assert!(first.len() <= 10_000);
     let entries = manifest(&first)["memory"].clone();
     assert_eq!(entries.as_array().unwrap().len(), 2);
-    assert_eq!(entries[0]["id"], note["id"]);
-    assert_eq!(entries[0]["owner_name"], "fixture");
-    assert_eq!(entries[1]["id"], inherited["id"]);
+    assert_eq!(entries[0]["id"], inherited["id"]);
+    assert_eq!(entries[1]["id"], note["id"]);
+    assert_eq!(entries[1]["owner_name"], "fixture");
+    assert!(
+        first.find("Keep inherited direction").unwrap()
+            < first.find("CURRENT_WAVE_MEMORY").unwrap()
+    );
     repo.create_file(".lf/scratch/small.md", "FRESH_SCRATCH");
     let overflow = "雪 $native ".repeat(760);
     assert!(overflow.len() < 10_000);
@@ -717,7 +721,7 @@ exit 23
     assert!(compact.contains("Saved active skill."));
     assert!(!compact.contains("Find the bug."));
     assert!(compact.len() <= 10_000);
-    let listed = manifest(&compact)["memory"][0].clone();
+    let listed = manifest(&compact)["memory"][1].clone();
     assert_eq!(listed, edited);
     assert_eq!(listed["body"], overflow);
     assert_eq!(
@@ -1822,6 +1826,323 @@ exit 17
         .unwrap();
     assert_eq!(tasks, 1, "launching never creates another Task");
     fs::remove_dir_all(task_checkout).unwrap();
+}
+
+#[test]
+fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
+    use loopflow_execution::context_block::{ContextDelivery, ContextMoment, SessionIdentity};
+    use loopflow_execution::prompt::process::{preview_process_prompt, ProcessPromptInput};
+    use loopflow_execution::prompt::DocumentSource;
+    use loopflow_model::{id::WorkId, plan::PlanField};
+    use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+    use serde_json::{json, Value};
+
+    let repo = TestRepo::new();
+    let main = repo.path().canonicalize().unwrap();
+    let home_dir = tempfile::tempdir().unwrap();
+    let home = home_dir.path().canonicalize().unwrap();
+    let home = home.as_path();
+    let checkout = home.join("checkout");
+    succeed(Command::new("git").current_dir(&main).args([
+        "worktree",
+        "add",
+        "--detach",
+        checkout.to_str().unwrap(),
+        "HEAD",
+    ]));
+    let database = home.join("loopflow.db");
+    for (root, bytes, marker) in [
+        (main.as_path(), 11_000, "main"),
+        (checkout.as_path(), 22_000, "workspace"),
+    ] {
+        fs::create_dir_all(root.join(".lf/scratch")).unwrap();
+        fs::write(
+            root.join(".lf/config.yaml"),
+            format!("agent: codex\ngraph: config\ncontext:\n  diff: false\n  diff_files: false\n  paste: false\n  budgets: {{memory_bytes: {bytes}}}\n"),
+        ).unwrap();
+        fs::write(
+            root.join("MEMORY.md"),
+            format!("{marker} repository memory"),
+        )
+        .unwrap();
+        fs::write(
+            root.join(".lf/scratch/plan.md"),
+            format!("{marker} scratch"),
+        )
+        .unwrap();
+    }
+    let legacy = main.join(".lf/wave/platform/sync");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("GOAL.md"), "Old checkout goal").unwrap();
+    fs::write(legacy.join("README.md"), "Legacy area note").unwrap();
+    let read = |path: &Path, args: &[&str]| -> Value {
+        serde_json::from_str(&succeed(&mut native_codex_command(path, home, args))).unwrap()
+    };
+    let unregistered = read(&main, &["context", "--json"]);
+    assert_eq!(
+        unregistered["context"]["budgets"]["memory_bytes"]["value"],
+        11_000
+    );
+    assert!(!database.exists());
+
+    let env = support::EnvGuard::with_lf_home(&[], home);
+    let store = loopflow_execution::store::opening::open_ephemeral(&database).unwrap();
+    let repo_path = main.to_str().unwrap();
+    let repo_id =
+        loopflow_execution::repository::location::ensure_repository(&store, repo_path).unwrap();
+    let root = WorkId::personal_root();
+    let org = WorkId::new();
+    let repository = WorkId::parse(repo_id.as_str()).unwrap();
+    let platform = WorkId::new();
+    let sync = WorkId::new();
+    let retired = WorkId::new();
+    let task = WorkId::new();
+    for (channel, id, parent, name, label, limit) in [
+        (PERSONAL_CHANNEL, &root, None, None, "personal", 100),
+        (
+            PERSONAL_CHANNEL,
+            &org,
+            Some(&root),
+            Some("studio"),
+            "org",
+            200,
+        ),
+        (repo_path, &repository, Some(&org), None, "repository", 300),
+        (
+            repo_path,
+            &platform,
+            Some(&repository),
+            Some("platform"),
+            "platform",
+            400,
+        ),
+        (repo_path, &sync, Some(&platform), Some("sync"), "sync", 500),
+        (repo_path, &task, Some(&sync), None, "task", 600),
+        (
+            repo_path,
+            &retired,
+            Some(&sync),
+            Some("old"),
+            "retired",
+            700,
+        ),
+    ] {
+        store
+            .save_work(
+                channel,
+                id,
+                &[
+                    PlanField::Parent(parent.cloned()),
+                    PlanField::ShortName(name.map(str::to_owned)),
+                    PlanField::Description(Some(format!("{label} brief"))),
+                ],
+                None,
+            )
+            .unwrap();
+        store
+            .edit_work_settings(channel, id, None, |values| {
+                values.insert("graph".into(), json!(label));
+                values.insert("context.budgets.memory_tokens".into(), json!(limit));
+                Ok(())
+            })
+            .unwrap();
+    }
+    let notes: Vec<_> = [
+        (&repository, "root note"),
+        (&sync, "area note"),
+        (&retired, "handed up note"),
+        (&task, "task note"),
+    ]
+    .into_iter()
+    .map(|(owner, body)| {
+        store
+            .add_memory(repo_path, owner, body, "fixture")
+            .unwrap()
+            .to_string()
+    })
+    .collect();
+    store
+        .save_work(repo_path, &retired, &[PlanField::EndedAt(Some(1))], None)
+        .unwrap();
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute(
+        "UPDATE work_memories SET updated_at=1 WHERE id=?1",
+        [&notes[2]],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET issue_identifier='LOO-14' WHERE id=?1",
+        [task.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspaces(work_id,repo_id,path) VALUES(?1,?2,?3)",
+        [task.as_str(), repo_id.as_str(), checkout.to_str().unwrap()],
+    )
+    .unwrap();
+
+    let resolved = loopflow_execution::config::resolved(Some(&main), Some("LOO-14")).unwrap();
+    assert_eq!(resolved.config.graph.as_deref(), Some("task"));
+    let explained = support::assert_git_config_unchanged(&main, || {
+        read(
+            &main,
+            &["--work", "LOO-14", "config", "explain", "graph", "--json"],
+        )
+    });
+    let declared = explained["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|layer| layer["value"].get("value").and_then(Value::as_str))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        &declared[..7],
+        [
+            "task",
+            "sync",
+            "platform",
+            "repository",
+            "config",
+            "org",
+            "personal"
+        ]
+    );
+    assert!(!main.join(".lf/prompts").exists());
+
+    let prepared = preview_process_prompt(
+        &resolved.config,
+        ProcessPromptInput {
+            repo_root: main.clone(),
+            task: Some("LOO-14".into()),
+            wave: Some("platform".into()),
+            references: vec![("Task brief".into(), "task brief".into())],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let chain =
+        [&root, &org, &repository, &platform, &sync].map(|id| format!("work/{id}/description"));
+    let docs = &prepared.components.docs;
+    assert_eq!(
+        docs.iter()
+            .filter(|doc| doc.source == DocumentSource::WorkBrief)
+            .map(|doc| &doc.path)
+            .collect::<Vec<_>>(),
+        chain.iter().collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        docs.iter()
+            .filter(|doc| doc.source == DocumentSource::WorkMemory)
+            .map(|doc| &doc.path)
+            .collect::<Vec<_>>(),
+        notes.iter().collect::<Vec<_>>(),
+    );
+    assert!(docs.iter().any(|doc| doc.content == "main scratch"));
+    assert!(!docs.iter().any(|doc| doc.content == "workspace scratch"));
+    assert_eq!(prepared.components.summaries[0].path, "Task brief");
+
+    let mut delivery = ContextDelivery::prepare(&prepared.components).unwrap();
+    drop(env);
+    delivery.identity = Some(SessionIdentity {
+        session: "session_fixture".into(),
+        task: Some(("LOO-14".into(), "Task".into())),
+    });
+    let block = delivery.block(ContextMoment::Start).unwrap();
+    for harness in loopflow_harness::HarnessKind::ALL {
+        let reply = loopflow_execution::harness::launcher(harness)
+            .hook_reply("SessionStart", &delivery, ContextMoment::Start, "")
+            .unwrap();
+        let text = reply
+            .pointer("/hookSpecificOutput/additionalContext")
+            .or_else(|| reply.pointer("/injectSteps/0/systemMessage/systemMessage"))
+            .and_then(Value::as_str);
+        assert_eq!(text, Some(block.text.as_str()), "{harness:?}");
+    }
+    let manifest: Value = serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest["scratch"], json!(main.join(".lf/scratch")));
+    assert_eq!(manifest["wave"], json!(legacy));
+    assert!(block.text.contains("Legacy area note"));
+    assert!(!block.text.contains("Old checkout goal"));
+    assert!(block.text.contains("main scratch"));
+    assert!(!block.text.contains("workspace scratch"));
+    let listed = manifest["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|file| {
+            file["source"]
+                .as_str()
+                .filter(|source| source.starts_with("work/"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(listed, chain);
+    assert_eq!(
+        manifest["memory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        notes
+    );
+    assert_eq!(manifest["memory"][2]["owner"], sync.as_str());
+
+    let inspect = || read(&main, &["context", "--work", "LOO-14", "--json"]);
+    let report = inspect();
+    assert!(!checkout.join(".lf/prompts").exists());
+    assert_eq!(report["checkout"], json!(checkout));
+    assert_eq!(report["wave"], "platform/sync");
+    assert_eq!(report["task"], task.as_str());
+    assert_eq!(report["context"]["budgets"]["memory_tokens"]["value"], 600);
+    assert_eq!(
+        report["context"]["budgets"]["memory_bytes"]["value"],
+        22_000
+    );
+    assert_eq!(
+        report["memory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        notes
+    );
+    let implicit = read(&checkout, &["context", "--json"]);
+    assert_eq!(implicit, report);
+    assert_eq!(
+        report["context"]["usage"][0]["bytes"].as_u64().unwrap(),
+        "workspace repository memory".len() as u64
+            + report["memory"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["text"].as_str().unwrap().len() as u64)
+                .sum::<u64>()
+    );
+
+    fs::remove_dir_all(checkout.join(".lf/scratch")).unwrap();
+    std::os::unix::fs::symlink(main.join(".lf/scratch"), checkout.join(".lf/scratch")).unwrap();
+    let refused = native_codex_command(&main, home, &["context", "--work", "LOO-14", "--json"])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains(&format!(
+        "{} must be a directory",
+        checkout.join(".lf/scratch").display()
+    )));
+
+    db.execute(
+        "UPDATE workspaces SET ended_at=1 WHERE work_id=?1",
+        [task.as_str()],
+    )
+    .unwrap();
+    let fallback = inspect();
+    assert_eq!(fallback["checkout"], json!(main));
+    assert_eq!(
+        fallback["context"]["budgets"]["memory_bytes"]["value"],
+        11_000
+    );
+    assert_eq!(fallback["memory"], report["memory"]);
 }
 
 #[test]

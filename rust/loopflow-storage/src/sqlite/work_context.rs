@@ -1,6 +1,6 @@
 //! One read snapshot of the Work that supplies context, from root to leaf.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::{WorkId, WorkSelector};
@@ -66,12 +66,14 @@ impl StoredWorkContext {
 }
 
 impl SqliteStore {
-    /// Try selectors in specificity order. With no match, read the repository
-    /// root when registered, or My Work when there is no repository.
+    /// Inspect a checkout's Work first when requested, otherwise try selectors
+    /// in specificity order. With no match, read the repository root when
+    /// registered, or My Work when there is no repository.
     pub fn work_context_walk(
         &self,
         repo: Option<&str>,
         selectors: &[&str],
+        inspect_checkout: Option<&Path>,
     ) -> StoreResult<StoredWorkContext> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
@@ -83,8 +85,24 @@ impl SqliteStore {
             .map(|repo| repository_id_in(&snapshot, repo))
             .transpose()?
             .flatten();
+        let has_workspaces = snapshot
+            .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='workspaces' AND type='table'")?
+            .exists([])?;
+        let checkout_owner = match (&repository_id, inspect_checkout) {
+            (Some(repo), Some(path)) if has_workspaces => {
+                super::task_work::checkout_owner_in(&snapshot, path, Some(repo))?
+                    .map(|id| WorkId::parse(id.as_str()))
+                    .transpose()
+                    .map_err(|error| StoreError::InvalidData(error.to_string()))?
+            }
+            _ => None,
+        };
         let mut selected = None;
-        for (index, selector) in selectors.iter().enumerate() {
+        for (index, selector) in selectors
+            .iter()
+            .enumerate()
+            .take_while(|_| checkout_owner.is_none())
+        {
             let selector = WorkSelector::parse(selector);
             let id = match &repository_id {
                 Some(id) => select_in(&snapshot, id, &selector)?,
@@ -97,8 +115,11 @@ impl SqliteStore {
             }
         }
         let matched_selector = selected.as_ref().map(|(index, _)| *index);
-        let leaf = match (selected, &repository_id) {
-            (Some((_, id)), _) => id,
+        let leaf = match (
+            checkout_owner.or_else(|| selected.map(|(_, id)| id)),
+            &repository_id,
+        ) {
+            (Some(id), _) => id,
             (None, Some(id)) => WorkId::parse(id.as_str())
                 .map_err(|error| StoreError::InvalidData(error.to_string()))?,
             (None, None) => WorkId::personal_root(),
@@ -153,7 +174,9 @@ impl SqliteStore {
         }
 
         let workspace_root = match (&repository_id, repo_position) {
-            (Some(id), Some(pos)) if pos + 1 < nodes.len() => live_workspace(&snapshot, id, &leaf)?,
+            (Some(id), Some(pos)) if has_workspaces && pos + 1 < nodes.len() => {
+                live_workspace(&snapshot, id, &leaf)?
+            }
             _ => None,
         };
         Ok(StoredWorkContext {
@@ -191,12 +214,6 @@ fn live_workspace(
     repository: &RepositoryId,
     work: &WorkId,
 ) -> StoreResult<Option<PathBuf>> {
-    if !conn
-        .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='workspaces' AND type='table'")?
-        .exists([])?
-    {
-        return Ok(None);
-    }
     Ok(conn
         .prepare_cached(
             "SELECT path FROM workspaces WHERE work_id=?1 AND repo_id=?2 AND ended_at IS NULL LIMIT 1",
@@ -315,7 +332,7 @@ mod tests {
         let store = SqliteStore::open_read_only(&database, test_fixture::key).unwrap();
 
         let walk = store
-            .work_context_walk(Some(repo), &[task.as_str(), "platform"])
+            .work_context_walk(Some(repo), &[task.as_str(), "platform"], None)
             .unwrap();
         assert_eq!(walk.matched_selector, Some(0));
         assert_eq!(walk.repository_id.as_ref(), Some(&repository_id));
@@ -367,27 +384,29 @@ mod tests {
         );
 
         let ended = store
-            .work_context_walk(Some(repo), &[retired.as_str()])
+            .work_context_walk(Some(repo), &[retired.as_str()], None)
             .unwrap();
         let ended = ended.nodes.last().unwrap();
         assert_eq!(ended.brief.as_deref(), Some("Retired area brief"));
         assert!(ended.memories.is_empty());
         let fallback = store
-            .work_context_walk(Some(repo), &["missing", "platform"])
+            .work_context_walk(Some(repo), &["missing", "platform"], None)
             .unwrap();
         assert_eq!(fallback.matched_selector, Some(1));
         assert_eq!(fallback.nodes.last().unwrap().settings.id, area);
         assert!(fallback.workspace_root.is_none());
-        let unmatched = store.work_context_walk(Some(repo), &["missing"]).unwrap();
+        let unmatched = store
+            .work_context_walk(Some(repo), &["missing"], None)
+            .unwrap();
         assert_eq!(unmatched.matched_selector, None);
         assert_eq!(unmatched.nodes.last().unwrap().settings.id, repository);
 
-        let personal = store.work_context_walk(None, &["studio"]).unwrap();
+        let personal = store.work_context_walk(None, &["studio"], None).unwrap();
         assert_eq!(personal.matched_selector, Some(0));
         assert_eq!(personal.nodes.last().unwrap().settings.id, org);
         assert_eq!(personal.nodes.len(), 2);
         let unregistered = store
-            .work_context_walk(Some("/other"), &["studio"])
+            .work_context_walk(Some("/other"), &["studio"], None)
             .unwrap();
         assert_eq!(unregistered.matched_selector, None);
         assert_eq!(unregistered.nodes.len(), 1);
@@ -404,7 +423,7 @@ mod tests {
         drop(conn);
         let store = SqliteStore::open_read_only(&database, test_fixture::key).unwrap();
         let walk = store
-            .work_context_walk(Some("/repo"), &["platform"])
+            .work_context_walk(Some("/repo"), &["platform"], None)
             .unwrap();
         assert!(walk.nodes.is_empty());
         assert!(walk.repository_id.is_none());

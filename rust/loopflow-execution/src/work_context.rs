@@ -12,6 +12,8 @@ pub struct WorkContextRequest<'a> {
     pub repository: Option<&'a Path>,
     pub selectors: &'a [&'a str],
     pub home: &'a Path,
+    /// Inspection without an explicit address prefers the checkout's Work.
+    pub inspect_checkout: bool,
 }
 
 #[derive(Debug, Default)]
@@ -50,7 +52,11 @@ impl WorkContextWalk {
         let address = repository.as_ref().map(ToString::to_string);
         let store =
             SqliteStore::open_read_only(&database, crate::store::token_key::encryption_key)?;
-        let stored = store.work_context_walk(address.as_deref(), request.selectors)?;
+        let stored = store.work_context_walk(
+            address.as_deref(),
+            request.selectors,
+            request.checkout.filter(|_| request.inspect_checkout),
+        )?;
         Ok(Self {
             stored,
             checkout_root,
@@ -64,6 +70,7 @@ impl WorkContextWalk {
             repository: None,
             selectors: &[],
             home,
+            inspect_checkout: false,
         })
     }
 
@@ -113,6 +120,7 @@ mod tests {
             repository: None,
             selectors: &["LOO-14"],
             home: home.path(),
+            inspect_checkout: false,
         })
         .unwrap();
         assert_eq!(walk.checkout_root.as_deref(), Some(checkout.as_path()));

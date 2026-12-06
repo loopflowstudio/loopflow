@@ -65,6 +65,7 @@ pub(crate) fn wave_key(repo: &Path, name: &str) -> Result<Option<String>> {
         repository: None,
         selectors: &[name],
         home: &crate::store::lf_home_dir(),
+        inspect_checkout: false,
     })?;
     if let Some(work) = walk.matched_work() {
         return Ok(Some(work.id.to_string()));

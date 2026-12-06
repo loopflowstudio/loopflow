@@ -703,17 +703,22 @@ pub struct ConfigDeclarations {
     pub value: serde_yaml_ng::Value,
 }
 
-/// Collect authored declarations. The resolver orders them by Work position and target.
-pub fn config_layers(
-    repo_root: Option<&Path>,
-    wave: Option<&str>,
+/// Collect authored declarations from an inspection checkout and an already
+/// selected Work. The tracked file comes from the checkout, the private file
+/// belongs to the canonical repository.
+pub(crate) fn context_config_layers(
+    checkout: &Path,
+    walk: &WorkContextWalk,
+    home: &Path,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    file_layers(
-        repo_root,
-        repo_root,
-        wave,
-        &crate::store::lf_home_dir(),
+    let work = walk.settings_lineage().collect::<Vec<_>>();
+    layers_for_work(
+        Some(checkout),
+        walk.repository_path.as_deref().or(Some(checkout)),
+        None,
+        home,
         remote::incoming_text().as_deref(),
+        &work,
     )
 }
 
@@ -739,6 +744,7 @@ fn file_layers(
         repository,
         selectors: &selectors,
         home,
+        inspect_checkout: false,
     })?;
     let fallback = if walk.stored.matched_selector == Some(0) {
         None

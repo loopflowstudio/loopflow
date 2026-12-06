@@ -118,6 +118,14 @@ struct DesktopActionContext {
         }
     }
 
+    fileprivate var chatTarget: (PaneState, SessionTranscriptKey)? {
+        guard let workspace, let pane else { return nil }
+        for target in [pane, workspace.multiplexer.sessionPane].compactMap({ $0 }) {
+            if let key = SessionTranscriptKey(pane: target, workspace: workspace) { return (target, key) }
+        }
+        return nil
+    }
+
     fileprivate var task: SessionsWorkspace {
         get throws {
             let (workspace, _) = try addressed
@@ -531,6 +539,14 @@ struct DesktopAction {
             let workspace = try context.task
             workspace.toggleBrowser()
             return browserOutcome(workspace)
+        },
+        DesktopAction("toggle-chat", "Toggle Chat", scope: .pane, keys: [.init(.character("g"), [.command, .shift])],
+            available: { $0.chatTarget != nil }) { context in
+            guard let (pane, key) = context.chatTarget else {
+                throw DesktopTargetError("This Work has no Session pane to switch to Chat.")
+            }
+            SessionTranscriptRegistry.shared.toggle(key)
+            return DesktopActionOutcome(pane: pane.id, tab: nil)
         },
         DesktopAction("files", "Show Files", scope: .pane,
             arguments: [.init(name: "path", kind: .string, required: false), .init(name: "lines", kind: .string, required: false),

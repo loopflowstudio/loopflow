@@ -135,7 +135,9 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   The chip beside ▶ shows **Pausing…** or **Unpausing…** while the Machine answers.
   `lf work run` resumes from the saved position.
   The Auto switch can be turned off during a hold.
-- **Task workspace:** three resizable panes: `session` (conversation), `shell`
+- **Task workspace:** three resizable panes: `session` (conversation — **TUI**
+  by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
+  on **⌘⇧G**), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
   log, local dev URLs). **Files** opens files read-only by default with one-key
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
@@ -192,6 +194,40 @@ lf desktop dashboard query attention 'state:available or state:blocked'
 Queries support `wave:`, `task:`, `kind:task|wave`, and
 `state:open|available|busy|blocked|error|unstarted|idle|active|moving|backlog|working|done|auto`
 (`auto`: an open Task with auto on), combined with whitespace (AND), `or`, and parentheses.
+
+### Chat and TUI in a Session pane
+
+Session panes open in **TUI** by default. Click **Chat** in the pane strip or
+press **⌘⇧G** to read the same Session’s live transcript. The shortcut also
+works from a companion Shell or Browser pane. Chat works before a terminal has
+opened. An open terminal keeps running while Chat is visible and receives no
+keystrokes or resizes.
+
+- Hold the backtick key while reading to peek at the terminal. Release it to
+  return to the same scroll position. In the composer, a backtick types normally.
+  Select **TUI** to resume using the terminal. If the pane has no live surface,
+  use its **Open** button to connect.
+- **Load earlier** reads previous pages, including earlier provider threads.
+  Expand long messages and tool output to read more. Switching between Chat and
+  TUI keeps your reading position. Expanded rows, transcript detail, draft,
+  and steer receipts also survive pane zoom, hide, and Work switches.
+- Click a checkout file reference to open **Files** beside the Session at the
+  cited line. Remote paths resolve on the Task’s Machine. Safe local documents
+  outside the checkout are revealed in Finder. Task links open the Task in Desktop,
+  and matching PR references open its diff or pull request.
+- Use **Steer** during a turn or **Send** when idle to submit a Session steer.
+  Press ↑ in an empty composer to recall your last prompt. A saved steer shows
+  its ID and delivery status. **Steer failed** restores your draft and shows
+  the Machine’s reason. For **Delivery unconfirmed**, **Resend** reuses the
+  original request ID so a lost reply can be recovered safely.
+
+| Condition | Chat shows |
+|---|---|
+| Provider blocked on a terminal prompt | **Waiting in terminal** banner with **Open TUI** |
+| Transcript source missing or expired | **N recorded turns** with the Machine's reason |
+| Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available |
+| Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
+| Transcript lives on another Machine | The served state from that Machine; TUI stays one toggle away |
 
 ### Links in terminal panes
 
@@ -572,6 +608,7 @@ lf desktop run 'cargo test -p loopflow'           # new shell tab in this Task's
 lf desktop wait -p shell:2 --for 5m               # wait and exit with that command's status
 lf desktop capture -p shell:2 --trim | tail -3    # read terminal output
 lf --task LOO-12 desktop send -p session 'also cover the timeout path'   # draft text, not sent
+lf desktop do toggle-chat -p session              # flip the Session pane between TUI and Chat (⌘⇧G)
 lf desktop browse http://localhost:5173
 lf desktop move -p browser --destination session --axis vertical
 lf desktop goto 2                                 # same as ⌘2

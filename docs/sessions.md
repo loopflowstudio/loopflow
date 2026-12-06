@@ -370,7 +370,10 @@ so fast opens don't flash; refreshing over saved output keeps the scrollback
 clear and shows progress in the pane strip. The terminal opens directly below
 the provider and status strip. You can type once the terminal is attached and
 the provider is ready. After a Desktop restart, selecting the Task reattaches to
-its running provider with your draft intact.
+its running provider with your draft intact. In Desktop, press **⌘⇧G** or click
+**Chat** in the pane strip to read the live structured transcript and steer the
+Session in place without detaching or restarting the terminal
+([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
 If the connection drops, the last screen stays visible. The message over the
 terminal tells you how to continue.

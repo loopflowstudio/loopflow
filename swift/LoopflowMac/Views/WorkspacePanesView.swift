@@ -358,6 +358,7 @@ struct SplitDivider: View {
 
 struct SessionPaneView: View {
     @Environment(\.theme) private var theme
+    private let transcripts = SessionTranscriptRegistry.shared
     @State private var changingSession = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pane: PaneState
@@ -374,6 +375,8 @@ struct SessionPaneView: View {
     @State private var terminalTitle: String?
     @State private var copyConfirmation: String?
     @State private var externalLink: ExternalLinkConfirmation?
+    @State private var peeking: SessionTranscriptKey?
+    @State private var chatHost = UUID()
 
     private var item: SessionItem? {
         guard case .session(let id?, _) = pane.content else { return nil }
@@ -403,8 +406,6 @@ struct SessionPaneView: View {
                 Rectangle().fill(theme.palette.border).frame(height: 1)
             }
             content
-                // Reserve the rounded edge before Ghostty measures its surface.
-                .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -532,6 +533,22 @@ struct SessionPaneView: View {
                     .help(error).accessibilityLabel(error)
             }
             Spacer(minLength: 8)
+            if item != nil, let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
+                Picker("Session view", selection: Binding(
+                    get: { transcripts.mode(for: key) },
+                    set: { mode in
+                        transcripts.setMode(mode, for: key)
+                        focusPane()
+                    }
+                )) {
+                    ForEach(SessionPaneMode.allCases, id: \.self) { mode in
+                        Text(verbatim: mode.rawValue).tag(mode)
+                    }
+                }
+                .labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
+                .help("Switch between Chat and TUI (⌘⇧G)")
+                .accessibilityIdentifier("session-view-mode")
+            }
             if let copyConfirmation {
                 Text(copyConfirmation)
                     .font(Typography.meta)
@@ -817,23 +834,110 @@ struct SessionPaneView: View {
 
     @ViewBuilder
     private var content: some View {
+        if let item, let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
+            sessionContent(item, key: key)
+        } else {
+            companionContent.padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
+        }
+    }
+
+    private func sessionContent(_ item: SessionItem, key: SessionTranscriptKey) -> some View {
+        let mode = transcripts.mode(for: key)
+        let takingPeek = mode == .chat && isFocused && peeking == key
+        let showsChat = mode == .chat && !takingPeek
+        let transcript = transcripts.store(for: key)
+        return ZStack {
+            if let transcript {
+                chat(transcript, item: item, key: key)
+                    .id(key)
+                    .opacity(showsChat ? 1 : 0)
+                    .disabled(!showsChat)
+                    .allowsHitTesting(showsChat)
+                    .accessibilityHidden(!showsChat)
+                    .onChange(of: mode, initial: true) { _, mode in
+                        if mode == .chat { transcript.activate(chatHost) }
+                        else { transcript.deactivate(chatHost) }
+                    }
+                    .onDisappear { transcript.deactivate(chatHost) }
+            } else if showsChat {
+                ProgressView().accessibilityLabel("Reading transcript")
+            }
+            if !showsChat {
+                sessionTUI(item, pooledOnly: mode == .chat || transcript != nil, peeking: takingPeek)
+                    .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
+                    .disabled(takingPeek)
+                    .allowsHitTesting(!takingPeek)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            if mode == .chat {
+                PaneFocusTarget(isFocused: isFocused)
+            }
+        }
+        .background {
+            if mode == .chat && isFocused {
+                SessionPanePeekMonitor { held in peeking = held ? key : nil }
+                    .id(key)
+            }
+        }
+        .onChange(of: mode == .chat ? key : nil, initial: true) { _, visibleKey in
+            peeking = nil
+            if let visibleKey { transcripts.open(visibleKey, in: sessions) }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { peeking = nil }
+        }
+        .onDisappear { peeking = nil }
+    }
+
+    @ViewBuilder
+    private func sessionTUI(_ item: SessionItem, pooledOnly: Bool, peeking: Bool) -> some View {
+        if !workspace.canOpenTerminals {
+            conversationPlaceholder
+        } else if let surface = item.surface,
+                  !pooledOnly || (surface.workspace?.identity == pane.content.location
+                                  && pane.terminal.map(sessions.surfaces.hasSurface) == true) {
+            _terminal(item: item, surface: surface, startsSurface: !pooledOnly, isFocused: isFocused && !peeking)
+        } else {
+            _sessionPlaceholder(item, pooledOnly: pooledOnly)
+        }
+    }
+
+    private func chat(_ transcript: SessionTranscriptStore, item: SessionItem, key: SessionTranscriptKey) -> some View {
+        let report = _programStatus?.summary
+        let trackerPrefixes = paneTaskId.flatMap { context.task($0)?.task.identifier }
+            .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
+        return VStack(spacing: 0) {
+            if let failure = transcript.pagingFailure {
+                FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
+            }
+            SessionChatView(model: transcript.model, actions: SessionChatActions(
+                steer: transcript.steer,
+                loadEarlier: { Task { await transcript.loadEarlier() } },
+                loadMore: { key in Task { await transcript.loadMore(key) } },
+                retry: transcript.retry,
+                openTerminal: { transcripts.setMode(.tui, for: key) },
+                openReference: { reference in Task { await openChatReference(reference, item: item) } }
+            ), waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
+                referencePrefixes: trackerPrefixes)
+        }
+        .simultaneousGesture(TapGesture().onEnded { focusPane() })
+    }
+
+    private var conversationPlaceholder: some View {
+        ConversationPlaceholder(workspace: workspace, context: context)
+    }
+
+    @ViewBuilder
+    private var companionContent: some View {
         switch pane.content {
-        case .session where !workspace.canOpenTerminals:
-            ConversationPlaceholder(workspace: workspace, context: context)
+        case .session:
+            conversationPlaceholder
         case .shell where !workspace.canOpenTerminals && pane.content.selectedShell != nil:
             Button("Open shell") {
                 focusPane()
                 workspace.visit()
-            }
-        case .session:
-            if let item {
-                if let surface = item.surface {
-                    _terminal(item: item, surface: surface)
-                } else {
-                    _sessionPlaceholder(item)
-                }
-            } else {
-                ConversationPlaceholder(workspace: workspace, context: context)
             }
         case .shell:
             VStack(spacing: 0) {
@@ -926,8 +1030,10 @@ struct SessionPaneView: View {
     /// The pane a Session occupies before its terminal exists here. Each state
     /// explains itself and carries its one explicit next action.
     @ViewBuilder
-    func _sessionPlaceholder(_ item: SessionItem) -> some View {
+    func _sessionPlaceholder(_ item: SessionItem, pooledOnly: Bool = false) -> some View {
         switch item.state {
+        case .prepared where pooledOnly:
+            sessionNotRunningHere(item)
         case .opening, .prepared,
              .pending where context.isOpening():
             SessionOpeningView(screen: item.lastScreen)
@@ -946,9 +1052,13 @@ struct SessionPaneView: View {
                 openButton(item)
             }
         case .pending, .live:
-            EmptyState(title: "Not running here", sentence: "This Session has no live terminal in this pane yet.") {
-                openButton(item)
-            }
+            sessionNotRunningHere(item)
+        }
+    }
+
+    private func sessionNotRunningHere(_ item: SessionItem) -> some View {
+        EmptyState(title: "Not running here", sentence: "This Session has no live terminal in this pane yet.") {
+            openButton(item)
         }
     }
 
@@ -964,7 +1074,10 @@ struct SessionPaneView: View {
                                 owner: workspace.performanceOwner) {
                     sessions.beginPaneLoad(item.id)
                     Perf.acknowledged(.taskWorkspaceReady, id: item.id, owner: workspace.performanceOwner)
-                    Task { @MainActor in await sessions.select(item.id) }
+                    Task { @MainActor in
+                        if case .prepared = item.state { await sessions.refresh(item.id) }
+                        else { await sessions.select(item.id) }
+                    }
                 }
             }
             .buttonStyle(LoopflowButtonStyle())
@@ -974,7 +1087,7 @@ struct SessionPaneView: View {
     }
 
     @ViewBuilder
-    private func _terminal(item: SessionItem, surface: SessionRecord) -> some View {
+    private func _terminal(item: SessionItem, surface: SessionRecord, startsSurface: Bool, isFocused: Bool) -> some View {
         if let location = pane.content.location, surface.workspace?.identity == location,
            let terminal = pane.terminal {
             GhosttyTerminalView(
@@ -983,6 +1096,7 @@ struct SessionPaneView: View {
                 argv: item.launchArguments,
                 terminal: terminal,
                 surfacePool: sessions.surfaces,
+                startsSurface: startsSurface,
                 isFocused: isFocused,
                 onSurfaceCreated: {
                     Perf.agentInput("surface_created", session: item.id)
@@ -1000,7 +1114,7 @@ struct SessionPaneView: View {
         }
     }
 
-    func openTerminalLink(_ link: TerminalHyperlink, at location: WorkspaceIdentity) async {
+    func openTerminalLink(_ link: TerminalHyperlink, at location: WorkspaceIdentity?) async {
         let notices = context.notices()
         do {
             switch link {
@@ -1014,6 +1128,7 @@ struct SessionPaneView: View {
                 }
                 try await open(url)
             case .file(let file):
+                guard let location else { throw RegistryQueryError("The Session’s checkout is unavailable.") }
                 try await openTerminalFile(file, at: location)
             case .refused(let reason):
                 notices.post(Notice(reason))
@@ -1023,6 +1138,69 @@ struct SessionPaneView: View {
         } catch {
             notices.post(Notice(error.localizedDescription))
         }
+    }
+
+    private func openChatReference(_ reference: MarkdownReference, item: SessionItem) async {
+        let location = item.record.workspace?.identity ?? pane.content.location
+        let notices = context.notices()
+        switch reference {
+        case .file(let path, let line):
+            guard let location else {
+                notices.post(Notice("The Session’s checkout is unavailable."))
+                return
+            }
+            await openTerminalLink(Self.chatFile(path, line: line, at: location, localMachine: workspace.localMachineId),
+                                   at: location)
+        case .task(let id):
+            var address = URLComponents()
+            address.scheme = "loopflow"
+            address.host = URL(fileURLWithPath: sessions.repoPath).lastPathComponent
+            address.path = "/task/\(id)"
+            address.queryItems = workspace.key.legacy.map { [URLQueryItem(name: "repository", value: $0.repository)] }
+            if let url = address.url {
+                await openTerminalLink(.work(url), at: location)
+            } else {
+                notices.post(Notice("No Work link is available for \(id)."))
+            }
+        case .pullRequest(let number):
+            guard let taskId = paneTaskId, let pr = context.task(taskId)?.pr,
+                  let published = pr.publication?.github, published.number == number else {
+                notices.post(Notice("No pull request link is available for #\(number)."))
+                return
+            }
+            if let head = pr.publication?.presentation?.headSha,
+               workspace.showBrowser(.changes(comparison: .pullRequest(number: number, base: pr.baseCommit, head: head)),
+                                     from: pane, focus: false) != nil {
+                onEnter?()
+            } else {
+                await openTerminalLink(TerminalHyperlink(target: published.url.absoluteString), at: location)
+            }
+        }
+    }
+
+    static func chatFile(_ path: String, line: Int?, at location: WorkspaceIdentity, localMachine: String?) -> TerminalHyperlink {
+        let absolute: String
+        if path.hasPrefix("~") {
+            guard path.hasPrefix("~/"), location.machineId == localMachine else {
+                return .refused("A home-relative file link needs this Mac’s checkout.")
+            }
+            absolute = (path as NSString).expandingTildeInPath
+        } else if path.hasPrefix("/") {
+            absolute = path
+        } else {
+            guard !path.isEmpty, location.worktree.hasPrefix("/") else {
+                return .refused("A relative file link needs the Session’s checkout.")
+            }
+            absolute = location.worktree + (location.worktree.hasSuffix("/") ? "" : "/") + path
+        }
+        // Keep a literal filename (including # or %) separate from the line
+        // fragment, and use the same path validation as terminal hyperlinks.
+        var link = URLComponents()
+        link.scheme = "file"
+        link.host = ""
+        link.path = absolute
+        link.fragment = line.map { "L\($0)" }
+        return TerminalHyperlink(target: link.string)
     }
 
     private var activeFilesPlace: SessionsWorkspace.FilesPlace? {
@@ -1202,6 +1380,70 @@ struct PaneHoverRegion: NSViewRepresentable {
         override func mouseEntered(with event: NSEvent) { onChange?(true) }
         override func mouseExited(with event: NSEvent) { onChange?(false) }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// A focused Chat keeps AppKit's key-up alongside key-down. A shortcut in
+/// DesktopActions can only express the downstroke.
+struct SessionPanePeekMonitor: NSViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView { TrackingView() }
+    func updateNSView(_ view: TrackingView, context: Context) { view.onChange = onChange }
+    static func dismantleNSView(_ view: TrackingView, coordinator: ()) { view.stop() }
+
+    final class TrackingView: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var monitor: Any?
+        private var holding = false
+
+        override func viewWillMove(toWindow window: NSWindow?) {
+            super.viewWillMove(toWindow: window)
+            stop()
+            guard let window else { return }
+            for name in [NSWindow.didResignKeyNotification, NSWindow.willBeginSheetNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(windowInterrupted),
+                                                       name: name, object: window)
+            }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
+                guard let self, let window else { return event }
+                return self.handle(event, in: window)
+            }
+        }
+
+        func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+            guard event.window === window, event.keyCode == 0x32 else { return event }
+            if event.type == .keyUp {
+                guard holding else { return event }
+                endHold()
+                return nil
+            }
+            if holding { return nil }
+            guard window.isKeyWindow, window.attachedSheet == nil,
+                  !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
+                  event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty
+            else { return event }
+            if !event.isARepeat {
+                holding = true
+                onChange?(true)
+            }
+            return nil
+        }
+
+        @objc private func windowInterrupted(_ notification: Notification) { endHold() }
+
+        private func endHold() {
+            guard holding else { return }
+            holding = false
+            onChange?(false)
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            holding = false
+            NotificationCenter.default.removeObserver(self)
+        }
     }
 }
 

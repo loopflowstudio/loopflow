@@ -299,6 +299,15 @@
       ]
     },
     {
+      "name": "toggle-chat",
+      "title": "Toggle Chat",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "⇧⌘G"
+      ]
+    },
+    {
       "name": "files",
       "title": "Show Files",
       "scope": "pane",

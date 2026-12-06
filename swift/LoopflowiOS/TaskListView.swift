@@ -31,6 +31,7 @@ final class TaskFeed {
     let pendingChanges: PendingChanges
     /// The app's one Notice.
     let notices: NoticeCenter
+    let sessionChats: SessionChats
     var filter = TaskList.started {
         didSet {
             guard filter != oldValue else { return }
@@ -53,6 +54,7 @@ final class TaskFeed {
     init(client: RemoteMobileClient, notices: NoticeCenter) {
         self.client = client
         self.notices = notices
+        sessionChats = SessionChats(client: client)
         saved = SavedReadings(machine: client.savedMachine.machineID)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
                                         describe: machineConnectionMessage)
@@ -210,9 +212,10 @@ final class TaskFeed {
     }
 
     /// Removes what this Machine's readings left on the phone.
-    func forget() {
+    func forget() throws {
         stop()
         saved.forget()
+        try sessionChats.forget()
     }
 }
 
@@ -224,7 +227,6 @@ struct TaskListView: View {
     let onChangeAddress: () -> Void
     @State private var feed: TaskFeed
     @State private var search = ""
-    @State private var drafts: [String: String] = [:]
     @State private var creation: MobileTaskCreation?
     @State private var created: MobileTask?
     @State private var showingCreated = false
@@ -401,8 +403,12 @@ struct TaskListView: View {
                         }
                         Button("Change address", action: onChangeAddress)
                         Button("Forget Machine", role: .destructive) {
-                            feed.forget()
-                            onForget()
+                            do {
+                                try feed.forget()
+                                onForget()
+                            } catch {
+                                notices.post(Notice("Couldn’t delete this Machine’s saved transcripts and drafts. Try Forget Machine again."))
+                            }
                         }
                     } label: { Image(systemName: "desktopcomputer") }
                         .accessibilityLabel("Machine")
@@ -429,6 +435,14 @@ struct TaskListView: View {
         } message: { Text(captureError ?? "") }
         .tint(theme.palette.accentInk)
         .onChange(of: repository) { feed.wave = nil }
+        .onChange(of: selectedTask != nil || showingCreated) { _, hasWorkspace in
+            if !hasWorkspace { feed.sessionChats.select(nil) }
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            // The stack stays present while a transcript file covers the workspace.
+            if phase == .active { feed.sessionChats.setForeground(true) }
+            if phase == .background { feed.sessionChats.setForeground(false) }
+        }
         .task(id: scenePhase == .active) {
             if scenePhase == .active { await machineTheme.refresh(client) }
         }
@@ -450,7 +464,6 @@ struct TaskListView: View {
 
     func link(_ task: WorkViewPlan.Content) -> some View {
         Button {
-            if task.primarySession != nil { Perf.opening(task.work.id) }
             selectedTask = MobileTask(task)
         } label: {
             // The list reading carries no issue link: the whole row opens the Task.
@@ -471,8 +484,6 @@ struct TaskListView: View {
     }
 
     private func workspace(_ task: MobileTask) -> some View {
-        TaskWorkspaceView(client: client, feed: feed, task: task, draft: Binding(
-            get: { drafts[task.id] ?? "" },
-            set: { drafts[task.id] = $0 }))
+        TaskWorkspaceView(client: client, feed: feed, task: task)
     }
 }

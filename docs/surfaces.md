@@ -598,6 +598,67 @@ the keyboard reference. **Mobile** shows a green dot and pairing code when
 it checks up to four registered identities at once and distinguishes
 connection errors from ended rentals.
 
+## Loopflow for iPhone
+
+Suppose `LOO-12` is running in a wide terminal on your Mac — in Desktop,
+Ghostty, Rex, or tmux — and you open it on your iPhone over
+[Tailscale](server.md#phone-access). Once a Task has a conversation, it opens
+on **Session** as a reflowed live transcript rather than a narrow phone
+terminal: your Mac terminal keeps its full grid width while you read, scroll,
+rotate, load older turns, or send a steer.
+
+Each Task has four views: **Session**, **Files**, **Changes**, and **Shell**
+(opening on **Changes** until a conversation exists; use the `···` menu to
+switch between a Task's interactive Sessions).
+
+- **Read and browse history.** **Transcript** streams bounded tail updates and
+  switches detail between **All**, **Compact**, and **Zen**. Scrolling up pauses
+  auto-follow and shows a **Latest** (or **Latest (*n* new)**) button beside a
+  sticky **Answering** header naming the prompt you are reading under. Tap
+  **Load earlier** to fetch older pages across earlier provider threads (up to
+  8 older pages in memory; backgrounding the app or leaving the Session releases
+  them back to the live tail, and a notice points to the terminal if you need
+  further history). Long replies and tool outputs expand in chunks on tap.
+  Tapping a file path in the transcript opens its diff if changed on the branch,
+  or the file itself otherwise.
+- **Steer without opening a terminal.** Below the transcript, **Steer Session**
+  accepts typed or iOS-dictated text and submits an explicit Session steer
+  (**Send**, or **Steer** while a turn is running). Once the Machine confirms
+  it, the steer ID and delivery sentence appear beside the message (for example,
+  `0199a2f1` · `Task conversation "LOO-12" is set to wake`). Drafts survive tab
+  switches, backgrounding, and app relaunches.
+- **Unconfirmed steers never auto-replay.** Each submission is saved on the
+  phone with its request ID before sending. If the link drops or a reply is
+  lost, it stays marked **Delivery unconfirmed** across reconnects and relaunches:
+  tap **Resend** to retry with the same request ID (the Machine returns the
+  remembered receipt without creating a duplicate steer) or **Dismiss** to
+  clear it. A rejected first send restores your draft. Switching to another
+  paired Machine blocks resending steers saved for the previous Machine until
+  you reconnect it, and forgetting a Machine deletes its cached transcripts,
+  drafts, and unconfirmed steers from the phone.
+- **Offline and missing states stay honest.** The phone caches the last tail
+  page per conversation. Offline or after a failed read, those rows stay
+  visible under **As of HH:MM:SS · Nothing here says it stopped** (or **Was
+  working as of HH:MM:SS** if a turn was running), with **Send** / **Steer**
+  and **Resend** disabled and **Retry** ready. Source states never collapse to
+  an empty chat: a Session with no provider thread yet reads **No conversation
+  yet**, an expired or missing provider transcript reports **\<n\> recorded
+  turns**, and an unreadable source shows **Transcript unreadable** with
+  **Retry**.
+- **Use the raw terminal when needed.** Tap **Use terminal here** in the
+  Session header when you need direct terminal input, an interactive prompt, or
+  a provider picker. A confirmation notes that opening the terminal takes over
+  the held terminal's grid size while active. Tap **Back to Chat** to return to
+  the transcript and close the phone's terminal view.
+- **Tasks on another Machine.** Live transcripts and phone steers read the
+  paired Machine's store. For a Task running on another Machine (`mini` or a
+  rental), **Files**, **Changes**, and **Shell** open through the paired server
+  as usual, while **Session** shows **This Task runs on \<machine\>** (*Its
+  conversation is read on that Machine.*) with **Use terminal here** and no
+  composer — never attaching a terminal automatically. If the paired Machine
+  cannot find the selected conversation locally, **Session** shows **Session not
+  on this Machine** with **Retry** and **Use terminal here**.
+
 ## Script Desktop
 
 `lf desktop` is Desktop's pane and window API, the equivalent of tmux's or

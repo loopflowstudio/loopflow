@@ -76,10 +76,40 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
     public func observeTask(issue: String) -> ServerWatch<RawJSON> {
         // The Machine finds a Task by its ID from any directory, as Desktop asks.
-        ServerLink.subscribe(.taskGet(directory: "/", issue: issue), connect: { [self] in try await connection() }, map: { update in
+        observe(.taskGet(directory: "/", issue: issue))
+    }
+
+    func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -> Void = {}) -> ServerWatch<RawJSON> {
+        ServerLink.subscribe(read, connect: { [self] in
+            await connecting()
+            return try await connection()
+        }, map: { update in
             guard case .reading(let frame) = update else { return nil }
             return frame
         })
+    }
+
+    func steerSession(_ steer: PendingSessionSteer) async throws -> ChatSteerReceipt {
+        guard steer.machineID == savedMachine.machineID else {
+            throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
+        }
+        do {
+            let answer = try await connection().sendRawOperation(.object([
+                "kind": .string("session.steer"), "directory": .string(steer.directory),
+                "session": .string(steer.sessionID), "wave": .null, "message": .string(steer.body),
+            ]), requestID: steer.id)
+            let receipt = try answer.decode(MobileSteerReceipt.self)
+            return ChatSteerReceipt(steerID: receipt.steerID, sentence: receipt.delivery.sentence)
+        } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
+            throw SessionChatModel.SteerRejected(error.message)
+        }
+    }
+
+    func steerDelivery(steerID: String) async throws -> MobileSteerReaders {
+        let answer = try await connection().sendRawOperation(.object([
+            "kind": .string("steer.delivery"), "steer": .string(steerID),
+        ]))
+        return try answer.decode(MobileSteerReaders.self)
     }
 
     /// The Machine's Waves that are still in use.
@@ -140,14 +170,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The phone's one shell in a Task, named the same on every Machine.
     static func shellID(task: String) -> String { "mobile-\(task)" }
-
-    /// The Task's checkout revision after each change there, wherever the Task runs.
-    func observeTaskFiles(issue: String) -> ServerWatch<RawJSON> {
-        ServerLink.subscribe(.taskFilesWatch(issue: issue), connect: { [self] in try await connection() }, map: { update in
-            guard case .reading(let frame) = update else { return nil }
-            return frame
-        })
-    }
 
     public func creationContext() async throws -> MobileCreationContext {
         let portfolio = try await query.portfolio()

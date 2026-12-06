@@ -71,7 +71,7 @@ public final class TaskFilesTree {
     /// fills Files in once the Task starts. An outage keeps what was listed
     /// and says which Machine is away.
     public func follow() async {
-        let watch = client.observeTaskFiles(issue: issue)
+        let watch = client.observe(.taskFilesWatch(issue: issue))
         defer { watch.cancel() }
         do {
             for try await frame in watch.updates {

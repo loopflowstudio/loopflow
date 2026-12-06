@@ -1,36 +1,37 @@
 import Loopflow
-import SwiftUI
 import LoopflowMobile
+import Observation
+import SwiftUI
 
 /// One Task on the phone: where it stands on its Graph and which Machine runs
-/// it, then its Session, Files, Changes and Shell. All four come from the
-/// paired Machine, which reaches the Task wherever it runs.
+/// it, then its Session, Files, Changes and Shell. Session Chat reads the
+/// paired Machine's store. The other views can reach a Task on another Machine.
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
     let task: MobileTask
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @Binding var draft: String
     /// The pane chosen here; until then the Session, or Changes before there is one.
     @State private var chosen: Pane?
     @State private var confirmingAbandon = false
     @State private var selectedSession: String?
-    @State private var sessionDrafts: [String: String] = [:]
+    @State private var takeover = TerminalTakeover()
+    @State private var terminalDrafts: [String: String] = [:]
     @State private var outline: WorkflowOutline?
     @State private var shellDraft = ""
     /// The Task as the Machine last read it.
     @State private var reading = Loaded<Reading>.loading
+    @State private var lastRow: RoadmapTask?
     /// The conversation the Machine running the Task names, when the list's row named none.
     @State private var begun: String?
     @State private var files: TaskFilesTree
     @Environment(\.scenePhase) private var scenePhase
 
-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, draft: Binding<String>) {
+    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask) {
         self.client = client
         self.feed = feed
         self.task = task
-        _draft = draft
         _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
     }
 
@@ -39,9 +40,23 @@ struct TaskWorkspaceView: View {
         var id: Self { self }
     }
 
+    @Observable @MainActor fileprivate final class TerminalTakeover {
+        enum Mode: Equatable {
+            case chat
+            case confirming(String)
+            case terminal(String)
+        }
+
+        var mode = Mode.chat
+    }
+
     private var primarySession: String? { task.primarySession ?? begun }
     private var session: String? { selectedSession ?? primarySession }
     private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
+    private var chatSession: String? {
+        guard pane == .session, let session, takeover.mode != .terminal(session), remoteMachine == nil else { return nil }
+        return session
+    }
 
     var body: some View {
         let current = patchedReading
@@ -49,7 +64,10 @@ struct TaskWorkspaceView: View {
             if let (reading, row, actions) = current, feed.pendingChanges.acceptsChanges {
                 header(reading, row, actions)
             }
-            Picker("View", selection: Binding(get: { pane }, set: { chosen = $0 })) {
+            Picker("View", selection: Binding(get: { pane }, set: {
+                if $0 != .session { takeover.mode = .chat }
+                chosen = $0
+            })) {
                 ForEach(Pane.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -68,6 +86,21 @@ struct TaskWorkspaceView: View {
             }
         }
         .overlay { NoticeView(center: feed.notices) }
+        .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,
+                            presenting: sessionToConfirm) { target in
+            Button("Open terminal") {
+                guard pane == .session, session == target else { return }
+                Perf.opening(task.id)
+                takeover.mode = .terminal(target)
+            }
+            Button("Cancel", role: .cancel) { takeover.mode = .chat }
+        } message: { _ in
+            Text("Opening the terminal takes over the held terminal’s grid size while active.")
+        }
+        // A file pushed over Chat doesn't change the selected pane.
+        .onChange(of: chatSession, initial: true) { _, session in
+            feed.sessionChats.select(session)
+        }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
             async let files: Void = files.follow()
@@ -84,9 +117,20 @@ struct TaskWorkspaceView: View {
         return (reading, row, actions)
     }
 
+    private var sessionToConfirm: String? {
+        if case .confirming(let session) = takeover.mode { return session }
+        return nil
+    }
+
+    private var confirmingTerminal: Binding<Bool> {
+        Binding(get: { sessionToConfirm != nil }, set: { presented in
+            if !presented, sessionToConfirm != nil { takeover.mode = .chat }
+        })
+    }
+
     private func header(_ reading: Reading, _ row: RoadmapTask, _ actions: TaskActions) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            if let machine = reading.machine(pairedWith: client.savedMachine.machineID) {
+            if let machine = remoteMachine {
                 Label("On \(machine)", systemImage: "desktopcomputer")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.textSecondary)
@@ -122,13 +166,6 @@ struct TaskWorkspaceView: View {
         func actions(for row: RoadmapTask, outline: WorkflowOutline? = nil, autoPending: Bool? = nil) -> TaskActions {
             TaskActions(work: work, row: row, execution: execution, outline: outline, autoPending: autoPending)
         }
-
-        /// The Machine whose checkout this is, by name, when it is not `paired`.
-        func machine(pairedWith paired: String) -> String? {
-            guard let workspace = row?.reference.workspace, let id = workspace.machineId,
-                  StructuredIdentity.prefixed(id, "home_") != StructuredIdentity.prefixed(paired, "home_") else { return nil }
-            return workspace.machineLabel ?? id
-        }
     }
 
     /// Follow the Task's reading while the screen shows and the app is active.
@@ -147,6 +184,7 @@ struct TaskWorkspaceView: View {
                 let next = Self.reading(in: frame, task: task.id)
                 reading = next
                 if case .value(let value) = next {
+                    if let row = value.row { lastRow = row }
                     feed.pendingChanges.read(key, Loopflow.Reading.available(value.work, readAt: value.readAt))
                 }
                 await openConversation()
@@ -279,6 +317,7 @@ struct TaskWorkspaceView: View {
             if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
             ForEach(sessions.filter(\.interactive)) { session in
                 Button("Open \(session.title)") {
+                    if self.session != session.id { takeover.mode = .chat }
                     selectedSession = session.id == primarySession ? nil : session.id
                     chosen = .session
                 }
@@ -296,29 +335,55 @@ struct TaskWorkspaceView: View {
                     write: .taskMove(directory: row.task.repo, issue: issue, wave: wave, machine: nil))
     }
 
-    /// The Machine of the latest reading: Changes reads again when it moves.
-    private var machine: String? {
-        guard case .value(let reading) = reading else { return nil }
-        return reading.row?.reference.workspace?.machineId
+    private var workspace: WorkspaceIdentity? { lastRow?.reference.workspace?.identity ?? task.workspace }
+
+    private var remoteMachine: String? {
+        guard let id = workspace?.machineId,
+              id != StructuredIdentity.prefixed(client.savedMachine.machineID, "home_") else { return nil }
+        return lastRow?.reference.workspace?.machineLabel ?? id
     }
 
     @ViewBuilder private var content: some View {
         switch pane {
         case .session:
             if let session {
-                let sessionDraft = session == primarySession ? $draft : Binding(
-                    get: { sessionDrafts[session] ?? "" }, set: { sessionDrafts[session] = $0 })
-                TerminalView(client: client, task: task, target: .session(session), draft: sessionDraft) { chosen = .changes }
-                    .id(session)
+                sessionPane(session).id(session)
             } else {
                 StateView("No conversation yet", sentence: "Run the Task to start one.")
             }
         case .files:
             TaskFilesTreeView(client: client, task: task, tree: files, path: "")
         case .changes:
-            TaskChangesView(client: client, task: task, machine: machine)
+            TaskChangesView(client: client, task: task, machine: workspace?.machineId)
         case .shell:
             TerminalView(client: client, task: task, target: .shell, draft: $shellDraft) { chosen = .changes }
+        }
+    }
+
+    @ViewBuilder private func sessionPane(_ session: String) -> some View {
+        if takeover.mode == .terminal(session) {
+            VStack(spacing: 0) {
+                Button("Back to Chat") { takeover.mode = .chat }
+                    .buttonStyle(LoopflowButtonStyle())
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, Spacing.md)
+                Divider()
+                TerminalView(client: client, task: task, target: .session(session), draft: Binding(
+                    get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
+                )) {
+                    takeover.mode = .chat
+                    chosen = .changes
+                }
+            }
+        } else {
+            let conversation = remoteMachine.map(SessionChatContainerView.Conversation.elsewhere)
+                ?? .paired(feed.sessionChats.stream(for: session))
+            SessionChatContainerView(client: client, task: task, notices: feed.notices,
+                conversation: conversation, checkout: workspace?.worktree,
+                directory: lastRow?.task.repo ?? workspace?.worktree,
+                pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url) {
+                takeover.mode = .confirming(session)
+            }
         }
     }
 }

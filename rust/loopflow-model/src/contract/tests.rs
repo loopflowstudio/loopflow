@@ -228,3 +228,16 @@ fn contract_config_and_sync_round_trip_and_require_keys() {
     assert_contract::<ConfigExplain>(&fixture("config_explain"));
     assert_contract::<SyncStatus>(&fixture("sync"));
 }
+
+#[test]
+fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
+    let wire = fixture("usage_report");
+    assert_contract::<UsageReport>(&wire);
+    let report: UsageReport = serde_json::from_value(wire).unwrap();
+    assert_eq!(report.skills[0].fallbacks, 2);
+    assert_eq!(report.skills[2].cost_usd, None);
+    assert_eq!(report.skills[2].cost_share, None);
+    assert_eq!(report.top_tasks[0].cost_usd, Some(8.0));
+    assert_eq!(report.average_task_cost_usd, Some(6.0));
+    assert_eq!((report.priced_task_count, report.task_count), (2, 3));
+}

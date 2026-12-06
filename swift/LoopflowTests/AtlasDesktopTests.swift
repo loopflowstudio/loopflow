@@ -106,6 +106,11 @@ struct AtlasDesktopTests {
             #expect(throws: (any Error).self) { try page.inspect().find(text: "Children") }
             await #expect(throws: (any Error).self) { try await store.bind(session, to: task) }
             store.show(.page(session))
+            let cached = try #require(store.projection.unboundWorkspaces.first)
+            let cachedWorkspace = AtlasSelection.workspace(machineId: try #require(cached.machine.id), id: cached.value.id)
+            let cachedPage = AtlasWorkDetailView(store: store, selection: cachedWorkspace)
+            #expect(try cachedPage.inspect().find(button: "Sync").isDisabled())
+            await #expect(throws: (any Error).self) { try await store.perform(.sync, on: cachedWorkspace) }
 
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { await store.observe() }
@@ -138,7 +143,6 @@ struct AtlasDesktopTests {
                 #expect(run.steps.map(\.name) == ["verify", "review"])
                 let detail = try await store.detail(for: task)
                 let planning = try AtlasPlanningFacets(detail: detail).inspect()
-                _ = try planning.find(text: "Set by Studio")
                 _ = try planning.find(text: "Use the existing checkout.")
                 #expect(planning.findAll(ViewType.Text.self).compactMap { try? $0.string() }.contains { $0.hasSuffix(" · —") })
             }
@@ -243,6 +247,128 @@ struct AtlasDesktopTests {
             #expect(store.projection.liveSessions(for: .work(work)).count == 1)
             #expect(store.projection.liveSessions(for: workspaceSelection).isEmpty)
             await #expect(throws: (any Error).self) { try await store.openViewer(.herdr, for: address) }
+        }
+    }
+
+    @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {
+        try await withFixture { store, _ in
+            let task = try #require(store.projection.ready.keys.first)
+            let ancestors = store.projection.ancestors(of: task)
+            let repo = try #require(ancestors.first { $0.repositoryId != nil })
+            let root = try #require(ancestors.last)
+            let key = "agents.implement"
+
+            func route(_ scope: WorkId) async throws -> ConfigExplain {
+                let routes = try await store.routing(for: scope)
+                return try #require(routes.first { $0.key == key })
+            }
+
+            let inherited = try await route(task)
+            #expect(inherited.value == .string("codex:sol"))
+            #expect(inherited.layers[1].source == .workSetting(workId: task))
+            #expect(inherited.layers[1].value == .cleared)
+            let layers = try AtlasRoutingLayers(store: store, route: inherited).inspect()
+            _ = try layers.find(text: "Cleared · inherits")
+            _ = try layers.find(text: "Studio personal")
+            _ = try layers.find(text: ".lf/config.yaml")
+            _ = try layers.find(text: "Read-only")
+
+            _ = try await store.setAgent("codex:personal", for: key, in: root.id)
+            let leaf = try await store.setAgent("claude:leaf", for: key, in: task)
+            #expect(leaf.value == .string("claude:leaf"))
+            #expect(try await route(repo.id).value == .string("codex:sol"))
+            let cleared = try await store.setAgent(nil, for: key, in: task)
+            #expect(cleared.value == .string("codex:sol"))
+            #expect(cleared.layers[1].value == .cleared)
+            _ = try await store.setAgent(nil, for: key, in: repo.id)
+            let teamDefault = try await route(task)
+            #expect(teamDefault.value == .string("claude:fable"))
+            #expect(teamDefault.layers.last?.source == .builtin)
+
+            let router = AtlasRoutingMatrixView(store: store, work: task)
+            _ = try router.inspect().find(button: "Scope · Record one Run")
+            let missingUsage = try await store.usage(for: task)
+            #expect(missingUsage == nil)
+            let teamTable = AtlasRoutingTable(store: store, routes: [teamDefault], usage: missingUsage, edit: { _ in })
+            let unpriced = try teamTable.inspect()
+            _ = try unpriced.find(text: "Set by .lf/config.yaml")
+            _ = try unpriced.find(text: "Total spend · —")
+
+            let usage = try await store.usage(for: root.id)
+            let routes = try await store.routing(for: root.id)
+            var edited: String?
+            let table = AtlasRoutingTable(store: store, routes: routes, usage: usage, edit: { edited = $0 })
+            let content = try table.inspect()
+            _ = try content.find(text: "Set by My Work")
+            _ = try content.find(text: "Top 10 Tasks by spend")
+            _ = try content.find(text: "Average per Task · \(6.0.formatted(.currency(code: "USD"))) · 2 of 3 priced")
+            _ = try content.find(text: 12_400.formatted())
+            _ = try content.find(text: 0.75.formatted(.percent))
+            _ = try content.find(text: "2")
+            let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            let missingPrices = labels.filter { $0 == "—" }
+            #expect(missingPrices.count == 2)
+            try content.find(button: "Edit…").tap()
+            #expect(edited == key)
+            try content.find(button: "Fixture Work 4").tap()
+            let secondTask = try #require(usage?.topTasks.last?.workId)
+            #expect(store.canvas == .page(.work(secondTask)))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workspaceActionsFollowTheReportedCheckoutAndKeepLandingHeadPinned() async throws {
+        try await withLiveFixture { store, fixture in
+            let unbound = try #require(store.projection.unboundWorkspaces.first { $0.value.pullRequest == nil })
+            let machine = try #require(unbound.machine.id)
+            let checkout = AtlasSelection.workspace(machineId: machine, id: unbound.value.id)
+            let page = AtlasWorkDetailView(store: store, selection: checkout)
+            #expect(try !page.inspect().find(button: "Sync").isDisabled())
+            #expect(try page.inspect().find(button: "Land…").isDisabled())
+            let synced = try await store.perform(.sync, on: checkout)
+            #expect(synced.baseCommit != unbound.value.baseCommit)
+            let published = try await store.perform(.publish, on: checkout)
+            #expect(published.pullRequest?.phase == .open)
+            let head = try #require(published.pullRequest?.headSha)
+            try await awaitAtlasChange { store.projection.workspace(checkout)?.value == published }
+            #expect(try !page.inspect().find(button: "Land…").isDisabled())
+            await #expect(throws: (any Error).self) {
+                try await store.perform(.land(expectedHead: synced.baseCommit), on: checkout)
+            }
+            #expect(store.projection.workspace(checkout)?.value.landing == nil)
+            let watching = try await store.perform(.land(expectedHead: head), on: checkout)
+            #expect(watching.landing?.requestedHeadSha == head)
+            #expect(watching.landing?.state == .watching)
+
+            let blocked = try #require(store.projection.unboundWorkspaces.first { $0.value.landing?.state == .blocked })
+            let source = try #require(blocked.machine.id)
+            let from = AtlasSelection.workspace(machineId: source, id: blocked.value.id)
+            let to = AtlasSelection.workspace(machineId: machine, id: blocked.value.id)
+            store.show(.page(from))
+            #expect(store.workspaceDestinations(from: from) == [machine])
+            let moved = try await store.perform(.move(to: machine), on: from)
+            #expect(moved.path != blocked.value.path)
+            try await awaitAtlasChange {
+                store.projection.workspace(from) == nil && store.projection.workspace(to)?.value == moved &&
+                    store.projection.worklessReady.contains { $0.id == .item(machine: machine, key: "landing:landing_atlas_fixture:3") }
+            }
+            #expect(store.canvas == .page(to))
+            let arrived = AtlasWorkDetailView(store: store, selection: to)
+            _ = try arrived.inspect().find(text: moved.path)
+            let movedHead = try #require(moved.pullRequest?.headSha)
+            _ = try await store.perform(.land(expectedHead: movedHead), on: to)
+            try await awaitAtlasChange {
+                store.projection.workspace(to)?.value.landing?.state == .watching &&
+                    store.projection.worklessReady.count == 1
+            }
+            _ = try arrived.inspect().find(text: "Watching required checks.")
+
+            await fixture.disconnect(source)
+            try await awaitAtlasChange { !store.isLive(source) }
+            #expect(try arrived.inspect().find(button: "Move…").isDisabled())
+            await #expect(throws: (any Error).self) {
+                try await store.perform(.move(to: source), on: to)
+            }
         }
     }
 

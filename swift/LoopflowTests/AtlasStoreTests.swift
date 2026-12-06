@@ -34,7 +34,7 @@ struct AtlasStoreTests {
             #expect(at == state.observedAt)
         }
         #expect(store.machineStates.count == 2)
-        let runningWork = WorkId("atlas-fixture-4")
+        let runningWork = try #require(studioState.works.first?.workId)
         #expect(ids(store.projection.rows(.running)) == store.projection.ancestors(of: runningWork).reversed().map(\.id) + [runningWork])
         #expect(store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt)
         #expect(store.projection.states[task]?.first { $0.machine.id == laptop }?.value.sentence == "Waiting for review.")

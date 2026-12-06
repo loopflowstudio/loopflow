@@ -108,6 +108,7 @@ struct AtlasWorkDetailView: View {
                 }
             }
         }
+        AtlasRoutingMatrixView(store: store, work: work.id)
         let children = store.projection.children(of: work.id)
         if !children.isEmpty {
             AtlasChildrenView(store: store, work: work.id, children: children)
@@ -189,6 +190,9 @@ struct AtlasWorkDetailView: View {
             if let ci = workspace.ciIncident, !ci.failingChecks.isEmpty {
                 Text("Failing checks · \(ci.failingChecks.joined(separator: ", "))")
                     .foregroundStyle(palette.textSecondary)
+            }
+            if let machine = report.machine.id {
+                AtlasWorkspaceActions(store: store, selection: .workspace(machineId: machine, id: workspace.id))
             }
         }
     }
@@ -279,17 +283,6 @@ struct AtlasPlanningFacets: View {
                 }
             }
         }
-        if !detail.settings.isEmpty {
-            AtlasFacet("Settings & Routing") {
-                ForEach(detail.settings.indices, id: \.self) { index in
-                    let setting = detail.settings[index]
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text("\(setting.key) · \(settingValue(setting.value))").font(Typography.mono)
-                        Text("Set by \(source(setting.workId))").font(Typography.meta).foregroundStyle(palette.textSecondary)
-                    }
-                }
-            }
-        }
         if !detail.comments.isEmpty {
             AtlasFacet("Comments") {
                 ForEach(detail.comments, id: \.id) { comment in
@@ -301,7 +294,7 @@ struct AtlasPlanningFacets: View {
             }
         }
         if !detail.spend.machines.isEmpty {
-            AtlasFacet("Spend") {
+            AtlasFacet("Spend by Machine") {
                 ForEach(detail.spend.machines.indices, id: \.self) { index in
                     switch detail.spend.machines[index] {
                     case .live(let spend): spendLine(spend.machineId, spend.costUsd)
@@ -317,14 +310,6 @@ struct AtlasPlanningFacets: View {
         detail.lineage.first { $0.id == id }?.title ?? id.rawValue
     }
 
-    private func settingValue(_ value: JSONValue?) -> String {
-        guard let value else { return "Cleared here" }
-        if case .string(let text) = value { return text }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "—"
-    }
-
     private func author(_ author: TaskCommentAuthor) -> String {
         switch author {
         case .person(let name): name ?? "Unknown person"
@@ -334,7 +319,7 @@ struct AtlasPlanningFacets: View {
     }
 
     private func spendLine(_ machine: String, _ cost: Double?) -> some View {
-        Text("\(machine) · \(cost.map { $0.formatted(.currency(code: "USD")) } ?? "—")")
+        Text("\(machine) · \(atlasCost(cost))")
             .font(Typography.meta)
     }
 }

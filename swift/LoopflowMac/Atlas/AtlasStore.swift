@@ -66,6 +66,18 @@ final class AtlasStore {
         try await transport.workDetail(work)
     }
 
+    func routing(for work: WorkId) async throws -> [ConfigExplain] {
+        try await transport.routing(for: work)
+    }
+
+    func usage(for work: WorkId) async throws -> UsageReport? {
+        try await transport.usage(for: work)
+    }
+
+    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
+        try await transport.setAgent(agent, for: key, in: work)
+    }
+
     func show(_ canvas: AtlasCanvas) {
         self.canvas = canvas
         if case .page(let selection) = canvas { preferences.selection = selection }
@@ -118,6 +130,30 @@ final class AtlasStore {
             _ = try await transport.bindWorkspace(id, on: machine, to: work)
         }
         if canvas == .page(selection) { show(.page(.work(work))) }
+    }
+
+    func canOperateWorkspace(_ selection: AtlasSelection) -> Bool {
+        guard case .workspace(let machine, _) = selection,
+              let report = projection.workspace(selection) else { return false }
+        return isLive(machine) && report.value.endedAt == nil
+    }
+
+    func workspaceDestinations(from selection: AtlasSelection) -> [String] {
+        guard case .workspace(let source, _) = selection else { return [] }
+        return machines.keys.filter { $0 != source && isLive($0) }.sorted { (machineName($0), $0) < (machineName($1), $1) }
+    }
+
+    func perform(_ action: AtlasWorkspaceAction, on selection: AtlasSelection) async throws -> Workspace {
+        guard case .workspace(let source, let id) = selection,
+              canOperateWorkspace(selection) else { throw AtlasWorkspaceUnavailable() }
+        if case .move(let destination) = action {
+            guard workspaceDestinations(from: selection).contains(destination) else { throw AtlasMachineUnavailable() }
+        }
+        let workspace = try await transport.perform(action, workspace: id, on: source)
+        if case .move(let destination) = action, canvas == .page(selection) {
+            show(.page(.workspace(machineId: destination, id: workspace.id)))
+        }
+        return workspace
     }
 
     func isLive(_ id: String) -> Bool {
@@ -281,4 +317,9 @@ private struct AtlasBindingUnavailable: LocalizedError {
 
 private struct AtlasMachineUnavailable: LocalizedError {
     var errorDescription: String? { "The target Machine is not live." }
+}
+
+
+private struct AtlasWorkspaceUnavailable: LocalizedError {
+    var errorDescription: String? { "Workspace actions require a live checkout." }
 }

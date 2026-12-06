@@ -11,6 +11,9 @@ actor AtlasFixtureTransport: AtlasTransport {
     private let list: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
+    private let routingSeed: ConfigExplain
+    private let fixtureUsage: UsageReport
+    private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let machineRefs: [MachineRef]
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
@@ -34,7 +37,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         let task: [String: Any] = try Self.cast(nodes.last)
         for index in nodes.count..<250 {
             var sibling = task
-            sibling["id"] = "atlas-fixture-\(index)"
+            sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)
             sibling["short_name"] = "fixture-\(index)"
             sibling["title"] = "Fixture Work \(index)"
             nodes.append(sibling)
@@ -45,10 +48,16 @@ actor AtlasFixtureTransport: AtlasTransport {
         works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
         let detail: [String: Any] = try Self.cast(work["detail"])
         fixtureDetail = try Self.decode(detail)
+        routingSeed = try Self.decode(object("config_explain"))
+        fixtureUsage = try Self.decode(object("usage_report"))
 
         let overlay = try object("machine_state")
         let attention = try object("ready_list")
-        let laptop: MachineState = try Self.decode(overlay)
+        var laptopFields = overlay
+        var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
+        for index in laptopUnbound.indices { laptopUnbound[index]["pull_request"] = NSNull() }
+        laptopFields["unbound_workspaces"] = laptopUnbound
+        let laptop: MachineState = try Self.decode(laptopFields)
         let laptopReady: ReadyList = try Self.decode(attention)
         let laptopId: String = try Self.cast(laptop.machine.id)
 
@@ -61,7 +70,7 @@ actor AtlasFixtureTransport: AtlasTransport {
         let first: [String: Any] = try Self.cast(rows.first)
         let primaryWorkId: String = try Self.cast(first["work_id"])
         var running = first
-        running["work_id"] = "atlas-fixture-4"
+        running["work_id"] = nodes[4]["id"]
         running["primary_run"] = [
             "id": "run_atlas_fixture",
             "state": "running",
@@ -240,10 +249,7 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     private func readyAfterBinding(_ workspace: WorkspaceId, to work: WorkId, on machine: String) throws -> ReadyList? {
         guard let ready = readings[machine]?.ready,
-              let index = ready.items.firstIndex(where: {
-                  if case .landingBlocked(let id, _) = $0.kind { return id == workspace }
-                  return false
-              }) else { return nil }
+              let index = ready.items.firstIndex(where: { fixtureLanding($0, matches: workspace) }) else { return nil }
         var object = try Self.fields(ready)
         var items: [[String: Any]] = try Self.cast(object["items"])
         items[index]["work_id"] = work.rawValue
@@ -310,6 +316,7 @@ actor AtlasFixtureTransport: AtlasTransport {
 
     private enum FixtureError: LocalizedError {
         case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer, noRecipients
+        case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent, noOpenPullRequest, landingHeadChanged
         var errorDescription: String? {
             switch self {
             case .missingWork: "Work is absent from the Atlas fixture."
@@ -319,6 +326,11 @@ actor AtlasFixtureTransport: AtlasTransport {
             case .checkpointChanged: "This Checkpoint generation is no longer available."
             case .invalidAnswer: "That answer is not offered by this Checkpoint."
             case .noRecipients: "No live Sessions match this Steer target."
+            case .workspaceUnavailable: "The fixture Workspace is no longer available."
+            case .moveHasExecution: "The fixture moves Workspaces without attached execution."
+            case .workspaceAlreadyPresent: "The destination already has this Workspace or a checkout for its Work."
+            case .noOpenPullRequest: "Landing requires an open pull request with a known head."
+            case .landingHeadChanged: "The pull request head changed. Review it before requesting landing."
             }
         }
     }
@@ -499,5 +511,179 @@ extension AtlasFixtureTransport {
         viewerFields["viewer_count"] = count
         fields["viewers"] = viewerFields
         publishSession(try Self.decode(fields), on: machine)
+    }
+}
+
+extension AtlasFixtureTransport {
+    func routing(for work: WorkId) throws -> [ConfigExplain] {
+        callCount += 1
+        return try fixtureUsage.skills.map { try explainAgent("agents.\($0.skill)", in: work) }
+    }
+
+    func usage(for work: WorkId) throws -> UsageReport? {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        // The single aggregate sample covers these two Tasks and an unpriced
+        // Task in Delivery. Don't present that population on a leaf Page.
+        guard fixtureDetail.lineage.dropLast().contains(where: { $0.id == work }) else { return nil }
+        return fixtureUsage
+    }
+
+    func setAgent(_ agent: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        routeChanges[work, default: [:]][key] = agent.map { .set(value: .string($0)) } ?? .cleared
+        return try explainAgent(key, in: work)
+    }
+
+    private func explainAgent(_ key: String, in work: WorkId) throws -> ConfigExplain {
+        guard let leaf = works[work] else { throw FixtureError.missingWork }
+        let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
+        func declared(_ source: ConfigLayerSource) -> ConfigValue {
+            routingSeed.layers.first { $0.source == source }?.value ?? .inherited
+        }
+        func personal(_ node: Work, at source: ConfigLayerSource) -> ConfigValue {
+            routeChanges[node.id]?[key] ?? (key == routingSeed.key ? declared(source) : nil) ?? .inherited
+        }
+        var sources: [(ConfigLayerSource, ConfigValue)] = [(.invocation, .inherited)]
+        for node in chain.dropLast() {
+            let source = ConfigLayerSource.workSetting(workId: node.id)
+            sources.append((source, personal(node, at: source)))
+        }
+        if let repository = chain.compactMap(\.repositoryId).first {
+            let source = ConfigLayerSource.repoGitConfig(repositoryId: repository)
+            sources.append((source, key == routingSeed.key ? declared(source) : .inherited))
+        }
+        if let root = chain.last {
+            let source = ConfigLayerSource.personalGlobal(workId: root.id)
+            sources.append((source, personal(root, at: source)))
+        }
+        sources.append((.builtin, declared(.builtin)))
+        let values = sources.compactMap { _, declaration -> JSONValue? in
+            if case .set(let value) = declaration { return value }
+            return nil
+        }
+        return try Self.decode([
+            "key": key,
+            "value": try values.first.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0), options: .fragmentsAllowed) } ?? NSNull(),
+            "layers": try sources.map { source, value in ["source": try Self.fields(source), "value": try Self.fields(value)] },
+        ])
+    }
+}
+
+extension AtlasFixtureTransport {
+    func perform(_ action: AtlasWorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
+        callCount += 1
+        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard let workspace = workspace(id, in: state), workspace.endedAt == nil else {
+            throw FixtureError.workspaceUnavailable
+        }
+        var fields = try Self.fields(workspace)
+        var ready: ReadyList?
+        switch action {
+        case .sync:
+            fields["base_commit"] = String(repeating: "c", count: 40)
+        case .publish:
+            let existing = workspace.pullRequest
+            let number = existing?.number ?? 44
+            fields["pull_request"] = [
+                "id": existing?.id.rawValue ?? "pr_\(id.rawValue)",
+                "phase": "open", "number": number,
+                "url": existing?.url ?? "https://example.com/studio/pull/\(number)",
+                "head_sha": existing?.headSha ?? String(repeating: "a", count: 40),
+            ]
+        case .land(let expectedHead):
+            guard let pr = workspace.pullRequest, pr.phase == .open, let head = pr.headSha else {
+                throw FixtureError.noOpenPullRequest
+            }
+            guard head == expectedHead else { throw FixtureError.landingHeadChanged }
+            let previous = workspace.landing
+            fields["landing"] = [
+                "id": previous?.id.rawValue ?? "landing_\(id.rawValue)",
+                "generation": (previous?.generation ?? 0) + 1,
+                "state": "watching", "requested_head_sha": head,
+                "sentence": "Watching required checks.",
+            ]
+            fields["ci_incident"] = NSNull()
+            ready = try changingLandingReady(id, on: machine)
+        case .move(let destination):
+            return try moveWorkspace(workspace, from: state, on: machine, to: destination)
+        }
+        let updated: Workspace = try Self.decode(fields)
+        let stateUpdate = try replacingWorkspace(id, in: state, with: updated)
+        publish(.state(.live(value: stateUpdate)), to: machine)
+        if let ready { publish(.ready(.live(value: ready)), to: machine) }
+        return updated
+    }
+
+    private func workspace(_ id: WorkspaceId, in state: MachineState) -> Workspace? {
+        state.unboundWorkspaces.first { $0.id == id } ??
+            state.works.lazy.compactMap { $0.workspaces.first { $0.id == id } }.first
+    }
+
+    private func moveWorkspace(_ workspace: Workspace, from state: MachineState, on source: String, to destination: String) throws -> Workspace {
+        guard source != destination, feeds[destination] != nil, let target = readings[destination]?.state else {
+            throw FixtureError.offline
+        }
+        guard workspace.primaryRunId == nil, sessions[source]?.values.contains(where: { $0.workspaceId == workspace.id }) != true else {
+            throw FixtureError.moveHasExecution
+        }
+        let occupied = target.works.lazy.flatMap(\.workspaces).contains {
+            workspace.workId != nil && workspace.workId == $0.workId && workspace.repositoryId == $0.repositoryId && $0.endedAt == nil
+        }
+        guard self.workspace(workspace.id, in: target) == nil, !occupied else { throw FixtureError.workspaceAlreadyPresent }
+
+        var fields = try Self.fields(workspace)
+        fields["path"] = "/checkout/\(destination)/\(workspace.branch)"
+        let moved: Workspace = try Self.decode(fields)
+        let departed = try replacingWorkspace(workspace.id, in: state, with: nil)
+        let arrived = try replacingWorkspace(workspace.id, in: target, with: moved)
+        let blocked = readings[source]?.ready?.items.first { fixtureLanding($0, matches: workspace.id) }
+        let departure = try changingLandingReady(workspace.id, on: source)
+        let arrival = try changingLandingReady(workspace.id, on: destination, adding: blocked)
+        publish(.state(.live(value: departed)), to: source)
+        publish(.state(.live(value: arrived)), to: destination)
+        if let departure { publish(.ready(.live(value: departure)), to: source) }
+        if let arrival { publish(.ready(.live(value: arrival)), to: destination) }
+        return moved
+    }
+
+    private func replacingWorkspace(_ id: WorkspaceId, in state: MachineState, with workspace: Workspace?) throws -> MachineState {
+        var fields = try Self.fields(state)
+        var unbound = state.unboundWorkspaces.filter { $0.id != id }
+        if let workspace, workspace.workId == nil { unbound.append(workspace) }
+        fields["unbound_workspaces"] = try unbound.map(Self.fields)
+        var rows = try state.works.map { row in
+            var fields = try Self.fields(row)
+            var workspaces = row.workspaces.filter { $0.id != id }
+            if let workspace, workspace.workId == row.workId { workspaces.append(workspace) }
+            fields["workspaces"] = try workspaces.map(Self.fields)
+            return fields
+        }
+        if let workspace, let work = workspace.workId, !state.works.contains(where: { $0.workId == work }) {
+            rows.append([
+                "work_id": work.rawValue, "primary_run": NSNull(), "checkpoints": [],
+                "workspaces": [try Self.fields(workspace)], "sessions": [], "sentence": "No Run reported.",
+            ])
+        }
+        fields["works"] = rows
+        fields["observed_at"] = Int64(Date().timeIntervalSince1970)
+        return try Self.decode(fields)
+    }
+
+    private func changingLandingReady(_ workspace: WorkspaceId, on machine: String, adding item: ReadyItem? = nil) throws -> ReadyList? {
+        guard let ready = readings[machine]?.ready else { return nil }
+        var items = ready.items.filter { !fixtureLanding($0, matches: workspace) }
+        guard item != nil || items.count != ready.items.count else { return nil }
+        if let item { items.append(item) }
+        var fields = try Self.fields(ready)
+        fields["items"] = try items.map(Self.fields)
+        fields["observed_at"] = Int64(Date().timeIntervalSince1970)
+        return try Self.decode(fields)
+    }
+
+    private func fixtureLanding(_ item: ReadyItem, matches workspace: WorkspaceId) -> Bool {
+        if case .landingBlocked(let id, _) = item.kind { return id == workspace }
+        return false
     }
 }

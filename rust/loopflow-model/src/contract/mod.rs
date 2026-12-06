@@ -5,6 +5,7 @@ mod ready;
 mod run;
 mod session;
 mod system;
+mod usage;
 mod work;
 mod workspace;
 
@@ -19,6 +20,7 @@ pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, Remote, SyncChannelStatus,
     SyncScope, SyncStatus,
 };
+pub use usage::{SkillUsage, TaskSpend, UsageReport};
 pub use work::{
     Comment, MachineSpend, MemoryNote, Setting, SpendCompleteness, Work, WorkDetail, WorkList,
     WorkSpend,

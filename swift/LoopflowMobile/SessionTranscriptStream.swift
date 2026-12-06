@@ -13,12 +13,10 @@ public final class SessionTranscriptStream {
     public private(set) var isLive = false
     public private(set) var notice: String?
     public private(set) var draftWarning: String?
-    public private(set) var isSending = false
 
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     private var draft: SessionTranscriptCache.Draft?
-    private var restoredIDs: Set<String> = []
 
     @ObservationIgnored private var window = SessionTranscriptWindow(earlierLimit: 8, expansionBytes: 2 * 1024 * 1024)
     @ObservationIgnored private var watch: ServerWatch<RawJSON>?
@@ -50,12 +48,6 @@ public final class SessionTranscriptStream {
         watch?.cancel()
         receiptRefresh?.cancel()
     }
-
-    public var restoredUnconfirmed: [PendingSessionSteer] {
-        draft?.pending.filter { restoredIDs.contains($0.id) } ?? []
-    }
-
-    public var canResendRestored: Bool { isLive && !isSending && draft != nil }
 
     public func resume() {
         guard active == nil, !forgotten else { return }
@@ -102,9 +94,10 @@ public final class SessionTranscriptStream {
     public func suspend() {
         if forgotten { return }
         persistDraft()
+        let wasLive = isLive
         stop()
         window.discardHistory()
-        if model.reading.value != nil {
+        if wasLive || model.reading.value != nil {
             unavailable("Waiting for a live transcript.")
         }
     }
@@ -119,8 +112,7 @@ public final class SessionTranscriptStream {
         forgotten = true
         stop()
         draft = nil
-        restoredIDs.removeAll()
-        model.draft = ""
+        model.resetComposer()
     }
 
     private func stop() {
@@ -287,7 +279,9 @@ public final class SessionTranscriptStream {
             let saved = try cache.loadDraft(sessionID)
             if model.draft.isEmpty { model.draft = saved.text }
             draft = saved
-            restoredIDs = Set(saved.pending.map(\.id))
+            for pending in saved.pending {
+                model.restoreUnconfirmed(id: pending.id, body: pending.body, reason: "No receipt was saved on this phone.")
+            }
             draftWarning = nil
         } catch {
             draftWarning = "Couldn't read the saved draft or steers. They won't be overwritten. Retry to read them again."
@@ -298,7 +292,7 @@ public final class SessionTranscriptStream {
     /// Call on draft or submission edits, including Dismiss in the shared composer.
     public func persistDraft() {
         guard !forgotten, var saved = draft else { return }
-        let visible = Set(model.submissions.map(\.id)).union(restoredIDs)
+        let visible = Set(model.submissions.map(\.id))
         saved.pending.removeAll { !visible.contains($0.id) }
         saved.text = model.draft
         if saved != draft || draftWarning != nil { saveDraft(saved) }
@@ -317,8 +311,8 @@ public final class SessionTranscriptStream {
     }
 
     public func steer(body: String, requestID: String, directory: String?) async throws -> ChatSteerReceipt {
-        guard isLive, !isSending else {
-            throw SessionChatModel.SteerRejected("Wait for a live transcript and any current send to finish.")
+        guard isLive else {
+            throw SessionChatModel.SteerRejected("Wait for a live transcript.")
         }
         guard var saved = draft else {
             throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
@@ -348,24 +342,7 @@ public final class SessionTranscriptStream {
         }
     }
 
-    public func resendRestored(_ id: String) async {
-        guard canResendRestored, let pending = restoredUnconfirmed.first(where: { $0.id == id }) else { return }
-        do {
-            notice = try await send(pending).sentence
-        } catch {
-            let reason = (error as? SessionChatModel.SteerRejected)?.reason ?? error.localizedDescription
-            notice = "Delivery still unconfirmed. \(reason)"
-        }
-    }
-
-    public func dismissRestored(_ id: String) {
-        guard !isSending, restoredIDs.contains(id) else { return }
-        removePending(id)
-    }
-
     private func send(_ pending: PendingSessionSteer) async throws -> ChatSteerReceipt {
-        isSending = true
-        defer { isSending = false }
         let receipt = try await client.steerSession(pending)
         removePending(pending.id)
         return receipt
@@ -373,7 +350,6 @@ public final class SessionTranscriptStream {
 
     private func removePending(_ id: String, restore body: String? = nil) {
         guard !forgotten, var saved = draft else { return }
-        restoredIDs.remove(id)
         saved.pending.removeAll { $0.id == id }
         saved.text = model.draft.isEmpty ? body ?? "" : model.draft
         saveDraft(saved)

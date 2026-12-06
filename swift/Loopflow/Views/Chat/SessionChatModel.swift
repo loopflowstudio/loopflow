@@ -169,6 +169,16 @@ public final class SessionChatModel {
         await send(submission, using: steer)
     }
 
+    public func restoreUnconfirmed(id: String, body: String, reason: String) {
+        guard !submissions.contains(where: { $0.id == id }) else { return }
+        submissions.append(Submission(id: id, body: body, state: .unconfirmed(reason: reason)))
+    }
+
+    public func resetComposer() {
+        draft = ""
+        submissions.removeAll()
+    }
+
     func canResend(_ submission: Submission) -> Bool {
         if case .unconfirmed = submission.state { return canWrite }
         return false
@@ -214,13 +224,12 @@ public final class SessionChatModel {
                 state = .unconfirmed(reason: "Resend rejected. \(rejection.reason)")
             } else {
                 state = .failed(reason: rejection.reason)
-                if draft.isEmpty { draft = submission.body }
             }
         } catch {
             state = .unconfirmed(reason: error.localizedDescription)
         }
-        if let index = submissions.firstIndex(where: { $0.id == submission.id }) {
-            submissions[index].state = state
-        }
+        guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
+        if case .failed = state, draft.isEmpty { draft = submission.body }
+        submissions[index].state = state
     }
 }

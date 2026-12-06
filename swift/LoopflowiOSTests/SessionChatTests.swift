@@ -69,22 +69,72 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(file.path, "src/unchanged.swift")
     }
 
+    func testRestoredSteerResendsFromTheSharedComposerOnlyWhenLive() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let page = try fixture.page()
+        try fixture.save(page)
+        let pending = try fixture.savePendingSteer(directory: "/original/checkout")
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID)
+        let workspace = fixture.workspace
+        let stale = try workspace.inspect().find(SessionChatView.self)
+        XCTAssertNoThrow(try stale.find(text: pending.body))
+        XCTAssertNoThrow(try stale.find(text: "Delivery unconfirmed"))
+        XCTAssertTrue(try stale.find(button: "Resend").isDisabled())
+
+        await fixture.server.showTranscript(page)
+        stream.resume()
+        try await Self.until { stream.isLive }
+        let before = await fixture.server.sessionSteers
+        XCTAssertTrue(before.isEmpty)
+        try workspace.inspect().find(SessionChatView.self).find(button: "Resend").tap()
+        let receiptID = "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+        try await Self.until {
+            if case .saved(let receipt) = stream.model.submissions.first?.state { return receipt.steerID == receiptID }
+            return false
+        }
+        let writes = await fixture.server.sessionSteers
+        XCTAssertEqual(writes.count, 1)
+        XCTAssertEqual(writes.first?["request_id"], .string(pending.id))
+        XCTAssertEqual(writes.first?["operation"]["directory"], .string(pending.directory))
+        XCTAssertEqual(writes.first?["operation"]["message"], .string(pending.body))
+        let saved = try workspace.inspect().find(SessionChatView.self)
+        XCTAssertNoThrow(try saved.find(text: receiptID))
+        XCTAssertThrowsError(try saved.find(button: "Resend"))
+        XCTAssertTrue(try fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty)
+    }
+
+    func testDismissInTheSharedComposerClearsThePersistedSteer() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        _ = try fixture.savePendingSteer()
+        let workspace = fixture.workspace
+        try await ViewHosting.host(workspace.environment(\.scenePhase, .active)) {
+            try await Self.until { await fixture.server.subscriptions.contains("task.get") }
+            try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss").tap()
+            try await Self.until { (try? fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty) == true }
+        }
+        XCTAssertThrowsError(try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss"))
+        let writes = await fixture.server.sessionSteers
+        XCTAssertTrue(writes.isEmpty)
+    }
+
     func testForgettingTheMachineRemovesItsSavedChat() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         try fixture.save(fixture.page())
-        let pending = PendingSessionSteer(id: UUID().uuidString, body: "An unconfirmed steer",
-            machineID: fixture.client.savedMachine.machineID, sessionID: fixture.sessionID, directory: Fixture.checkout)
-        try fixture.cache.saveDraft(.init(pending: [pending]), sessionID: fixture.sessionID)
+        let pending = try fixture.savePendingSteer()
         let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID)
         stream.model.draft = "An unsent message"
         stream.persistDraft()
         XCTAssertNotNil(fixture.cache.loadTail(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID).text, "An unsent message")
-        XCTAssertEqual(stream.restoredUnconfirmed, [pending])
+        XCTAssertEqual(stream.model.submissions.map(\.id), [pending.id])
 
         try fixture.feed.forget()
         stream.suspend() // Dismissing the old pane must not recreate its draft.
+        XCTAssertTrue(stream.model.submissions.isEmpty)
+        XCTAssertTrue(stream.model.draft.isEmpty)
         XCTAssertNil(fixture.cache.loadTail(fixture.sessionID))
         XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID), SessionTranscriptCache.Draft())
         XCTAssertNil(fixture.feed.sessionChats.stream(for: fixture.sessionID).model.reading.value)
@@ -156,6 +206,13 @@ final class SessionChatTests: XCTestCase {
         func save(_ page: SessionTranscriptPage, receivedAt: Date = .now) throws {
             let tail = SessionTranscriptCache.Tail(receivedAt: receivedAt, page: page)
             try cache.saveTail(JSONEncoder().encode(tail), sessionID: sessionID)
+        }
+
+        func savePendingSteer(directory: String = Fixture.checkout) throws -> PendingSessionSteer {
+            let pending = PendingSessionSteer(id: UUID().uuidString, body: "An unconfirmed steer",
+                machineID: cache.machineID, sessionID: sessionID, directory: directory)
+            try cache.saveDraft(.init(pending: [pending]), sessionID: sessionID)
+            return pending
         }
 
         func page(message: String = "Check the retry") throws -> SessionTranscriptPage {

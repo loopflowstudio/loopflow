@@ -144,20 +144,55 @@ struct SessionTranscriptStreamTests {
 
         let restarted = fixture.stream()
         defer { restarted.suspend() }
-        #expect(restarted.restoredUnconfirmed == [stored])
-        await restarted.resendRestored(stored.id)
+        let restored = try #require(restarted.model.submissions.first)
+        #expect(restored.id == stored.id)
+        #expect(restored.body == stored.body)
+        guard case .unconfirmed = restored.state else {
+            Issue.record("An unacknowledged write returns to the composer as unconfirmed")
+            return
+        }
+        let steer: SessionChatModel.Steer = {
+            try await restarted.steer(body: $0, requestID: $1, directory: "/moved/worktree")
+        }
+        await restarted.model.resend(restored.id, using: steer)
         #expect(await second.steerWrites.isEmpty)
+        #expect(restarted.model.submissions == [restored])
         restarted.resume()
         try await second.waitForMessages("subscribe")
         try await second.reading(tail)
-        try await eventually("live after app relaunch", timeout: .seconds(2)) { restarted.canResendRestored }
+        try await eventually("live after app relaunch", timeout: .seconds(2)) { restarted.model.canResend(restored) }
         #expect(await second.steerWrites.isEmpty)
-        await restarted.resendRestored(stored.id)
+        await restarted.model.resend(restored.id, using: steer)
         let resend = try #require(await second.steerWrites.first)
         #expect(resend["request_id"] == firstWrite["request_id"])
         #expect(resend["operation"] == firstWrite["operation"])
-        #expect(restarted.restoredUnconfirmed.isEmpty)
+        guard case .saved = restarted.model.submissions.first?.state else {
+            Issue.record("The resend receipt stays in the composer")
+            return
+        }
         #expect(try fixture.cache.loadDraft(sessionID).pending.isEmpty)
+        try await second.reading(tail)
+        try await eventually("the restored steer refreshes delivery", timeout: .seconds(2)) {
+            guard case .saved(let receipt) = restarted.model.submissions.first?.state else { return false }
+            return receipt.sentence == "Session read the steer"
+        }
+    }
+
+    @Test func dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() throws {
+        let fixture = try Fixture(peers: [])
+        defer { fixture.remove() }
+        let dismissed = PendingSessionSteer(id: "dismissed", body: "don't retry", machineID: fixture.cache.machineID,
+                                           sessionID: sessionID, directory: "/repo")
+        let kept = PendingSessionSteer(id: "kept", body: "retry later", machineID: fixture.cache.machineID,
+                                       sessionID: sessionID, directory: "/repo")
+        try fixture.cache.saveDraft(.init(text: "draft", pending: [dismissed, kept]), sessionID: sessionID)
+
+        let stream = fixture.stream()
+        stream.model.dismiss(dismissed.id)
+        stream.persistDraft()
+
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "draft", pending: [kept]))
+        #expect(fixture.stream().model.submissions.map(\.id) == [kept.id])
     }
 
     @Test func rejectionRestoresDraftButLostReceiptStaysPendingAndRefreshesAfterResend() async throws {
@@ -291,6 +326,31 @@ struct SessionTranscriptStreamTests {
         #expect(stream.model.reading.value == old)
         #expect(stream.model.canSubmit)
         #expect(try fixture.cache.loadDraft(sessionID).pending.isEmpty)
+    }
+
+    @Test func suspendingAfterAnUnreadableFirstFrameDisablesResend() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        defer { peer.close(); fixture.remove() }
+        let pending = PendingSessionSteer(id: "pending", body: "retry later", machineID: fixture.cache.machineID,
+                                          sessionID: sessionID, directory: "/repo")
+        try fixture.cache.saveDraft(.init(pending: [pending]), sessionID: sessionID)
+        let stream = fixture.stream()
+        defer { stream.suspend() }
+        let restored = try #require(stream.model.submissions.first)
+        let pages = try #require(loadFixture("session_transcript.json")["pages"] as? [[String: Any]])
+        let unreadable = try JSONDecoder().decode(SessionTranscriptPage.self,
+            from: JSONSerialization.data(withJSONObject: pages[3]))
+        stream.resume()
+        try await peer.waitForMessages("subscribe")
+        try await peer.reading(unreadable)
+        try await eventually("live but unreadable", timeout: .seconds(2)) { stream.model.canResend(restored) }
+        #expect(stream.model.reading.value == nil)
+
+        stream.suspend()
+
+        #expect(!stream.model.canResend(restored))
+        #expect(stream.model.submissions == [restored])
     }
 
     private func rows(_ stream: SessionTranscriptStream) -> [String] {

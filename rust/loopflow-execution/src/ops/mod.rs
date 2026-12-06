@@ -19,7 +19,7 @@ pub mod pr_landing;
 mod progress;
 mod read_retry;
 pub mod recovery;
-mod run;
+pub mod run;
 pub use run::WORK_DECLARATION_ENV;
 mod sync;
 pub(crate) mod sync_execution;
@@ -38,6 +38,7 @@ pub mod tracker;
 pub mod tracker_events;
 pub mod util;
 pub mod wave_lifecycle;
+mod workspace;
 pub mod wt;
 
 pub use commit::{

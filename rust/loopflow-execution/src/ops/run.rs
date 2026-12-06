@@ -1,3 +1,9 @@
+mod admission;
+mod legacy;
+
+pub use admission::{admit, Admission};
+pub(super) use legacy::continue_run;
+
 /// Explicit Work declaration inherited by descendants; checkout inference never writes it.
 pub const WORK_DECLARATION_ENV: &str = "LF_AS";
 

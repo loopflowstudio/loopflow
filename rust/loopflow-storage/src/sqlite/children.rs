@@ -2369,7 +2369,7 @@ pub(super) fn task_on(conn: &Connection, task_id: &TaskId) -> StoreResult<Option
         .map_err(StoreError::from)
 }
 
-fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
     conn.query_row(TASK_PR_SELECT, params![pr_id.as_str()], map_task_pr_row)
         .optional()
         .map_err(StoreError::from)

@@ -1226,6 +1226,7 @@ impl TaskCommand {
             | Self::Auto { .. }
             | Self::Pause { .. }
             | Self::Unpause { .. }
+            | Self::Admit { .. }
             | Self::Interrupt { .. } => true,
         }
     }
@@ -2249,6 +2250,19 @@ pub enum TaskCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Admit a new primary Run under an immutable request ID
+    #[command(hide = true)]
+    Admit {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        graph: Option<String>,
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        request_id: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Run the Work's Graph in its worktree until the next interactive step;
     /// returns once it runs (`-b` runs every step headless to `end` and waits)
     #[command(
@@ -2694,7 +2708,8 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
-            Self::Pin { issue }
+            Self::Admit { issue, .. }
+            | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
             | Self::Link { issue, .. }
@@ -2737,7 +2752,8 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
-            Self::Pin { issue }
+            Self::Admit { issue, .. }
+            | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
             | Self::Link { issue, .. }

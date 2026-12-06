@@ -31,6 +31,10 @@ name = "served_reads"
 path = "tests/served_reads.rs"
 
 [[test]]
+name = "work_admission_vertical_slice"
+path = "tests/work_admission_vertical_slice.rs"
+
+[[test]]
 name = "agent_tests"
 path = "tests/agent_tests.rs"
 

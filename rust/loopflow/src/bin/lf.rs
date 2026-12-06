@@ -1073,6 +1073,21 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 )
             }
         }
+        TaskCommand::Admit {
+            issue,
+            graph,
+            from,
+            request_id,
+            json,
+        } => loopflow::lf::commands::graph::admit_task_run(
+            cli,
+            repo,
+            issue,
+            graph.as_deref(),
+            from.as_deref(),
+            request_id,
+            *json,
+        ),
         TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
@@ -2489,7 +2504,9 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
+                cmd: TaskCommand::Run { .. }
+                    | TaskCommand::Admit { .. }
+                    | TaskCommand::Unpause { run: true, .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
             }) | Some(Commands::Skill {

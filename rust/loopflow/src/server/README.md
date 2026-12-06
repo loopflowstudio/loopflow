@@ -29,10 +29,10 @@ nc -U ~/.lf/machine.sock
 ```
 
 `work.get` returns `WorkDetail` (`work`, root→leaf `lineage`, `brief`,
-`memory`, `settings`, `comments`, `spend`). It is planning-only and identical
-from any Machine: it carries no local path, Workspace, or Run. When local
-`history.db` is absent or unreadable, the answering Machine's `spend` entry
-sets `completeness: "unavailable"` with `null` counts (never `0`).
+`memory`, `settings`, `comments`, `spend`). Its planning facts carry no local
+path, Workspace, or Run. Spend reflects the answering Machine. If local
+`history.db` is absent or unreadable, spend reports `completeness: "unavailable"`
+with `null` counts (never `0`).
 
 ```json
 {"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","graph":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}
@@ -57,10 +57,9 @@ sets `completeness: "unavailable"` with `null` counts (never `0`).
   The envelope `request_id` only correlates the frame.
 - **Conflicts and standing Runs.** Retrying the same `request_id` with any
   changed payload field returns `conflict` and mutates nothing. If a primary
-  Run already stands on the Workspace (running, waiting, interrupted, or ended
-  on the same Graph), `run.admit` returns `conflict` naming that Run rather
-  than advancing it; continuing and `--from` stay on `task.run` until
-  checkpoint replies land.
+  Run already stands on the Workspace, `run.admit` returns `conflict` naming
+  that Run without advancing it. Continuing and `--from` stay on `task.run`
+  until checkpoint replies land.
 - **Receipt inspection.** `creation.get` recognizes `kind = "run.admit"`. If a
   Run admitted by an earlier receipt was later replaced, recovery reports
   `outcome_unknown` instead of replaying stale state.

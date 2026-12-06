@@ -8,7 +8,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Graph
 
 - `graph_process_steps`: seq, graph_lf_process_id, lf_process_id, node, iterations, started_at, ended_at, pid, os_started_at, exit_code, error
-- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id
+- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id
 
 ## Task graph
 

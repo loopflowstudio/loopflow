@@ -206,6 +206,29 @@ fn recovery_in(
                     "The admitted Workspace or Run was removed or replaced",
                 ));
             }
+            if let (Some(task), Some(launch)) = (receipt.task_id.as_ref(), receipt.launch.as_ref())
+            {
+                if receipt.milestone != "complete" {
+                    let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
+                    let still_carried: bool = conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM task_graphs WHERE task_id=?1 AND lf_process_id=?2)",
+                        params![task, carrier.carrier_id],
+                        |row| row.get(0),
+                    )?;
+                    if !still_carried
+                        && !super::run_admission::registered_in(
+                            conn,
+                            &loopflow_model::durable::TaskId::from_raw(task.as_str()),
+                            &carrier.carrier_id,
+                        )?
+                    {
+                        return Ok((
+                            Inspect,
+                            "The admitted carrier changed before registration could be confirmed",
+                        ));
+                    }
+                }
+            }
             Ok(match receipt.milestone.as_str() {
                 "admitted" | "placed" => (Continue, "Run admitted; startup pending"),
                 "complete" => (Complete, "Run admitted"),

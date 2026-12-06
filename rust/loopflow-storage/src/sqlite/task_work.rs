@@ -152,8 +152,9 @@ pub enum PauseStage {
 /// The Task's Graph row: the graph it took up, the step it stands at or its
 /// run left, and that run with the cursor its next attempt sets out from: where
 /// it began, then the step after the last one it finished.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedTaskGraphRow {
+    pub run_id: loopflow_model::id::RunId,
     pub graph: String,
     pub step: String,
     pub run: Option<(String, crate::graph_process::TaskCarrier)>,
@@ -172,16 +173,16 @@ pub struct SavedTaskGraphRecord {
     pub run_start: Option<String>,
 }
 
-fn task_graph_row(
+pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
     task: &TaskId,
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(
-        "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
+        "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,run_id,
                 (SELECT stopping_sessions IS NOT NULL FROM task_pauses WHERE task_id=?1)
          FROM task_graphs WHERE task_id=?1",
     )?;
-    let Some((graph, step, start, carrier, stopping)) = query
+    let Some((graph, step, start, carrier, run_id, stopping)) = query
         .query_row([task.as_str()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -197,7 +198,8 @@ fn task_graph_row(
                         })
                     })
                     .transpose()?,
-                row.get::<_, Option<bool>>(7)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, Option<bool>>(8)?,
             ))
         })
         .optional()?
@@ -207,6 +209,7 @@ fn task_graph_row(
     let run = start.zip(carrier);
     let auto = auto_in(conn, task)?.map(|mark| mark.state);
     Ok(Some(SavedTaskGraphRow {
+        run_id: loopflow_model::id::RunId::from_raw(run_id),
         graph,
         step,
         run,
@@ -822,13 +825,6 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         admit_run_in(&conn, task, graph, START, true)?;
         Ok(())
-    }
-
-    /// Take `graph` up for a Task that has none. Returns false, writing
-    /// nothing, when it has one: another run took its Graph up first.
-    pub fn take_up_first_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        admit_run_in(&conn, task, graph, START, false)
     }
 
     /// Put the Task on a run from `cursor`, carried by `by`. Returns false,

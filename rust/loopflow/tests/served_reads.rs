@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 
-use isolated_lf::{isolated_lf, isolated_read as read};
+use isolated_lf::{isolated_lf, isolated_read as read, Server};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -1782,6 +1782,8 @@ fn server_operations_match_their_lf_commands() {
         // Starting a run or a ship starts Processes; task_run_waits_at_an_interactive_step
         // compares the run, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
+        // The same body ID is compared across adapters in work_admission_vertical_slice.
+        | Write::RunAdmit { .. }
         | Write::TaskAutoOn { .. }
         | Write::TaskSteer { .. }
         | Write::TaskReport { .. }
@@ -2485,60 +2487,6 @@ fn without_clock(mut value: Value) -> Value {
         _ => {}
     }
     value
-}
-
-struct Server {
-    child: std::process::Child,
-    socket: std::path::PathBuf,
-}
-
-impl Server {
-    fn start(repo: &Path, home: &Path) -> Self {
-        use std::io::{ErrorKind, Write};
-        use std::os::unix::net::UnixStream;
-
-        let mut server = Self {
-            socket: loopflow::server::socket_path().unwrap(),
-            child: isolated_lf(repo, home, &["server", "run"]),
-        };
-        let path = &server.socket;
-        let mut socket = loop {
-            match UnixStream::connect(path) {
-                Ok(socket) => break socket,
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                    ) =>
-                {
-                    assert!(
-                        server.child.try_wait().unwrap().is_none(),
-                        "server exited before listening on {}",
-                        path.display()
-                    );
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(error) => panic!("connect to {}: {error}", path.display()),
-            }
-        };
-        // The listener binds before the server hashes its executable. Wait for the
-        // answer on this connection, including on a cold debug build.
-        socket.write_all(b"{\"type\":\"status\"}\n").unwrap();
-        let mut line = String::new();
-        BufReader::new(socket).read_line(&mut line).unwrap();
-        let answer: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(answer["type"], "status", "{answer}");
-        server
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        // The next server's readiness probe must see a newly bound socket.
-        let _ = fs::remove_file(&self.socket);
-    }
 }
 
 fn server_read(query: loopflow::lf::commands::read::Read) -> Value {

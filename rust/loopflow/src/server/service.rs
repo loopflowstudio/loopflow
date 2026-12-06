@@ -2274,7 +2274,17 @@ async fn operate(
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
         .clone()
-        .filter(|_| operation.is_write())
+        .filter(|_| {
+            use crate::lf::commands::write::Write;
+            operation.is_write()
+                && !matches!(
+                    &operation,
+                    Operation::Write(Write::RunAdmit { .. })
+                        | Operation::Measured(super::wire::MeasuredOperation::Write {
+                            change: Write::RunAdmit { .. }
+                        })
+                )
+        })
         .map(|request_id| Remembered::new(request_id, &operation));
     let operation = match operation {
         Operation::Write(change)

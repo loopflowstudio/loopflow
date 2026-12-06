@@ -766,6 +766,39 @@
       ],
       "type": "object"
     },
+    "CiIncident": {
+      "additionalProperties": false,
+      "properties": {
+        "failed_head_sha": {
+          "type": "string"
+        },
+        "failing_checks": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "landing_generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "landing_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "identity",
+        "landing_id",
+        "landing_generation",
+        "failed_head_sha",
+        "failing_checks"
+      ],
+      "type": "object"
+    },
     "CiIncidentDto": {
       "additionalProperties": false,
       "properties": {
@@ -3798,6 +3831,36 @@
       ],
       "type": "string"
     },
+    "Landing": {
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "requested_head_sha": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/PrLandingState"
+        }
+      },
+      "required": [
+        "id",
+        "generation",
+        "state",
+        "requested_head_sha",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "Launched": {
       "additionalProperties": false,
       "description": "What a detached operation set going: the `lf` that carries it, and `log`,\nits output.",
@@ -6259,6 +6322,16 @@
       ],
       "type": "object"
     },
+    "PrLandingState": {
+      "enum": [
+        "watching",
+        "repairing",
+        "merged",
+        "closed",
+        "blocked"
+      ],
+      "type": "string"
+    },
     "PrMergeMode": {
       "enum": [
         "user",
@@ -6903,6 +6976,46 @@
         "number",
         "url",
         "phase"
+      ],
+      "type": "object"
+    },
+    "PullRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "head_sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "number": {
+          "description": "A reservation has an ID before GitHub assigns either of these.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "phase": {
+          "$ref": "#/$defs/PrPhase"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "phase",
+        "number",
+        "url",
+        "head_sha"
       ],
       "type": "object"
     },
@@ -9346,6 +9459,39 @@
       ],
       "type": "object"
     },
+    "RunAdmitResult": {
+      "additionalProperties": false,
+      "description": "Admission identity with the current reading of its Run, not a replayed snapshot.",
+      "properties": {
+        "request_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "workspace": {
+          "$ref": "#/$defs/Workspace"
+        }
+      },
+      "required": [
+        "request_id",
+        "work_id",
+        "workspace",
+        "run_id",
+        "state",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "RunDied": {
       "description": "A Task run's carrier died while the run was at a step.",
       "properties": {
@@ -9366,6 +9512,16 @@
         "at"
       ],
       "type": "object"
+    },
+    "RunState": {
+      "enum": [
+        "running",
+        "waiting",
+        "ended",
+        "failed",
+        "interrupted"
+      ],
+      "type": "string"
     },
     "Schema": {
       "type": [
@@ -18473,6 +18629,112 @@
       ],
       "type": "string"
     },
+    "Workspace": {
+      "additionalProperties": false,
+      "description": "Machine-owned Git slot. A stack points at Work and a branch, never at a\nWorkspace ID on another Machine.",
+      "properties": {
+        "base_commit": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "ci_incident": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CiIncident"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "landing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Landing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "primary_run_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pull_request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository_id": {
+          "type": "string"
+        },
+        "stack_parent_branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stack_parent_work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "work_id",
+        "repository_id",
+        "path",
+        "branch",
+        "base_commit",
+        "stack_parent_work_id",
+        "stack_parent_branch",
+        "pull_request",
+        "landing",
+        "ci_incident",
+        "primary_run_id",
+        "ended_at"
+      ],
+      "type": "object"
+    },
     "Write": {
       "description": "A typed mutation with the same defaults and effects as its CLI spelling.\nOn the wire each write is a resource-named `kind` (`task.complete`);\n`desktop.*` writes are Desktop's own arrangement state.",
       "oneOf": [
@@ -18901,6 +19163,114 @@
           "type": "object",
           "x-result": {
             "$ref": "#/$defs/TaskOwnership"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reserve a Workspace and start a new Run, or recover this request's Run.",
+          "examples": [
+            {
+              "agent": null,
+              "approve": false,
+              "directory": "/repo",
+              "from": null,
+              "graph": null,
+              "kind": "run.admit",
+              "request_id": "req-1",
+              "work": "LOO-12"
+            }
+          ],
+          "properties": {
+            "agent": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "approve": {
+              "type": "boolean"
+            },
+            "directory": {
+              "type": "string"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "graph": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "run.admit",
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "request_id",
+            "work",
+            "graph",
+            "from",
+            "agent",
+            "approve"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/RunAdmitResult"
+          },
+          "x-result-example": {
+            "request_id": "req-1",
+            "run_id": "run_00000000000000000000000000000001",
+            "sentence": "Waiting for review.",
+            "state": "waiting",
+            "work_id": "00000000-0000-4000-8000-000000000004",
+            "workspace": {
+              "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "branch": "record-run",
+              "ci_incident": {
+                "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "failing_checks": [
+                  "contract fixtures"
+                ],
+                "identity": "checks-42",
+                "landing_generation": 3,
+                "landing_id": "landing_00000000000000000000000000000001"
+              },
+              "ended_at": null,
+              "id": "ws_00000000000000000000000000000001",
+              "landing": {
+                "generation": 3,
+                "id": "landing_00000000000000000000000000000001",
+                "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "sentence": "Required checks did not pass.",
+                "state": "blocked"
+              },
+              "path": "/checkout/studio-record-run",
+              "primary_run_id": "run_00000000000000000000000000000001",
+              "pull_request": {
+                "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "id": "pr_00000000000000000000000000000001",
+                "number": 42,
+                "phase": "open",
+                "url": "https://example.com/studio/pull/42"
+              },
+              "repository_id": "repo_00000000000000000000000000000002",
+              "stack_parent_branch": "delivery",
+              "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+              "work_id": "00000000-0000-4000-8000-000000000004"
+            }
           }
         },
         {

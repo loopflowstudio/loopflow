@@ -2111,6 +2111,26 @@ mod tests {
             store.task_checkout(id).unwrap().unwrap().worktree,
             std::path::Path::new(CHECKOUT)
         );
+        let receipt = super::super::creation::CreationIdentity {
+            request_id: "local-run-request-sentinel".into(),
+            fingerprint: "local-run-fingerprint-sentinel".into(),
+            kind: super::super::run_admission::KIND,
+            run: true,
+        };
+        let me = crate::test_fixture::ownership(&store, store.task_scope(id).unwrap());
+        let admitted = store
+            .admit_workspace_and_run(super::super::run_admission::PreparedRunAdmission {
+                task: id,
+                standing: super::super::run_admission::StandingRun::Refuse(&receipt),
+                ownership: &me,
+                placement: None,
+                graph: r#"{"name":"code","steps":[]}"#,
+                initial: super::super::run_admission::InitialRun::At("review"),
+                expected_auto: None,
+                auto: None,
+            })
+            .unwrap();
+
         let work = WorkId::parse(id.as_str()).unwrap();
         let carrier = store.select_carrier(REPO_PATH, "hub").unwrap();
         store
@@ -2314,6 +2334,10 @@ mod tests {
             PAUSE,
             AUTO,
             SESSION,
+            admitted.workspace_id.as_str(),
+            admitted.run_id.as_str(),
+            receipt.request_id.as_str(),
+            receipt.fingerprint.as_str(),
         ];
         let leak = |wire: &str| sentinels.into_iter().find(|marker| wire.contains(*marker));
         assert_eq!(leak(&wire), None);

@@ -1,0 +1,306 @@
+//! Exercise admission across real CLI and server processes with a private Machine.
+
+mod isolated_lf;
+mod support;
+
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write as _};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use isolated_lf::{isolated_read as read, Server};
+use loopflow::lf::commands::{read::Read, write::Write};
+use loopflow::server::wire::{Operation, REVISION};
+use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::machine::client::Connection;
+use loopflow_model::contract::{RunAdmitResult, RunState};
+use loopflow_test_support::TestRepo;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+fn json_cli(repo: &Path, home: &Path, args: &[&str]) -> Value {
+    serde_json::from_str(&read(repo, home, args, None)).unwrap()
+}
+
+fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(value) = read() {
+            return value;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Machine did not settle the admission"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
+    Write::RunAdmit {
+        directory: repo.to_owned(),
+        request_id: id.to_owned(),
+        work: work.to_owned(),
+        graph: Some("proof".into()),
+        from: from.map(str::to_owned),
+        agent: None,
+        approve: false,
+    }
+}
+
+#[test]
+fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/graphs/proof.yaml",
+        "- cmd: graph show proof\n- interactive: {name: demo, id: review}\n- interactive: {name: demo, id: second}\n",
+    );
+    repo.stage_all();
+    repo.commit("A Graph which runs one command then waits");
+    repo.push();
+    let path = repo.path();
+    let created = json_cli(
+        path,
+        &home,
+        &["work", "create", "Vertical slice proof", "--json"],
+    );
+    let work = created["task"]["id"]
+        .as_str()
+        .expect("work create returned its Task");
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let count = |table: &str| -> i64 {
+        db.query_row(
+            &format!("SELECT count(*) FROM {table} WHERE task_id=?1"),
+            [work],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(count("task_checkouts"), 0);
+    // Hold Git placement using the production lease. The carrier can commit
+    // its reservation, but cannot make the worktree before we kill it.
+    let preview = json_cli(
+        path,
+        &home,
+        &["--explain", "work", "checkout", work, "--json"],
+    );
+    let checkout = Path::new(
+        preview["action"]["path"]
+            .as_str()
+            .expect("checkout proposal"),
+    );
+    let checkout = checkout
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .unwrap()
+        .join(checkout.file_name().unwrap());
+    let locks = path.join(".git/loopflow/worktree-locks");
+    fs::create_dir_all(&locks).unwrap();
+    let digest = hex::encode(Sha256::digest(checkout.as_os_str().as_encoded_bytes()));
+    let lease = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(locks.join(format!("{digest}.lock")))
+        .unwrap();
+    fs2::FileExt::lock_exclusive(&lease).unwrap();
+    let server = Server::start(path, &home);
+    let original = change(path, work, "req-1", None);
+    let socket = UnixStream::connect(&server.socket).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut peer = BufReader::new(socket);
+    writeln!(
+        peer.get_mut(),
+        "{}",
+        json!({
+            "type":"hello","revision":REVISION,"min_revision":REVISION,
+            "client":{"kind":"test","platform":"test","name":"lost","version":"0"}
+        })
+    )
+    .unwrap();
+    let mut welcome = String::new();
+    peer.read_line(&mut welcome).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&welcome).unwrap()["type"],
+        "welcome"
+    );
+    writeln!(
+        peer.get_mut(),
+        "{}",
+        json!({
+            "type":"request","id":"lost","select":null,"sender":null,
+            "request_id":"different-envelope-id","operation":original
+        })
+    )
+    .unwrap();
+    // Wait for the commit without reading the reply (or any later frame).
+    let (workspace_id, run_id, carrier): (String, String, i32) = wait_for(|| {
+        db.query_row("SELECT json_extract(r.result,'$.workspace_id'),json_extract(r.result,'$.run_id'),g.run_pid
+                      FROM creation_receipts r JOIN task_graphs g ON g.task_id=r.task_id
+                      WHERE r.request_id='req-1' AND r.milestone='admitted'",
+            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok()
+    });
+    assert_eq!(count("task_checkouts"), 1);
+    assert!(!checkout.exists(), "Git placement is still held");
+    drop(peer);
+    // The PID is the private Machine's own admitted carrier, not the server.
+    assert!(carrier > 1);
+    assert_eq!(unsafe { libc::kill(carrier, libc::SIGKILL) }, 0);
+    wait_for(|| (unsafe { libc::kill(carrier, 0) } == -1).then_some(()));
+    drop(lease);
+    let cli: RunAdmitResult = serde_json::from_value(json_cli(
+        path,
+        &home,
+        &[
+            "work",
+            "admit",
+            work,
+            "proof",
+            "--request-id",
+            "req-1",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(cli.workspace.id.as_str(), workspace_id);
+    assert_eq!(cli.run_id.as_str(), run_id);
+    assert_eq!(cli.workspace.primary_run_id.as_ref(), Some(&cli.run_id));
+    assert_eq!(Path::new(&cli.workspace.path), checkout);
+    assert!(checkout.join(".git").is_file());
+    assert_eq!(count("graph_processes"), 1);
+    assert_eq!(count("task_checkouts"), 1);
+    assert_eq!(count("task_graphs"), 1);
+    wait_for(|| {
+        db.query_row(
+            "SELECT step FROM task_graphs WHERE task_id=?1",
+            [work],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .filter(|step| step == "review")
+    });
+
+    // A new server and a different envelope ID still find the same admission.
+    drop(server);
+    let _server = Server::start(path, &home);
+    let mut peer = Connection::open().unwrap();
+    let answer = |peer: &mut Connection| -> RunAdmitResult {
+        serde_json::from_value(
+            peer.request_with_id(Operation::Write(original.clone()), "different-envelope-id")
+                .unwrap()
+                .result,
+        )
+        .unwrap()
+    };
+    let served = answer(&mut peer);
+    assert_eq!(served.workspace, cli.workspace);
+    assert_eq!(served.run_id, cli.run_id);
+    assert_eq!(served.state, RunState::Waiting);
+    assert!(served.sentence.contains("review"));
+    let receipt = peer
+        .request(Operation::Read(Read::CreationGet {
+            request_id: "req-1".into(),
+            task: None,
+        }))
+        .unwrap()
+        .result;
+    assert_eq!(receipt["disposition"], "complete");
+    assert_eq!(
+        receipt["result"],
+        json!({"workspace_id":workspace_id,"run_id":run_id})
+    );
+    let remembered: i64 = db
+        .query_row(
+            "SELECT count(*) FROM command_answers WHERE request_id='different-envelope-id'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(remembered, 0);
+
+    for (id, from) in [("req-1", Some("second")), ("req-fresh", None)] {
+        let error = peer
+            .request(Operation::Write(change(path, work, id, from)))
+            .unwrap_err();
+        let refusal = error
+            .downcast_ref::<Error>()
+            .expect("server returned a typed conflict");
+        assert_eq!(refusal.code, ErrorCode::Conflict);
+        if id == "req-fresh" {
+            assert!(refusal.message.contains(&run_id));
+            assert!(refusal.message.contains("lf work run"));
+        }
+    }
+    assert_eq!(
+        answer(&mut peer),
+        served,
+        "conflicts did not advance the cursor"
+    );
+    let conflicting = isolated_lf::isolated_lf(
+        path,
+        &home,
+        &[
+            "work",
+            "admit",
+            work,
+            "proof",
+            "--request-id",
+            "req-1",
+            "--from",
+            "second",
+            "--json",
+        ],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(!conflicting.status.success());
+    assert!(String::from_utf8_lossy(&conflicting.stderr).contains("different content"));
+    // A legacy continue moves the position under the same primary Run ID.
+    json_cli(
+        path,
+        &home,
+        &["work", "run", work, "--from", "second", "--json"],
+    );
+    let advanced = answer(&mut peer);
+    assert_eq!(advanced.workspace, served.workspace);
+    assert_eq!(advanced.run_id, served.run_id);
+    assert!(advanced.sentence.contains("second"));
+
+    let existing = json_cli(
+        path,
+        &home,
+        &["work", "create", "Existing workspace proof", "--json"],
+    );
+    let existing = existing["task"]["id"].as_str().unwrap();
+    json_cli(path, &home, &["work", "checkout", existing, "--json"]);
+    let reserved: String = db
+        .query_row(
+            "SELECT workspace_id FROM task_checkouts WHERE task_id=?1",
+            [existing],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let served: RunAdmitResult = serde_json::from_value(
+        peer.request(Operation::Write(change(
+            path,
+            existing,
+            "req-2",
+            Some("review"),
+        )))
+        .unwrap()
+        .result,
+    )
+    .unwrap();
+    assert_eq!(served.workspace.id.as_str(), reserved);
+    assert_eq!(served.state, RunState::Waiting);
+}

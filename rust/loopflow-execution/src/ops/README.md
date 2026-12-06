@@ -6,13 +6,14 @@ contracts that span processes, crash boundaries, and shared request budgets.
 
 ## Workspace and Run admission
 
-`ops::run::admit` is the single writer that reserves a Workspace and admits a
-primary Run (behind `run.admit`, hidden `lf work admit`, `lf work run`, and
-`task.run`; `task.create --run` shares its `admit_run_in` store writer):
+`run.admit` and hidden `lf work admit` recover a Run under a request ID.
+`lf work run` and `task.run` can also continue a standing Run. Both paths use
+`admit_workspace_and_run` to reserve the Workspace and save the primary Run.
+`task.create --run` shares the same `admit_run_in` store writer.
 
 ```text
-Phase A  validate Work, hash request_id, check creation_receipts, prepare Git placement (no DB write lock)
-Phase B  one BEGIN IMMEDIATE commit: reserve task_checkouts, insert task_graphs, write IDs-only receipt
+Phase A  validate Work, fingerprint the request, prepare Git placement (no DB write lock)
+Phase B  one BEGIN IMMEDIATE commit: reserve task_checkouts, save task_graphs, write IDs-only receipt if requested
 Phase C  realize Git worktree if absent, append comment once, launch detached Graph carrier
 ```
 
@@ -20,10 +21,12 @@ Phase C  realize Git worktree if absent, append comment once, launch detached Gr
   fetches stay outside `BEGIN IMMEDIATE`. If a crash occurs after Phase B and
   before worktree creation or carrier launch, retrying the same `request_id`
   resumes Phase C without a second checkout or Run.
-- **IDs-only receipts.** `creation_receipts` (`kind = "run.admit"`) stores only
-  `{workspace_id, run_id}` and the payload fingerprint. Retries project live
-  `Workspace`, `RunState`, and `sentence` from SQLite; if the Run was since
-  replaced, recovery returns `outcome_unknown`.
+- **IDs-only results.** The `run.admit` receipt stores `{workspace_id, run_id}`
+  as its result, never a reply snapshot. Retries project live `Workspace`,
+  `RunState`, and `sentence` from SQLite. If the Run was replaced, recovery
+  returns `outcome_unknown`. The receipt separately names the carrier that
+  must register the Graph. Registration checks that carrier atomically, so
+  a late child cannot start after recovery reattaches the Run.
 - **Standing-Run policy.** `Refuse` (`run.admit`, hidden `lf work admit`) only
   returns a Run it created and rejects any standing primary Run with `conflict`.
   `Continue` (`lf work run`, `task.run`) preserves existing continue, `--from`,

@@ -5,7 +5,9 @@ use crate::task_graph::{CapturedGraph, TaskGraph, TaskGraphPosition, TaskGraphRu
 use crate::task_work::{TaskOverview, TaskWork};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::LfProcessId;
-use loopflow_storage::graph_process::{ExecutionStart, TaskCarrier};
+#[cfg(test)]
+use loopflow_storage::graph_process::ExecutionStart;
+use loopflow_storage::graph_process::TaskCarrier;
 use loopflow_storage::sqlite::task_work::SavedTaskGraphRow;
 
 /// A carrier whose OS process cannot be read stays potentially running.
@@ -226,7 +228,7 @@ pub struct TaskGraphRecord {
     pub run_start: Option<ExecutionCursor>,
 }
 
-fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
+pub(crate) fn decode_row(row: SavedTaskGraphRow) -> StoreResult<TaskGraphRow> {
     Ok(TaskGraphRow {
         graph: serde_json::from_str(&row.graph)?,
         step: row.step,
@@ -288,6 +290,7 @@ pub fn take_up_task_graph(
 ) -> StoreResult<()> {
     store.take_up_task_graph(task, &serde_json::to_string(graph)?)
 }
+#[cfg(test)]
 pub fn start_task_graph_run(
     store: &SqliteStore,
     task: &TaskId,

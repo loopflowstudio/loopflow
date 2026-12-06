@@ -5,15 +5,15 @@ use std::path::Path;
 
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, RunId, WorkspaceId};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::creation::{self, CreationIdentity};
 use super::task_ownership::OwnershipFacts;
 use super::task_work::{self, END, START};
-use super::{Auto, SqliteStore};
-use crate::graph_process::ExecutionStart;
-use crate::work::task::TaskPr;
+use super::{Auto, AutoState, SqliteStore};
+use crate::graph_process::{Execution, ExecutionStart};
+use crate::work::task::{Task, TaskPr};
 use crate::{StoreError, StoreResult};
 
 pub const KIND: &str = "run.admit";
@@ -35,17 +35,28 @@ pub enum InitialRun<'a> {
     },
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum StandingRun<'a> {
+    Refuse(&'a CreationIdentity),
+    Continue {
+        expected: Option<&'a task_work::SavedTaskGraphRow>,
+        replace: bool,
+    },
+}
+
 #[derive(Debug)]
 pub struct PreparedRunAdmission<'a> {
     pub task: &'a TaskId,
-    pub identity: &'a CreationIdentity,
+    pub standing: StandingRun<'a>,
     pub ownership: &'a OwnershipFacts,
     /// Path, Workspace slug and initial PR evidence, if a reservation is needed.
     pub placement: Option<(&'a Path, &'a str, &'a TaskPr)>,
     pub graph: &'a str,
     pub initial: InitialRun<'a>,
-    /// Configured auto default, applied only if a person hasn't set a mark.
-    pub auto_default: Option<&'a Auto>,
+    /// Auto state read when choosing which steps this Run meets.
+    pub expected_auto: Option<AutoState>,
+    /// A configured default (only when unset), or explicit auto on.
+    pub auto: Option<(&'a Auto, bool)>,
 }
 
 pub(super) fn ids_in(conn: &Connection, task: &str) -> StoreResult<Option<RunAdmissionIds>> {
@@ -80,7 +91,111 @@ fn replay_in(
     Ok(Some(serde_json::from_str(&result)?))
 }
 
+/// Registration has to belong to this carrier, not merely to the same Work.
+pub(super) fn registered_in(
+    conn: &Connection,
+    task: &TaskId,
+    carrier: &LfProcessId,
+) -> StoreResult<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM graph_processes WHERE task_carrier_id=?1 AND task_id=?2)",
+        params![carrier, task.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct AdmissionCarrier {
+    pub carrier_id: LfProcessId,
+}
+
+#[derive(Debug)]
+pub struct AdmittedWorkspace {
+    pub ids: RunAdmissionIds,
+    pub task: Task,
+    pub pr: Option<TaskPr>,
+    pub parent: Option<TaskPr>,
+    pub graph: task_work::SavedTaskGraphRow,
+    pub latest_attempt: Option<Execution>,
+    pub landing: Option<crate::pr_landing::PrLanding>,
+    pub incident: Option<(String, String, Vec<String>)>,
+}
+
 impl SqliteStore {
+    pub fn require_new_run(&self, task: &TaskId) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        require_new_run_in(&conn, task)
+    }
+
+    /// The live answer's identity, saved position, and PR facts in one snapshot.
+    pub fn admitted_workspace(
+        &self,
+        task_id: &TaskId,
+        expected: &RunAdmissionIds,
+    ) -> StoreResult<Option<AdmittedWorkspace>> {
+        use super::children::{active_task_pr_on, task_on, task_pr_on};
+
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        let Some(ids) = ids_in(&conn, task_id.as_str())?.filter(|ids| ids == expected) else {
+            return Ok(None);
+        };
+        let task = task_on(&conn, task_id)?.ok_or(StoreError::NotFound)?;
+        let pr = active_task_pr_on(&conn, task_id)?;
+        let parent = task
+            .parent_pr_id
+            .as_ref()
+            .map(|id| task_pr_on(&conn, id))
+            .transpose()?
+            .flatten();
+        let number = pr.as_ref().and_then(TaskPr::github).map(|p| p.number);
+        let landing = number
+            .map(|number| super::pr_landings::task_landing_in(&conn, task_id, number))
+            .transpose()?
+            .flatten();
+        let incident = if let Some(landing) = &landing {
+            conn.query_row(
+                "SELECT identity,failed_head_sha,failure_set_json FROM ci_incidents
+                 WHERE landing_id=?1 AND claimed_landing_generation=?2 AND green_at IS NULL
+                   AND merged_at IS NULL ORDER BY created_at DESC LIMIT 1",
+                params![landing.id.as_str(), landing.generation as i64],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)),
+            )
+            .optional()?
+            .map(|(id, head, checks)| {
+                Ok::<_, StoreError>((id, head, serde_json::from_str(&checks)?))
+            })
+            .transpose()?
+        } else {
+            None
+        };
+        let graph = task_work::task_graph_row(&conn, task_id)?.ok_or(StoreError::NotFound)?;
+        let latest_attempt = graph
+            .run
+            .as_ref()
+            .map(|(_, carrier)| -> StoreResult<_> {
+                use super::graph_inventory::{read_run, run_columns};
+                Ok(conn.query_row(
+                &format!("SELECT {} FROM graph_processes g WHERE task_carrier_id=?1 AND task_id=?2
+                    ORDER BY started_at DESC, lf_process_id DESC LIMIT 1", run_columns("g")),
+                params![carrier.id, task_id.as_str()],
+                read_run,
+            ).optional()?)
+            })
+            .transpose()?
+            .flatten();
+        Ok(Some(AdmittedWorkspace {
+            ids,
+            task,
+            pr,
+            parent,
+            graph,
+            latest_attempt,
+            landing,
+            incident,
+        }))
+    }
+
     /// Reserve a Workspace, take up a new Run and record the receipt in one
     /// write. Replays recover the original IDs even if the Run was replaced.
     /// Read the receipt disposition before continuing any post-commit work.
@@ -90,32 +205,43 @@ impl SqliteStore {
     ) -> StoreResult<RunAdmissionIds> {
         let PreparedRunAdmission {
             task,
-            identity,
+            standing,
             ownership,
             placement,
             graph,
             initial,
-            auto_default,
+            expected_auto,
+            auto,
         } = input;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let Some(ids) = replay_in(&conn, identity)? {
-            return Ok(ids);
+        if let StandingRun::Refuse(identity) = standing {
+            if let Some(ids) = replay_in(&conn, identity)? {
+                return Ok(ids);
+            }
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(ids) = replay_in(&tx, identity)? {
-            return Ok(ids);
-        }
-        let run: Option<String> = tx
-            .query_row(
-                "SELECT run_id FROM task_graphs WHERE task_id=?1",
-                [task.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(run) = run {
-            return Err(StoreError::Stale(format!(
-                "Run {run} already stands on this Work. Use `lf work run {task}` to continue."
-            )));
+        let (receipt, existing) = match standing {
+            StandingRun::Refuse(identity) => {
+                if let Some(ids) = replay_in(&tx, identity)? {
+                    return Ok(ids);
+                }
+                require_new_run_in(&tx, task)?;
+                (Some(identity), None)
+            }
+            StandingRun::Continue { expected, replace } => {
+                let current = task_work::task_graph_row(&tx, task)?;
+                if current.as_ref() != expected {
+                    return Err(StoreError::Stale(
+                        "The Work's Run changed while preparing admission".into(),
+                    ));
+                }
+                (None, current.filter(|_| !replace))
+            }
+        };
+        if task_work::auto_in(&tx, task)?.map(|auto| auto.state) != expected_auto {
+            return Err(StoreError::Stale(
+                "The Work's auto setting changed while preparing admission".into(),
+            ));
         }
         super::durable::require_task_launch_in(&tx, task)?;
         if !ownership.matches_task_in(&tx, task)? {
@@ -135,37 +261,132 @@ impl SqliteStore {
             super::children::place_task_in(&tx, task, path, slug, pr, ownership)?;
         }
 
-        let step = match initial {
+        let initial_step = match initial {
             InitialRun::At(step) => step,
             InitialRun::Carried { .. } => START,
         };
-        task_work::admit_run_in(&tx, task, graph, step, false)?;
-        if let InitialRun::Carried {
-            cursor,
-            id,
-            started,
-        } = initial
-        {
-            task_work::start_run_in(&tx, task, (START, None), cursor, (id, started))?;
-        } else if step == END {
-            super::children::request_completion_in(&tx, task, None)?;
+        if existing.is_none() {
+            task_work::admit_run_in(
+                &tx,
+                task,
+                graph,
+                initial_step,
+                matches!(standing, StandingRun::Continue { replace: true, .. }),
+            )?;
         }
-        if let Some(mark) = auto_default {
-            task_work::set_task_auto_in(&tx, task, mark, true)?;
+        match initial {
+            InitialRun::At(step) => {
+                if existing.is_some() {
+                    task_work::set_step_in(&tx, task, step)?;
+                }
+                if step == END {
+                    super::children::request_completion_in(&tx, task, None)?;
+                }
+            }
+            InitialRun::Carried {
+                cursor,
+                id,
+                started,
+            } => {
+                let (step, carrier) = existing.as_ref().map_or((START, None), |row| {
+                    (
+                        row.step.as_str(),
+                        row.run.as_ref().map(|(_, carrier)| &carrier.id),
+                    )
+                });
+                if !task_work::start_run_in(&tx, task, (step, carrier), cursor, (id, started))? {
+                    return Err(StoreError::Stale(
+                        "The Work's Run changed while setting out".into(),
+                    ));
+                }
+            }
+        }
+        if let Some((mark, unset_only)) = auto {
+            task_work::set_task_auto_in(&tx, task, mark, unset_only)?;
         }
         let ids = ids_in(&tx, task.as_str())?.ok_or(StoreError::NotFound)?;
-        creation::insert_in(
-            &tx,
-            identity,
-            Some(task.as_str()),
-            None,
-            None,
-            "admitted",
-            Some(&serde_json::to_value(&ids)?),
-        )?;
+        if let Some(identity) = receipt {
+            creation::insert_in(
+                &tx,
+                identity,
+                Some(task.as_str()),
+                None,
+                None,
+                "admitted",
+                Some(&serde_json::to_value(&ids)?),
+            )?;
+            if let InitialRun::Carried { id, .. } = initial {
+                set_carrier_in(&tx, &identity.request_id, id)?;
+            }
+        }
         tx.commit()?;
         Ok(ids)
     }
+
+    pub fn admission_carrier_registered(
+        &self,
+        task: &TaskId,
+        carrier: &LfProcessId,
+    ) -> StoreResult<bool> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        registered_in(&conn, task, carrier)
+    }
+
+    /// The caller observed the original carrier dead outside SQL. A Graph
+    /// registering on its behalf and this reattachment cannot both win.
+    pub fn reattach_admitted_run(
+        &self,
+        task: &TaskId,
+        request: &str,
+        run: &RunId,
+        old: &LfProcessId,
+        (new, started): (&LfProcessId, &ExecutionStart),
+    ) -> StoreResult<bool> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if registered_in(&tx, task, old)? {
+            return Ok(false);
+        }
+        let changed = tx.execute(
+            "UPDATE task_graphs SET lf_process_id=?4,run_pid=?5,run_os_started_at=?6,run_died_at=NULL,updated_at=?7
+             WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3",
+            params![task.as_str(), run.as_str(), old, new, started.pid, started.os_started_at, crate::rows::now_unix()],
+        )? != 0;
+        if changed {
+            set_carrier_in(&tx, request, new)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+}
+
+fn require_new_run_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+    let run: Option<String> = conn
+        .query_row(
+            "SELECT run_id FROM task_graphs WHERE task_id=?1",
+            [task.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(run) = run {
+        return Err(StoreError::Stale(format!(
+            "Run {run} already stands on this Work. Use `lf work run {task}` to continue."
+        )));
+    }
+    Ok(())
+}
+
+fn set_carrier_in(conn: &Connection, request: &str, carrier: &LfProcessId) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE creation_receipts SET launch=?2 WHERE request_id=?1",
+        params![
+            request,
+            serde_json::to_string(&AdmissionCarrier {
+                carrier_id: carrier.clone()
+            })?
+        ],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -205,12 +426,13 @@ mod tests {
         let original = identity("original");
         let prepared = |initial| PreparedRunAdmission {
             task: &task.id,
-            identity: &original,
+            standing: StandingRun::Refuse(&original),
             ownership: &me,
             placement: Some((&path, "probe", &pr)),
             graph: GRAPH,
             initial,
-            auto_default: None,
+            expected_auto: None,
+            auto: None,
         };
         let carrier = LfProcessId::new();
         let started = ExecutionStart::reserved(100);
@@ -273,7 +495,7 @@ mod tests {
         changed.fingerprint = "changed".into();
         for rejected in [&changed, &identity("fresh")] {
             let result = store.admit_workspace_and_run(PreparedRunAdmission {
-                identity: rejected,
+                standing: StandingRun::Refuse(rejected),
                 ..prepared(InitialRun::At("elsewhere"))
             });
             let Err(StoreError::Stale(message)) = result else {
@@ -343,7 +565,7 @@ mod tests {
             barrier.wait();
             store.admit_workspace_and_run(PreparedRunAdmission {
                 task: &task,
-                identity: &identity(request),
+                standing: StandingRun::Refuse(&identity(request)),
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
@@ -352,7 +574,8 @@ mod tests {
                     id: &carrier,
                     started: &ExecutionStart::reserved(100),
                 },
-                auto_default: None,
+                expected_auto: None,
+                auto: None,
             })
         };
         let carriers = [LfProcessId::new(), LfProcessId::new()];
@@ -379,5 +602,78 @@ mod tests {
         );
         let receipts = ["first", "second"].map(|id| store.creation_receipt(id).unwrap().is_some());
         assert!(receipts[winner] && !receipts[1 - winner]);
+    }
+
+    #[test]
+    fn run_admission_fences_registration_without_process_trace() {
+        let (home, store, mut task, pr) = fixture::task();
+        task.worktree = Some(home.path().join("checkout"));
+        task.workspace_slug = "checkout".into();
+        store.seed_task(&task, &pr, None).unwrap();
+        let me = fixture::ownership(&store, store.task_scope(&task.id).unwrap());
+        let launch = identity("reattach");
+        let old = LfProcessId::new();
+        let new = LfProcessId::new();
+        let start = ExecutionStart::reserved(1);
+        let ids = store
+            .admit_workspace_and_run(PreparedRunAdmission {
+                task: &task.id,
+                standing: StandingRun::Refuse(&launch),
+                ownership: &me,
+                placement: None,
+                graph: GRAPH,
+                initial: InitialRun::Carried {
+                    cursor: r#"{"index":0}"#,
+                    id: &old,
+                    started: &start,
+                },
+                expected_auto: None,
+                auto: None,
+            })
+            .unwrap();
+        let attach = |old, new| {
+            store.reattach_admitted_run(
+                &task.id,
+                &launch.request_id,
+                &ids.run_id,
+                old,
+                (new, &start),
+            )
+        };
+        assert!(attach(&old, &new).unwrap());
+        let record = |attempt, carrier| {
+            store.record_graph_bound(
+                attempt,
+                &crate::graph::CompiledGraph {
+                    name: "proof".into(),
+                    steps: vec![],
+                },
+                Some(&task.id),
+                Some(carrier),
+                &start,
+                None,
+                None,
+                None,
+            )
+        };
+        let attempt = LfProcessId::new();
+        assert!(matches!(record(&attempt, &old), Err(StoreError::Stale(_))));
+        assert!(!store.graph_run_recorded(&attempt).unwrap());
+        record(&attempt, &new).unwrap();
+        assert!(store.admission_carrier_registered(&task.id, &new).unwrap());
+        assert!(
+            !attach(&new, &old).unwrap(),
+            "registration is durable without a Process row"
+        );
+        let traced = statements(&store, || {
+            let live = store.admitted_workspace(&task.id, &ids).unwrap().unwrap();
+            assert_eq!(live.ids, ids);
+            assert_eq!(
+                live.latest_attempt.as_ref().map(|run| &run.id),
+                Some(&attempt)
+            );
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{scans:#?}");
     }
 }

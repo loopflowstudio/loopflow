@@ -66,6 +66,7 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::TaskSave { issue, .. }
+                | Self::RunAdmit { work: issue, .. }
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
                 {
@@ -228,6 +229,36 @@ writes! {
             directory,
             issue,
             loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
+        )?,
+    },
+
+    /// Reserve a Workspace and start a new Run, or recover this request's Run.
+    #[serde(rename = "run.admit")]
+    RunAdmit {
+        directory: PathBuf,
+        request_id: String,
+        work: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        graph: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        from: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        agent: Option<String>,
+        approve: bool,
+    } => loopflow_model::contract::RunAdmitResult;
+    { request_id, work, graph, from, agent, approve, .. } => match remote {
+        Some(remote) => remote.call()?,
+        None => task::admit(
+            &loopflow_model::contract::RunAdmitRequest {
+                directory: directory.to_string_lossy().into_owned(),
+                request_id: request_id.clone(),
+                work: work.clone(),
+                graph: graph.clone(),
+                from: from.clone(),
+                agent: agent.clone(),
+                approve: *approve,
+            },
+            environment,
         )?,
     },
 
@@ -963,6 +994,7 @@ macro_rules! directory_of {
             | Write::TaskClaim { directory, .. }
             | Write::TaskUnassign { directory, .. }
             | Write::TaskRun { directory, .. }
+            | Write::RunAdmit { directory, .. }
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
@@ -1047,6 +1079,21 @@ impl Write {
         };
         let (route, launching) = match self {
             Self::SessionResume { .. } | Self::SessionNew { .. } => return self.remote_session(),
+            Self::RunAdmit {
+                work,
+                directory,
+                request_id,
+                ..
+            } => {
+                // A local receipt identifies this Machine even if the Work
+                // has since moved; never reserve a second Run on its new owner.
+                if let Some(store) = loopflow_execution::store::read_existing_registry()? {
+                    if store.sqlite.creation_receipt(request_id)?.is_some() {
+                        return Ok(None);
+                    }
+                }
+                (remote_task(work, Some(directory))?, true)
+            }
             Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
                 (remote_task(issue, None)?, true)
             }
@@ -1079,6 +1126,7 @@ impl Write {
         };
         let mut write = self.clone();
         if let Self::TaskRun { issue, .. }
+        | Self::RunAdmit { work: issue, .. }
         | Self::TaskSave { issue, .. }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }

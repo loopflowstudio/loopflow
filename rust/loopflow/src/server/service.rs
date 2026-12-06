@@ -1429,9 +1429,7 @@ pub(super) async fn session<C: Carrier>(
                     };
                     let message = match changed {
                         Ok(sequence) => response(request_id, serde_json::json!(sequence)),
-                        Err(failure) => {
-                            ServerMessage::error(Some(request_id), unavailable(failure))
-                        }
+                        Err(failure) => ServerMessage::error(Some(request_id), failure),
                     };
                     let _ = outgoing.deliver(message, reservation).await;
                 });

@@ -41,13 +41,14 @@ description maps to `content`. `parse_project_document` preserves earlier
 Each Machine is its own hub by default. Spokes send pages through `plan.apply`
 with increasing sender sequences and read `plan.changes` with a separate
 hub-assigned cursor. The hub assigns plan order and deduplicates replays in the
-transaction that saves the receipt. `plan.watch` signals when the cursor can
-advance. `plan.apply`, `plan.changes`, and every local Plan Sync read and write
-require the store's planning epoch (`plan_epoch.protocol_version`) and the
-wire `protocol_version` to match the build's `PLAN_PROTOCOL_VERSION`, refusing
-before changing any row, cursor, staged page, or receipt. Ordinary store opens
-and diagnostic carrier reads stay permissive. Rebinding a checkout to another
-repository ID resets that path's hub carrier cursor.
+transaction that saves the receipt. Every Plan Sync read and write, including
+the `plan.watch` notification, checks that the store's planning epoch
+(`plan_epoch.protocol_version`) matches the build's `PLAN_PROTOCOL_VERSION`.
+Pages and repository cursors carry the same version on the wire. A mismatch
+refuses the operation before any row, cursor, staged page, or receipt changes.
+Ordinary store opens and diagnostic carrier reads stay permissive. Rebinding a
+checkout to another repository ID resets that path's hub carrier cursor. An
+import in flight for the previous ID cannot commit its cursor after that reset.
 
 [Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
 `WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed

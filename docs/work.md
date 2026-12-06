@@ -545,7 +545,7 @@ plan records.
 
   ```text
   $ lf repo tracker
-  Hub mini, failing since Dec 5 14:02.
+  Hub mini.
     this store's plan is at protocol v3; this lf speaks v2; upgrade this Machine
   ```
 

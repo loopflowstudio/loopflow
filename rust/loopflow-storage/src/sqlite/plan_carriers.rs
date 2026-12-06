@@ -42,7 +42,7 @@ fn plan_epoch(conn: &Connection) -> StoreResult<u32> {
     }
 }
 
-fn require_plan_epoch(conn: &Connection) -> StoreResult<()> {
+pub(super) fn require_plan_epoch(conn: &Connection) -> StoreResult<()> {
     let store = plan_epoch(conn)?;
     if store != PLAN_PROTOCOL_VERSION {
         return Err(StoreError::PlanEpochMismatch {
@@ -280,6 +280,34 @@ fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>>
         .optional()?)
 }
 
+pub(super) fn reset_carrier_in(
+    conn: &Connection,
+    repo: &str,
+    peer: Option<&str>,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE plan_carriers SET peer=coalesce(?2,peer),bootstrapped=0,seen_seq=NULL,
+           error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL,
+           tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL
+         WHERE repo=?1 AND carrier='hub'",
+        params![repo, peer],
+    )?;
+    Ok(())
+}
+
+fn require_selected_repository(
+    conn: &Connection,
+    repo: &str,
+    repository: &RepositoryId,
+) -> StoreResult<()> {
+    if super::repositories::repository_id_in(conn, repo)?.as_ref() != Some(repository) {
+        return Err(StoreError::Stale(format!(
+            "{repo} is no longer bound to repository {repository}"
+        )));
+    }
+    Ok(())
+}
+
 fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
     fields
         .iter()
@@ -392,26 +420,46 @@ impl SqliteStore {
         carrier_in(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
 
-    pub fn select_carrier(&self, repo: &str, peer: &str) -> StoreResult<PlanCarrier> {
+    pub fn plan_sync_carrier(
+        &self,
+        repo: &str,
+        repository: &RepositoryId,
+    ) -> StoreResult<Option<PlanCarrier>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        require_plan_epoch(&snapshot)?;
+        require_selected_repository(&snapshot, repo, repository)?;
+        carrier_in(&snapshot, repo)
+    }
+
+    pub fn select_carrier(
+        &self,
+        repo: &str,
+        repository: &RepositoryId,
+        peer: &str,
+    ) -> StoreResult<PlanCarrier> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         {
             let snapshot = conn.savepoint()?;
             require_plan_epoch(&snapshot)?;
+            require_selected_repository(&snapshot, repo, repository)?;
             if let Some(held) = carrier_in(&snapshot, repo)?.filter(|held| held.peer == peer) {
                 return Ok(held);
             }
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         let selected = carrier_in(&tx, repo)?;
         if selected.as_ref().is_none_or(|held| held.peer != peer) {
-            tx.execute(
-                "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)
-                 ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,
-                   bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL,
-                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL",
-                params![repo, peer],
-            )?;
+            if selected.is_some() {
+                reset_carrier_in(&tx, repo, Some(peer))?;
+            } else {
+                tx.execute(
+                    "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)",
+                    params![repo, peer],
+                )?;
+            }
             super::tracker_actions::retire_replica_actions(&tx, repo)?;
         }
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
@@ -552,11 +600,12 @@ impl SqliteStore {
             let mut conn = self.conn.lock().expect("store mutex poisoned");
             let snapshot = conn.savepoint()?;
             require_plan_epoch(&snapshot)?;
+            require_selected_repository(&snapshot, repo, repository)?;
             if let Some(upload) = staged_upload(&snapshot, repository, hub)? {
                 return Ok(Some(upload));
             }
         }
-        let page = self.pending_plan_records(repo, after, budget)?;
+        let page = self.pending_plan_records(repo, repository, after, budget)?;
         if page.records.is_empty() {
             return Ok(None);
         }
@@ -564,6 +613,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         let seq = tx
             .prepare_cached(
                 "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,?2,1,?3)
@@ -584,12 +634,14 @@ impl SqliteStore {
     fn pending_plan_records(
         &self,
         repo: &str,
+        repository: &RepositoryId,
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<PendingPlanPage> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         require_plan_epoch(&snapshot)?;
+        require_selected_repository(&snapshot, repo, repository)?;
         let mut query = snapshot.prepare_cached(
             "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
              WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND (owner_table,owner_id)>(?2,?3)
@@ -643,6 +695,7 @@ impl SqliteStore {
         let page = {
             let snapshot = conn.savepoint()?;
             require_plan_epoch(&snapshot)?;
+            require_selected_repository(&snapshot, repo, repository)?;
             let Some((_, page)) =
                 staged_upload(&snapshot, repository, hub)?.filter(|(seq, _)| *seq == sequence)
             else {
@@ -652,6 +705,7 @@ impl SqliteStore {
         };
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         // Another exchange may have acknowledged this page since we read it.
         if tx.execute(
             "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND hub_id=?2 AND seq=?3 AND page IS NOT NULL",
@@ -689,21 +743,24 @@ impl SqliteStore {
     pub fn record_carrier_exchange(
         &self,
         repo: &str,
+        repository: &RepositoryId,
+        peer: &str,
         result: Result<Option<&NotTaken>, &str>,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         match result {
             Err(error) => tx.execute(
                 "UPDATE plan_carriers SET error=?2,failing_since=COALESCE(failing_since,?3)
-                 WHERE repo=?1 AND carrier='hub'",
-                params![repo, error, now_unix()],
+                 WHERE repo=?1 AND carrier='hub' AND peer=?4",
+                params![repo, error, now_unix(), peer],
             )?,
             Ok(refused) => tx.execute(
                 "UPDATE plan_carriers SET error=NULL,failing_since=NULL,not_taken=?2,not_taken_reason=?3
-                 WHERE repo=?1 AND carrier='hub'",
-                params![repo, refused.map(|r| r.count as i64), refused.map(|r| &r.reason)],
+                 WHERE repo=?1 AND carrier='hub' AND peer=?4",
+                params![repo, refused.map(|r| r.count as i64), refused.map(|r| &r.reason), peer],
             )?,
         };
         tx.commit()?;
@@ -742,12 +799,14 @@ impl SqliteStore {
     pub fn record_tracker_reading(
         &self,
         repo: &str,
+        repository: &RepositoryId,
         peer: &MachineId,
         result: Result<&TrackerReading, &str>,
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         match result {
             Ok(reading) => {
                 let reading = serde_json::to_string(reading)?;
@@ -825,6 +884,7 @@ impl SqliteStore {
     pub fn import_hub_records(
         &self,
         repo: &str,
+        repository: &RepositoryId,
         records: &[PlanRecord],
         seq: i64,
         names: &MachineNames,
@@ -832,6 +892,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         let records = decode_page(records)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         let skipped = import_hub_page(&mut tx, repo, &held, &records, seq, true, names)?;
@@ -844,6 +905,7 @@ impl SqliteStore {
     pub fn apply_replica_page(
         &self,
         repo: &str,
+        repository: &RepositoryId,
         page: &PlanChangesResponse,
         names: &MachineNames,
         hub: &str,
@@ -851,6 +913,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         require_plan_epoch(&tx)?;
+        require_selected_repository(&tx, repo, repository)?;
         require_page_version(page.protocol_version)?;
         let records = decode_page(&page.records)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
@@ -1334,12 +1397,13 @@ mod tests {
 
     const REPO: &str = "/repo";
 
+    fn fixture_repository() -> RepositoryId {
+        RepositoryId::from_raw("repo_11111111111111111111111111111111")
+    }
+
     fn machine(dir: &tempfile::TempDir, name: &str) -> SqliteStore {
         let store = crate::test_fixture::open(&dir.path().join(name)).unwrap();
-        let id = loopflow_model::durable::RepositoryId::from_raw(
-            "repo_11111111111111111111111111111111",
-        );
-        crate::test_fixture::bind_repository(&store, REPO, &id);
+        crate::test_fixture::bind_repository(&store, REPO, &fixture_repository());
         store
     }
 
@@ -1393,8 +1457,12 @@ mod tests {
         let repo = store.repository_id(REPO).unwrap().unwrap();
         let hub = "hub";
         let names = MachineNames::default();
-        store.select_carrier(REPO, hub).unwrap();
-        store.import_hub_records(REPO, &[], 1, &names).unwrap();
+        store
+            .select_carrier(REPO, &fixture_repository(), hub)
+            .unwrap();
+        store
+            .import_hub_records(REPO, &fixture_repository(), &[], 1, &names)
+            .unwrap();
         let (upload, _) = store
             .stage_plan_upload(REPO, &repo, hub, None, usize::MAX)
             .unwrap()
@@ -1433,7 +1501,9 @@ mod tests {
             store.plan_change_sequence().map(drop),
             store.plan_records_since(REPO, 1, usize::MAX).map(drop),
             store.plan_unsent(REPO, hub, 1).map(drop),
-            store.pending_plan_records(REPO, None, usize::MAX).map(drop),
+            store
+                .pending_plan_records(REPO, &fixture_repository(), None, usize::MAX)
+                .map(drop),
             store
                 .stage_plan_upload(REPO, &repo, hub, None, usize::MAX)
                 .map(drop),
@@ -1442,16 +1512,22 @@ mod tests {
                 .map(drop),
             store.acknowledge_plan_upload(REPO, &repo, hub, upload.sender_seq, &[]),
             store
-                .import_hub_records(REPO, &page.records, page.seq, &names)
+                .import_hub_records(REPO, &fixture_repository(), &page.records, page.seq, &names)
                 .map(drop),
-            store.apply_replica_page(REPO, &page, &names, hub).map(drop),
+            store
+                .apply_replica_page(REPO, &fixture_repository(), &page, &names, hub)
+                .map(drop),
             store
                 .receive_plan_upload(REPO, &upload, &names, None)
                 .map(drop),
-            store.select_carrier(REPO, hub).map(drop),
-            store.select_carrier(REPO, "other").map(drop),
-            store.record_carrier_exchange(REPO, Err("no connection")),
-            store.record_tracker_reading(REPO, &MachineId::new(), Err("offline")),
+            store
+                .select_carrier(REPO, &fixture_repository(), hub)
+                .map(drop),
+            store
+                .select_carrier(REPO, &fixture_repository(), "other")
+                .map(drop),
+            store.record_carrier_exchange(REPO, &repo, hub, Err("no connection")),
+            store.record_tracker_reading(REPO, &repo, &MachineId::new(), Err("offline")),
             store.forget_carrier(),
         ] {
             assert!(
@@ -1470,10 +1546,12 @@ mod tests {
         task(&store, "local");
         let names = MachineNames::default();
         let repo = store.repository_id(REPO).unwrap().unwrap();
-        store.select_carrier(REPO, "hub").unwrap();
+        store
+            .select_carrier(REPO, &fixture_repository(), "hub")
+            .unwrap();
         let mut page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
         store
-            .import_hub_records(REPO, &[], page.seq + 1, &names)
+            .import_hub_records(REPO, &fixture_repository(), &[], page.seq + 1, &names)
             .unwrap();
         let (mut upload, _) = store
             .stage_plan_upload(REPO, &repo, "hub", None, usize::MAX)
@@ -1488,7 +1566,7 @@ mod tests {
         page.protocol_version -= 1;
         upload.protocol_version -= 1;
         for result in [
-            store.apply_replica_page(REPO, &page, &names, "hub"),
+            store.apply_replica_page(REPO, &fixture_repository(), &page, &names, "hub"),
             store.receive_plan_upload(REPO, &upload, &names, None),
         ] {
             assert!(
@@ -1504,9 +1582,13 @@ mod tests {
         let store = machine(&dir, "store.db");
         let names = MachineNames::default();
         let repo = store.repository_id(REPO).unwrap().unwrap();
-        store.select_carrier(REPO, "hub").unwrap();
+        store
+            .select_carrier(REPO, &fixture_repository(), "hub")
+            .unwrap();
         let (_, task) = task(&store, "local");
-        store.import_hub_records(REPO, &[], 1, &names).unwrap();
+        store
+            .import_hub_records(REPO, &fixture_repository(), &[], 1, &names)
+            .unwrap();
         let (upload, _) = store
             .stage_plan_upload(REPO, &repo, "hub", None, usize::MAX)
             .unwrap()
@@ -1517,8 +1599,16 @@ mod tests {
             .is_empty());
         // Re-selecting the hub starts its first read over, with an upload still
         // on disk for that hub. A malformed page must not reset that upload.
-        store.select_carrier(REPO, "other-hub").unwrap();
-        assert_eq!(store.select_carrier(REPO, "hub").unwrap().seen_seq, None);
+        store
+            .select_carrier(REPO, &fixture_repository(), "other-hub")
+            .unwrap();
+        assert_eq!(
+            store
+                .select_carrier(REPO, &fixture_repository(), "hub")
+                .unwrap()
+                .seen_seq,
+            None
+        );
         let good = PlanRecord {
             kind: Work,
             id: task.to_string(),
@@ -1555,8 +1645,14 @@ mod tests {
                 ..upload.clone()
             };
             for result in [
-                store.import_hub_records(REPO, &page.records, page.seq, &names),
-                store.apply_replica_page(REPO, &page, &names, "hub"),
+                store.import_hub_records(
+                    REPO,
+                    &fixture_repository(),
+                    &page.records,
+                    page.seq,
+                    &names,
+                ),
+                store.apply_replica_page(REPO, &fixture_repository(), &page, &names, "hub"),
                 store.receive_plan_upload(REPO, &request, &names, None),
                 store.receive_plan_upload(
                     REPO,
@@ -1651,30 +1747,34 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let laptop = machine(&dir, "laptop");
         let mini = MachineId::new();
-        laptop.select_carrier(REPO, mini.as_str()).unwrap();
+        laptop
+            .select_carrier(REPO, &fixture_repository(), mini.as_str())
+            .unwrap();
         let reading = TrackerReading {
             tracker: Some(TrackerKind::Linear),
             actions: Vec::new(),
             needs_sign_in: true,
         };
         laptop
-            .record_tracker_reading(REPO, &mini, Ok(&reading))
+            .record_tracker_reading(REPO, &fixture_repository(), &mini, Ok(&reading))
             .unwrap();
         let saved = laptop.hub_tracker_reading(REPO, &mini).unwrap().unwrap();
         let received = saved.saved.unwrap();
         assert_eq!(received.0, reading);
 
         laptop
-            .record_tracker_reading(REPO, &mini, Err("offline"))
+            .record_tracker_reading(REPO, &fixture_repository(), &mini, Err("offline"))
             .unwrap();
         let stale = laptop.hub_tracker_reading(REPO, &mini).unwrap().unwrap();
         assert_eq!(stale.saved, Some(received));
         assert_eq!(stale.error.as_deref(), Some("offline"));
 
         let other = MachineId::new();
-        laptop.select_carrier(REPO, other.as_str()).unwrap();
         laptop
-            .record_tracker_reading(REPO, &mini, Ok(&reading))
+            .select_carrier(REPO, &fixture_repository(), other.as_str())
+            .unwrap();
+        laptop
+            .record_tracker_reading(REPO, &fixture_repository(), &mini, Ok(&reading))
             .unwrap();
         let empty = laptop.hub_tracker_reading(REPO, &other).unwrap().unwrap();
         assert!(empty.saved.is_none());
@@ -1799,9 +1899,9 @@ mod tests {
             let laptop = machine(&dir, "laptop");
             let hub = machine(&dir, "hub");
             let repository = laptop.repository_id(REPO).unwrap().unwrap();
-            let held = laptop.select_carrier(REPO, "hub").unwrap();
+            let held = laptop.select_carrier(REPO, &repository, "hub").unwrap();
             laptop
-                .import_hub_records(REPO, &[], 0, &Default::default())
+                .import_hub_records(REPO, &repository, &[], 0, &Default::default())
                 .unwrap();
 
             let (_, task) = task(&laptop, "Offline task");
@@ -1904,7 +2004,7 @@ mod tests {
                     };
                     read(&mut item, 1, "Original");
                     let task = hub.task_by_issue(&item.id).unwrap().unwrap().id;
-                    let held = laptop.select_carrier(REPO, "hub").unwrap();
+                    let held = laptop.select_carrier(REPO, &repository, "hub").unwrap();
                     exchange(&laptop, &hub);
 
                     let save = |description: &str| {
@@ -2086,10 +2186,18 @@ mod tests {
         let (_, parent) = task(&hub, "parent");
         let held = hub.task(&parent).unwrap().unwrap();
         let hub_id = hub.saved_local_machine().unwrap().id;
-        rental.select_carrier(REPO, hub_id.as_str()).unwrap();
+        rental
+            .select_carrier(REPO, &fixture_repository(), hub_id.as_str())
+            .unwrap();
         let import = |page: &PlanChangesResponse| {
             assert!(rental
-                .apply_replica_page(REPO, page, &Default::default(), hub_id.as_str())
+                .apply_replica_page(
+                    REPO,
+                    &fixture_repository(),
+                    page,
+                    &Default::default(),
+                    hub_id.as_str()
+                )
                 .unwrap()
                 .is_empty());
         };
@@ -2175,7 +2283,9 @@ mod tests {
         .unwrap();
 
         let hub_id = hub.saved_local_machine().unwrap().id;
-        rental.select_carrier(REPO, hub_id.as_str()).unwrap();
+        rental
+            .select_carrier(REPO, &fixture_repository(), hub_id.as_str())
+            .unwrap();
         let page = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
         let without_parent = page
             .records
@@ -2184,7 +2294,13 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         let refused = rental
-            .import_hub_records(REPO, &without_parent, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &fixture_repository(),
+                &without_parent,
+                page.seq,
+                &Default::default(),
+            )
             .unwrap();
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].id, child.as_str());
@@ -2193,7 +2309,13 @@ mod tests {
         assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
 
         let refused = rental
-            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &fixture_repository(),
+                &page.records,
+                page.seq,
+                &Default::default(),
+            )
             .unwrap();
         assert!(refused.is_empty());
         let received = rental.task(&child).unwrap().unwrap();
@@ -2513,9 +2635,9 @@ mod tests {
             .unwrap();
 
         let work = WorkId::parse(id.as_str()).unwrap();
-        let carrier = store.select_carrier(REPO_PATH, "hub").unwrap();
+        let carrier = store.select_carrier(REPO_PATH, repository, "hub").unwrap();
         store
-            .import_hub_records(REPO_PATH, &[], 0, &Default::default())
+            .import_hub_records(REPO_PATH, repository, &[], 0, &Default::default())
             .unwrap();
         crate::test_fixture::edit(
             &store,
@@ -2808,7 +2930,13 @@ mod tests {
             .unwrap();
         let page = hub.plan_records_since(REPO, seen, usize::MAX).unwrap();
         laptop
-            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &fixture_repository(),
+                &page.records,
+                page.seq,
+                &Default::default(),
+            )
             .unwrap();
         assert_eq!(title(&laptop, &task), "edited again");
         exchange(&laptop, &hub);
@@ -3100,7 +3228,13 @@ mod tests {
             .clone();
         let arrival = |records: &[PlanRecord]| {
             laptop
-                .import_hub_records(REPO, records, page.seq, &Default::default())
+                .import_hub_records(
+                    REPO,
+                    &fixture_repository(),
+                    records,
+                    page.seq,
+                    &Default::default(),
+                )
                 .unwrap()
         };
         assert!(arrival(&[new]).is_empty());
@@ -3171,13 +3305,21 @@ mod tests {
         assert_eq!(graph_summary(&laptop).wave_id.as_ref(), Some(&old));
 
         // Save just the first page (only the Wave), then reopen the store.
-        laptop.select_carrier(REPO, "hub").unwrap();
+        laptop
+            .select_carrier(REPO, &fixture_repository(), "hub")
+            .unwrap();
         let wave_page = hub.plan_records_since(REPO, 0, 1).unwrap();
         assert!(wave_page.more);
         assert_eq!(wave_page.records.len(), 1);
         assert_eq!(wave_page.records[0].id, shared.as_str());
         let refused = laptop
-            .apply_replica_page(REPO, &wave_page, &Default::default(), "hub")
+            .apply_replica_page(
+                REPO,
+                &fixture_repository(),
+                &wave_page,
+                &Default::default(),
+                "hub",
+            )
             .unwrap();
         assert!(refused.is_empty(), "{refused:?}");
         drop(laptop);

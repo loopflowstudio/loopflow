@@ -80,7 +80,7 @@ struct WorkCacheTests {
         previous.prepareForQuit()
 
         try await source.completeTask("issue-now")
-        await source.setPreparationFailure("mini did not answer; run `ssh mini lf server status`")
+        await source.setPreparationFailure("mini did not answer; run `lf machine status mini`")
         let returning = WorkModel(query: source.query, repoPath: Self.repo, cache: WorkCache(directory: directory))
         returning.confirmMachine("home-a")
         let registry = SessionsWorkspaceRegistry(localMachineId: "home-a")

@@ -106,7 +106,7 @@ struct TaskFilesTests {
         #expect(store.cwd == "/mini/checkout")
         #expect(store.document("note.txt") === document)
         // An outage names the Machine and keeps the draft.
-        peer.unavailable("mini did not answer; run `ssh mini lf server status`")
+        peer.unavailable("mini did not answer; run `lf machine status mini`")
         try await eventually { store.error?.contains("mini did not answer") == true }
         #expect(document.text == "local\nPEER\n")
         #expect(document.dirty)

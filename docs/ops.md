@@ -392,7 +392,8 @@ prints both repair directions rather than guessing which side is behind:
   refused (`lf install` updates this Machine).
 - `lf install --version <tag>` or `lf install --revision <sha>` installs the
   remote's build on this Machine without changing the update stream recorded in
-  `~/.lf/config.yaml`.
+  `~/.lf/config.yaml`. If the remote does not report a version that names an
+  exact build, the hint falls back to `lf install` on the recorded stream.
 
 `lf machine update` resolves the matching release or `Packages (main)` artifact,
 streams it over SSH, and runs `lf install promote` on the remote. The remote's

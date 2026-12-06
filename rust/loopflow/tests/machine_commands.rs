@@ -774,24 +774,35 @@ fn status_reads_the_same_build_as_the_same_version() {
 #[test]
 fn status_reports_version_mismatch_and_unreachable_without_prompting() {
     let fixture = Machines::new();
-    fixture.remote("0.0.1", "home_11111111111111111111111111111111");
+    let version = "0.0.1+e7966415a";
+    fixture.remote(version, "home_11111111111111111111111111111111");
     let output = fixture.run(&["machine", "add", "ssh://jack@mini:2222"]);
     assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stderr).contains("versions differ"));
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
-    assert_eq!(statuses[0]["remote_version"], "0.0.1");
-    assert!(statuses[0]["update_command"]
-        .as_str()
-        .unwrap()
-        .contains("lf install"));
+    assert_success(&fixture.run(&["machine", "rename", "mini", "builder"]));
+    let output = fixture.run(&["machine", "status", "builder"]);
+    assert_success(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Update builder: lf machine update builder"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Or install builder's build here: lf install --revision e7966415a"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("ssh"), "{stderr}");
+    let statuses = fixture.json(&["machine", "status", "builder", "--json"]);
+    assert_eq!(statuses[0]["remote_version"], version);
+    assert_eq!(statuses[0]["update_command"], "lf machine update builder");
     executable(&fixture.root.path().join("remote/.local/bin/lf"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lf 0.0.1'; else echo 'unknown machine command' >&2; exit 2; fi\n");
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "status", "builder", "--json"]);
     assert_eq!(statuses[0]["remote_version"], "0.0.1");
     assert!(statuses[0]["error"]
         .as_str()
         .unwrap()
         .contains("identity probe failed"));
-    let connect = fixture.run(&["--machine", "mini", "session", "list"]);
+    let connect = fixture.run(&["--machine", "builder", "session", "list"]);
     assert!(!connect.status.success());
     assert!(String::from_utf8_lossy(&connect.stderr).contains("unknown machine command"));
     executable(
@@ -799,10 +810,12 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
         "#!/bin/sh\necho 'key unavailable' >&2\nexit 255\n",
     );
     let statuses = fixture.json(&["machine", "status", "--json"]);
-    assert!(statuses[0]["error"]
-        .as_str()
-        .unwrap()
-        .contains("key unavailable"));
+    let error = statuses[0]["error"].as_str().unwrap();
+    assert!(error.contains("key unavailable"), "{error}");
+    assert!(
+        error.contains("ssh -o ControlPath=none -- 'ssh://jack@mini:2222'"),
+        "{error}"
+    );
     assert!(statuses[0]["remote_version"].is_null());
 }
 
@@ -9017,10 +9030,57 @@ esac
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("mini runs lf 0.15.2, which cannot take this operation; update it with `ssh -- 'mini' 'lf install'`"),
+        error.contains("mini runs lf 0.15.2: lf does not support `server connect`"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Update mini: lf machine update mini"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Or install mini's build here: lf install --version 0.15.2"),
         "{error}"
     );
     assert!(!ran.exists());
+}
+
+#[test]
+fn a_peer_protocol_refusal_names_both_exact_build_repairs() {
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let refusal = serde_json::json!({
+        "type": "error", "id": null, "code": "incompatible", "revisions": null,
+        "message": "Server speaks protocol revisions 99–99",
+        "data": {"server": {"revision": 99, "min_revision": 99}, "update": "client"}
+    });
+    executable(
+        &fixture.root.path().join("remote/.local/bin/lf"),
+        &format!(
+            r#"#!/bin/sh
+case "$1" in
+--version) echo 'lf 99.0.0-rc.1';;
+machine) echo '{mini}';;
+server) read -r hello; printf '%s\n' '{refusal}';;
+esac
+"#
+        ),
+    );
+    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("mini runs lf 99.0.0-rc.1: Server speaks protocol revisions 99–99"),
+        "{error}"
+    );
+    assert!(error.contains("Install mini's build here: lf install --version 99.0.0-rc.1\n  Or update mini: lf machine update mini"), "{error}");
+    assert_eq!(
+        error.matches("lf machine update mini").count(),
+        1,
+        "{error}"
+    );
 }
 
 #[test]
@@ -9042,7 +9102,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(
-            "lf on mini exited with status 101 before answering; the destination said: panicked at main.rs; check `ssh mini lf server status`"
+            "lf on mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine status mini`"
         ),
         "{error}"
     );

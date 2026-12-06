@@ -16,7 +16,7 @@
       "local_version": "0.16.0",
       "remote_version": "0.16.0",
       "error": null,
-      "update_command": "ssh -- 'builder' 'lf install'"
+      "update_command": "lf machine update builder"
     }
   ]
 }

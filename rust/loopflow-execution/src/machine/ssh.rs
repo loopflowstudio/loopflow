@@ -203,7 +203,15 @@ impl Pipe {
         let message = match status.map(|status| status.code()) {
             // Clap's usage error: this `lf` has no `server connect`.
             Ok(Some(2)) => {
-                return Error::new(ErrorCode::Incompatible, outdated(&self.machine)).into()
+                let refusal = Error::new(
+                    ErrorCode::Incompatible,
+                    "lf does not support `server connect`",
+                );
+                return crate::runtime::block_on(super::client::incompatible_on(
+                    &self.machine,
+                    refusal,
+                ))
+                .into();
             }
             // SSH's own failure: no `lf` ran, and what SSH said names the check.
             Ok(Some(255) | None) => {
@@ -212,11 +220,11 @@ impl Pipe {
             Ok(Some(0)) => destination(format!("{name} closed the connection before answering")),
             // The destination's `lf` ran and failed, most often starting its server.
             Ok(Some(code)) => format!(
-                "{}; check `ssh {} lf server status`",
+                "{}; check `{}`",
                 destination(format!(
                     "lf on {name} exited with status {code} before answering"
                 )),
-                self.machine.route
+                super::connection::status_command(&name)
             ),
             Err(error) => destination(format!("ssh to {name} did not exit: {error}")),
         };
@@ -232,23 +240,6 @@ impl Drop for Pipe {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
-    }
-}
-
-/// `mini runs lf 0.15.2, which cannot take this operation; update it with …`.
-pub(crate) fn outdated(machine: &loopflow_model::durable::Machine) -> String {
-    let name = machine.label.as_deref().unwrap_or(machine.route.as_str());
-    let update = super::connection::update_command(&machine.route);
-    let version = crate::runtime::block_on(super::connection::probe(&machine.route, false))
-        .ok()
-        .map(|probe| probe.version);
-    match version {
-        Some(version) => format!(
-            "{name} runs lf {version}, which cannot take this operation; update it with `{update}`"
-        ),
-        None => {
-            format!("{name} runs an lf that cannot take this operation; update it with `{update}`")
-        }
     }
 }
 

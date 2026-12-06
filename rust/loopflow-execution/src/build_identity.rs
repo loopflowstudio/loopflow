@@ -91,7 +91,28 @@ pub fn short_revision(revision: &str) -> &str {
 }
 
 fn is_revision(value: &str) -> bool {
-    value.len() == 40 && value.chars().all(|character| character.is_ascii_hexdigit())
+    value.len() == 40 && revision_pin(value)
+}
+
+pub fn revision_pin(value: &str) -> bool {
+    (7..=40).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A release or candidate tag, without the optional `v` prefix.
+pub fn release_tag(value: &str) -> Option<&str> {
+    fn number(part: &str) -> bool {
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+    }
+
+    let tag = value.strip_prefix('v').unwrap_or(value);
+    let package = match tag.split_once("-rc.") {
+        Some((package, candidate)) if number(candidate) => package,
+        Some(_) => return None,
+        None => tag,
+    };
+    let mut components = package.split('.');
+    ((0..3).all(|_| components.next().is_some_and(number)) && components.next().is_none())
+        .then_some(tag)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]

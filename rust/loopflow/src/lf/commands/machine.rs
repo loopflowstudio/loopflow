@@ -7,8 +7,8 @@ use std::process::Stdio;
 
 use crate::lf::MachineCommand;
 use loopflow_execution::machine::connection::{
-    find_machine, install_command, local_machine, probe, report_version, update_command,
-    verify_identity, ConnectionFailure, FailureKind, INSTALL_COMMAND,
+    find_machine, install_command, local_machine, probe, probe_machine, report_version,
+    update_command, verify_identity, ConnectionFailure, FailureKind, INSTALL_COMMAND,
 };
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
@@ -288,13 +288,13 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 }
                 result => result?,
             };
-            report_version(target, &probe.version);
             let route = if target == "local" {
                 "ssh://local"
             } else {
                 target
             };
             let machine = store.add_machine(&probe.id?, route, &label).await?;
+            report_version(&machine.name(), &probe.version);
             if pool.is_some() || cost_usd.is_some() || expires_at.is_some() {
                 loopflow_execution::store::rentals::set_machine_ownership(
                     &store.sqlite,
@@ -416,8 +416,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                         status.remote_version.as_deref().unwrap_or("unknown"),
                         status.local_version
                     );
-                    if let Some(version) = &status.remote_version {
-                        report_version(&status.machine.route, version);
+                    if let (ConnectionState::Reachable, Some(version)) =
+                        (&status.state, &status.remote_version)
+                    {
+                        report_version(&status.machine.name(), version);
                     }
                 }
                 statuses.push(status);
@@ -552,10 +554,8 @@ pub(super) async fn status_by_id(
 }
 
 async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<MachineStatus> {
-    let ended = store
-        .sqlite
-        .rental_for_machine(&machine.id)?
-        .filter(|rental| !rental.state.is_live());
+    let rental = store.sqlite.rental_for_machine(&machine.id)?;
+    let ended = rental.as_ref().filter(|rental| !rental.state.is_live());
     let (state, remote_version, error) = if let Some(rental) = ended {
         let when = rental.ended_at.map_or_else(String::new, |at| {
             format!(
@@ -569,7 +569,7 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
             Some(format!("rental ended{when}")),
         )
     } else {
-        match probe(&machine.route, false).await {
+        match probe_machine(&machine, false, rental.is_some()).await {
             Ok(probe) => {
                 let version = Some(probe.version);
                 match probe.id.and_then(|id| verify_identity(&machine.id, id)) {
@@ -584,7 +584,7 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
         state,
         remote_version,
         error,
-        update_command: update_command(&machine.route),
+        update_command: update_command(&machine.name()),
         local_version: crate::build_info::BUILD_VERSION.to_owned(),
         machine,
     })

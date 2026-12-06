@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use super::connection::{probe_machine, repair_commands, status_command};
 use super::wire::{
     ClientIdentity, ConnectedClient, Hello, Sender, ServerMessage, ServerOperation,
     SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
@@ -291,7 +292,16 @@ impl Connection {
             Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
             Carrier::Socket(_) => stalled(error, "welcome the connection", within),
         })?;
-        match answer.map(accepted).transpose()? {
+        let answer = answer
+            .map(accepted)
+            .transpose()
+            .map_err(|error| match &carrier {
+                Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
+                    crate::runtime::block_on(incompatible_on(machine, error))
+                }
+                _ => error,
+            })?;
+        match answer {
             Some(ServerMessage::Welcome(welcome)) => Ok(Self {
                 socket,
                 welcome,
@@ -383,7 +393,7 @@ impl Connection {
             // The SSH child may still be forwarding the final bytes in its
             // stdin pipe. The peer closes the ticket once it has the request.
             if let Some(message) = socket.receive()? {
-                accepted(message)?;
+                accepted(message).map_err(RequestError::Refused)?;
                 return Err(RequestError::Failed(anyhow::anyhow!(
                     "Unexpected reply on upload connection"
                 )));
@@ -795,7 +805,7 @@ fn answers(message: &ServerMessage, id: &str) -> bool {
 }
 
 /// The message, unless the server refused: then its [`Error`].
-fn accepted(message: ServerMessage) -> Result<ServerMessage> {
+pub fn accepted(message: ServerMessage) -> Result<ServerMessage, Error> {
     match message {
         ServerMessage::Error {
             code,
@@ -806,8 +816,7 @@ fn accepted(message: ServerMessage) -> Result<ServerMessage> {
             code,
             message,
             data,
-        }
-        .into()),
+        }),
         other => Ok(other),
     }
 }
@@ -861,22 +870,47 @@ fn left(until: Option<Instant>) -> Duration {
     })
 }
 
+/// Add repair directions at the peer that refused the handshake, before the
+/// error can be relayed through another Machine. Keep its wire code and data.
+pub async fn incompatible_on(machine: &Machine, mut refusal: Error) -> Error {
+    if refusal.code != ErrorCode::Incompatible {
+        return refusal;
+    }
+    let name = machine.name();
+    let version = tokio::time::timeout(HANDSHAKE, probe_machine(machine, false, true))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .map(|probe| probe.version);
+    let local_first = refusal
+        .data
+        .as_ref()
+        .and_then(|data| data["update"].as_str())
+        == Some("client");
+    let builds = version.as_ref().map_or_else(
+        || name.clone(),
+        |version| format!("{name} runs lf {version}"),
+    );
+    let commands = repair_commands(&name, version.as_deref(), local_first);
+    refusal.message = format!("{builds}: {}\n{commands}", refusal.message);
+    refusal
+}
+
 /// Name the unreachable Machine while retaining a peer's typed refusal.
 pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error {
     let refusal = Error::refused(&error, ErrorCode::Unavailable);
     if refusal.code != ErrorCode::Unavailable || refusal.data.is_some() {
         return error;
     }
-    // A message that already names an `ssh` check (SSH's own failure,
-    // `unanswered`, an exited `lf` there) names the Machine too.
-    let message = if refusal.message.contains("`ssh ") {
+    let name = machine.name();
+    let check = status_command(&name);
+    // SSH failures, timeouts and an exited `lf` already include a check.
+    let message = if refusal.message.contains("`ssh ") || refusal.message.contains(&check) {
         refusal.message
     } else {
         format!(
-            "{} is unavailable: {}; check `ssh {} lf server status`",
-            machine.name(),
-            refusal.message,
-            machine.route,
+            "{name} is unavailable: {}; check `{check}`",
+            refusal.message
         )
     };
     Error::new(ErrorCode::Unavailable, message)
@@ -898,11 +932,11 @@ fn unanswered(
     if !timed_out(&error) {
         return error;
     }
+    let name = machine.name();
     let message = anyhow::anyhow!(
-        "{} did not answer within {}s; check `ssh {} lf server status`",
-        machine.name(),
+        "{name} did not answer within {}s; check `{}`",
         within.as_secs_f64().ceil(),
-        machine.route
+        status_command(&name)
     );
     match code {
         ErrorCode::OutcomeUnknown => Error::outcome_unknown(&message),

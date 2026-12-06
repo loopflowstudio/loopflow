@@ -180,6 +180,20 @@ impl SqliteStore {
         live_workspace_in(&conn, id)
     }
 
+    pub fn live_task_workspace(
+        &self,
+        task: &TaskId,
+        repo: &RepositoryId,
+    ) -> StoreResult<Option<WorkspaceRecord>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM workspaces WHERE work_id=?1 AND repo_id=?2 AND ended_at IS NULL"
+        ))?;
+        Ok(query
+            .query_row(params![task.as_str(), repo.as_str()], row)
+            .optional()?)
+    }
+
     pub fn workspace_at(&self, path: &Path) -> StoreResult<Option<WorkspaceRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn

@@ -616,6 +616,11 @@ mod tests {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;
         let traced = statements(&store, || {
+            let workspace = store
+                .live_task_workspace(&task, &repository)
+                .unwrap()
+                .unwrap();
+            assert_eq!(workspace.work_id.as_ref(), Some(&task));
             assert!(store.repository_has_task(&repository, &task).unwrap());
             assert!(!store
                 .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)

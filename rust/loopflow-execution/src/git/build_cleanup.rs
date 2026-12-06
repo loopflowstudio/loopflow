@@ -324,7 +324,7 @@ pub fn prune_builds(
 #[cfg(test)]
 mod tests {
     use super::{prune_builds, BuildCleanupPolicy, BuildCleanupReport, AFTER_SELECTION};
-    use crate::git::{worktree_add, worktree_lease_path, WorktreeBranch};
+    use crate::git::{git_stdout, worktree_lease_path};
 
     use loopflow_test_support::TestRepo;
     use rusqlite::{params, Connection};
@@ -348,13 +348,16 @@ mod tests {
         let repo = TestRepo::new();
         let temp = tempfile::tempdir().unwrap();
         let checkout = temp.path().canonicalize().unwrap().join("finished");
-        worktree_add(
+        git_stdout(
             repo.path(),
-            &checkout,
-            "finished",
-            WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "finished",
+                checkout.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
         fs::write(checkout.join(".gitignore"), "target/\n").unwrap();
@@ -414,13 +417,16 @@ mod tests {
         let repo = TestRepo::new();
         let temp = tempfile::tempdir().unwrap();
         let checkout = temp.path().canonicalize().unwrap().join("finished");
-        worktree_add(
+        git_stdout(
             repo.path(),
-            &checkout,
-            "finished",
-            WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "finished",
+                checkout.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
         fs::write(checkout.join(".gitignore"), "target/\n").unwrap();

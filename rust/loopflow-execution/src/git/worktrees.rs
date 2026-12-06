@@ -5,6 +5,7 @@ use crate::git::{
     is_clean, rev_parse, worktree_add, worktree_remove_owned, WorktreeBranch,
 };
 use crate::naming::git_user;
+use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -465,56 +466,42 @@ pub(super) fn registered_worktrees(
 // ---- Ready checkout ----
 
 /// Move the ready checkout to `destination` on a new `branch` at `base`, and
-/// start making the next; the cost is the diff since it was made. False when
-/// there is none to take, or it is still being made, leaving `destination`
-/// absent.
-pub(crate) fn take_ready_checkout(
+/// start making the next. False leaves `destination` untouched.
+fn take_ready_checkout(
     main: &Path,
     ready: &Path,
     destination: &Path,
     branch: &str,
     base: &str,
-) -> bool {
+    force: bool,
+) -> Result<bool, GitError> {
     if !ready.join(".git").is_file()
         || !std::fs::symlink_metadata(ready).is_ok_and(|meta| meta.is_dir())
         || !current_branch(ready).is_ok_and(|branch| branch.is_none())
         || !is_clean(ready).unwrap_or(false)
     {
-        return false;
+        return Ok(false);
     }
-    // A single --force replaces a stale registration at the destination; Git
-    // still refuses a checkout locked while `worktree add` makes it.
-    let moved = Command::new("git")
-        .arg("-C")
-        .arg(main)
-        .args(["worktree", "move", "--force"])
-        .arg(ready)
-        .arg(destination)
-        .output();
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(main).args(["worktree", "move"]);
+    if force {
+        // Replace a stale destination registration, never a locked checkout.
+        cmd.arg("--force");
+    }
+    let moved = cmd.arg(ready).arg(destination).output();
     if !moved.as_ref().is_ok_and(|output| output.status.success()) {
         tracing::warn!(ready = %ready.display(), output = ?moved, "ready checkout was not taken");
-        return false;
+        return Ok(false);
     }
-    let switched = Command::new("git")
-        .arg("-C")
-        .arg(destination)
-        .args(["switch", "--quiet", "--no-track", "-c", branch, base])
-        .output();
-    if switched
-        .as_ref()
-        .is_ok_and(|output| output.status.success())
-    {
-        prepare_ready_checkout(main, ready);
-        return true;
-    }
-    tracing::warn!(%branch, output = ?switched, "ready checkout did not switch to the Task's branch");
-    let _ = Command::new("git")
-        .arg("-C")
-        .arg(main)
-        .args(["worktree", "remove", "--force"])
-        .arg(destination)
-        .output();
-    false
+    // A failing post-checkout hook can leave both a branch and local files.
+    // Report that failure and retain the checkout, just as a cold add does.
+    super::run_checkout_command(
+        destination,
+        destination,
+        &["switch", "--quiet", "--no-track", "-c", branch, base],
+    )?;
+    prepare_ready_checkout(main, ready);
+    Ok(true)
 }
 
 /// Start making the ready checkout unless one exists, in its own session so it
@@ -1670,49 +1657,63 @@ pub(crate) fn plan_branch_placement(
     })
 }
 
-pub(crate) fn apply_placement_plan(
-    repo: &Path,
-    plan: &PlacementPlan,
-    publish_upstream: bool,
+pub(crate) fn checkout_path_exists(path: &Path) -> std::io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct MaterializeOptions {
+    /// Replace a stale Git registration at this absent path.
+    pub force: bool,
+    /// Restore scratch when set, fetching its backup from origin if true.
+    pub restore_scratch: Option<bool>,
+}
+
+pub(crate) fn materialize_workspace(
+    main: &Path,
+    workspace: &WorkspaceRecord,
+    branch: WorktreeBranch<'_>,
+    options: MaterializeOptions,
 ) -> Result<(), GitError> {
-    if plan.strategy != PlacementStrategy::UseExistingWorktree && plan.worktree_path.exists() {
+    let path = &workspace.path;
+    if checkout_path_exists(path)? {
         return Err(GitError::CommandFailed {
             command: "git worktree add".to_string(),
-            stderr: format!("worktree path already exists: {:?}", plan.worktree_path),
+            stderr: format!("worktree path already exists: {}", path.display()),
         });
     }
-    match plan.strategy {
-        PlacementStrategy::UseExistingWorktree => {}
-        PlacementStrategy::CheckoutExisting => {
-            let remote_branch = format!("origin/{}", plan.branch);
-            let mode = if branch_exists(repo, &plan.branch)? {
-                WorktreeBranch::Existing
-            } else {
-                WorktreeBranch::Track {
-                    remote: &remote_branch,
-                }
-            };
-            worktree_add(repo, &plan.worktree_path, &plan.branch, mode)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let took_ready = if let WorktreeBranch::New { start_point } = branch {
+        if branch_exists(main, &workspace.branch)? {
+            return Err(GitError::CommandFailed {
+                command: "git worktree add".to_string(),
+                stderr: format!("branch exists without worktree: {}", workspace.branch),
+            });
         }
-        PlacementStrategy::Create => {
-            if branch_exists(repo, &plan.branch)? {
-                return Err(GitError::CommandFailed {
-                    command: "git worktree add".to_string(),
-                    stderr: format!("branch exists without worktree: {}", plan.branch),
-                });
-            }
-            worktree_add(
-                repo,
-                &plan.worktree_path,
-                &plan.branch,
-                WorktreeBranch::New {
-                    start_point: &plan.base_ref,
-                },
-            )?;
-            if publish_upstream {
-                schedule_upstream_sync(plan.worktree_path.clone(), plan.branch.clone());
-            }
-        }
+        take_ready_checkout(
+            main,
+            &path.with_file_name(".ready"),
+            path,
+            &workspace.branch,
+            start_point,
+            options.force,
+        )?
+    } else {
+        false
+    };
+    if !took_ready {
+        worktree_add(main, path, &workspace.branch, branch, options.force)?;
+    }
+    super::mark_lf_created(path);
+    super::scratch::ensure(path)?;
+    if let Some(fetch) = options.restore_scratch {
+        super::scratch::restore_if_empty(path, fetch);
     }
     Ok(())
 }

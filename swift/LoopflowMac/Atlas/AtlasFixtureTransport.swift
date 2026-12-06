@@ -1,0 +1,190 @@
+import Foundation
+import Loopflow
+
+/// The scenario is made from the strict contract fixtures, with a second
+/// Machine and enough sibling Work to exercise the cached first paint.
+actor AtlasFixtureTransport: AtlasTransport {
+    private let list: WorkList
+    private let works: [WorkId: Work]
+    private let fixtureDetail: WorkDetail
+    private let machineRefs: [MachineRef]
+    private var readings: [String: AtlasSnapshotCache.MachineSnapshot]
+    private var feeds: [String: (UUID, AsyncThrowingStream<AtlasMachineUpdate, any Error>.Continuation)] = [:]
+    private(set) var callCount = 0
+
+    init(fixturesAt directory: URL) throws {
+        func object(_ name: String) throws -> [String: Any] {
+            let data = try Data(contentsOf: directory.appendingPathComponent("contract_\(name).json"))
+            return try Self.cast(JSONSerialization.jsonObject(with: data))
+        }
+
+        let work = try object("work")
+        var listObject: [String: Any] = try Self.cast(work["list"])
+        var nodes: [[String: Any]] = try Self.cast(listObject["works"])
+        let task: [String: Any] = try Self.cast(nodes.last)
+        for index in nodes.count..<250 {
+            var sibling = task
+            sibling["id"] = "atlas-fixture-\(index)"
+            sibling["short_name"] = "fixture-\(index)"
+            sibling["title"] = "Fixture Work \(index)"
+            nodes.append(sibling)
+        }
+        listObject["works"] = nodes
+        let workList: WorkList = try Self.decode(listObject)
+        list = workList
+        works = Dictionary(uniqueKeysWithValues: workList.works.map { ($0.id, $0) })
+        let detail: [String: Any] = try Self.cast(work["detail"])
+        fixtureDetail = try Self.decode(detail)
+
+        let overlay = try object("machine_state")
+        let attention = try object("ready_list")
+        let laptop: MachineState = try Self.decode(overlay)
+        let laptopReady: ReadyList = try Self.decode(attention)
+        let laptopId: String = try Self.cast(laptop.machine.id)
+
+        let secondId = "home_00000000000000000000000000000001"
+        let secondMachine = ["id": secondId, "label": "Studio Mac"]
+        var second = overlay
+        second["machine"] = secondMachine
+        second["unbound_sessions"] = []
+        let rows: [[String: Any]] = try Self.cast(overlay["works"])
+        let first: [String: Any] = try Self.cast(rows.first)
+        var running = first
+        running["work_id"] = "atlas-fixture-4"
+        running["primary_run"] = [
+            "id": "run_atlas_fixture",
+            "state": "running",
+            "current_step_id": "step_atlas_fixture",
+        ]
+        running["checkpoints"] = []
+        running["workspaces"] = []
+        running["sessions"] = [["id": "session_atlas_fixture", "title": "Fixture Work 4",
+                                "state": "active", "availability": NSNull()]]
+        running["sentence"] = "Implement is running."
+        second["works"] = [running]
+
+        var secondAttention = attention
+        secondAttention["machine"] = secondMachine
+        let items: [[String: Any]] = try Self.cast(attention["items"])
+        var blocked: [String: Any] = try Self.cast(items.first { item in
+            (item["kind"] as? [String: Any])?["kind"] as? String == "landing_blocked"
+        })
+        blocked["work_id"] = NSNull()
+        var blockedKind: [String: Any] = try Self.cast(blocked["kind"])
+        var landing: [String: Any] = try Self.cast(blockedKind["landing"])
+        let unbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
+        var workspace: [String: Any] = try Self.cast(unbound.first)
+        let workspaceId = "ws_atlas_fixture"
+        let landingId = "landing_atlas_fixture"
+        landing["id"] = landingId
+        workspace["id"] = workspaceId
+        workspace["landing"] = landing
+        let head: String = try Self.cast(landing["requested_head_sha"])
+        workspace["pull_request"] = [
+            "id": "pr_atlas_fixture", "phase": "open", "number": 43,
+            "url": "https://example.com/studio/pull/43", "head_sha": head,
+        ]
+        second["unbound_workspaces"] = [workspace]
+        blockedKind["workspace_id"] = workspaceId
+        blockedKind["landing"] = landing
+        blocked["kind"] = blockedKind
+        let generation: Int = try Self.cast(landing["generation"])
+        blocked["key"] = "landing:\(landingId):\(generation)"
+        secondAttention["items"] = items.filter { item in
+            (item["kind"] as? [String: Any])?["kind"] as? String == "quota_limit"
+        } + [blocked]
+
+        let studio: MachineState = try Self.decode(second)
+        let studioReady: ReadyList = try Self.decode(secondAttention)
+        machineRefs = [laptop.machine, studio.machine]
+        readings = [
+            laptopId: .init(state: laptop, ready: laptopReady),
+            secondId: .init(state: studio, ready: studioReady),
+        ]
+    }
+
+    /// Bare fixtures for preparing a demo cache without first opening feeds.
+    func snapshot() -> AtlasSnapshotCache.Snapshot {
+        .init(work: list, machines: readings)
+    }
+
+    func workList() -> WorkList {
+        callCount += 1
+        return list
+    }
+
+    func workDetail(_ work: WorkId) throws -> WorkDetail {
+        callCount += 1
+        if fixtureDetail.work.id == work { return fixtureDetail }
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        let lineage = sequence(first: node) { $0.parentId.flatMap { self.works[$0] } }.reversed()
+        let encoder = JSONEncoder()
+        return try Self.decode([
+            "work": JSONSerialization.jsonObject(with: encoder.encode(node)),
+            "lineage": JSONSerialization.jsonObject(with: encoder.encode(Array(lineage))),
+            "brief": "",
+            "memory": [], "settings": [], "comments": [],
+            "spend": ["machines": []],
+        ])
+    }
+
+    func machines() -> [MachineRef] {
+        callCount += 1
+        return machineRefs
+    }
+
+    func observeMachine(_ id: String) -> AsyncThrowingStream<AtlasMachineUpdate, any Error> {
+        callCount += 1
+        let (stream, continuation) = AsyncThrowingStream<AtlasMachineUpdate, any Error>.makeStream()
+        guard let reading = readings[id] else {
+            continuation.finish(throwing: FixtureError.offline)
+            return stream
+        }
+        let token = UUID()
+        feeds[id]?.1.finish()
+        feeds[id] = (token, continuation)
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeFeed(id, token: token) }
+        }
+        if let state = reading.state { continuation.yield(.state(.live(value: state))) }
+        if let ready = reading.ready { continuation.yield(.ready(.live(value: ready))) }
+        return stream
+    }
+
+    func disconnect(_ id: String) {
+        feeds.removeValue(forKey: id)?.1.finish(throwing: FixtureError.offline)
+    }
+
+    func publish(_ update: AtlasMachineUpdate, to id: String) {
+        switch update {
+        case .state(.live(let state)): readings[id]?.state = state
+        case .ready(.live(let ready)): readings[id]?.ready = ready
+        default: break
+        }
+        feeds[id]?.1.yield(update)
+    }
+
+    private func removeFeed(_ id: String, token: UUID) {
+        if feeds[id]?.0 == token { feeds.removeValue(forKey: id) }
+    }
+
+    private static func cast<T>(_ value: Any?) throws -> T {
+        guard let value = value as? T else { throw FixtureError.invalidFixture }
+        return value
+    }
+
+    private static func decode<T: Decodable>(_ object: [String: Any]) throws -> T {
+        try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private enum FixtureError: LocalizedError {
+        case missingWork, invalidFixture, offline
+        var errorDescription: String? {
+            switch self {
+            case .missingWork: "Work is absent from the Atlas fixture."
+            case .invalidFixture: "Atlas fixture does not match the scenario."
+            case .offline: "Fixture Machine is offline."
+            }
+        }
+    }
+}

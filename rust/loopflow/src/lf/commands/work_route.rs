@@ -383,7 +383,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             | Commands::Eval { .. },
         )
         | Some(Commands::Task {
-            cmd: TaskCommand::Location { .. },
+            cmd: TaskCommand::Get { .. } | TaskCommand::Location { .. },
         }) => None,
         Some(Commands::Task {
             cmd: TaskCommand::Run { issue, .. } | TaskCommand::Checkout { issue, .. },

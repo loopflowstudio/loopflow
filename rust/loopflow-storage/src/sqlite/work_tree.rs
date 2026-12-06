@@ -166,20 +166,13 @@ impl SqliteStore {
 
     pub fn work_cost(&self, id: &WorkId) -> StoreResult<Option<f64>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let subtree = crate::work::ancestry::subtree("?1");
         // Strip the CTE column's affinity so SQLite can seek the expression index.
         Ok(conn.query_row(
             &format!(
-                "{subtree}, owners(id) AS (
-                     SELECT id FROM subtree
-                     UNION ALL
-                     SELECT r.repo FROM subtree b
-                     CROSS JOIN repository_plans r ON r.id=b.repository AND r.selected=1
-                     WHERE b.depth=0 AND b.parent IS NULL
-                 )
-                 SELECT SUM(cost_usd) FROM history.turns
-                 WHERE cost_usd IS NOT NULL
-                   AND COALESCE(task_id,wave_id,repository) IN (SELECT +id FROM owners)"
+                "{} SELECT SUM(cost_usd) FROM history.turns
+                 WHERE cost_usd IS NOT NULL AND {}",
+                usage_owners(),
+                USAGE_SCOPE,
             ),
             [id],
             |row| row.get(0),
@@ -322,6 +315,23 @@ impl SqliteStore {
         let ids = super::children::ids_json([id.as_str()]);
         Ok(work_links_in(&conn, &ids)?.remove(id).unwrap_or_default())
     }
+}
+
+/// The same prospective attribution for the existing Work cost and Work detail.
+pub(super) const USAGE_SCOPE: &str =
+    "COALESCE(task_id,wave_id,repository) IN (SELECT +id FROM owners)";
+
+pub(super) fn usage_owners() -> String {
+    format!(
+        "{}, owners(id) AS (
+             SELECT id FROM subtree
+             UNION ALL
+             SELECT r.repo FROM subtree b
+             CROSS JOIN repository_plans r ON r.id=b.repository AND r.selected=1
+             WHERE b.depth=0 AND b.id=b.repository
+         )",
+        crate::work::ancestry::subtree("?1")
+    )
 }
 
 /// Read the saved rows for a selected family using the same snapshot as its links.

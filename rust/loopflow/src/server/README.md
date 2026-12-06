@@ -30,9 +30,12 @@ nc -U ~/.lf/machine.sock
 
 `work.get` returns `WorkDetail` (`work`, root→leaf `lineage`, `brief`,
 `memory`, `settings`, `comments`, `spend`). Its planning facts carry no local
-path, Workspace, or Run. Spend reflects the answering Machine. If local
+path, Workspace, or Run. `lf work get --json` and `work.get` return the same
+projection on the same Machine. Spend sums attributed turns for this Work and
+its descendants on the answering Machine only. Incomplete usage reports
+`completeness: "partial"` with measured totals when known. If local
 `history.db` is absent or unreadable, spend reports `completeness: "unavailable"`
-with `null` counts (never `0`).
+with `null` counts.
 
 ```json
 {"type":"request","id":"ra-1","operation":{"kind":"run.admit","directory":"/repo","request_id":"req-1","work":"LOO-12","graph":null,"from":null,"agent":null,"approve":false},"select":null,"sender":null,"request_id":null}

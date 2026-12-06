@@ -1188,7 +1188,8 @@ impl Commands {
 impl TaskCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Detail { .. }
+            Self::Get { .. }
+            | Self::Detail { .. }
             | Self::List { .. }
             | Self::Show { .. }
             | Self::Location { .. }
@@ -2164,6 +2165,14 @@ impl AutoCommand {
 
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
+    /// Read the saved Work plan and Machine-local spend
+    #[command(hide = true)]
+    Get {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Read one Work, its PR, checks, Graphs, comments and current Session
     Detail {
         #[arg(value_name = "WORK")]
@@ -2708,7 +2717,8 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
-            Self::Admit { issue, .. }
+            Self::Get { issue, .. }
+            | Self::Admit { issue, .. }
             | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
@@ -2752,7 +2762,8 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
-            Self::Admit { issue, .. }
+            Self::Get { issue, .. }
+            | Self::Admit { issue, .. }
             | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }

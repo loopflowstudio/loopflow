@@ -36,6 +36,7 @@ mod planning_sync;
 pub mod planning_write;
 mod pr_landings;
 mod processes;
+pub mod work_detail;
 mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};

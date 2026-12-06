@@ -1384,6 +1384,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::ViewSelect { .. }
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
+        | Read::WorkGet { .. }
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
         | Read::PlanBoard { .. }
@@ -1429,6 +1430,10 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
+                Read::WorkGet {
+                    directory: repo.path().to_owned(),
+                    work: "INF-123".into(),
+                },
                 Read::TaskStatus {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),

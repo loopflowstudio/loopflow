@@ -14,7 +14,7 @@ use loopflow::lf::commands::{read::Read, write::Write};
 use loopflow::server::wire::{Operation, REVISION};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
-use loopflow_model::contract::{RunAdmitResult, RunState};
+use loopflow_model::contract::{RunAdmitResult, RunState, WorkDetail};
 use loopflow_test_support::TestRepo;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -47,6 +47,72 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         agent: None,
         approve: false,
     }
+}
+
+#[test]
+fn work_get_matches_cli_and_server_without_local_history() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let created = json_cli(
+        path,
+        &home,
+        &[
+            "work",
+            "create",
+            "--title",
+            "Read the plan",
+            "--description",
+            "No checkout",
+            "--json",
+        ],
+    );
+    let work = created["task"]["id"].as_str().unwrap();
+    let history = home.join("history.db");
+    fs::remove_file(&history).unwrap();
+    let cli = read(path, &home, &["work", "get", work, "--json"], None);
+    assert!(!history.exists(), "reading Work must not create history");
+    // The server's startup maintenance legitimately initializes absent history.
+    // Keep it unavailable without racing that worker against this read.
+    std::os::unix::fs::symlink(home.join("missing/history.db"), &history).unwrap();
+    let _server = Server::start(path, &home);
+    let mut peer = Connection::open().unwrap();
+    let operation = |work: &str| {
+        Operation::Read(Read::WorkGet {
+            directory: path.to_owned(),
+            work: work.into(),
+        })
+    };
+    let served = peer.request(operation(work)).unwrap().result;
+    assert_eq!(cli.strip_suffix('\n').unwrap(), served.to_string());
+    let detail: WorkDetail = serde_json::from_value(served.clone()).unwrap();
+    assert_eq!(detail.work.id.as_str(), work);
+    assert_eq!(detail.lineage.len(), 2);
+    assert!(detail.lineage[0].repository_id.is_some());
+    assert_eq!(detail.lineage.last(), Some(&detail.work));
+    assert_eq!(detail.brief, "No checkout");
+    let [machine] = served["spend"]["machines"].as_array().unwrap().as_slice() else {
+        panic!("one answering Machine");
+    };
+    assert_eq!(machine["kind"], "live");
+    assert_eq!(machine["value"]["completeness"], "unavailable");
+    for field in ["input_tokens", "output_tokens", "cost_usd"] {
+        assert_eq!(machine["value"].get(field), Some(&Value::Null));
+    }
+    let error = peer.request(operation("missing")).unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<Error>().unwrap().code,
+        ErrorCode::NotFound
+    );
+    let missing = isolated_lf::isolated_lf(path, &home, &["work", "get", "missing", "--json"])
+        .wait_with_output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Work \"missing\" was not found"));
 }
 
 #[test]

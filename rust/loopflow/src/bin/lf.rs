@@ -1092,6 +1092,10 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
+        TaskCommand::Get { issue, .. } => loopflow::lf::commands::screens::print(Read::WorkGet {
+            directory: repo.to_owned(),
+            work: issue.clone(),
+        }),
         TaskCommand::Detail { issue, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskDetail {
                 directory: repo.to_owned(),
@@ -1905,6 +1909,16 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
+    // Read the saved plan before ordinary Work commands reconcile locators or
+    // open a ledger. Those paths can initialize a missing history database.
+    if !cli.context && !cli.explain {
+        if let Some(Commands::Task {
+            cmd: command @ TaskCommand::Get { .. },
+        }) = &cli.command
+        {
+            return run_task_command(&cli, &std::env::current_dir()?, command);
+        }
+    }
     let reads_work = cli.may_launch_agent()
         || cli.task.is_some()
         || cli.wave.is_some()

@@ -1517,6 +1517,37 @@
       ],
       "type": "string"
     },
+    "Comment": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/TaskCommentAuthor"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "id",
+        "work_id",
+        "body",
+        "author",
+        "created_at"
+      ],
+      "type": "object"
+    },
     "CommentContent": {
       "additionalProperties": false,
       "properties": {
@@ -4399,6 +4430,48 @@
         }
       ]
     },
+    "MachineSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/SpendCompleteness"
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "machine_id",
+        "completeness",
+        "cost_usd",
+        "input_tokens",
+        "output_tokens"
+      ],
+      "type": "object"
+    },
     "MachineStatus": {
       "properties": {
         "error": {
@@ -4576,6 +4649,27 @@
         "created_at",
         "updated_at",
         "retired_at"
+      ],
+      "type": "object"
+    },
+    "MemoryNote": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId",
+          "description": "The ancestor that owns the note (or this Work itself)."
+        }
+      },
+      "required": [
+        "id",
+        "work_id",
+        "body"
       ],
       "type": "object"
     },
@@ -7311,6 +7405,96 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf --cwd <directory> work get <work> --json`: saved planning and local spend.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "work.get",
+              "work": "record-run"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "work.get",
+              "type": "string"
+            },
+            "work": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "work"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkDetail"
+          },
+          "x-result-example": {
+            "brief": "Keep one recorded Run across Machines.",
+            "comments": [],
+            "lineage": [
+              {
+                "id": "repo_00000000000000000000000000000002",
+                "parent_id": null,
+                "remote_url": null,
+                "repository_id": "repo_00000000000000000000000000000002",
+                "short_name": null,
+                "title": "Studio"
+              },
+              {
+                "id": "00000000-0000-4000-8000-000000000004",
+                "parent_id": "repo_00000000000000000000000000000002",
+                "remote_url": null,
+                "repository_id": null,
+                "short_name": "record-run",
+                "title": "Record one Run"
+              }
+            ],
+            "memory": [
+              {
+                "body": "Review from the exact stored head.",
+                "id": "mem_00000000000000000000000000000001",
+                "work_id": "repo_00000000000000000000000000000002"
+              }
+            ],
+            "settings": [
+              {
+                "key": "agents.implement",
+                "value": null,
+                "work_id": "00000000-0000-4000-8000-000000000004"
+              }
+            ],
+            "spend": {
+              "machines": [
+                {
+                  "kind": "live",
+                  "value": {
+                    "completeness": "unavailable",
+                    "cost_usd": null,
+                    "input_tokens": null,
+                    "machine_id": "home_00000000000000000000000000000002",
+                    "output_tokens": null
+                  }
+                }
+              ]
+            },
+            "work": {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "parent_id": "repo_00000000000000000000000000000002",
+              "remote_url": null,
+              "repository_id": null,
+              "short_name": "record-run",
+              "title": "Record one Run"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf --cwd <directory> task status <issue> --json`: one Task's status\nand its planning.",
           "properties": {
             "directory": {
@@ -8842,6 +9026,79 @@
         "runs_on"
       ],
       "type": "object"
+    },
+    "Remote": {
+      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineSpend"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineSpend"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "$ref": "#/$defs/MachineRef"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "machine",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "RemovalTask": {
       "properties": {
@@ -12627,6 +12884,26 @@
       ],
       "type": "object"
     },
+    "Setting": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "description": "A null entry is a clearing tombstone at this node, not an absent entry."
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "key",
+        "value"
+      ],
+      "type": "object"
+    },
     "SettingCandidate": {
       "description": "All candidates are ordered from lowest to highest authority.",
       "properties": {
@@ -12922,6 +13199,14 @@
         "over_budget"
       ],
       "type": "object"
+    },
+    "SpendCompleteness": {
+      "enum": [
+        "complete",
+        "partial",
+        "unavailable"
+      ],
+      "type": "string"
     },
     "SplitAxis": {
       "description": "`vertical` places children side by side; `horizontal` stacks them.",
@@ -18085,6 +18370,56 @@
       ],
       "type": "object"
     },
+    "Work": {
+      "additionalProperties": false,
+      "description": "Planning only. A Workspace or Run can make a node a Task in a client\nwithout changing the node itself.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "remote_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "description": "A Repository node carries both repository identity and its selected remote.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "short_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "parent_id",
+        "short_name",
+        "title",
+        "repository_id",
+        "remote_url"
+      ],
+      "type": "object"
+    },
     "WorkActivityEntry": {
       "properties": {
         "fact": {
@@ -18273,6 +18608,55 @@
           "type": "object"
         }
       ]
+    },
+    "WorkDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "brief": {
+          "type": "string"
+        },
+        "comments": {
+          "items": {
+            "$ref": "#/$defs/Comment"
+          },
+          "type": "array"
+        },
+        "lineage": {
+          "description": "From the root through `work`, inclusive.",
+          "items": {
+            "$ref": "#/$defs/Work"
+          },
+          "type": "array"
+        },
+        "memory": {
+          "items": {
+            "$ref": "#/$defs/MemoryNote"
+          },
+          "type": "array"
+        },
+        "settings": {
+          "items": {
+            "$ref": "#/$defs/Setting"
+          },
+          "type": "array"
+        },
+        "spend": {
+          "$ref": "#/$defs/WorkSpend"
+        },
+        "work": {
+          "$ref": "#/$defs/Work"
+        }
+      },
+      "required": [
+        "work",
+        "lineage",
+        "brief",
+        "memory",
+        "settings",
+        "comments",
+        "spend"
+      ],
+      "type": "object"
     },
     "WorkId": {
       "type": "string"
@@ -18505,6 +18889,21 @@
         "bound"
       ],
       "type": "string"
+    },
+    "WorkSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/Remote"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "type": "object"
     },
     "WorkStatus": {
       "enum": [

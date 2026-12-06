@@ -127,6 +127,11 @@ Task/Wave launches and Desktop shells require the local server (plain `lf`,
 `lf <skill>`, and `lf graph` do not). For a remote Machine, run
 `lf --machine <machine> install server`.
 
+If `lf install` reports that Loopflow was updated but its server is
+unavailable, the new build is already selected. Check `lf server status`,
+fix the reported startup error, and run `lf install server`. For an
+interrupted update, run `lf install` to finish recovery.
+
 ## Rate limits and usage refusals
 
 Headless runs retry transient capacity errors 4 times (up to 30 s backoff) in

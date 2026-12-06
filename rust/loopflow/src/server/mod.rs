@@ -42,6 +42,19 @@ fn raise_descriptor_limit() {
 
 pub fn run() -> anyhow::Result<()> {
     raise_descriptor_limit();
+    use loopflow_execution::{installation::server, store};
+    let home = store::lf_home_dir();
+    let custom_home = store::custom_home_selected();
+    let home_identity = store::home_identity(&home);
+    if custom_home && store::home_removed(&home, home_identity) {
+        server::retire_self_if_registered();
+        tracing::info!(home = %home.display(), "Custom home is gone; server exiting");
+        return Ok(());
+    }
+    let socket = socket_path()?;
+    // Keep admission through the runtime shutdown too. Blocking work can have
+    // been handed off by a request whose client is already disconnected.
+    let _admission = server::admit(&socket)?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .max_blocking_threads(12)
@@ -51,7 +64,15 @@ pub fn run() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let _installed = loopflow_execution::runtime::install(runtime.handle().clone());
-    let result = runtime.block_on(service::run());
-    runtime.shutdown_timeout(std::time::Duration::from_secs(2));
-    result
+    let result = runtime.block_on(service::run(home, socket, custom_home, home_identity));
+    let shutdown = match result {
+        // A disconnected session may already have handed work to the blocking
+        // pool. Give it what's left of the same drain budget.
+        Ok(service::ShutdownReason::Terminated { deadline }) => {
+            deadline.saturating_duration_since(tokio::time::Instant::now())
+        }
+        _ => std::time::Duration::from_secs(2),
+    };
+    runtime.shutdown_timeout(shutdown);
+    result.map(|_| ())
 }

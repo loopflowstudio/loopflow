@@ -1,6 +1,8 @@
 """Exercise signed service registration, optionally hosting a disposable Work proof."""
 
 import argparse
+import hashlib
+import json
 import os
 import plistlib
 import shutil
@@ -31,6 +33,19 @@ int perform(int argc, const char **argv) {
             FILE *file = fopen(argv[2], "w");
             fprintf(file, "%d", getpid()); fclose(file);
             while (1) pause();
+        }
+        if (!strcmp(argv[1], "status")) {
+            SMAppService *service = [SMAppService agentServiceWithPlistName:
+                [NSString stringWithUTF8String:argv[2]]];
+            switch (service.status) {
+                case SMAppServiceStatusNotRegistered: puts("NotRegistered"); break;
+                case SMAppServiceStatusEnabled: puts("Enabled"); break;
+                case SMAppServiceStatusRequiresApproval: puts("RequiresApproval"); break;
+                case SMAppServiceStatusNotFound: puts("NotFound"); break;
+                default: printf("Unknown (%ld)\n", (long)service.status); break;
+            }
+            fflush(stdout);
+            return 0;
         }
         if (!strcmp(argv[1], "remove")) {
             NSError *error = nil;
@@ -80,7 +95,7 @@ def _run(*args: str) -> None:
     subprocess.run(args, check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
 
-def _probe(executable: Path, action: str, plist: str, candidate: Path | str | None = None) -> None:
+def _probe(executable: Path, action: str, plist: str, candidate: Path | str | None = None) -> str:
     bundle = executable.parent.parent.parent
     result = bundle.parent / "probe-result"
     log = bundle.parent / "probe.log"
@@ -111,9 +126,10 @@ def _probe(executable: Path, action: str, plist: str, candidate: Path | str | No
         if outcome:
             break
         time.sleep(0.05)
+    diagnostic = log.read_text().strip() if log.exists() else ""
     if outcome != "0":
-        diagnostic = log.read_text().strip() if log.exists() else ""
         raise RuntimeError(diagnostic or f"Registrar did not succeed: {outcome or 'no result'}")
+    return diagnostic
 
 
 def _pid(path: Path, prior: str | None = None) -> str:
@@ -126,16 +142,102 @@ def _pid(path: Path, prior: str | None = None) -> str:
     raise RuntimeError("Registered bundled helper did not become ready")
 
 
+def _job_loaded(target: str) -> bool:
+    return (
+        subprocess.run(["launchctl", "print", target], capture_output=True, check=False).returncode
+        == 0
+    )
+
+
+def _bootout(target: str) -> None:
+    _run("launchctl", "bootout", target)
+    deadline = time.monotonic() + 10
+    while _job_loaded(target):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Bootout left the proof job loaded")
+        time.sleep(0.05)
+
+
+def _probe_bootout(executable: Path, plist: str, target: str, pid_file: Path, prior: str) -> str:
+    _bootout(target)
+    status = _probe(executable, "status", plist)
+    print(f"SMAppService.status after bootout: {status}", flush=True)
+    _probe(executable, "register", plist)
+    if _job_loaded(target):
+        prior = _pid(pid_file, prior)
+        print("Registration with replace=false restarted the helper.", flush=True)
+        _bootout(target)
+    else:
+        print(
+            "Registration with replace=false returned success without loading the helper.",
+            flush=True,
+        )
+    _probe(executable, "replace", plist)
+    current = _pid(pid_file, prior)
+    print("Registration with replace=true restarted the helper.", flush=True)
+    return current
+
+
+def _ready(executable: Path, env: dict[str, str]) -> str:
+    with executable.open("rb") as file:
+        sha = hashlib.file_digest(file, "sha256").hexdigest()
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            [executable, "server", "status"], env=env, check=True, capture_output=True, text=True
+        )
+        status = json.loads(result.stdout)
+        if status["ready"] and status["executable_sha256"] == sha:
+            return status["instance"]
+        time.sleep(0.05)
+    raise RuntimeError("Prior executable did not answer ready")
+
+
+def _probe_rollback(executable: Path, helper: Path, plist: str, target: str, home: Path) -> None:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
+    env.update(LF_HOME=str(home), LF_BIN=str(helper))
+    first = _ready(helper, env)
+    _bootout(target)
+    assert _probe(executable, "status", plist) == "Enabled"
+    _probe(executable, "register", plist)
+    assert not _job_loaded(target), "Unexpectedly restored the job without replacement"
+    with (home / "detached-helper.log").open("wb") as log:
+        with subprocess.Popen(
+            [helper, "server", "run"],
+            cwd=home,
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+        ) as child:
+            try:
+                assert _ready(helper, env) != first
+                assert child.poll() is None and not _job_loaded(target)
+                assert _probe(executable, "status", plist) == "Enabled"
+                print("Prior build answered ready detached after bootout, with approval unchanged.")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--lf", type=Path)
     parser.add_argument("--home", type=Path)
+    parser.add_argument("--rollback-lf", type=Path)
     args = parser.parse_args()
     if bool(args.lf) != bool(args.home):
         parser.error("--lf and --home must be supplied together")
+    if args.rollback_lf and args.lf:
+        parser.error("--rollback-lf uses a disposable Home instead of --lf and --home")
     label = "com.loopflow.server-proof." + uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="lf-service-package-") as temporary:
         root = Path(temporary)
+        if args.rollback_lf:
+            args.lf = args.rollback_lf
+            args.home = root / "home"
+            args.home.mkdir()
         contents = root / "ServerProof.app/Contents"
         executable = contents / "MacOS/probe"
         agents = contents / "Library/LaunchAgents"
@@ -215,6 +317,11 @@ def main() -> None:
         replaced = False
         try:
             _probe(executable, "register", plist_name)
+            if args.rollback_lf:
+                _probe_rollback(
+                    executable, helper, plist_name, f"gui/{os.getuid()}/{label}", args.home
+                )
+                return
             if args.lf:
                 print(str(helper), flush=True)
                 for line in sys.stdin:
@@ -227,22 +334,22 @@ def main() -> None:
                     replaced = True
                     print("replaced", flush=True)
                 return
-            first = _pid(root / "pid")
+            pid_file = root / "pid"
+            first = _pid(pid_file)
             _probe(executable, "register", plist_name)
-            assert _pid(root / "pid") == first, "Repeated registration replaced a live helper"
+            assert _pid(pid_file) == first, "Repeated registration replaced a live helper"
             _probe(executable, "replace", plist_name)
-            second = _pid(root / "pid", first)
+            second = _pid(pid_file, first)
+            domain = f"gui/{os.getuid()}"
+            restored = _probe_bootout(executable, plist_name, f"{domain}/{label}", pid_file, second)
             _probe(executable, "remove", plist_name)
             _probe(executable, "register", legacy_name)
-            previous = _pid(root / "pid", second)
+            previous = _pid(pid_file, restored)
             _probe(executable, "migrate", plist_name, legacy_name)
-            assert _pid(root / "pid", previous) != previous
-            old_job = subprocess.run(
-                ["launchctl", "print", f"gui/{os.getuid()}/{legacy_label}"],
-                capture_output=True,
-                check=False,
+            _pid(pid_file, previous)
+            assert not _job_loaded(f"{domain}/{legacy_label}"), (
+                "Migration left the old helper registered"
             )
-            assert old_job.returncode != 0, "Migration left the old helper registered"
             print(
                 "Signed bundle registered, repeated startup preserved it, "
                 "replacement and legacy migration each left one new helper."

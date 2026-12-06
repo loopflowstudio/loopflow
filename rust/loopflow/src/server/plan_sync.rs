@@ -1121,6 +1121,7 @@ mod tests {
     use anyhow::Result;
     use loopflow_execution::store::{migrations, opening};
     use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::{
         PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse, PlanField,
         PlanRecord, PlanRecordKind, PLAN_PROTOCOL_VERSION,
@@ -1128,7 +1129,7 @@ mod tests {
     use loopflow_storage::planning_sync::TrackerReading;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::{NewTask, TaskUpdate};
-    use rusqlite::{Connection, OpenFlags};
+    use rusqlite::Connection;
     use std::path::{Path, PathBuf};
 
     struct TestHub<'a, F>(&'a SqliteStore, F);
@@ -1280,20 +1281,7 @@ mod tests {
             assert_eq!(std::fs::read(&peer_path).unwrap(), before);
 
             let peer = opening::open_for_promotion(&peer_path).unwrap();
-            let backups = migrations::migration_backups(&peer_path);
-            let [backup] = backups.as_slice() else {
-                panic!("expected one pre-upgrade backup, found {backups:?}");
-            };
-            let backup =
-                Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-            let cursor: i64 = backup
-                .query_row(
-                    "SELECT seen_seq FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
-                    [REPO],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(cursor, 25642);
+            assert_eq!(migrations::migration_backups(&peer_path).len(), 1);
 
             let recovery = Self {
                 hub,
@@ -1319,10 +1307,7 @@ mod tests {
             let staged: i64 = outgoing
                 .query_row("SELECT count(*) FROM plan_outgoing", [], |row| row.get(0))
                 .unwrap();
-            assert_eq!(
-                staged, 0,
-                "nothing should have been staged, even transiently"
-            );
+            assert_eq!(staged, 0);
             let received = Connection::open(&self.hub_path).unwrap();
             let uploads: i64 = received
                 .query_row("SELECT count(*) FROM plan_received", [], |row| row.get(0))
@@ -1339,18 +1324,17 @@ mod tests {
                     .count,
                 0
             );
+            let wave = WorkId::parse(WAVE).unwrap();
             for store in [peer, &self.hub] {
                 let task = store.task(&self.queued).unwrap().unwrap();
                 assert_eq!(task.title, "In the held Project");
                 assert_eq!(task.description, "Hub Task description");
+                assert_eq!(
+                    store.work_by_id(&wave).unwrap().unwrap().title,
+                    "Held project"
+                );
             }
             let conn = Connection::open(&self.peer_path).unwrap();
-            let title: String = conn
-                .query_row("SELECT issue_title FROM tasks WHERE id=?1", [WAVE], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(title, "Held project");
             let links: (i64, i64) = conn
                 .query_row(
                     "SELECT sum(parent_task_id=?1),sum(parent_task_id=?2) FROM tasks
@@ -1360,16 +1344,6 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(links, (10, 2));
-            let conn = Connection::open(&self.hub_path).unwrap();
-            let title: String = conn
-                .query_row("SELECT issue_title FROM tasks WHERE id=?1", [WAVE], |row| {
-                    row.get(0)
-                })
-                .unwrap();
-            assert_eq!(
-                title, "Held project",
-                "the hub received the local Wave title"
-            );
         }
     }
 

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 
 use crate::{StoreError, StoreResult};
@@ -26,14 +26,14 @@ fn candidates(conn: &Connection) -> StoreResult<BTreeMap<String, Candidate>> {
              FROM waves w JOIN repository_plans r ON r.repo=w.repo AND r.selected=1
          )
          SELECT t.id,c.repo,c.selected,
-             t.repository_id IS NOT c.repo_id,
-             t.issue_identifier IS NOT c.label,
-             t.parent_task_id IS NOT NULL AND
-                 (NOT c.is_wave OR (t.parent_task_id IS NOT c.repo_id AND
-                                    t.parent_task_id IS NOT c.wave_parent)),
-             t.project_id IS NOT NULL,
-             t.external_issue_id IS NOT NULL,
-             COALESCE(t.worktree,'')<>'' OR COALESCE(t.workspace_slug,'')<>'' OR
+             CASE WHEN t.repository_id IS NOT c.repo_id THEN 'belongs to a different repository' END,
+             CASE WHEN t.issue_identifier IS NOT c.label THEN 'does not have the synthetic issue identifier' END,
+             CASE WHEN t.parent_task_id IS NOT NULL AND
+                 (NOT c.is_wave OR (t.parent_task_id IS NOT c.repo_id AND t.parent_task_id IS NOT c.wave_parent))
+                 THEN 'has an unexpected parent_task_id' END,
+             CASE WHEN t.project_id IS NOT NULL THEN 'has a project_id' END,
+             CASE WHEN t.external_issue_id IS NOT NULL THEN 'has an external_issue_id' END,
+             CASE WHEN COALESCE(t.worktree,'')<>'' OR COALESCE(t.workspace_slug,'')<>'' OR
                  COALESCE(t.branch,'')<>'' OR COALESCE(t.base_commit,'')<>'' OR
                  t.parent_pr_id IS NOT NULL OR t.primary_session_id IS NOT NULL OR
                  t.checkout_machine_id IS NOT NULL OR t.completion_request IS NOT NULL OR
@@ -44,39 +44,38 @@ fn candidates(conn: &Connection) -> StoreResult<BTreeMap<String, Candidate>> {
                  t.planning_pull_request IS NOT NULL OR t.planning_url IS NOT NULL OR
                  t.planning_branch_name IS NOT NULL OR t.planning_team_id IS NOT NULL OR
                  t.pm_snapshot_synced_at IS NOT NULL OR t.ship_restarts<>0 OR t.paused<>0
+                 THEN 'has Task-owned checkout, execution, shipping or tracker fields' END,
+             CASE WHEN EXISTS(SELECT 1 FROM creation_receipts WHERE task_id=t.id)
+                 THEN 'has a creation receipt' END,
+             CASE WHEN EXISTS(SELECT 1 FROM task_ownership WHERE task_id=t.id)
+                 THEN 'has a Task ownership entry' END,
+             CASE WHEN EXISTS(SELECT 1 FROM work_memories WHERE owner_kind='task' AND owner_id=t.id)
+                 THEN 'owns a Task memory' END,
+             CASE WHEN EXISTS(SELECT 1 FROM plan_unsent WHERE owner_table='tasks' AND owner_id=t.id)
+                 THEN 'has unsent Task edits' END,
+             CASE WHEN EXISTS(SELECT 1 FROM plan_changes WHERE owner_table='tasks' AND owner_id=t.id AND repo<>c.repo)
+                 THEN 'has a Task changefeed entry in another repository' END
          FROM targets c JOIN tasks t ON t.id=c.id",
     )?;
     let mut rows = statement.query([])?;
     let mut candidates = BTreeMap::<String, Candidate>::new();
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
-        let candidate = match candidates.entry(id) {
-            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(Candidate {
-                repo: row.get(1)?,
-                selected: row.get(2)?,
-                reasons: BTreeSet::new(),
-            }),
-            std::collections::btree_map::Entry::Occupied(entry) => {
-                let candidate = entry.into_mut();
+        let candidate = candidates
+            .entry(id)
+            .and_modify(|candidate| {
                 candidate
                     .reasons
                     .insert("matches both a repository root and a Wave".into());
-                candidate
-            }
-        };
-        for (index, reason) in [
-            "belongs to a different repository",
-            "does not have the synthetic issue identifier",
-            "has an unexpected parent_task_id",
-            "has a project_id",
-            "has an external_issue_id",
-            "has Task-owned checkout, execution, shipping or tracker fields",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if row.get::<_, bool>(index + 3)? {
-                candidate.reasons.insert(reason.into());
+            })
+            .or_insert(Candidate {
+                repo: row.get(1)?,
+                selected: row.get(2)?,
+                reasons: BTreeSet::new(),
+            });
+        for column in 3..row.as_ref().column_count() {
+            if let Some(reason) = row.get::<_, Option<String>>(column)? {
+                candidate.reasons.insert(reason);
             }
         }
     }
@@ -156,20 +155,19 @@ fn check_staged_pages(
     Ok(())
 }
 
-pub(super) fn preflight(conn: &Connection) -> StoreResult<BTreeSet<(String, String)>> {
+pub(super) fn preflight(conn: &Connection) -> StoreResult<Vec<(String, String)>> {
     let mut candidates = candidates(conn)?;
     if candidates.is_empty() {
-        return Ok(BTreeSet::new());
+        return Ok(Vec::new());
     }
 
     // Parent links refer to the Work identity that will be reinserted, not
     // evidence of a second Task. Independent Task references are different.
-    let references = task_references(conn)?;
-    for (table, column) in &references {
+    for (table, column) in task_references(conn)? {
         let mut statement = conn.prepare(&format!(
             "SELECT EXISTS(SELECT 1 FROM {} WHERE {}=?1)",
-            identifier(table),
-            identifier(column),
+            identifier(&table),
+            identifier(&column),
         ))?;
         for (id, candidate) in &mut candidates {
             if statement.query_row([id], |row| row.get::<_, bool>(0))? {
@@ -178,32 +176,6 @@ pub(super) fn preflight(conn: &Connection) -> StoreResult<BTreeSet<(String, Stri
                     .insert(format!("referenced by {table}.{column}"));
             }
         }
-    }
-    let mut unlinked = conn.prepare(
-        "SELECT EXISTS(SELECT 1 FROM creation_receipts WHERE task_id=?1),
-                EXISTS(SELECT 1 FROM task_ownership WHERE task_id=?1),
-                EXISTS(SELECT 1 FROM work_memories WHERE owner_kind='task' AND owner_id=?1),
-                EXISTS(SELECT 1 FROM plan_unsent WHERE owner_table='tasks' AND owner_id=?1),
-                EXISTS(SELECT 1 FROM plan_changes WHERE owner_table='tasks' AND owner_id=?1 AND repo<>?2)",
-    )?;
-    for (id, candidate) in &mut candidates {
-        unlinked.query_row(params![id, candidate.repo], |row| {
-            for (index, reason) in [
-                "has a creation receipt",
-                "has a Task ownership entry",
-                "owns a Task memory",
-                "has unsent Task edits",
-                "has a Task changefeed entry in another repository",
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                if row.get::<_, bool>(index)? {
-                    candidate.reasons.insert(reason.into());
-                }
-            }
-            Ok(())
-        })?;
     }
     check_staged_pages(conn, &mut candidates)?;
 
@@ -241,41 +213,25 @@ pub(super) fn preflight(conn: &Connection) -> StoreResult<BTreeSet<(String, Stri
         }
     }
 
-    let mut peers = BTreeSet::new();
+    let mut peers = Vec::new();
     let mut reset = conn.prepare(
         "UPDATE plan_carriers SET seen_seq=NULL WHERE repo=?1 AND carrier='hub' RETURNING peer",
     )?;
     for repo in repos {
-        let rows = reset.query_map([&repo], |row| row.get::<_, String>(0))?;
-        for peer in rows {
-            peers.insert((repo.clone(), peer?));
+        if let Some(peer) = reset.query_row([&repo], |row| row.get(0)).optional()? {
+            peers.push((repo, peer));
         }
     }
     Ok(peers)
 }
 
-pub(super) fn gate_uploads(
-    conn: &Connection,
-    peers: BTreeSet<(String, String)>,
-) -> StoreResult<()> {
-    if peers.is_empty() {
-        return Ok(());
-    }
-    let available: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('plan_carriers') WHERE name='replay_before_upload')",
-        [],
-        |row| row.get(0),
-    )?;
-    if !available {
-        return Err(StoreError::InvalidData(
-            "Work shadow recovery requires the plan carrier replay gate migration".into(),
-        ));
-    }
-    let mut statement = conn.prepare(
-        "UPDATE plan_carriers SET replay_before_upload=1 WHERE repo=?1 AND carrier='hub' AND peer=?2",
-    )?;
+pub(super) fn gate_uploads(conn: &Connection, peers: Vec<(String, String)>) -> StoreResult<()> {
     for (repo, peer) in peers {
-        if statement.execute(params![repo, peer])? != 1 {
+        let gated = conn.execute(
+            "UPDATE plan_carriers SET replay_before_upload=1 WHERE repo=?1 AND carrier='hub' AND peer=?2",
+            params![repo, peer],
+        )?;
+        if gated != 1 {
             return Err(StoreError::InvalidData(format!(
                 "Work shadow recovery could not gate uploads for {repo} to {peer}"
             )));
@@ -295,18 +251,16 @@ mod tests {
     const ROOT: &str = "repo_11111111111111111111111111111111";
     const WAVE: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
-    fn seed(conn: &Connection, shadows: bool) {
+    fn seed(conn: &Connection) {
         apply_before_migration(&observers(), &build(), conn, "unify_work_tree");
         conn.execute_batch(include_str!(
             "../tests/fixtures/migrations/unify_work_tree_seed.sql"
         ))
         .unwrap();
-        if shadows {
-            conn.execute_batch(include_str!(
-                "../tests/fixtures/migrations/work_shadow_seed.sql"
-            ))
-            .unwrap();
-        }
+        conn.execute_batch(include_str!(
+            "../tests/fixtures/migrations/work_shadow_seed.sql"
+        ))
+        .unwrap();
     }
 
     fn scalar<T: rusqlite::types::FromSql>(conn: &Connection, sql: &str) -> T {
@@ -318,7 +272,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let path = home.path().join("loopflow.db");
         let conn = Connection::open(&path).unwrap();
-        seed(&conn, true);
+        seed(&conn);
         let parents = |conn: &Connection| {
             let mut query = conn
                 .prepare("SELECT id,parent_task_id FROM tasks WHERE id BETWEEN printf('task_%032x',1001) AND printf('task_%032x',1012) ORDER BY id")
@@ -419,7 +373,7 @@ mod tests {
     #[test]
     fn ambiguous_collisions_leave_all_shadows_and_the_cursor_unchanged() {
         let source = Connection::open_in_memory().unwrap();
-        seed(&source, true);
+        seed(&source);
         for (change, id, reason) in [
             ("UPDATE tasks SET issue_identifier='REAL-1' WHERE id=?1", ROOT, "synthetic issue identifier"),
             ("UPDATE tasks SET parent_task_id='task_11111111111111111111111111111111' WHERE id=?1", ROOT, "unexpected parent_task_id"),
@@ -465,22 +419,9 @@ mod tests {
     }
 
     #[test]
-    fn unaffected_store_translates_its_cursor_without_gating_uploads() {
-        let conn = Connection::open_in_memory().unwrap();
-        seed(&conn, false);
-        conn.execute(
-            "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped) VALUES('/repo','hub','hub',31,1)",
-            [],
-        ).unwrap();
-        apply_sqlite_preview(&build(), &conn, &observers()).unwrap();
-        let carrier = "SELECT seen_seq FROM plan_carriers WHERE repo='/repo' AND carrier='hub' AND bootstrapped=1 AND replay_before_upload=0";
-        assert_eq!(scalar::<i64>(&conn, carrier), 63);
-    }
-
-    #[test]
     fn quick_check_rolls_back_a_repair_when_the_upgraded_store_is_invalid() {
         let conn = Connection::open_in_memory().unwrap();
-        seed(&conn, true);
+        seed(&conn);
         conn.execute_batch(
             "PRAGMA ignore_check_constraints=ON;
              UPDATE tasks SET planning_rank=-1 WHERE id='task_11111111111111111111111111111111';

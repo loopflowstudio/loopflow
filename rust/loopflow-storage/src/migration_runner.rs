@@ -775,7 +775,7 @@ fn apply_set_with_purpose(
     adopt_permuted_history(build, conn, set)?;
 
     let applied = applied_versions(conn)?;
-    let mut replay = Default::default();
+    let mut repaired_hubs = Vec::new();
     for (offset, migration) in pending_migrations(build, conn, &applied, set)?
         .iter()
         .enumerate()
@@ -789,7 +789,7 @@ fn apply_set_with_purpose(
                 .split_once("-- draft: unify_work_tree\n")
                 .unwrap_or(("", migration.sql));
             conn.execute_batch(before)?;
-            replay = work_shadow_preflight::preflight(conn)?;
+            repaired_hubs = work_shadow_preflight::preflight(conn)?;
             unify
         } else {
             migration.sql
@@ -799,7 +799,7 @@ fn apply_set_with_purpose(
         backfill_known_checksums(conn, set)?;
         insert_applied_migration(build, conn, migration, &parent_history)?;
     }
-    work_shadow_preflight::gate_uploads(conn, replay)?;
+    work_shadow_preflight::gate_uploads(conn, repaired_hubs)?;
 
     validate_applied_checksums(conn, set)?;
     validate_applied_schema(build, conn, set, &applied_versions(conn)?)

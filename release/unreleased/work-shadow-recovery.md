@@ -1,29 +1,13 @@
-Machines that read a unified-Work hub before upgrading can carry placeholder
-Work shadows that block the schema upgrade. Run `lf install`, then exchange
-with the hub in each affected repository:
+On a Machine that read a unified-Work hub before upgrading, placeholder Work
+rows can block the schema upgrade. Run `lf install`. It previews the repair on
+a copy, backs up `~/.lf/loopflow.db`, and removes verified placeholders while
+preserving Tasks, parent links, and unsent edits. If it cannot verify a row,
+it reports each conflicting Work ID and reason. The installed `lf` can still
+open the original store while you reconcile the rows.
 
-```text
-$ lf install
-$ lf work sync
-nothing unsent
-$ lf repo tracker
-Hub mini.
-```
-
-`lf install` tests the repair on a copy of the store first, backs up
-`~/.lf/loopflow.db`, removes only verified shadows, and keeps existing Tasks,
-parent links, and unsent local edits. It resets only the affected repository's
-hub cursor to the start; other repositories and unaffected Machines upgrade
-without resetting their cursor.
-
-If a colliding row holds local Task data or references that cannot be verified
-as a shadow, `lf install` refuses the upgrade before modifying the store,
-prints each conflicting Work ID and reason, and leaves the installed `lf`
-working so the row can be reconciled first.
-
-After a clean upgrade, the first exchange (`lf work sync` or background server
-sync) re-reads that repository's plan from the hub from the start and holds
-local uploads until the final page commits cleanly. Unsent local edits take
-precedence during replay and upload once the replay finishes. If the hub is
-unreachable or a replayed record is refused, uploads stay held across restarts
-and `lf repo tracker` shows the pending count and any `not taken` reason.
+Run `lf work sync` in each affected repository, or let background sync run.
+Only those repositories replay the hub's plan from the start. Unsent local
+edits take precedence and upload after the final page commits cleanly. If the
+hub is unreachable or the Machine cannot import a record, uploads stay queued
+across restarts. `lf repo tracker` shows the pending count and any
+`not taken` reason.

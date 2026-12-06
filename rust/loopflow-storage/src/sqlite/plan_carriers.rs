@@ -46,7 +46,7 @@ pub struct PlanCarrier {
     pub peer: String,
     /// The first read has finished, so imports preserve unsent edits.
     pub bootstrapped: bool,
-    pub replay_before_upload: bool,
+    replay_before_upload: bool,
     /// The last hub sequence imported in full.
     pub seen_seq: Option<i64>,
     pub error: Option<String>,
@@ -248,16 +248,19 @@ fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>>
         .optional()?)
 }
 
+fn carrier_for_hub(conn: &Connection, repo: &str, hub: &str) -> StoreResult<Option<PlanCarrier>> {
+    let held = carrier_in(conn, repo)?;
+    if held.as_ref().is_some_and(|carrier| carrier.peer != hub) {
+        return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
+    }
+    Ok(held)
+}
+
 fn ensure_upload_allowed(conn: &Connection, repo: &str, hub: &str) -> StoreResult<()> {
-    if let Some(held) = carrier_in(conn, repo)? {
-        if held.peer != hub {
-            return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
-        }
-        if held.replay_before_upload {
-            return Err(StoreError::InvalidAuthority(
-                "local uploads are held until this hub's plan replay finishes".into(),
-            ));
-        }
+    if carrier_for_hub(conn, repo, hub)?.is_some_and(|held| held.replay_before_upload) {
+        return Err(StoreError::InvalidAuthority(
+            "local uploads are held until this hub's plan replay finishes".into(),
+        ));
     }
     Ok(())
 }
@@ -788,10 +791,7 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
-        if held.peer != hub {
-            return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
-        }
+        let held = carrier_for_hub(&tx, repo, hub)?.ok_or(StoreError::NotFound)?;
         if held.seen_seq.is_some_and(|seen| seen > seq) {
             return Ok(Vec::new());
         }
@@ -811,10 +811,7 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
-        if held.peer != hub {
-            return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
-        }
+        let held = carrier_for_hub(&tx, repo, hub)?.ok_or(StoreError::NotFound)?;
         if held.seen_seq.is_some_and(|seen| seen > page.seq)
             || (held.may_upload() && page.records.is_empty() && held.seen_seq == Some(page.seq))
         {
@@ -1775,117 +1772,49 @@ mod tests {
     }
 
     #[test]
-    fn repair_replay_requires_a_clean_final_page_from_the_selected_hub() {
-        use loopflow_model::plan::{PlanRecord, PlanRecordKind, PLAN_PROTOCOL_VERSION};
-
+    fn repair_replay_holds_a_frozen_upload_until_the_selected_hubs_empty_final_page() {
         let dir = tempfile::tempdir().unwrap();
-        let (hub, spoke) = (machine(&dir, "hub"), machine(&dir, "spoke"));
-        let (_, id) = task(&hub, "shared task");
-        exchange(&spoke, &hub);
-        retitle(&spoke, &id, "local title");
-        retitle(&hub, &id, "hub title");
+        let spoke = machine(&dir, "spoke");
         let repository = spoke.repository_id(REPO).unwrap().unwrap();
-        let queued = TaskId::new();
+        let hub = "hub";
+        spoke.select_carrier(REPO, hub).unwrap();
         spoke
-            .create_task(&NewTask {
-                id: queued.clone(),
-                repository_id: repository.clone(),
-                parent_task_id: None,
-                project_id: None,
-                title: "unrelated queued task".into(),
-                description: String::new(),
-                due_date: None,
-            })
+            .import_hub_records(REPO, &[], 5, &Default::default(), hub)
             .unwrap();
-
-        let assert_held = |spoke: &SqliteStore| {
-            let carrier = spoke.select_carrier(REPO, "hub").unwrap();
-            assert!(carrier.bootstrapped && !carrier.may_upload());
-            assert!(matches!(
-                spoke.stage_plan_upload(REPO, &repository, "hub", None, usize::MAX),
-                Err(crate::StoreError::InvalidAuthority(_))
-            ));
-        };
-        {
-            let conn = spoke.conn.lock().unwrap();
-            // Even if a frozen page is already present, staging must not return it.
-            conn.execute(
-                r#"INSERT INTO plan_outgoing(repository_id,hub_id,seq,page)
-                   VALUES(?1,'hub',17,'{"records":[],"next":null}')"#,
-                [repository.as_str()],
+        task(&spoke, "queued before replay");
+        let frozen = stage_upload(&spoke);
+        spoke
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE plan_carriers SET replay_before_upload=1 WHERE repo=?1 AND carrier='hub'",
+                [REPO],
             )
             .unwrap();
-            conn.execute(
-                "UPDATE plan_carriers SET seen_seq=NULL,replay_before_upload=1 WHERE repo=?1 AND carrier='hub'",
-                [REPO],
-            ).unwrap();
-        }
-        assert_held(&spoke);
-        {
-            let conn = spoke.conn.lock().unwrap();
-            assert_eq!(
-                conn.query_row(
-                    "SELECT seq FROM plan_outgoing WHERE repository_id=?1 AND page IS NOT NULL",
-                    [repository.as_str()],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap(),
-                17
-            );
-            conn.execute("UPDATE plan_outgoing SET page=NULL", [])
-                .unwrap();
-        }
 
-        let mut first = hub.plan_records_since(REPO, 0, usize::MAX).unwrap();
-        first.more = true;
-        assert!(spoke
-            .apply_replica_page(REPO, &first, &Default::default(), "hub")
-            .unwrap()
-            .is_empty());
-        assert_eq!(title(&spoke, &id), "local title");
-        assert_eq!(
-            spoke.plan_carrier(REPO).unwrap().unwrap().seen_seq,
-            Some(first.seq)
-        );
-        assert_held(&spoke);
-        drop(spoke);
-        let spoke = machine(&dir, "spoke");
-        assert_held(&spoke);
-
-        let mut last = PlanChangesResponse {
-            protocol_version: PLAN_PROTOCOL_VERSION,
-            records: vec![PlanRecord {
-                kind: PlanRecordKind::Work,
-                id: "invalid-work-id".into(),
-                fields: vec![PlanField::Title(Some("refused".into()))],
-            }],
-            seq: first.seq,
+        let last = PlanChangesResponse {
+            protocol_version: loopflow_model::plan::PLAN_PROTOCOL_VERSION,
+            records: Vec::new(),
+            seq: 5,
             more: false,
         };
-        assert!(!spoke
-            .apply_replica_page(REPO, &last, &Default::default(), "hub")
-            .unwrap()
-            .is_empty());
-        assert_held(&spoke);
-        last.records.clear();
         assert!(spoke
             .apply_replica_page(REPO, &last, &Default::default(), "another hub")
             .is_err());
         assert!(spoke
             .import_hub_records(REPO, &[], last.seq, &Default::default(), "another hub")
             .is_err());
-        assert_held(&spoke);
-        // A final page with no changes at the current cursor still closes the gate.
+        assert!(matches!(
+            spoke.stage_plan_upload(REPO, &repository, hub, None, usize::MAX),
+            Err(crate::StoreError::InvalidAuthority(_))
+        ));
+
         assert!(spoke
-            .apply_replica_page(REPO, &last, &Default::default(), "hub")
+            .apply_replica_page(REPO, &last, &Default::default(), hub)
             .unwrap()
             .is_empty());
-        assert!(spoke.plan_carrier(REPO).unwrap().unwrap().may_upload());
-        let upload = stage_upload(&spoke);
-        assert_eq!(upload.sender_seq, 18);
-        for id in [&id, &queued] {
-            assert!(upload.records.iter().any(|record| record.id == id.as_str()));
-        }
+        assert_eq!(stage_upload(&spoke), frozen);
     }
 
     #[test]

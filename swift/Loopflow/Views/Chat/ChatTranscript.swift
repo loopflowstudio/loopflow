@@ -57,7 +57,7 @@ public struct ChatConversation: Hashable, Sendable {
 
 public struct ChatItem: Equatable, Sendable, Identifiable {
     public typealias RequestSource = TranscriptRequestSource
-    public enum ToolEffect: Equatable, Sendable { case reads, runs, edits, other }
+    public typealias ToolEffect = TranscriptToolEffect
     public typealias ToolStatus = TranscriptToolStatus
 
     public enum Content: Equatable, Sendable {

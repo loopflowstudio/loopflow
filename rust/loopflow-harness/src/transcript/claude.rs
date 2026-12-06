@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::live::{TurnState, TurnUsage};
-use super::{text_of, RequestSource, Row, Turns};
+use super::{text_of, RequestSource, Row, ToolTiming, Turns};
 
 /// A turn ends on `end_turn` or a tool result marked `toolEndsTurn`. Claude can
 /// resume that turn with a meta nudge. The turn's id is the `uuid` of the row
@@ -48,6 +48,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                             Some(block["tool_use_id"].as_str().unwrap_or_default()),
                             block["is_error"].as_bool() == Some(true),
                             text_of(&block["content"]),
+                            ToolTiming::Rows,
                         );
                     }
                 }

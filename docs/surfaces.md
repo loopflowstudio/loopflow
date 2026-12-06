@@ -211,6 +211,18 @@ keystrokes or resizes.
   Expand long messages and tool output to read more. Switching between Chat and
   TUI keeps your reading position. Expanded rows, transcript detail, draft,
   and steer receipts also survive pane zoom, hide, and Work switches.
+- Switch transcript detail between **All**, **Compact**, and **Zen**. **All**
+  shows expanded thoughts and every tool call as its own row. **Compact** (the
+  default) collapses thoughts and folds consecutive non-failing read tools into
+  one summary row with duration when every read in the group has timing (for
+  example, `Read 4 files · 0.3s`, or `Read 4 files` while still running or on
+  Antigravity). **Zen** hides thoughts and non-failing non-edit tools while
+  keeping file edits and failed tool calls visible. Classification comes from
+  the Machine’s transcript feed (`effect` and `duration_ms` in
+  [Live bounded transcripts](telemetry.md#live-bounded-transcripts)): unknown
+  and MCP tools stay `other` and are never folded as reads, and Codex `exec`
+  calls invoking `tools.apply_patch` appear as edits in **Zen** while shell
+  commands stay individual rows in **Compact**.
 - Click a checkout file reference to open **Files** beside the Session at the
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
@@ -614,7 +626,8 @@ Each Task has four views: **Session**, **Files**, **Changes**, and **Shell**
 switch between a Task's interactive Sessions).
 
 - **Read and browse history.** **Transcript** streams bounded tail updates and
-  switches detail between **All**, **Compact**, and **Zen**. Scrolling up pauses
+  switches detail between **All**, **Compact**, and **Zen**
+  ([same detail modes as Desktop](#chat-and-tui-in-a-session-pane)). Scrolling up pauses
   auto-follow and shows a **Latest** (or **Latest (*n* new)**) button beside a
   sticky **Answering** header naming the prompt you are reading under. Tap
   **Load earlier** to fetch older pages across earlier provider threads (up to

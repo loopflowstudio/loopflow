@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::HarnessKind;
 use loopflow_model::chat::types::{ConversationItem, Lifecycle};
+use loopflow_model::contract::TranscriptToolEffect;
 
 /// One turn: from what woke the agent until it hands back, across every
 /// request, model call and tool between.
@@ -713,8 +714,71 @@ struct LocatedItem {
     output: Option<Position>,
     at: Option<String>,
     request_id: Option<String>,
+    /// Meaningful for tools only.
+    effect: TranscriptToolEffect,
+    /// Set when a tool's result settles it with a usable measurement.
+    duration_ms: Option<u64>,
     /// None represents one oversized record, not an absent item.
     item: Option<TurnItem>,
+}
+
+/// What a tool does, from its name. Unknown names are `Other`, never folded.
+pub(crate) fn tool_effect(name: &str) -> TranscriptToolEffect {
+    use TranscriptToolEffect::*;
+    match name.to_ascii_lowercase().as_str() {
+        "read" | "read_file" | "view" | "view_file" | "view_file_outline" | "view_code_item"
+        | "view_image" | "glob" | "grep" | "grep_files" | "grep_search" | "ls" | "list_files"
+        | "list_dir" | "list_directory" | "find" | "find_files" | "find_by_name" | "search"
+        | "search_query" | "search_web" | "web_search" | "websearch" | "webfetch"
+        | "read_url_content" | "notebookread" => Reads,
+        "edit"
+        | "edit_file"
+        | "write"
+        | "write_file"
+        | "write_to_file"
+        | "apply_patch"
+        | "patch"
+        | "multi_edit"
+        | "multiedit"
+        | "str_replace"
+        | "file_change"
+        | "notebookedit"
+        | "replace_file_content"
+        | "multi_replace_file_content" => Edits,
+        "bash"
+        | "shell"
+        | "shell_command"
+        | "local_shell"
+        | "exec"
+        | "exec_command"
+        | "functions.exec_command"
+        | "container.exec"
+        | "run_command"
+        | "execute"
+        | "terminal"
+        | "powershell"
+        | "command" => Runs,
+        _ => Other,
+    }
+}
+
+/// How a tool's duration is known when its result arrives.
+#[derive(Debug, Clone, Copy)]
+enum ToolTiming {
+    /// The harness stamps both rows; the gap is the duration.
+    Rows,
+    Measured(Option<u64>),
+}
+
+fn elapsed_ms(from: &Option<String>, to: &Option<String>) -> Option<u64> {
+    let parse = |at: &Option<String>| {
+        time::OffsetDateTime::parse(
+            at.as_deref()?,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .ok()
+    };
+    u64::try_from((parse(to)? - parse(from)?).whole_milliseconds()).ok()
 }
 
 impl Turn<LocatedItem> {
@@ -898,6 +962,8 @@ impl Turns {
             output: None,
             at: self.at.clone(),
             request_id: self.request_id.clone(),
+            effect: TranscriptToolEffect::Other,
+            duration_ms: None,
             item,
         }
     }
@@ -943,16 +1009,29 @@ impl Turns {
     }
 
     fn tool(&mut self, id: Option<&str>, name: Option<&str>, input: Value) {
-        self.agent(ConversationItem::Tool {
+        self.tool_as(id, name, input, tool_effect(name.unwrap_or("unknown")));
+    }
+
+    /// A tool whose effect the harness knows better than its name says.
+    fn tool_as(
+        &mut self,
+        id: Option<&str>,
+        name: Option<&str>,
+        input: Value,
+        effect: TranscriptToolEffect,
+    ) {
+        let mut located = self.locate(Some(TurnItem::Agent(ConversationItem::Tool {
             id: id.unwrap_or_default().to_owned(),
             name: name.unwrap_or("unknown").to_owned(),
             status: Lifecycle::Running,
             input: Some(input),
             output: None,
-        });
+        })));
+        located.effect = effect;
+        self.item(located);
     }
 
-    fn resolve(&mut self, call: Option<&str>, failed: bool, text: String) {
+    fn resolve(&mut self, call: Option<&str>, failed: bool, text: String, timing: ToolTiming) {
         let position = Position {
             record: self.record,
             part: self.output_part,
@@ -984,6 +1063,10 @@ impl Turns {
                 };
                 *output = Some(text);
                 item.output = Some(position);
+                item.duration_ms = match timing {
+                    ToolTiming::Rows => elapsed_ms(&item.at, &self.at),
+                    ToolTiming::Measured(ms) => ms,
+                };
             }
         }
     }

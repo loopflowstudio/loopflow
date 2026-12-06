@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use super::live::TurnState;
-use super::{text_of, Calls, Launch, RequestSource, Row, Turns};
+use super::{text_of, Calls, Launch, RequestSource, Row, ToolTiming, Turns};
 
 /// A user message starts a turn, named by its entry id; a Loopflow
 /// `custom_message` starts one once Pi answers it. Each assistant message is
@@ -90,6 +90,9 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                 Some(message["toolCallId"].as_str().unwrap_or_default()),
                 message["isError"].as_bool() == Some(true),
                 text_of(&message["content"]),
+                message["durationMs"]
+                    .as_u64()
+                    .map_or(ToolTiming::Rows, |ms| ToolTiming::Measured(Some(ms))),
             ),
             _ => {}
         }

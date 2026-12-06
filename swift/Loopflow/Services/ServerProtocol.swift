@@ -5,7 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     public static let revision = 18
-    /// Transcript and Session steer operations require a nullable Task.
+    /// Transcript and Session steer operations require a nullable Task, and
+    /// transcript tool items carry `effect` and `duration_ms`.
     public static let minRevision = 18
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024

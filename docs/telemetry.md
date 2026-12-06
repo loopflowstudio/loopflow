@@ -139,20 +139,39 @@ to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, Antigravity, and
 `lfharness` without resizing held terminals.
 For collected copies, use `lf session history show <id> --transcript`.
 
+Each `tool` item's `content` in `--json` carries server-classified `effect` and
+required-nullable `duration_ms`:
+
+```json
+{"kind": "tool", "name": "Read", "effect": "reads", "status": "completed",
+ "input": {"text": "rust/loopflow-harness/src/transcript/mod.rs", "total_bytes": 43, "more": null},
+ "output": {"text": "…", "total_bytes": 6240, "more": "v1:chunk"},
+ "duration_ms": 18}
+```
+
 - **Earlier pages.** Pass `window.older` to `--before` until it is null.
   At a provider thread's start, the next page opens the preceding conversation
   and names its `harness` and `agent_session_id`.
+- **Tool effect and duration.** `effect` is one of `reads`, `runs`, `edits`, or
+  `other`. Unrecognized and `mcp__*` tools stay `other` so views never fold
+  unknown calls as reads. On Codex, where most calls run through `exec`, scripts
+  calling `tools.apply_patch` are classified as `edits` while other `exec` calls
+  stay `runs`. `duration_ms` is always present: integer milliseconds when
+  measured (`0` is a measured 0 ms call, distinct from `null`), or `null` while
+  the tool is pending or running, when timestamps are missing or skewed, or when
+  the provider does not record per-tool timing (Antigravity records none and
+  emits `null`). Failed tools still report `duration_ms` when measured.
 - **Long text.** A field previews up to 4 KiB. Pass its `more` token to
   `--more` for successive UTF-8 chunks of up to 64 KiB. Each chunk gives its
   byte offset, text, total bytes, and next token. A null token marks the end.
   Without `--json`, pages print paging hints and chunks print just their text.
 - **Live updates.** Subscribe to the tail with `--subscribe`. Each update
   replaces the previous page. An item's key (`source_gen`, `record_locator`,
-  `part_ordinal`) stays stable as its tool result arrives. Echo paging and text
-  tokens verbatim. A stale token returns `cursor_expired`, for example after
-  file replacement or a Pi fork. An OpenCode row update preserves the paging
-  boundary and can expire a chunk token for the old text. When routed with
-  `--work <TASK>`, live subscriptions follow Task moves and emit an
+  `part_ordinal`) stays stable as its tool result and `duration_ms` arrive. Echo
+  paging and text tokens verbatim. A stale token returns `cursor_expired`, for
+  example after file replacement or a Pi fork. An OpenCode row update preserves
+  the paging boundary and can expire a chunk token for the old text. When routed
+  with `--work <TASK>`, live subscriptions follow Task moves and emit an
   `unavailable` frame naming the Machine while it is offline.
 - **Partial turns and records.** If the opening of a turn is on an earlier page,
   its `key`, `started_at`, and `usage` are null. A JSONL record larger than

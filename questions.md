@@ -10,3 +10,7 @@
 8. **What a checkpoint answer does:** options come from the Flow step (`options:` under `- checkpoint:`), default `continue`; `value` is recorded and handed to the next step's prompt; it does not pick an `xor:` branch in Step 4. Alternative passed over: letting `value` drive `xor:` now, which changes compiled Flow semantics inside the frozen `graph/` compiler core.
 
 9. **Work-local cutover:** Existing `lf work pin/unpin` and the legacy `pinned` projection use `work_local.open_at` until the new `work.open`/Run surfaces arrive. Clearing one field leaves other state alone, and a touched row with all three facts absent reads the same as no row. The backfill does not create rows for untouched Work.
+
+10. **Runs versus attempts:** A Run keeps its reservation and cursor across process exits. `run_attempts` keeps immutable per-launch evidence so legacy Graph history does not become a second cursor. Backfill links an attempt to a primary only when the stored Task carrier or breakpoint identifies it. Other attempts keep their history under non-primary Runs rather than guessing from a shared Task or checkout.
+
+11. **Checkpoint identity on repeated visits:** Each visit gets a new RunStep ID at generation 1, including a migrated visit. Closing a visit keeps its answer (if any), so an equal-generation retry observes the winner and cannot answer the next visit.

@@ -171,3 +171,6 @@ Edited in place before implementation (`docs/dev/reference.md` and `rust/loopflo
 ### Open questions from doc writing
 1. **Ephemeral Flow invocation surface in Step 4:** `RunAdmitRequest` currently takes only `graph: Option<String>`. Before Step 5 adds `lf flow` / `lf run`, how should a caller admit an ephemeral Flow from `.lf/scratch/flow.yaml` or inline YAML/JSON — via an additional field on `RunAdmitRequest` / `run.admit`, via passing a path or inline spec in `graph`, or only through the internal `ops/run` API until Step 5?
 2. **`- checkpoint:` YAML `question:` field:** `docs/orchestration.md` documents the nested mapping form matching `- step:` and `- xor:` (`- checkpoint: { name, question?, options: [{ value, label }] }`, with `question` defaulting to `name`). Should YAML accept an optional `question:` key, or should `Checkpoint.question` always equal the step name in Step 4?
+
+## Pass 2 (Step 4 Run cutover)
+Committed: runs/run_steps/run_attempts cutover for admission, task_work, graph_inventory, processes; migrated parked Run answered once (storage test). Finding: `UPDATE ... FROM workspaces JOIN tasks` trips the leaving guard on tasks.worktree; join dropped. Remaining: Session/session_inputs/threads writer, steers, work_move, step4_single_writer_e2e demo test.

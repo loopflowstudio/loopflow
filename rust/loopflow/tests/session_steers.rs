@@ -507,8 +507,8 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
     loop {
         let published: bool = db
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM session_events WHERE session_id=?1
-                 AND kind='captured' AND provider_thread='handoff-native')",
+                "SELECT EXISTS(SELECT 1 FROM session_inputs WHERE session_id=?1
+                 AND provider_thread='handoff-native')",
                 [session],
                 |r| r.get(0),
             )
@@ -837,8 +837,8 @@ fn public_commands_save_steers_without_launching_providers() {
     .unwrap();
     let artifact = format!("run_{}", uuid::Uuid::new_v4().simple());
     conn.execute(
-        "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload)
-        VALUES('idle','captured',?1,1,json_object('artifact_key',?1))",
+        "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload)
+        VALUES('idle',?1,1,json_object('artifact_key',?1))",
         [artifact.as_str()],
     )
     .unwrap();

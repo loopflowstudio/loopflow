@@ -207,7 +207,7 @@ fn named_work_without_checkout_keeps_its_primary_after_rename() {
         .unwrap();
     let captured: (String, Option<String>) = db
         .query_row(
-            "SELECT task_id,wave_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
+            "SELECT task_id,wave_id FROM session_inputs WHERE receipt_key=?1",
             [&artifact],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

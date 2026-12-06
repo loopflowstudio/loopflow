@@ -322,8 +322,8 @@ pub fn capture_as_graph_step(conn: &rusqlite::Connection, session: &str) {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload,lf_process_id)
-         SELECT session_id,kind,receipt_key||':step',observed_at,payload,?2 FROM session_events
+        "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload,lf_process_id)
+         SELECT session_id,receipt_key||':step',observed_at,payload,?2 FROM session_inputs
          WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
         rusqlite::params![session, step],
     )

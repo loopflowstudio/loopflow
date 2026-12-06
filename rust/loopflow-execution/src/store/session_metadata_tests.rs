@@ -281,8 +281,8 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .unwrap();
         // The step Process captured this conversation's input.
         conn.execute(
-            "INSERT INTO session_events(session_id,kind,receipt_key,lf_process_id,observed_at,payload)
-             VALUES('session','captured',?1,(SELECT id FROM processes WHERE parent_lf_process_id=?2),1,
+            "INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,observed_at,payload)
+             VALUES('session',?1,(SELECT id FROM processes WHERE parent_lf_process_id=?2),1,
                 json_object('artifact_key',?1))",
             params![input, graph_process],
         )
@@ -465,7 +465,7 @@ fn session_metadata_filters_and_preserves_explicit_membership() {
             loopflow_storage::sqlite::sessions::test_capture(&conn, id, &input);
             if membership.is_some() {
                 conn.execute(
-                    "UPDATE session_events SET independent=1
+                    "UPDATE session_inputs SET independent=1
                      WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
                     [id],
                 )

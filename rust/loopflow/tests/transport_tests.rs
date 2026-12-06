@@ -644,7 +644,7 @@ printf '%s' "$answer" > "$HOME/answer"
 /// The Session a `waiting_provider` launch line belongs to.
 fn session_of(sql: &rusqlite::Connection, line: &str) -> String {
     sql.query_row(
-        "SELECT session_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
+        "SELECT session_id FROM session_inputs WHERE receipt_key=?1",
         [line.split(':').nth(1).unwrap()],
         |r| r.get(0),
     )
@@ -1198,8 +1198,8 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     let native = uuid::Uuid::new_v4().to_string();
     // The input resumes the native conversation its captured row names.
     sql.execute(
-        "INSERT INTO session_events(session_id,provider_thread,kind,receipt_key,observed_at,payload)
-         VALUES(?1,?3,'captured',?2,1,json_object('artifact_key',?2))",
+        "INSERT INTO session_inputs(session_id,provider_thread,receipt_key,observed_at,payload)
+         VALUES(?1,?3,?2,1,json_object('artifact_key',?2))",
         [source_id, &input, &native],
     )
     .unwrap();
@@ -1254,7 +1254,7 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     assert_eq!(returned["provider"], "claude");
     let (next_input, request): (String, String) = sql
         .query_row(
-            "SELECT c.receipt_key,s.request FROM agent_sessions s JOIN session_events c ON c.seq=s.current_capture WHERE s.id=?1",
+            "SELECT c.receipt_key,s.request FROM agent_sessions s JOIN session_inputs c ON c.seq=s.current_capture WHERE s.id=?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1268,7 +1268,7 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     assert_eq!(sessions, if fork { 2 } else { 1 });
     let captures: i64 = sql
         .query_row(
-            "SELECT count(*) FROM session_events WHERE kind='captured'",
+            "SELECT count(*) FROM session_inputs",
             [],
             |r| r.get(0),
         )
@@ -1277,7 +1277,7 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     if fork {
         let retained: String = sql
             .query_row(
-                "SELECT c.receipt_key FROM agent_sessions s JOIN session_events c ON c.seq=s.current_capture WHERE s.id=?1",
+                "SELECT c.receipt_key FROM agent_sessions s JOIN session_inputs c ON c.seq=s.current_capture WHERE s.id=?1",
                 [source_id],
                 |r| r.get(0),
             )
@@ -1504,7 +1504,7 @@ fn headless_run(command: &[&str], resume: bool) {
         .unwrap();
     let launched = fixture.wait_file("launched");
     let sql = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
-    let (session, step): (String,String) = sql.query_row("SELECT session_id,lf_process_id FROM session_events WHERE kind='captured' AND receipt_key=?1", [launched.trim()], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let (session, step): (String,String) = sql.query_row("SELECT session_id,lf_process_id FROM session_inputs WHERE receipt_key=?1", [launched.trim()], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     // A Graph step or run settles on its own row with its exit; a bare run
     // ends with its agent, whose exit lf may not see.
     let graph_row = |id: &str| -> bool {
@@ -1575,7 +1575,7 @@ fn headless_run(command: &[&str], resume: bool) {
     }
     let captures: i64 = sql
         .query_row(
-            "SELECT count(*) FROM session_events WHERE session_id=?1 AND kind='captured'",
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1",
             [&session],
             |r| r.get(0),
         )

@@ -441,3 +441,382 @@ BEGIN
     INSERT OR IGNORE INTO session_threads(provider,provider_thread,session_id,started_at)
     VALUES(COALESCE(NEW.provider,''),NEW.provider_thread,NEW.id,COALESCE(NEW.opened_at,NEW.created_at));
 END;
+
+-- Inputs a Session can resume from leave the event log for their own table.
+-- Renaming first carries agent_sessions.current_capture onto the inputs; the
+-- event log is then rebuilt without them.
+DROP TRIGGER canonical_session_events_insert;
+DROP TRIGGER canonical_session_events_update;
+DROP TRIGGER session_event_export_insert;
+DROP TRIGGER session_event_export_update;
+DROP TRIGGER store_revision_session_events_insert;
+DROP TRIGGER store_revision_session_events_update;
+DROP TRIGGER store_revision_session_events_delete;
+DROP TRIGGER task_update_session_events_insert;
+DROP TRIGGER task_update_session_events_update;
+DROP TRIGGER task_update_session_events_delete;
+DROP TRIGGER preserve_capture_delete;
+DROP TRIGGER preserve_capture_update;
+DROP TRIGGER validate_session_capture;
+DROP TRIGGER validate_session_capture_insert;
+DROP INDEX session_event_input;
+DROP INDEX session_event_receipt;
+DROP INDEX session_events_captured_event;
+DROP INDEX session_events_history;
+DROP INDEX session_events_process;
+DROP INDEX session_events_provider_session;
+DROP INDEX session_events_task;
+DROP INDEX session_events_turn;
+DROP INDEX session_events_wave;
+DROP INDEX session_input_membership;
+DROP INDEX session_input_outcome_window;
+DROP INDEX session_observation_receipt;
+DROP INDEX session_process_membership;
+DROP INDEX session_provider_transitions;
+DROP INDEX session_turn_events;
+DROP INDEX session_turn_window;
+DROP INDEX session_capture_caller;
+DROP INDEX session_capture_key;
+DROP INDEX session_capture_provider_thread;
+DROP INDEX session_capture_turn;
+DROP INDEX session_capture_window;
+-- Nothing reads which observation a Process's attachment exit was.
+UPDATE processes SET attachment_exit_seq=NULL WHERE attachment_exit_seq IS NOT NULL;
+ALTER TABLE session_events RENAME TO session_inputs;
+CREATE TABLE session_events (
+    seq INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES agent_sessions(id),
+    provider_thread TEXT,
+    provider_turn TEXT,
+    kind TEXT NOT NULL CHECK(kind IN ('started','usage','completed','observed','output')),
+    receipt_key TEXT NOT NULL,
+    provider_generation INTEGER,
+    lf_process_id TEXT,
+    task_id TEXT REFERENCES tasks(id),
+    wave_id TEXT REFERENCES waves(id),
+    observed_at INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    captured_event INTEGER REFERENCES session_inputs(seq),
+    agent_process_id TEXT,
+    provider_account TEXT,
+    independent INTEGER,
+    provider_lineage TEXT,
+    turn_thread TEXT,
+    turn_id TEXT,
+    turn_ended_at INTEGER,
+    turn_status TEXT,
+    turn_error TEXT
+);
+INSERT INTO session_events(seq,session_id,provider_thread,provider_turn,kind,receipt_key,provider_generation,lf_process_id,task_id,wave_id,observed_at,payload,captured_event,agent_process_id,provider_account,independent,provider_lineage,turn_thread,turn_id,turn_ended_at,turn_status,turn_error)
+SELECT seq,session_id,provider_thread,provider_turn,kind,receipt_key,provider_generation,lf_process_id,task_id,wave_id,observed_at,payload,captured_event,agent_process_id,provider_account,independent,provider_lineage,turn_thread,turn_id,turn_ended_at,turn_status,turn_error FROM session_inputs WHERE kind<>'captured';
+CREATE TABLE session_inputs_moved (
+    seq INTEGER PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES agent_sessions(id),
+    receipt_key TEXT NOT NULL UNIQUE,
+    lf_process_id TEXT,
+    agent_process_id TEXT,
+    task_id TEXT REFERENCES tasks(id),
+    wave_id TEXT REFERENCES waves(id),
+    observed_at INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    -- Where the provider conversation resumes from this input.
+    provider_thread TEXT,
+    provider_account TEXT,
+    independent INTEGER,
+    provider_lineage TEXT,
+    -- The provider turn this input started and how it ended.
+    turn_thread TEXT,
+    turn_id TEXT,
+    turn_ended_at INTEGER,
+    turn_status TEXT,
+    turn_error TEXT
+);
+INSERT INTO session_inputs_moved(seq,session_id,provider_thread,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload,agent_process_id,provider_account,independent,provider_lineage,turn_thread,turn_id,turn_ended_at,turn_status,turn_error)
+SELECT seq,session_id,provider_thread,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload,agent_process_id,provider_account,independent,provider_lineage,turn_thread,turn_id,turn_ended_at,turn_status,turn_error FROM session_inputs WHERE kind='captured';
+DROP TABLE session_inputs;
+ALTER TABLE session_inputs_moved RENAME TO session_inputs;
+CREATE INDEX session_event_input ON session_events(session_id,captured_event) WHERE kind='started';
+CREATE UNIQUE INDEX session_event_receipt ON session_events(
+    session_id, COALESCE(provider_thread,''), COALESCE(provider_turn,''), kind, receipt_key);
+CREATE INDEX session_events_captured_event ON session_events(captured_event)
+    WHERE captured_event IS NOT NULL;
+CREATE INDEX session_events_history ON session_events(session_id,seq);
+CREATE INDEX session_events_process ON session_events(lf_process_id, session_id) WHERE lf_process_id IS NOT NULL;
+CREATE INDEX session_events_provider_session ON session_events(
+    CASE WHEN json_valid(payload) THEN json_extract(payload,'$.evidence.provider_session_id') END)
+    WHERE kind='observed' AND instr(receipt_key,':provider-session:')>0;
+CREATE INDEX session_events_task ON session_events(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX session_events_turn ON session_events(session_id,provider_thread,provider_turn,seq);
+CREATE INDEX session_events_wave ON session_events(wave_id) WHERE wave_id IS NOT NULL;
+CREATE INDEX session_input_membership ON session_events(
+    session_id, captured_event, CASE WHEN json_valid(payload) THEN CASE WHEN json_extract(payload,'$.source')='manifest.json' AND json_extract(payload,'$.evidence.schema_version')=1 AND json_extract(payload,'$.evidence.artifact_key')=json_extract(payload,'$.input_id') AND receipt_key=json_extract(payload,'$.input_id')||':manifest.json' THEN json_extract(payload,'$.evidence.flow.kind') END END)
+    WHERE kind='observed' AND substr(receipt_key,-14)=':manifest.json';
+CREATE INDEX session_input_outcome_window ON session_events(observed_at)
+    WHERE kind='observed' AND substr(receipt_key,-14) IN (':manifest.json',':terminal.json');
+CREATE INDEX session_observation_receipt ON session_events(session_id,receipt_key) WHERE kind='observed';
+CREATE INDEX session_process_membership ON session_events(session_id,lf_process_id) WHERE lf_process_id IS NOT NULL;
+CREATE INDEX session_provider_transitions ON session_events(session_id, seq)
+WHERE kind = 'observed'
+    AND (receipt_key GLOB 'provider-transition:*' OR receipt_key GLOB 'agent-session:*');
+CREATE INDEX session_turn_events ON session_events(
+    session_id, provider_thread, provider_turn, kind, observed_at)
+    WHERE kind IN ('started','usage','completed','output');
+CREATE INDEX session_turn_window ON session_events(observed_at, kind, session_id, provider_thread, provider_turn)
+    WHERE kind IN ('started','usage','completed','output');
+CREATE INDEX session_input_caller ON session_inputs(
+    CASE WHEN json_valid(payload) THEN json_extract(payload,'$.caller_key') END);
+CREATE INDEX session_input_provider_thread ON session_inputs(provider_thread)
+    WHERE provider_thread IS NOT NULL;
+CREATE INDEX session_input_turn ON session_inputs(session_id,turn_thread,turn_id)
+    WHERE turn_id IS NOT NULL;
+CREATE INDEX session_input_window ON session_inputs(observed_at);
+CREATE INDEX session_input_task ON session_inputs(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX session_input_wave ON session_inputs(wave_id) WHERE wave_id IS NOT NULL;
+CREATE INDEX session_input_session ON session_inputs(session_id,seq);
+CREATE INDEX session_input_process ON session_inputs(lf_process_id,session_id) WHERE lf_process_id IS NOT NULL;
+CREATE TRIGGER canonical_session_events_insert BEFORE INSERT ON session_events
+BEGIN
+ SELECT RAISE(ABORT,'canonical identity required: session_events') FROM (
+ WITH incoming AS (
+SELECT 'uuid' AS domain,NEW.lf_process_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.wave_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.agent_process_id AS original
+UNION ALL
+SELECT 'task_' AS domain,NEW.task_id AS original
+UNION ALL
+SELECT 'session' AS domain,NEW.session_id AS original
+UNION ALL
+SELECT CASE WHEN path='$.flow_id' AND json_extract(doc,'$.type') IN ('legacy_flow','legacy_flow_review') THEN 'uuid' END AS domain,atom AS original FROM (
+ SELECT replace(fullkey,'"','') AS path,replace(path,'"','') AS parent,key,atom,NEW.payload AS doc
+ FROM json_tree(CASE WHEN json_valid(NEW.payload) THEN NEW.payload END) WHERE type='text')
+),decoded AS MATERIALIZED (
+ SELECT domain,original,CASE
+ WHEN domain IN ('uuid','label','session') THEN original
+ WHEN domain='task_or_uuid' AND lower(substr(original,1,5))='task_' THEN substr(original,6)
+ WHEN domain='project_or_uuid' AND lower(substr(original,1,5))='proj_' THEN substr(original,6)
+ WHEN domain IN ('task_or_uuid','project_or_uuid') THEN original
+ WHEN lower(substr(original,1,length(domain)))=domain THEN substr(original,length(domain)+1)
+ END AS suffix FROM incoming
+), uuids AS MATERIALIZED (
+ SELECT *,CASE WHEN length(suffix)=38 AND substr(suffix,1,1)='{' AND substr(suffix,-1)='}' THEN substr(suffix,2,36)
+ WHEN length(suffix)=45 AND lower(substr(suffix,1,9))='urn:uuid:' THEN substr(suffix,10) ELSE suffix END AS uuid FROM decoded
+)
+ SELECT original,CASE
+ WHEN domain='session' THEN CASE WHEN (length(original)=32 AND original NOT GLOB '*[^0-9a-fA-F]*') OR
+ (length(original)=40 AND lower(substr(original,1,8))='session_' AND substr(original,9) NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original) ELSE original END
+ WHEN domain='label' THEN CASE WHEN lower(substr(original,1,3))='lf-' AND length(original)>3 AND substr(original,4) NOT GLOB '*[^0-9a-fA-F]*' THEN lower(original)
+ WHEN instr(original,'-')>1 AND substr(original,1,instr(original,'-')-1) NOT GLOB '*[^a-zA-Z0-9]*' AND length(substr(original,instr(original,'-')+1))>0 AND substr(original,instr(original,'-')+1) NOT GLOB '*[^0-9]*' THEN upper(original) ELSE original END
+ WHEN (length(suffix)=32 AND suffix NOT GLOB '*[^0-9a-fA-F]*') OR (length(uuid)=36 AND substr(uuid,9,1)='-' AND substr(uuid,14,1)='-' AND substr(uuid,19,1)='-' AND substr(uuid,24,1)='-' AND length(replace(uuid,'-',''))=32 AND replace(uuid,'-','') NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original)
+ ELSE original END AS canonical FROM uuids WHERE domain IS NOT NULL
+ ) WHERE original IS NOT canonical;
+END;
+CREATE TRIGGER canonical_session_events_update BEFORE UPDATE OF lf_process_id,wave_id,agent_process_id,task_id,session_id,payload ON session_events
+BEGIN
+ SELECT RAISE(ABORT,'canonical identity required: session_events') FROM (
+ WITH incoming AS (
+SELECT 'uuid' AS domain,NEW.lf_process_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.wave_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.agent_process_id AS original
+UNION ALL
+SELECT 'task_' AS domain,NEW.task_id AS original
+UNION ALL
+SELECT 'session' AS domain,NEW.session_id AS original
+UNION ALL
+SELECT CASE WHEN path='$.flow_id' AND json_extract(doc,'$.type') IN ('legacy_flow','legacy_flow_review') THEN 'uuid' END AS domain,atom AS original FROM (
+ SELECT replace(fullkey,'"','') AS path,replace(path,'"','') AS parent,key,atom,NEW.payload AS doc
+ FROM json_tree(CASE WHEN json_valid(NEW.payload) THEN NEW.payload END) WHERE type='text')
+),decoded AS MATERIALIZED (
+ SELECT domain,original,CASE
+ WHEN domain IN ('uuid','label','session') THEN original
+ WHEN domain='task_or_uuid' AND lower(substr(original,1,5))='task_' THEN substr(original,6)
+ WHEN domain='project_or_uuid' AND lower(substr(original,1,5))='proj_' THEN substr(original,6)
+ WHEN domain IN ('task_or_uuid','project_or_uuid') THEN original
+ WHEN lower(substr(original,1,length(domain)))=domain THEN substr(original,length(domain)+1)
+ END AS suffix FROM incoming
+), uuids AS MATERIALIZED (
+ SELECT *,CASE WHEN length(suffix)=38 AND substr(suffix,1,1)='{' AND substr(suffix,-1)='}' THEN substr(suffix,2,36)
+ WHEN length(suffix)=45 AND lower(substr(suffix,1,9))='urn:uuid:' THEN substr(suffix,10) ELSE suffix END AS uuid FROM decoded
+)
+ SELECT original,CASE
+ WHEN domain='session' THEN CASE WHEN (length(original)=32 AND original NOT GLOB '*[^0-9a-fA-F]*') OR
+ (length(original)=40 AND lower(substr(original,1,8))='session_' AND substr(original,9) NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original) ELSE original END
+ WHEN domain='label' THEN CASE WHEN lower(substr(original,1,3))='lf-' AND length(original)>3 AND substr(original,4) NOT GLOB '*[^0-9a-fA-F]*' THEN lower(original)
+ WHEN instr(original,'-')>1 AND substr(original,1,instr(original,'-')-1) NOT GLOB '*[^a-zA-Z0-9]*' AND length(substr(original,instr(original,'-')+1))>0 AND substr(original,instr(original,'-')+1) NOT GLOB '*[^0-9]*' THEN upper(original) ELSE original END
+ WHEN (length(suffix)=32 AND suffix NOT GLOB '*[^0-9a-fA-F]*') OR (length(uuid)=36 AND substr(uuid,9,1)='-' AND substr(uuid,14,1)='-' AND substr(uuid,19,1)='-' AND substr(uuid,24,1)='-' AND length(replace(uuid,'-',''))=32 AND replace(uuid,'-','') NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original)
+ ELSE original END AS canonical FROM uuids WHERE domain IS NOT NULL
+ ) WHERE original IS NOT canonical;
+END;
+CREATE TRIGGER session_event_export_insert AFTER INSERT ON session_events BEGIN
+    INSERT INTO session_export_changes(session_id) VALUES(NEW.session_id)
+        ON CONFLICT(session_id) DO UPDATE SET position=(SELECT MAX(position)+1 FROM session_export_changes);
+END;
+CREATE TRIGGER session_event_export_update AFTER UPDATE ON session_events BEGIN
+    INSERT INTO session_export_changes(session_id) VALUES(NEW.session_id)
+        ON CONFLICT(session_id) DO UPDATE SET position=(SELECT MAX(position)+1 FROM session_export_changes);
+END;
+CREATE TRIGGER store_revision_session_events_insert AFTER INSERT ON session_events
+WHEN NEW.kind != 'usage'
+BEGIN
+    UPDATE store_revisions SET revision = revision + 1 WHERE domain = 'sessions';
+END;
+CREATE TRIGGER store_revision_session_events_update AFTER UPDATE ON session_events
+WHEN NEW.kind != 'usage' OR OLD.kind != 'usage'
+BEGIN
+    UPDATE store_revisions SET revision = revision + 1 WHERE domain = 'sessions';
+END;
+CREATE TRIGGER store_revision_session_events_delete AFTER DELETE ON session_events
+WHEN OLD.kind != 'usage'
+BEGIN
+    UPDATE store_revisions SET revision = revision + 1 WHERE domain = 'sessions';
+END;
+CREATE TRIGGER task_update_session_events_insert AFTER INSERT ON session_events
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=NEW.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+CREATE TRIGGER task_update_session_events_update AFTER UPDATE ON session_events
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
+    OR EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=NEW.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+CREATE TRIGGER task_update_session_events_delete AFTER DELETE ON session_events
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+CREATE TRIGGER canonical_session_inputs_insert BEFORE INSERT ON session_inputs
+BEGIN
+ SELECT RAISE(ABORT,'canonical identity required: session_inputs') FROM (
+ WITH incoming AS (
+SELECT 'uuid' AS domain,NEW.lf_process_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.wave_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.agent_process_id AS original
+UNION ALL
+SELECT 'task_' AS domain,NEW.task_id AS original
+UNION ALL
+SELECT 'session' AS domain,NEW.session_id AS original
+UNION ALL
+SELECT CASE WHEN path='$.flow_id' AND json_extract(doc,'$.type') IN ('legacy_flow','legacy_flow_review') THEN 'uuid' END AS domain,atom AS original FROM (
+ SELECT replace(fullkey,'"','') AS path,replace(path,'"','') AS parent,key,atom,NEW.payload AS doc
+ FROM json_tree(CASE WHEN json_valid(NEW.payload) THEN NEW.payload END) WHERE type='text')
+),decoded AS MATERIALIZED (
+ SELECT domain,original,CASE
+ WHEN domain IN ('uuid','label','session') THEN original
+ WHEN domain='task_or_uuid' AND lower(substr(original,1,5))='task_' THEN substr(original,6)
+ WHEN domain='project_or_uuid' AND lower(substr(original,1,5))='proj_' THEN substr(original,6)
+ WHEN domain IN ('task_or_uuid','project_or_uuid') THEN original
+ WHEN lower(substr(original,1,length(domain)))=domain THEN substr(original,length(domain)+1)
+ END AS suffix FROM incoming
+), uuids AS MATERIALIZED (
+ SELECT *,CASE WHEN length(suffix)=38 AND substr(suffix,1,1)='{' AND substr(suffix,-1)='}' THEN substr(suffix,2,36)
+ WHEN length(suffix)=45 AND lower(substr(suffix,1,9))='urn:uuid:' THEN substr(suffix,10) ELSE suffix END AS uuid FROM decoded
+)
+ SELECT original,CASE
+ WHEN domain='session' THEN CASE WHEN (length(original)=32 AND original NOT GLOB '*[^0-9a-fA-F]*') OR
+ (length(original)=40 AND lower(substr(original,1,8))='session_' AND substr(original,9) NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original) ELSE original END
+ WHEN domain='label' THEN CASE WHEN lower(substr(original,1,3))='lf-' AND length(original)>3 AND substr(original,4) NOT GLOB '*[^0-9a-fA-F]*' THEN lower(original)
+ WHEN instr(original,'-')>1 AND substr(original,1,instr(original,'-')-1) NOT GLOB '*[^a-zA-Z0-9]*' AND length(substr(original,instr(original,'-')+1))>0 AND substr(original,instr(original,'-')+1) NOT GLOB '*[^0-9]*' THEN upper(original) ELSE original END
+ WHEN (length(suffix)=32 AND suffix NOT GLOB '*[^0-9a-fA-F]*') OR (length(uuid)=36 AND substr(uuid,9,1)='-' AND substr(uuid,14,1)='-' AND substr(uuid,19,1)='-' AND substr(uuid,24,1)='-' AND length(replace(uuid,'-',''))=32 AND replace(uuid,'-','') NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original)
+ ELSE original END AS canonical FROM uuids WHERE domain IS NOT NULL
+ ) WHERE original IS NOT canonical;
+END;
+CREATE TRIGGER canonical_session_inputs_update BEFORE UPDATE OF lf_process_id,wave_id,agent_process_id,task_id,session_id,payload ON session_inputs
+BEGIN
+ SELECT RAISE(ABORT,'canonical identity required: session_inputs') FROM (
+ WITH incoming AS (
+SELECT 'uuid' AS domain,NEW.lf_process_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.wave_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.agent_process_id AS original
+UNION ALL
+SELECT 'task_' AS domain,NEW.task_id AS original
+UNION ALL
+SELECT 'session' AS domain,NEW.session_id AS original
+UNION ALL
+SELECT CASE WHEN path='$.flow_id' AND json_extract(doc,'$.type') IN ('legacy_flow','legacy_flow_review') THEN 'uuid' END AS domain,atom AS original FROM (
+ SELECT replace(fullkey,'"','') AS path,replace(path,'"','') AS parent,key,atom,NEW.payload AS doc
+ FROM json_tree(CASE WHEN json_valid(NEW.payload) THEN NEW.payload END) WHERE type='text')
+),decoded AS MATERIALIZED (
+ SELECT domain,original,CASE
+ WHEN domain IN ('uuid','label','session') THEN original
+ WHEN domain='task_or_uuid' AND lower(substr(original,1,5))='task_' THEN substr(original,6)
+ WHEN domain='project_or_uuid' AND lower(substr(original,1,5))='proj_' THEN substr(original,6)
+ WHEN domain IN ('task_or_uuid','project_or_uuid') THEN original
+ WHEN lower(substr(original,1,length(domain)))=domain THEN substr(original,length(domain)+1)
+ END AS suffix FROM incoming
+), uuids AS MATERIALIZED (
+ SELECT *,CASE WHEN length(suffix)=38 AND substr(suffix,1,1)='{' AND substr(suffix,-1)='}' THEN substr(suffix,2,36)
+ WHEN length(suffix)=45 AND lower(substr(suffix,1,9))='urn:uuid:' THEN substr(suffix,10) ELSE suffix END AS uuid FROM decoded
+)
+ SELECT original,CASE
+ WHEN domain='session' THEN CASE WHEN (length(original)=32 AND original NOT GLOB '*[^0-9a-fA-F]*') OR
+ (length(original)=40 AND lower(substr(original,1,8))='session_' AND substr(original,9) NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original) ELSE original END
+ WHEN domain='label' THEN CASE WHEN lower(substr(original,1,3))='lf-' AND length(original)>3 AND substr(original,4) NOT GLOB '*[^0-9a-fA-F]*' THEN lower(original)
+ WHEN instr(original,'-')>1 AND substr(original,1,instr(original,'-')-1) NOT GLOB '*[^a-zA-Z0-9]*' AND length(substr(original,instr(original,'-')+1))>0 AND substr(original,instr(original,'-')+1) NOT GLOB '*[^0-9]*' THEN upper(original) ELSE original END
+ WHEN (length(suffix)=32 AND suffix NOT GLOB '*[^0-9a-fA-F]*') OR (length(uuid)=36 AND substr(uuid,9,1)='-' AND substr(uuid,14,1)='-' AND substr(uuid,19,1)='-' AND substr(uuid,24,1)='-' AND length(replace(uuid,'-',''))=32 AND replace(uuid,'-','') NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original)
+ ELSE original END AS canonical FROM uuids WHERE domain IS NOT NULL
+ ) WHERE original IS NOT canonical;
+END;
+CREATE TRIGGER session_input_export_insert AFTER INSERT ON session_inputs BEGIN
+    INSERT INTO session_export_changes(session_id) VALUES(NEW.session_id)
+        ON CONFLICT(session_id) DO UPDATE SET position=(SELECT MAX(position)+1 FROM session_export_changes);
+END;
+CREATE TRIGGER session_input_export_update AFTER UPDATE ON session_inputs BEGIN
+    INSERT INTO session_export_changes(session_id) VALUES(NEW.session_id)
+        ON CONFLICT(session_id) DO UPDATE SET position=(SELECT MAX(position)+1 FROM session_export_changes);
+END;
+CREATE TRIGGER store_revision_session_inputs_insert AFTER INSERT ON session_inputs
+BEGIN
+    UPDATE store_revisions SET revision = revision + 1 WHERE domain = 'sessions';
+END;
+CREATE TRIGGER store_revision_session_inputs_update AFTER UPDATE ON session_inputs
+BEGIN
+    UPDATE store_revisions SET revision = revision + 1 WHERE domain = 'sessions';
+END;
+CREATE TRIGGER store_revision_session_inputs_delete AFTER DELETE ON session_inputs
+BEGIN
+    UPDATE store_revisions SET revision = revision + 1 WHERE domain = 'sessions';
+END;
+CREATE TRIGGER task_update_session_inputs_insert AFTER INSERT ON session_inputs
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=NEW.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+CREATE TRIGGER task_update_session_inputs_update AFTER UPDATE ON session_inputs
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
+    OR EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=NEW.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+CREATE TRIGGER task_update_session_inputs_delete AFTER DELETE ON session_inputs
+WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
+END;
+-- What a Session was asked never changes; only where it resumed and how its turn ended.
+CREATE TRIGGER preserve_input_delete BEFORE DELETE ON session_inputs
+BEGIN SELECT RAISE(ABORT,'Session inputs must be retained'); END;
+CREATE TRIGGER preserve_input_update BEFORE UPDATE ON session_inputs
+WHEN NEW.seq IS NOT OLD.seq OR NEW.session_id IS NOT OLD.session_id
+    OR NEW.receipt_key IS NOT OLD.receipt_key OR NEW.lf_process_id IS NOT OLD.lf_process_id
+    OR NEW.task_id IS NOT OLD.task_id OR NEW.wave_id IS NOT OLD.wave_id
+    OR NEW.observed_at IS NOT OLD.observed_at OR NEW.payload IS NOT OLD.payload
+    OR NEW.agent_process_id IS NOT OLD.agent_process_id
+BEGIN SELECT RAISE(ABORT,'Session inputs are immutable'); END;
+CREATE TRIGGER validate_session_capture BEFORE UPDATE OF current_capture ON agent_sessions
+WHEN NEW.current_capture IS NOT NULL AND NOT EXISTS(SELECT 1 FROM session_inputs WHERE seq=NEW.current_capture AND session_id=NEW.id)
+BEGIN SELECT RAISE(ABORT,'Captured event belongs to another Session'); END;
+CREATE TRIGGER validate_session_capture_insert BEFORE INSERT ON agent_sessions
+WHEN NEW.current_capture IS NOT NULL AND NOT EXISTS(SELECT 1 FROM session_inputs WHERE seq=NEW.current_capture AND session_id=NEW.id)
+BEGIN SELECT RAISE(ABORT,'Captured event belongs to another Session'); END;
+-- Copies of another Machine's inputs keep their own key space.
+UPDATE machine_records SET key='input:'||key
+WHERE kind='session_event' AND json_extract(row,'$.kind')='captured';

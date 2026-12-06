@@ -249,7 +249,7 @@ impl Fixture {
     fn captures(&self) -> i64 {
         self.db()
             .query_row(
-                "SELECT count(*) FROM session_events WHERE kind='captured'",
+                "SELECT count(*) FROM session_inputs",
                 [],
                 |row| row.get(0),
             )
@@ -269,7 +269,7 @@ impl Fixture {
         self.db()
             .query_row(
                 "SELECT s.id, s.title, s.title_source, s.completed_at IS NOT NULL
-                 FROM agent_sessions s JOIN session_events i ON i.session_id=s.id AND i.kind='captured'
+                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  WHERE i.receipt_key=?1",
                 [run_id],
                 |row| {
@@ -291,7 +291,7 @@ Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                          ELSE coalesce(json_extract(m.payload,'$.evidence.subjects[0].source'),
                             CASE WHEN m.task_id IS s.task_id AND m.wave_id IS s.wave_id THEN s.work_source END)
                     END
-                 FROM agent_sessions s JOIN session_events i ON i.session_id=s.id AND i.kind='captured'
+                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  LEFT JOIN history.session_history m ON m.session_id=s.id
                     AND m.receipt_key=i.receipt_key||':manifest.json'
                  WHERE i.receipt_key=?1",
@@ -429,7 +429,7 @@ fn task_checkout_prepares_the_conversation_and_manual_launch_reuses_it() {
         );
         assert_eq!(fixture.captures(), 1);
         let native: String = db.query_row(
-            "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
             [&session], |row| row.get(0)).unwrap();
         assert!(
             !native.is_empty(),
@@ -665,7 +665,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let native: String = fixture
         .db()
         .query_row(
-            "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
             [&session],
             |row| row.get(0),
         )
@@ -681,7 +681,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
         fixture
             .db()
             .query_row(
-                "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+                "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
                 [&session],
                 |row| row.get::<_, String>(0)
             )
@@ -1521,7 +1521,7 @@ fn provider_parentage_does_not_assign_work_outside_its_checkout() {
     let origin: String = fixture
         .db()
         .query_row(
-            "SELECT lf_process_id FROM session_events WHERE kind='captured' ORDER BY rowid LIMIT 1",
+            "SELECT lf_process_id FROM session_inputs ORDER BY rowid LIMIT 1",
             [],
             |row| row.get(0),
         )
@@ -2442,7 +2442,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
         .unwrap();
     let native = || {
         fixture.db().query_row(
-        "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+        "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
         [&session], |row| row.get::<_, String>(0)).unwrap()
     };
     let before = native();

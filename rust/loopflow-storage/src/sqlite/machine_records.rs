@@ -171,6 +171,7 @@ impl SqliteStore {
                 vec![after.state, after.history]),
             None => ("SELECT id FROM agent_sessions WHERE created_at>=?1 OR completed_at>=?1
                 UNION SELECT session_id FROM session_events WHERE observed_at>=?1
+                UNION SELECT session_id FROM session_inputs WHERE observed_at>=?1
                 UNION SELECT session_id FROM history.session_history WHERE observed_at>=?1
                 UNION SELECT session_id FROM history.turns WHERE started_at>=?1 OR ended_at>=?1 OR usage_at>=?1",
                 vec![since]),
@@ -210,6 +211,20 @@ impl SqliteStore {
             ),
         ] {
             records.extend(rows_in(&conn, kind, key, table, filter, session)?);
+        }
+        // Peers read inputs as captured session events; their own key space
+        // keeps an input from replacing the event that shares its seq.
+        for mut input in rows_in(
+            &conn,
+            RecordKind::SessionEvent,
+            "seq",
+            "session_inputs",
+            "session_id=?1",
+            session,
+        )? {
+            input.key = format!("input:{}", input.key);
+            input.row["kind"] = "captured".into();
+            records.push(input);
         }
         Ok(records)
     }

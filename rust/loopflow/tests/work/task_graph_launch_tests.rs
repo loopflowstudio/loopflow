@@ -3028,8 +3028,8 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
             db.query_row(
                 &format!(
                     "SELECT s.id, s.provider_thread,
-                        (SELECT turn_status FROM session_events
-                          WHERE session_id=s.id AND kind='captured'
+                        (SELECT turn_status FROM session_inputs
+                          WHERE session_id=s.id
                           ORDER BY rowid DESC LIMIT 1)
                      FROM agent_sessions s
                      WHERE s.task_id=?1 AND s.provider=?2 AND s.skill='implement'
@@ -3616,7 +3616,7 @@ fn completion_preserves_retained_session_input_and_unknown_process_history() {
     db.execute("INSERT INTO agent_sessions(id,title,title_source,created_at,input_published,interactive,task_id,wave_id,cwd)
         VALUES('retained-input','retained input','generated',?1,0,0,?2,?3,?4)",
         rusqlite::params![now, task.registered.task.id.as_str(), task.registered.task.wave_id.as_ref().unwrap().as_str(), task.repo.path().to_str().unwrap()]).unwrap();
-    db.execute("INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES('retained-input','captured',?1,1,'{}')", [uuid::Uuid::new_v4().simple().to_string()]).unwrap();
+    db.execute("INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES('retained-input',?1,1,'{}')", [uuid::Uuid::new_v4().simple().to_string()]).unwrap();
     db.execute(
         "UPDATE agent_sessions SET current_capture=?1 WHERE id='retained-input'",
         [db.last_insert_rowid()],

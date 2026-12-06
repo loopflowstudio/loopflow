@@ -53,7 +53,7 @@ pub fn prune(
     let conn = Connection::open(database)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     // Nothing references the rows deleted here (see each predicate), and
-    // per-row foreign-key probes would scan session_events for each delete.
+    // per-row foreign-key probes would only slow each delete.
     conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
     crate::history::attach(&conn, database);
     let history = crate::history::HistoryFile::beside(Some(database));
@@ -106,7 +106,7 @@ fn forget_unread_rows(conn: &Connection, cutoff: i64) -> StoreResult<u64> {
     let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // The newest resume reference an input observed, as the migration did.
     tx.execute(
-        "UPDATE session_events AS c SET
+        "UPDATE session_inputs AS c SET
              provider_thread=json_extract(o.payload,'$.evidence.provider_session_id'),
              provider_account=json_extract(o.payload,'$.evidence.account_id')
          FROM (SELECT session_id,substr(receipt_key,1,instr(receipt_key,':provider-session:')-1) AS input,
@@ -115,7 +115,7 @@ fn forget_unread_rows(conn: &Connection, cutoff: i64) -> StoreResult<u64> {
                FROM session_events WHERE kind='observed' AND instr(receipt_key,':provider-session:')>0
                  AND json_valid(payload) AND json_extract(payload,'$.evidence.schema_version')=1
                  AND length(json_extract(payload,'$.evidence.provider_session_id'))>0) AS o
-         WHERE c.kind='captured' AND c.session_id=o.session_id AND c.receipt_key=o.input
+         WHERE c.session_id=o.session_id AND c.receipt_key=o.input
            AND o.newest=1",
         [],
     )?;
@@ -554,17 +554,11 @@ mod history_tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(
-            main,
-            [
-                ("captured".to_string(), input.clone()),
-                ("output".into(), "answer:new".into())
-            ]
-        );
+        assert_eq!(main, [("output".to_string(), "answer:new".to_string())]);
         let state: (Option<String>, Option<String>, Option<i64>) = conn
             .query_row(
                 "SELECT c.provider_thread,c.provider_account,s.opened_at
-                 FROM session_events c JOIN agent_sessions s ON s.id=c.session_id
+                 FROM session_inputs c JOIN agent_sessions s ON s.id=c.session_id
                  WHERE c.seq=?1",
                 [captured],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

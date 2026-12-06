@@ -780,7 +780,7 @@ impl SqliteStore {
                  CROSS JOIN run_attempts g INDEXED BY run_attempts_unended ON g.task_id=p.task_id
                  CROSS JOIN run_steps gs ON gs.seq=(
                      SELECT MAX(seq) FROM run_steps WHERE graph_lf_process_id=g.lf_process_id)
-                 CROSS JOIN session_events c ON c.lf_process_id=gs.lf_process_id
+                 CROSS JOIN session_inputs c ON c.lf_process_id=gs.lf_process_id
                  CROSS JOIN agent_sessions s ON s.id=c.session_id AND s.current_capture=c.seq
                  WHERE g.ended_at IS NULL AND gs.ended_at IS NULL
                    AND gs.pid IS NOT NULL AND gs.os_started_at IS NOT NULL

@@ -47,8 +47,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let reference: Option<(Option<AgentSessionId>, Option<String>)> = conn
             .query_row(
-                "SELECT provider_thread,provider_account FROM session_events
-                 WHERE kind='captured' AND receipt_key=?1",
+                "SELECT provider_thread,provider_account FROM session_inputs
+                 WHERE receipt_key=?1",
                 [input],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -79,7 +79,7 @@ impl SqliteStore {
                 "SELECT t.provider_thread,t.provider_turn,t.started_at,t.ended_at,t.status,
                         json_extract(c.payload,'$.provider')
                  FROM history.turns t
-                 LEFT JOIN session_events c ON c.seq=t.captured_event AND c.kind='captured'
+                 LEFT JOIN session_inputs c ON c.seq=t.captured_event
                  WHERE t.session_id=?1 ORDER BY t.id",
             )?;
             let mut rows = query.query([session])?;
@@ -175,9 +175,9 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT turn_ended_at,turn_status FROM session_events
+                "SELECT turn_ended_at,turn_status FROM session_inputs
                  WHERE session_id=?1 AND turn_thread=?2 AND turn_id=?3
-                   AND kind='captured' AND turn_id IS NOT NULL
+                   AND turn_id IS NOT NULL
                  ORDER BY turn_ended_at DESC LIMIT 1",
                 params![session, thread, turn],
                 |row| Ok((row.get(0)?, row.get(1)?)),
@@ -212,10 +212,10 @@ impl SqliteStore {
         });
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE session_events SET turn_thread=?2,turn_id=?3,turn_ended_at=?4,turn_status=?5,
+            "UPDATE session_inputs SET turn_thread=?2,turn_id=?3,turn_ended_at=?4,turn_status=?5,
                 turn_error=CASE WHEN ?6 IS NOT NULL THEN ?6
                                 WHEN ?5='completed' THEN NULL ELSE turn_error END
-             WHERE seq=?1 AND kind='captured' AND (turn_ended_at IS NULL OR turn_ended_at<=?4)",
+             WHERE seq=?1 AND (turn_ended_at IS NULL OR turn_ended_at<=?4)",
             params![captured, thread, turn, at, detail["status"].as_str(), error],
         )?;
         Ok(())
@@ -226,7 +226,7 @@ impl SqliteStore {
     pub fn record_input_error(&self, input: &str, error: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE session_events SET turn_error=?2 WHERE kind='captured' AND receipt_key=?1",
+            "UPDATE session_inputs SET turn_error=?2 WHERE receipt_key=?1",
             params![input, error],
         )?;
         Ok(())
@@ -238,8 +238,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT turn_status,turn_error FROM session_events
-                 WHERE kind='captured' AND receipt_key=?1
+                "SELECT turn_status,turn_error FROM session_inputs
+                 WHERE receipt_key=?1
                    AND (turn_status IS NOT NULL OR turn_error IS NOT NULL)",
                 [input],
                 |row| {
@@ -305,8 +305,8 @@ impl SqliteStore {
     pub fn input_events(&self, input: &str) -> StoreResult<Vec<Value>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT e.payload FROM session_events c
-             JOIN history.session_history e ON c.seq=e.captured_event AND c.kind='captured' AND c.receipt_key=?1
+            "SELECT e.payload FROM session_inputs c
+             JOIN history.session_history e ON c.seq=e.captured_event AND c.receipt_key=?1
              WHERE e.kind='events'
              ORDER BY CAST(substr(e.receipt_key,length(?1)+15) AS INTEGER),e.seq",
         )?;
@@ -320,8 +320,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
             "SELECT json_extract(e.payload,'$.evidence.since'),json_extract(e.payload,'$.evidence.observed_at')
-             FROM session_events c
-             JOIN history.session_history e ON c.seq=e.captured_event AND c.kind='captured' AND c.receipt_key=?1
+             FROM session_inputs c
+             JOIN history.session_history e ON c.seq=e.captured_event AND c.receipt_key=?1
              WHERE e.kind='silence' AND json_extract(e.payload,'$.evidence.observed_at') IS NOT NULL
              ORDER BY CAST(substr(e.receipt_key,length(?1)+10) AS INTEGER),e.seq",
         )?;
@@ -364,7 +364,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM history.turns t
-             WHERE t.captured_event=(SELECT seq FROM session_events WHERE kind='captured' AND receipt_key=?1)
+             WHERE t.captured_event=(SELECT seq FROM session_inputs WHERE receipt_key=?1)
                AND t.ended_at IS NOT NULL
              ORDER BY t.ended_at,t.id",
             super::turns::turn_columns("t")
@@ -386,8 +386,8 @@ impl SqliteStore {
                         CASE WHEN c.turn_thread=s.provider_thread THEN s.provider
                              ELSE COALESCE(json_extract(c.payload,'$.provider'),s.provider) END,
                         c.turn_thread,c.turn_id,COALESCE(json_extract(c.payload,'$.cwd'),s.cwd)
-                 FROM session_events c JOIN agent_sessions s ON s.id=c.session_id
-                 WHERE c.kind='captured' AND c.receipt_key=?1 AND c.turn_status='completed'
+                 FROM session_inputs c JOIN agent_sessions s ON s.id=c.session_id
+                 WHERE c.receipt_key=?1 AND c.turn_status='completed'
                    AND c.turn_thread IS NOT NULL AND c.turn_id IS NOT NULL",
                 [input],
                 |row| {
@@ -602,7 +602,7 @@ impl SqliteStore {
                      WHERE json_extract(step.value,'$.key')=gs.node)
              FROM agent_sessions s
              LEFT JOIN tasks t ON t.id=s.task_id
-             LEFT JOIN session_events c ON c.seq=s.current_capture
+             LEFT JOIN session_inputs c ON c.seq=s.current_capture
              LEFT JOIN run_steps gs ON gs.lf_process_id=c.lf_process_id
              LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
              WHERE s.id=?1 AND s.attachment_token=?2 AND s.attached_lf_process_id=?3
@@ -670,7 +670,7 @@ impl SqliteStore {
              WHERE t.session_id=?1
              AND CASE WHEN ?2 IS NULL THEN t.captured_event IS NULL
                      AND t.provider_thread IS ?3 AND t.provider_turn IS ?4
-                 ELSE t.captured_event=(SELECT seq FROM session_events WHERE kind='captured' AND receipt_key=?2) END
+                 ELSE t.captured_event=(SELECT seq FROM session_inputs WHERE receipt_key=?2) END
              AND (?5 IS NULL OR t.wave_id IN (SELECT id FROM wave_addresses WHERE id=?8 OR slug=?5))
              AND (?6 IS NULL OR t.task_id IN (SELECT tk.id FROM projects p CROSS JOIN tasks tk ON tk.project_id=p.id
                  WHERE p.id=?9 OR p.project_slug=?6 OR p.external_project_id=?10))
@@ -844,10 +844,7 @@ mod tests {
         // Provider turns live in neither the store nor Session history.
         let conn = store.conn.lock().unwrap();
         let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
-        assert_eq!(
-            count("SELECT COUNT(*) FROM session_events WHERE kind!='captured'"),
-            0
-        );
+        assert_eq!(count("SELECT COUNT(*) FROM session_events"), 0);
         assert_eq!(count("SELECT COUNT(*) FROM history.session_history"), 0);
     }
 
@@ -873,11 +870,7 @@ mod tests {
                 .conn
                 .lock()
                 .unwrap()
-                .query_row(
-                    "SELECT count(*) FROM session_events WHERE kind!='captured'",
-                    [],
-                    |row| row.get(0),
-                )
+                .query_row("SELECT count(*) FROM session_events", [], |row| row.get(0))
                 .unwrap()
         };
         // What a released lf wrote into the store.
@@ -1069,6 +1062,15 @@ mod tests {
         let reference = store.input_provider_session(&input).unwrap().unwrap();
         assert_eq!(reference.agent_session, "fresh-thread".into());
         assert_eq!(reference.account_id, None);
+
+        // The resume reference lives with the input in loopflow.db, so losing
+        // the disposable history file loses no way back into the conversation.
+        drop(session);
+        drop(store);
+        std::fs::remove_file(home.path().join("history.db")).unwrap();
+        let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
+        let reference = store.input_provider_session(&input).unwrap().unwrap();
+        assert_eq!(reference.agent_session, "fresh-thread".into());
     }
 
     #[test]
@@ -1182,7 +1184,7 @@ mod tests {
     }
 
     #[test]
-    fn deleting_a_session_event_probes_captured_event_by_index() {
+    fn an_inputs_events_are_read_by_index() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
         let plan: Vec<String> = {

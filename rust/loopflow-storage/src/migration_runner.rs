@@ -1881,6 +1881,96 @@ mod tests {
     }
 
     #[test]
+    fn session_inputs_take_the_captures_and_keep_every_reference_to_them() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            r#"INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at) VALUES
+                ('session','t','generated',1,'/',1);
+            INSERT INTO session_events(seq,session_id,kind,receipt_key,observed_at,payload,provider_thread,turn_status) VALUES
+                (7,'session','captured','input-1',1,'{"artifact_key":"input-1"}','thread-1','completed');
+            INSERT INTO session_events(seq,session_id,kind,receipt_key,observed_at,payload,captured_event,provider_thread,provider_turn) VALUES
+                (8,'session','started','',2,'{}',7,'thread-1','turn-1'),
+                (9,'session','observed','input-1:manifest.json',3,'{}',7,NULL,NULL);
+            UPDATE agent_sessions SET current_capture=7 WHERE id='session';
+            INSERT INTO machines(id,created_at,observed_at) VALUES('peer',1,1);
+            INSERT INTO machine_records(origin_machine_id,kind,key,row,observed_at) VALUES
+                ('peer','session_event','7','{"kind":"captured","session_id":"remote","receipt_key":"remote-input"}',1),
+                ('peer','session_event','8','{"kind":"started","session_id":"remote"}',1);"#,
+        )
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let input: (i64, String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT seq,receipt_key,provider_thread,turn_status FROM session_inputs",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            input,
+            (
+                7,
+                "input-1".into(),
+                Some("thread-1".into()),
+                Some("completed".into())
+            )
+        );
+        let events: Vec<(i64, String, Option<i64>)> = conn
+            .prepare("SELECT seq,kind,captured_event FROM session_events ORDER BY seq")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            events,
+            [
+                (8, "started".into(), Some(7)),
+                (9, "observed".into(), Some(7))
+            ]
+        );
+        let current: String = conn
+            .query_row(
+                "SELECT i.receipt_key FROM agent_sessions s JOIN session_inputs i ON i.seq=s.current_capture",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(current, "input-1");
+        assert!(conn
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .unwrap()
+            .is_none());
+        let copies: Vec<String> = conn
+            .prepare("SELECT key FROM machine_records ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(copies, ["8", "input:7"]);
+        // Nothing records an input as an event any more, and an input never changes.
+        assert!(conn
+            .execute(
+                "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES('session','captured','input-2',4,'{}')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute("UPDATE session_inputs SET payload='{}' WHERE seq=7", [])
+            .unwrap_err()
+            .to_string()
+            .contains("immutable"));
+    }
+
+    #[test]
     fn run_admission_backfills_ids_and_mints_for_released_writers() {
         use loopflow_model::id::{RunId, WorkspaceId};
 
@@ -2946,7 +3036,7 @@ mod tests {
         .unwrap();
         conn.execute("UPDATE agent_sessions SET task_id='task_promotion',bound_at=2,work_source='bound' WHERE id='primary'", []).unwrap();
         let history: (String, String) = conn.query_row(
-            "SELECT s.cwd,e.wave_id FROM agent_sessions s JOIN session_events e ON e.session_id=s.id WHERE s.id='primary' AND e.kind='captured'",
+            "SELECT s.cwd,e.wave_id FROM agent_sessions s JOIN session_inputs e ON e.session_id=s.id WHERE s.id='primary'",
             [], |row| Ok((row.get(0)?, row.get(1)?)),
         ).unwrap();
         assert_eq!(history, ("/repo/wave".into(), "wave-promotion".into()));

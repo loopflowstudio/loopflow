@@ -244,7 +244,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute("UPDATE agent_sessions SET cwd=?1,task_id=?2,wave_id=?3,input_published=0,interactive=0 WHERE id=?4",
             rusqlite::params![fixture.task.worktree.as_ref().unwrap().to_str().unwrap(), fixture.task.id.as_str(), fixture.task.wave_id.as_ref().unwrap().as_str(), session.id]).unwrap();
-    conn.execute("INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES(?1,'captured',?2,1,'{}')",
+    conn.execute("INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES(?1,?2,1,'{}')",
             rusqlite::params![session.id, crate::session_record::new_artifact_key()]).unwrap();
     conn.execute(
         "UPDATE agent_sessions SET current_capture=?1 WHERE id=?2",

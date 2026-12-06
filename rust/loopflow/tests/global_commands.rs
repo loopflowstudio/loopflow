@@ -1325,8 +1325,8 @@ fn connection_history(db: &rusqlite::Connection, session: &loopflow_execution::s
     // The input resumes the native conversation its captured row names.
     let named = db
         .execute(
-            "UPDATE session_events SET provider_thread='native-proof',provider_account=NULL
-             WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+            "UPDATE session_inputs SET provider_thread='native-proof',provider_account=NULL
+             WHERE session_id=?1 AND receipt_key=?2",
             rusqlite::params![session.id, session.artifact_key.as_ref().unwrap()],
         )
         .unwrap();

@@ -3733,7 +3733,7 @@ fn served_session_new_recovers_its_input_after_a_lost_reply_and_restart() {
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let captures = || {
         conn.query_row(
-            "SELECT count(*) FROM session_events WHERE session_id=?1 AND kind='captured'",
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1",
             [id],
             |row| row.get::<_, i64>(0),
         )

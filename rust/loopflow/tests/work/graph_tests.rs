@@ -25,7 +25,7 @@ fn session_id_for_capture(home: &Path, artifact: &str) -> String {
     )
     .unwrap()
     .query_row(
-        "SELECT session_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
+        "SELECT session_id FROM session_inputs WHERE receipt_key=?1",
         [artifact],
         |row| row.get(0),
     )

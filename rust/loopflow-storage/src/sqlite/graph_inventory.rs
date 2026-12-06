@@ -143,8 +143,8 @@ pub(super) fn entry_in(
         None => conn
             .query_row(
                 "SELECT c.wave_id FROM run_steps gs
-                 JOIN session_events c ON c.lf_process_id=gs.lf_process_id
-                 WHERE gs.graph_lf_process_id=?1 AND c.kind='captured' AND c.wave_id IS NOT NULL
+                 JOIN session_inputs c ON c.lf_process_id=gs.lf_process_id
+                 WHERE gs.graph_lf_process_id=?1 AND c.wave_id IS NOT NULL
                  ORDER BY c.seq DESC LIMIT 1",
                 [graph.id()],
                 |row| row.get::<_, String>(0),
@@ -284,8 +284,8 @@ fn process_inputs(
     let ids = super::children::ids_json(processes.iter().map(|id| id.as_str()));
     let rows = conn
         .prepare_cached(
-            "SELECT lf_process_id,session_id,receipt_key,MAX(seq) FROM session_events
-             WHERE lf_process_id IN (SELECT value FROM json_each(?1)) AND kind='captured'
+            "SELECT lf_process_id,session_id,receipt_key,MAX(seq) FROM session_inputs
+             WHERE lf_process_id IN (SELECT value FROM json_each(?1))
              GROUP BY lf_process_id",
         )?
         .query_map([&ids], |row| {
@@ -1173,8 +1173,8 @@ mod tests {
                 ("nested-session", "nested-input", &nested),
             ] {
                 conn.execute(
-                    "INSERT INTO session_events(session_id,kind,receipt_key,lf_process_id,observed_at,payload)
-                     VALUES(?1,'captured',?2,?3,1,'{}')",
+                    "INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,observed_at,payload)
+                     VALUES(?1,?2,?3,1,'{}')",
                     rusqlite::params![session, key, process],
                 )
                 .unwrap();

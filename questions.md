@@ -1,10 +1,16 @@
 # Assumptions made in headless kickoff
 
-1. **Keep `"provider_rate_limited"` as the wire/history code for `AgentFailure::UsageLimit`.**
-   Renaming it to `"provider_usage_limit"` would break existing `docs/troubleshooting.md` prefixes, Claude's emitter, stored `agent_limit_recoveries` history, and test assertions. Instead, keep `"provider_rate_limited"` for `UsageLimit` and add distinct `"provider_transient_rate_limit"`, `"provider_unavailable"`, and `"provider_transport"` codes for transient failures. Reversible if a broader rename is desired later.
+1. **Rename the usage-limit code to `provider_usage_limit`; the request rate limit is `provider_rate_limit`.** (Concept review reversed the kickoff choice to keep `provider_rate_limited`.)
+   The kept name would have put `provider_rate_limited:` (a usage limit) beside `provider_transient_rate_limit:` (a rate limit) in `lf work status` and the troubleshooting table. Nothing parses the stored prefix: `from_code` reads live events only, and no Swift or Python names the code. Reasons and history stored before the change keep the old prefix. The alternative passed over: keep `provider_rate_limited` and add `provider_transient_rate_limit`. Reversible; a string in five files.
 
 2. **Walk `rungs` in order when transient retries are exhausted.**
    After a provider exhausts `TRANSIENT_RETRY_DELAYS` (4 retries: 2s, 5s, 15s, 30s), move to `rungs[rung + 1]` and reset `transient_failures = 0` (without entering `USAGE_LIMIT_WAITS`). Alternative passed over: skipping remaining models of the same provider on `Transport`/`Unavailable` (would skip a valid second model if no other provider is configured). Reversible.
 
 3. **Drop `subscription_limit_text` substring matching for Codex only.**
    Codex app-server (0.142.5 through 0.174.0) sends typed `codexErrorInfo: "usageLimitExceeded"` on real usage limits, and `CodexDecoder` will also cover untyped failed turns accompanied by a `100%` `account/rateLimits/updated` snapshot. Claude, Pi, OpenCode, and Antigravity keep their existing text-based refusal classifiers because their CLIs can emit untyped refusal text. Reversible.
+
+4. **A move after exhausted transient retries writes no `agent_limit_recoveries` row.**
+   `lf machine login` reads every row there as a refusal and `lf machine login codex --refused` would pick a Machine that only lost its connection. The cost: `lf task status` does not say "went on under claude after: …" for a transient move; the graph log line and `lf.log` do. Giving status that sentence needs the row to say what kind of recovery it is (one column, one migration) — a separate outcome if wanted. Reversible.
+
+5. **A closed event stream is retried for every harness, not only Claude and Codex.**
+   Pi, OpenCode and Antigravity retry their own transient provider errors, but a driver whose stream closed is gone and retries nothing. Reversible.

@@ -36,9 +36,8 @@ use delivery::{
 };
 pub use delivery::{
     clear_task_pr_merge_before_head_mutation, fetch_task_refs, lock_task_pr_mutation,
-    reconcile_checkout_pr, reconcile_task_pr, request_task_pr_publication,
-    require_task_pr_range_nonempty, settle_task_landing, task_diff_base, task_pr_context,
-    TaskPrContext,
+    reconcile_checkout_pr, reconcile_task_pr, require_task_pr_range_nonempty, settle_task_landing,
+    task_diff_base, TaskPrContext,
 };
 pub(super) mod snapshot;
 pub use snapshot::task_workspace_context;

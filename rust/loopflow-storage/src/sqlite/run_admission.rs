@@ -134,7 +134,8 @@ impl SqliteStore {
         task_id: &TaskId,
         expected: &RunAdmissionIds,
     ) -> StoreResult<Option<AdmittedWorkspace>> {
-        use super::children::{active_task_pr_on, task_on};
+        use super::children::task_on;
+        use super::workspaces::active_task_pr_on;
 
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;

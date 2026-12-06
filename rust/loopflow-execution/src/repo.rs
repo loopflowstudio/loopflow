@@ -30,6 +30,15 @@ pub fn discover_repo_root(cwd: &Path) -> Result<Option<PathBuf>> {
     if !has_git_context && error.contains("not a git repository") {
         return Ok(None);
     }
+    if error.contains("this operation must be run in a work tree")
+        && crate::git::git_stdout(cwd, &["rev-parse", "--is-bare-repository"])
+            .is_ok_and(|value| value.trim() == "true")
+    {
+        return Err(anyhow!(
+            "{} is a bare Git repository; clone a working checkout and run the command there",
+            cwd.display()
+        ));
+    }
     Err(anyhow!(
         "cannot discover Git repository in {}: {}",
         cwd.display(),

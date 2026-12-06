@@ -188,9 +188,9 @@ when `LF_HOME` is set). To place new worktrees elsewhere on this Machine, set
   leaves them as they are.
 - **Guardrails.** Creating or publishing from a detached HEAD or a bare
   repository refuses with a plain hint (`git switch -c <branch>` or clone a
-  working checkout). Running from a second clone of a repository that already
-  has a selected checkout on this Machine refuses and points to `lf repo path`
-  and `lf wt create <name>`.
+  working checkout). An unregistered clone of a selected checkout or its
+  origin refuses placement and publication. The error names the selected
+  checkout, where you can run `lf repo path` or `lf wt create <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes

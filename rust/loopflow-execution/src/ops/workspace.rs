@@ -497,7 +497,7 @@ fn require_selected(store: &SqliteStore, main: &Path, expected: &RepositoryId) -
     Ok(())
 }
 
-fn selected_or_register(store: &SqliteStore, main: &Path) -> OpsResult<RepositoryId> {
+fn register_checkout(store: &SqliteStore, main: &Path) -> OpsResult<RepositoryId> {
     crate::repository::location::ensure_repository(store, &main.to_string_lossy()).map_err(
         |error| {
             task_error(format!(
@@ -505,6 +505,79 @@ fn selected_or_register(store: &SqliteStore, main: &Path) -> OpsResult<Repositor
             ))
         },
     )
+}
+
+fn check_checkout_registration(store: &SqliteStore, main: &Path) -> OpsResult<()> {
+    if store
+        .repository_id(&main.to_string_lossy())
+        .map_err(task_error)?
+        .is_some()
+    {
+        return Ok(());
+    }
+    reject_second_clone(main, || store.repository_paths().map_err(task_error))
+}
+
+/// A matching origin can stop automatic placement, but it cannot authorize
+/// binding, moving, or adopting the other checkout's Work.
+fn reject_second_clone(
+    main: &Path,
+    other_checkouts: impl FnOnce() -> OpsResult<Vec<PathBuf>>,
+) -> OpsResult<()> {
+    let Some(origin) = checkout_origin(main) else {
+        return Ok(());
+    };
+    for other in other_checkouts()? {
+        if other != main
+            && other.join(".git").exists()
+            && (matches!(&origin, CheckoutOrigin::Local(path) if path == &other)
+                || checkout_origin(&other).as_ref() == Some(&origin))
+        {
+            return Err(task_error(format!(
+                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf wt create <name>` there.",
+                main.display(),
+                other.display(),
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CheckoutOrigin {
+    Local(PathBuf),
+    Remote(String),
+}
+
+fn checkout_origin(repo: &Path) -> Option<CheckoutOrigin> {
+    let origin = crate::repository::location::clone_origin(repo)?;
+    if let Some((owner, name)) = crate::git::worktrees::github_nwo(&origin) {
+        return Some(CheckoutOrigin::Remote(
+            format!("https://github.com/{owner}/{name}").to_ascii_lowercase(),
+        ));
+    }
+    let local_path = if origin.starts_with("file://") {
+        reqwest::Url::parse(&origin).ok()?.to_file_path().ok()?
+    } else if !origin.contains(':') || Path::new(&origin).is_absolute() {
+        repo.join(&origin)
+    } else {
+        return Some(CheckoutOrigin::Remote(origin));
+    };
+    local_path.canonicalize().ok().map(CheckoutOrigin::Local)
+}
+
+fn checkout_root(repo: &Path) -> OpsResult<PathBuf> {
+    crate::repo::discover_repo_root(repo)
+        .map_err(task_error)?
+        .ok_or_else(|| task_error("not in a Git checkout"))?
+        .canonicalize()
+        .map_err(Into::into)
+}
+
+fn attached_branch(repo: &Path) -> OpsResult<String> {
+    crate::git::current_branch(repo)?.ok_or_else(|| {
+        task_error("HEAD is detached; run `git switch -c <branch>` or switch to an existing branch")
+    })
 }
 
 fn workspace_dir(home: &Path, main: &Path, id: Option<&RepositoryId>) -> OpsResult<PathBuf> {
@@ -545,7 +618,8 @@ pub(crate) fn prepare_ready(repo: &Path) -> OpsResult<()> {
     let main = crate::git::worktrees::main_repo_root(repo)?.canonicalize()?;
     let store =
         crate::store::open_sqlite(&crate::store::database_path_from_env()?).map_err(task_error)?;
-    let id = selected_or_register(&store, &main)?;
+    check_checkout_registration(&store, &main)?;
+    let id = register_checkout(&store, &main)?;
     let ready = ready_path(&store, &main, &id)?;
     if store.workspace_at(&ready).map_err(task_error)?.is_none() {
         crate::git::worktrees::prepare_ready_checkout(&main, &ready);
@@ -631,15 +705,12 @@ pub(crate) fn place(
         agent_base_ref, apply_placement_plan, list_porcelain, main_repo_root, mark_persistent,
         record_stacked_base,
     };
+    let branch = attached_branch(repo)?;
     let main = main_repo_root(repo)?.canonicalize()?;
     let database = crate::store::database_path_from_env()?;
-    let stacked_on = if stack {
-        crate::git::current_branch(repo)?.filter(|branch| {
-            crate::git::get_default_branch(repo).is_ok_and(|default| *branch != default)
-        })
-    } else {
-        None
-    };
+    let stacked_on = stack
+        .then_some(branch)
+        .filter(|branch| crate::git::get_default_branch(repo).is_ok_and(|base| *branch != base));
     let plan_for = |home: &Path, id: Option<&RepositoryId>| {
         let mut plan = managed_plan(home, &main, id, segment.clone(), None)?;
         if let Some(base) = &stacked_on {
@@ -648,11 +719,15 @@ pub(crate) fn place(
         Ok::<_, OpsError>(plan)
     };
     if preview {
-        let id = loopflow_storage::sqlite::workspaces::read_repository_id(
-            &database,
-            &main.to_string_lossy(),
-        )
-        .map_err(task_error)?;
+        let (id, other_checkouts) =
+            loopflow_storage::sqlite::workspaces::read_placement_registration(
+                &database,
+                &main.to_string_lossy(),
+            )
+            .map_err(task_error)?;
+        if id.is_none() {
+            reject_second_clone(&main, || Ok(other_checkouts))?;
+        }
         let plan = plan_for(&crate::store::lf_home_dir(), id.as_ref())?;
         return Ok(Checkout {
             path: plan.worktree_path,
@@ -663,7 +738,8 @@ pub(crate) fn place(
         });
     }
     let store = crate::store::open_sqlite(&database).map_err(task_error)?;
-    let id = selected_or_register(&store, &main)?;
+    check_checkout_registration(&store, &main)?;
+    let id = register_checkout(&store, &main)?;
     let home = store.home_dir().map_err(task_error)?;
     let plan = plan_for(&home, Some(&id))?;
     let initial_path = plan.worktree_path.clone();
@@ -785,37 +861,36 @@ fn placement_base(main: &Path, plan: &PlacementPlan, base: &str) -> OpsResult<St
 /// Take the identity of an existing linked worktree without moving it or
 /// claiming it for a Task. Primary checkouts keep their repository identity.
 pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceRecord>> {
-    Ok(admit_linked_checkout(repo, true)?.map(|(workspace, _)| workspace))
+    let path = checkout_root(repo)?;
+    let Some(branch) = crate::git::current_branch(&path)? else {
+        return Ok(None);
+    };
+    Ok(admit_linked_checkout(&path, &branch, true)?.map(|(workspace, _)| workspace))
 }
 
 fn admit_linked_checkout(
-    repo: &Path,
+    path: &Path,
+    branch: &str,
     write: bool,
 ) -> OpsResult<Option<(WorkspaceRecord, SqliteStore)>> {
-    let path = crate::repo::discover_repo_root(repo)
-        .map_err(task_error)?
-        .ok_or_else(|| task_error("not in a Git checkout"))?
-        .canonicalize()?;
-    let main = crate::git::worktrees::main_repo_root(&path)?.canonicalize()?;
+    let main = crate::git::worktrees::main_repo_root(path)?.canonicalize()?;
     let database = crate::store::database_path_from_env()?;
     if (path == main || !write) && !database.try_exists()? {
         return Ok(None);
     }
-    let Some(branch) = crate::git::current_branch(&path)? else {
-        return Ok(None);
-    };
+    let store = crate::store::open_sqlite(&database).map_err(task_error)?;
+    check_checkout_registration(&store, &main)?;
     let _lease = (write && path != main)
         .then(|| {
             crate::git::acquire_worktree_lease_wait(
                 &main,
-                &path,
+                path,
                 "Workspace adoption",
                 CHECKOUT_LEASE_WAIT,
             )
         })
         .transpose()?;
-    let store = crate::store::open_sqlite(&database).map_err(task_error)?;
-    if let Some(saved) = store.workspace_at(&path).map_err(task_error)? {
+    if let Some(saved) = store.workspace_at(path).map_err(task_error)? {
         require_selected(&store, &main, &saved.repo_id)?;
         if saved.branch == branch {
             return Ok(Some((saved, store)));
@@ -829,9 +904,9 @@ fn admit_linked_checkout(
     if path == main || !write {
         return Ok(None);
     }
-    let id = selected_or_register(&store, &main)?;
+    let id = register_checkout(&store, &main)?;
     if store
-        .workspaces_on_branch(&id, &branch)
+        .workspaces_on_branch(&id, branch)
         .map_err(task_error)?
         .iter()
         .any(|row| row.work_id.is_some())
@@ -840,21 +915,21 @@ fn admit_linked_checkout(
             "Workspace branch {branch} is already reserved at another path"
         )));
     }
-    let stack = crate::git::worktrees::stacked_base(&path)?;
+    let stack = crate::git::worktrees::stacked_base(path)?;
     let base = match &stack {
         Some(parent) => parent.clone(),
         None => crate::git::get_default_branch(&main)?,
     };
-    let base = merge_base(&path, "HEAD", &base)?;
+    let base = merge_base(path, "HEAD", &base)?;
     store
         .reserve_workspace(
             &id,
-            &path,
-            &branch,
+            path,
+            branch,
             &base,
             path.file_name()
                 .and_then(|name| name.to_str())
-                .unwrap_or(&branch),
+                .unwrap_or(branch),
             stack.as_deref(),
         )
         .map(|row| Some((row, store)))
@@ -878,8 +953,23 @@ impl Delivery {
     }
 
     pub(super) fn resolve(repo: &Path, write: bool) -> OpsResult<Self> {
-        let task = super::task::block_on_task(delivery::resolve_managed_task(repo))?;
-        let checkout = admit_linked_checkout(repo, write)?;
+        let path = checkout_root(repo)?;
+        let branch = crate::git::current_branch(&path)?;
+        Self::resolve_at(&path, branch.as_deref(), write)
+    }
+
+    fn for_publication(repo: &Path) -> OpsResult<Self> {
+        let path = checkout_root(repo)?;
+        let branch = attached_branch(&path)?;
+        Self::resolve_at(&path, Some(&branch), true)
+    }
+
+    fn resolve_at(path: &Path, branch: Option<&str>, write: bool) -> OpsResult<Self> {
+        let task = super::task::block_on_task(delivery::resolve_managed_task(path))?;
+        let checkout = branch
+            .map(|branch| admit_linked_checkout(path, branch, write))
+            .transpose()?
+            .flatten();
         if let ManagedTask::Managed { task, .. } = &task {
             if write
                 && checkout.as_ref().and_then(|(row, _)| row.work_id.as_ref()) != Some(&task.id)
@@ -1035,8 +1125,8 @@ pub fn publish(
     options: &super::PrOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::Published> {
+    let delivery = Delivery::for_publication(repo)?;
     super::pr::reject_control_plane_pr(repo)?;
-    let delivery = Delivery::resolve(repo, true)?;
     super::pr::publish(repo, options, &delivery, progress)
 }
 
@@ -1046,7 +1136,7 @@ pub fn land(
     options: &super::land::LandOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::land::ArmedPr> {
-    let delivery = Delivery::resolve(repo, true)?;
+    let delivery = Delivery::for_publication(repo)?;
     let repair_of = super::pr_landing::calling_repair()?;
     super::sync_execution::with_sync_retry(repo, "land", progress, |integration| {
         let (pr, _mutation) = super::land::prepare_pr(
@@ -1077,7 +1167,7 @@ pub fn submit(
     options: &super::land::LandOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::PrInfo> {
-    let delivery = Delivery::resolve(repo, true)?;
+    let delivery = Delivery::for_publication(repo)?;
     super::sync_execution::with_sync_retry(repo, "submit", progress, |integration| {
         super::land::prepare_pr(
             repo,

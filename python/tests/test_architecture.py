@@ -338,6 +338,47 @@ def test_new_production_sql_cannot_touch_a_leaving_table(repo: Path, sql: str) -
 
 
 @pytest.mark.parametrize(
+    ("sql", "table"),
+    [
+        ('INSERT OR REPLACE INTO main."workspaces" VALUES (?)', "workspaces"),
+        ("REPLACE INTO pull_requests VALUES (?)", "pull_requests"),
+        ("WITH changed AS (SELECT 1) UPDATE OR FAIL [Workspaces] SET base_commit=''", "workspaces"),
+        ("DELETE FROM `pull_requests` WHERE id=?", "pull_requests"),
+    ],
+)
+def test_only_workspace_storage_can_write_its_tables(repo: Path, sql: str, table: str) -> None:
+    path = "rust/loopflow-storage/src/other_writer.rs"
+    _write(repo, path, f'const SQL: &str = r#"{sql}"#;\n')
+    assert f"Workspace SQL writes {table} outside its storage module at {path}:1" in _errors(repo)
+
+
+def test_only_workspace_ops_can_call_unowned_writes(repo: Path) -> None:
+    path = "rust/loopflow-execution/src/ops/other_writer.rs"
+    _write(repo, path, "fn write() { SqliteStore::end_unowned_workspace(store, id) }\n")
+    assert f"Workspace write end_unowned_workspace outside ops/workspace at {path}:1" in _errors(
+        repo
+    )
+
+
+def test_workspace_writer_check_allows_reads_tests_and_the_owner(repo: Path) -> None:
+    _write(
+        repo,
+        "rust/loopflow-storage/src/read_workspace.rs",
+        'const READ: &str = "SELECT * FROM workspaces JOIN pull_requests";\n'
+        '#[cfg(test)]\nconst WRITE: &str = "DELETE FROM pull_requests";\n',
+    )
+    _write(
+        repo, str(architecture.WORKSPACE_STORAGE), 'const SQL: &str = "DELETE FROM workspaces";\n'
+    )
+    _write(
+        repo,
+        str(architecture.WORKSPACE_OPS),
+        "fn end() { store.end_unowned_workspace(id) }\n",
+    )
+    assert architecture.check_repository(repo).ok
+
+
+@pytest.mark.parametrize(
     "literal",
     ['"SELECT id FROM \\\n         waves"', r'"SELECT id\nFROM waves"', r'"SELECT id FROM\twaves"'],
 )

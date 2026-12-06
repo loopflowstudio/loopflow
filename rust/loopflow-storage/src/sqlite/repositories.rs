@@ -107,6 +107,14 @@ pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Opt
     .transpose()
 }
 
+pub(super) fn repository_paths_in(conn: &Connection) -> StoreResult<Vec<PathBuf>> {
+    let mut query = conn.prepare_cached("SELECT path FROM repo_paths")?;
+    let paths = query
+        .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(paths)
+}
+
 /// Routing and transactional preparation use the same sharing boundary.
 /// Shared mutation routes are planning evidence, never an execution reservation.
 impl SqliteStore {
@@ -149,22 +157,12 @@ impl SqliteStore {
         }
         // Only descendants moved with the directory. Sibling worktrees keep
         // their actual paths, even when their names retain the old prefix.
-        for (table, column, scope) in [
-            ("agent_sessions", "cwd", "repo=?2"),
-            (
-                "workspaces",
-                "path",
-                "ended_at IS NULL AND repo_id IN (SELECT id FROM repository_plans WHERE repo=?2)",
-            ),
-        ] {
-            tx.execute(
-                &format!(
-                    "UPDATE {table} SET {column}=?2 || substr({column},length(?1)+1)
-                    WHERE ({scope}) AND ({column}=?1 OR instr({column},?1||'/')=1)"
-                ),
-                params![source, destination],
-            )?;
-        }
+        tx.execute(
+            "UPDATE agent_sessions SET cwd=?2 || substr(cwd,length(?1)+1)
+             WHERE repo=?2 AND (cwd=?1 OR instr(cwd,?1||'/')=1)",
+            params![source, destination],
+        )?;
+        super::workspaces::relocate_workspaces(&tx, &source, destination)?;
         tx.commit()?;
         Ok(())
     }
@@ -341,11 +339,7 @@ impl SqliteStore {
 
     pub fn repository_paths(&self) -> StoreResult<Vec<PathBuf>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query = conn.prepare_cached("SELECT path FROM repo_paths")?;
-        let paths = query
-            .query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(paths)
+        repository_paths_in(&conn)
     }
 
     /// Bound repositories and whether they have any unsent fields. A bound

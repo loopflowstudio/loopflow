@@ -4,10 +4,18 @@ use std::path::{Path, PathBuf};
 
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::WorkspaceId;
-use rusqlite::{params, Connection, OptionalExtension};
+use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as Edit};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use time::OffsetDateTime;
 
-use super::SqliteStore;
-use crate::work::task::{GithubPr, PrPresentation, TaskPrId};
+use super::children::{clear_completion_request, invalid_column, task_on};
+use super::{planning_write, SqliteStore};
+use crate::rows::now_unix;
+use crate::work::edit::WorkEdit;
+use crate::work::task::{
+    CiObservation, GithubObservation, GithubPr, PrMergeRequest, PrPhase, PrPresentation,
+    PrPublication, Task, TaskPr, TaskPrId,
+};
 use crate::{StoreError, StoreResult};
 
 #[derive(Debug, Clone)]
@@ -258,18 +266,764 @@ pub fn read_workspace_ids(
     Ok(ids)
 }
 
-pub fn read_repository_id(database: &Path, repo: &str) -> StoreResult<Option<RepositoryId>> {
+/// Read only enough registration to preview placement without preparing the store.
+pub fn read_placement_registration(
+    database: &Path,
+    repo: &str,
+) -> StoreResult<(Option<RepositoryId>, Vec<PathBuf>)> {
     if !database
         .try_exists()
         .map_err(|err| StoreError::InvalidData(format!("{}: {err}", database.display())))?
     {
-        return Ok(None);
+        return Ok((None, Vec::new()));
     }
-    let conn = super::open_unmigrated(database)?;
-    if !super::has_workspaces(&conn)? {
-        return Ok(None);
+    let mut conn = super::open_unmigrated(database)?;
+    let snapshot = conn.savepoint()?;
+    if !super::has_workspaces(&snapshot)? {
+        return Ok((None, Vec::new()));
     }
-    super::repositories::repository_id_in(&conn, repo)
+    let id = super::repositories::repository_id_in(&snapshot, repo)?;
+    let paths = if id.is_none() {
+        super::repositories::repository_paths_in(&snapshot)?
+    } else {
+        Vec::new()
+    };
+    Ok((id, paths))
+}
+
+impl SqliteStore {
+    pub fn sync_task_placement(
+        &self,
+        task_id: &TaskId,
+        new_base: &str,
+        parent_pr_id: Option<&TaskPrId>,
+        updated_at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE workspaces SET base_commit=?2, parent_pr_id=?3,
+                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM pull_requests WHERE id=?3)
+             WHERE work_id=?1 AND ended_at IS NULL",
+            params![
+                task_id.as_str(),
+                new_base,
+                parent_pr_id.map(TaskPrId::as_str)
+            ],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound);
+        }
+        tx.execute(
+            "UPDATE tasks SET updated_at=?2 WHERE id=?1",
+            params![task_id.as_str(), updated_at.unix_timestamp()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Select a dependency and its comparison fork without moving Git or GitHub.
+    pub fn stack_task_placement(
+        &self,
+        expected: &Task,
+        parent_id: &TaskPrId,
+        base_commit: &str,
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let child = task_on(&tx, &expected.id)?.ok_or(StoreError::NotFound)?;
+        if child.base_commit != expected.base_commit {
+            return Err(StoreError::InvalidAuthority(
+                "Task placement changed; retry preparation".into(),
+            ));
+        }
+        if child.parent_pr_id.as_ref() == Some(parent_id) {
+            return Ok(());
+        }
+        if child.parent_pr_id != expected.parent_pr_id {
+            return Err(StoreError::InvalidAuthority(
+                "Task parent changed; retry preparation".into(),
+            ));
+        }
+        if active_task_pr_on(&tx, &child.id)?
+            .as_ref()
+            .and_then(|pr| pr.publication.as_ref())
+            .is_some_and(|publication| publication.merge.is_some())
+        {
+            return Err(StoreError::InvalidAuthority(
+                "Task PR has a merge request; cancel its delivery before selecting a parent".into(),
+            ));
+        }
+        if super::durable::task_state_in(&tx, &child.id)?.is_terminal() {
+            return Err(StoreError::InvalidAuthority(
+                "Task must be ready before selecting a parent".into(),
+            ));
+        }
+        let parent = task_pr_on(&tx, parent_id)?.ok_or(StoreError::NotFound)?;
+        if parent.is_settled() {
+            return Err(StoreError::InvalidAuthority(
+                "stack parent PR has merged or closed; it has no live branch to stack on".into(),
+            ));
+        }
+        let same_repo: bool = tx.query_row(
+            "SELECT c.repository_id=p.repository_id FROM tasks c
+             JOIN tasks p ON p.id=?2
+             WHERE c.id=?1",
+            params![child.id.as_str(), parent.task_id.as_str()],
+            |row| row.get(0),
+        )?;
+        if !same_repo {
+            return Err(StoreError::InvalidAuthority(
+                "stack parent belongs to another repository".into(),
+            ));
+        }
+        let mut ancestor = Some(parent);
+        let mut seen = std::collections::HashSet::new();
+        while let Some(pr) = ancestor {
+            if pr.task_id == child.id || !seen.insert(pr.id.clone()) {
+                return Err(StoreError::InvalidAuthority(
+                    "stack parent would create a dependency cycle".into(),
+                ));
+            }
+            ancestor = match pr.parent_pr_id {
+                Some(id) => Some(task_pr_on(&tx, &id)?.ok_or(StoreError::NotFound)?),
+                None => None,
+            };
+        }
+        if tx.execute(
+            "UPDATE workspaces SET parent_pr_id=?2, base_commit=?3,
+                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM pull_requests WHERE id=?2)
+             WHERE work_id=?1 AND ended_at IS NULL",
+            params![child.id.as_str(), parent_id.as_str(), base_commit],
+        )? == 0
+        {
+            return Err(StoreError::InvalidAuthority(
+                "Task is not checked out on this Machine; stack it where it runs".into(),
+            ));
+        }
+        tx.execute(
+            "UPDATE tasks SET updated_at=?2 WHERE id=?1",
+            params![child.id.as_str(), now_unix()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn insert_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(previous) = active_task_pr_on(&tx, &pr.task_id)? {
+            if previous.is_settled() && pr.sequence > previous.sequence {
+                tx.execute(
+                    "UPDATE pull_requests SET historical=1 WHERE id=?1",
+                    [previous.id.as_str()],
+                )?;
+                clear_completion_request(&tx, &pr.task_id)?;
+                // A new PR respects completion; only `lf task reopen` uncompletes.
+            }
+        }
+        insert_task_pr(&tx, pr)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn update_task_pr(&self, pr: &TaskPr) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = update_task_pr(&tx, pr)?;
+        if changed == 0 {
+            return Err(StoreError::NotFound);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn next_task_pr_sequence(&self, task: &TaskId) -> StoreResult<u32> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        next_task_pr_sequence_in(&conn, task)
+    }
+
+    pub fn task_prs(&self, task_id: &TaskId) -> StoreResult<Vec<TaskPr>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut statement = conn.prepare(&format!(
+            "{TASK_PR_COLUMNS} WHERE task_id=?1 ORDER BY sequence"
+        ))?;
+        let rows = statement.query_map(params![task_id.as_str()], map_task_pr_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn task_pr(&self, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        task_pr_on(&conn, pr_id)
+    }
+
+    pub fn active_task_pr(&self, task_id: &TaskId) -> StoreResult<Option<TaskPr>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        active_task_pr_on(&conn, task_id)
+    }
+
+    pub fn settle_task_pr(&self, settled: &TaskPr) -> StoreResult<()> {
+        validate_task_pr_settlement(settled)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        settle_task_pr_on(&transaction, settled)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn settle_task_pr_merged(
+        &self,
+        settled: &TaskPr,
+        merged_at: Option<OffsetDateTime>,
+    ) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
+        validate_task_pr_settlement(settled)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let outcome = settle_task_pr_merged_in(&transaction, settled, merged_at)?;
+        transaction.commit()?;
+        Ok(outcome)
+    }
+}
+
+pub(super) fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreResult<()> {
+    let Some(path) = task.worktree.as_ref() else {
+        return Ok(());
+    };
+    let changed = conn.execute(
+        "INSERT INTO workspaces(work_id,repo_id,path,branch,base_commit,parent_pr_id,slug,
+                                stack_parent_work_id,stack_parent_branch)
+         SELECT ?1,?2,?3,?4,?5,?6,?7,p.task_id,p.branch
+         FROM (SELECT 1) LEFT JOIN pull_requests p ON p.id=?6
+         ON CONFLICT(path) WHERE ended_at IS NULL DO UPDATE SET
+             work_id=excluded.work_id, base_commit=excluded.base_commit,
+             parent_pr_id=excluded.parent_pr_id, slug=excluded.slug,
+             stack_parent_work_id=excluded.stack_parent_work_id,
+             stack_parent_branch=excluded.stack_parent_branch
+         WHERE workspaces.repo_id=excluded.repo_id AND workspaces.branch=excluded.branch
+           AND (workspaces.work_id IS NULL OR workspaces.work_id=excluded.work_id)",
+        params![
+            task.id.as_str(),
+            task.repository_id.as_str(),
+            path.to_string_lossy(),
+            task.branch,
+            task.base_commit,
+            task.parent_pr_id.as_ref().map(TaskPrId::as_str),
+            task.workspace_slug,
+        ],
+    )?;
+    if changed == 0 {
+        return Err(StoreError::InvalidAuthority(format!(
+            "Workspace path {} is already reserved for another checkout",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Placement can give already published unowned work a Task. Keep the
+/// existing reservation and PR ID rather than opening a second local delivery.
+pub(super) fn claim_workspace_pr(
+    conn: &Connection,
+    task: &Task,
+    discovered: &TaskPr,
+) -> StoreResult<bool> {
+    let existing = conn
+        .query_row(
+            "SELECT p.id,p.github_number,p.github_url FROM workspaces w
+         JOIN pull_requests p ON p.workspace_id=w.id AND p.workspace_id IS NOT NULL
+         WHERE w.work_id=?1 AND w.repo_id=?2 AND w.ended_at IS NULL
+           AND p.historical=0 AND p.task_id IS NULL",
+            params![task.id.as_str(), task.repository_id.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<u32>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((id, number, url)) = existing else {
+        return Ok(false);
+    };
+    let github = discovered.github();
+    if let (Some(number), Some(github)) = (number, github) {
+        if number != github.number || url.as_deref() != Some(github.url.as_str()) {
+            return Err(StoreError::InvalidAuthority(
+                "The checkout already owns a different PR; reconcile its publication before placing the Task".into(),
+            ));
+        }
+    }
+    conn.execute(
+        "UPDATE pull_requests SET task_id=?2,sequence=?3,
+             github_number=COALESCE(?4,github_number),github_url=COALESCE(?5,github_url),
+             github_head_sha=COALESCE(?6,github_head_sha),updated_at=unixepoch()
+         WHERE id=?1",
+        params![
+            id,
+            task.id.as_str(),
+            next_task_pr_sequence_in(conn, &task.id)?,
+            github.map(|pr| pr.number),
+            github.map(|pr| &pr.url),
+            github.and_then(|pr| pr.head_sha.as_deref())
+        ],
+    )?;
+    if let Some(pr) = task_pr_on(conn, &TaskPrId::from_raw(id))?.and_then(|pr| published_pr(&pr)) {
+        write_published_pr(conn, &task.id, pr)?;
+    }
+    Ok(true)
+}
+
+pub(super) fn validate_task_pr(pr: &TaskPr) -> StoreResult<()> {
+    pr.validate()
+        .map_err(|error| StoreError::InvalidData(error.to_string()))
+}
+
+pub(super) fn archive_abandoned_prs(conn: &Connection, task: &TaskId) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE pull_requests SET historical=1
+         WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL",
+        [task.as_str()],
+    )?;
+    Ok(())
+}
+
+// Keep checkout paths in the same relocation transaction as their repository.
+pub(super) fn relocate_workspaces(
+    conn: &Connection,
+    source: &str,
+    destination: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "UPDATE workspaces SET path=?2 || substr(path,length(?1)+1)
+         WHERE ended_at IS NULL AND repo_id IN (SELECT id FROM repository_plans WHERE repo=?2)
+           AND (path=?1 OR instr(path,?1||'/')=1)",
+        params![source, destination],
+    )?;
+    Ok(())
+}
+
+pub(super) const TASK_PR_COLUMNS: &str = "SELECT
+    id, task_id, sequence, slug, branch, base_commit,
+    publication_requested_at, github_number, github_url,
+    merge_commit, abandoned_at, created_at, updated_at,
+    github_head_sha, ci_observation, parent_pr_id, github_observation,
+    linear_attachment_id, linear_comment_id, linear_link_error,
+    merge_mode, merge_requested_at, merge_head_sha,
+    pr_title, pr_body, pr_copy_head_sha
+    FROM pull_requests";
+pub(super) fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(MAX(sequence),0)+1 FROM pull_requests WHERE task_id=?1",
+        [task.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
+fn published_pr(pr: &TaskPr) -> Option<PublishedPullRequest> {
+    let github = pr.github()?;
+    Some(PublishedPullRequest {
+        number: github.number,
+        url: github.url.clone(),
+        phase: match pr.phase() {
+            PrPhase::Abandoned => PublishedPrPhase::Abandoned,
+            PrPhase::Merged => PublishedPrPhase::Merged,
+            _ => PublishedPrPhase::Open,
+        },
+    })
+}
+
+fn write_published_pr(
+    conn: &Connection,
+    task: &TaskId,
+    pr: PublishedPullRequest,
+) -> StoreResult<()> {
+    planning_write::local(
+        conn,
+        &[WorkEdit {
+            target: task.to_string(),
+            change: Edit::TaskPullRequest(pr),
+        }],
+    )?;
+    Ok(())
+}
+
+pub(super) fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
+    validate_task_pr(pr)?;
+    let publication = pr.publication.as_ref();
+    let presentation = publication.and_then(|publication| publication.presentation.as_ref());
+    let github = publication.and_then(|publication| publication.github.as_ref());
+    let merge = publication.and_then(|publication| publication.merge.as_ref());
+    conn.execute(
+        "INSERT INTO pull_requests (
+            id, task_id, sequence, slug, branch, base_commit, workspace_id,
+            publication_requested_at,
+            github_number, github_url, merge_commit, abandoned_at,
+            created_at, updated_at, github_head_sha, ci_observation, parent_pr_id,
+            github_observation,
+            linear_attachment_id, linear_comment_id, linear_link_error,
+            merge_mode, merge_requested_at, merge_head_sha,
+            pr_title, pr_body, pr_copy_head_sha
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6,
+            (SELECT id FROM workspaces WHERE work_id=?2 AND ended_at IS NULL
+                AND repo_id=(SELECT repository_id FROM tasks WHERE id=?2)),
+            ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+        params![
+            pr.id.as_str(),
+            pr.task_id.as_str(),
+            i64::from(pr.sequence),
+            pr.slug,
+            pr.branch,
+            pr.base_commit,
+            publication.map(|publication| publication.requested_at.unix_timestamp()),
+            github.map(|github| i64::from(github.number)),
+            github.map(|github| github.url.as_str()),
+            pr.merge_commit,
+            pr.abandoned_at.map(OffsetDateTime::unix_timestamp),
+            pr.created_at.unix_timestamp(),
+            pr.updated_at.unix_timestamp(),
+            github.and_then(|github| github.head_sha.as_deref()),
+            task_pr_ci_json(pr)?,
+            pr.parent_pr_id.as_ref().map(TaskPrId::as_str),
+            task_pr_github_observation_json(pr)?,
+            pr.linear_attachment_id.as_deref(),
+            pr.linear_comment_id.as_deref(),
+            pr.linear_link_error.as_deref(),
+            merge.map(|request| request.mode.as_str()),
+            merge.map(|request| request.requested_at.unix_timestamp()),
+            merge.map(|request| request.head_sha.as_str()),
+            presentation.map(|copy| copy.title.as_str()),
+            presentation.map(|copy| copy.body.as_str()),
+            presentation.map(|copy| copy.head_sha.as_str()),
+        ],
+    )?;
+    if let Some(published) = published_pr(pr) {
+        write_published_pr(conn, &pr.task_id, published)?;
+    }
+    Ok(())
+}
+
+fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
+    validate_task_pr(pr)?;
+    let publication = pr.publication.as_ref();
+    let presentation = publication.and_then(|publication| publication.presentation.as_ref());
+    let github = publication.and_then(|publication| publication.github.as_ref());
+    let merge = publication.and_then(|publication| publication.merge.as_ref());
+    // Compare with the previous local observation. Updating CI or the PR's
+    // head must not overwrite a publication state already read from the hub.
+    let publication_changed = conn
+        .prepare_cached(
+            "SELECT historical=0 AND (
+            github_number IS NOT ?2 OR github_url IS NOT ?3 OR
+            (github_number IS NOT NULL AND
+             ((merge_commit IS NOT NULL) IS NOT ?4 OR (abandoned_at IS NOT NULL) IS NOT ?5))
+         ) FROM pull_requests WHERE id=?1",
+        )?
+        .query_row(
+            params![
+                pr.id.as_str(),
+                github.map(|github| github.number),
+                github.map(|github| &github.url),
+                pr.merge_commit.is_some(),
+                pr.abandoned_at.is_some(),
+            ],
+            |row| row.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let changed = conn.execute(
+        "UPDATE pull_requests SET
+            publication_requested_at=?7,
+            github_number=?8, github_url=?9, merge_commit=?10,
+            abandoned_at=?11, updated_at=?13, github_head_sha=?14,
+            ci_observation=?15, github_observation=?17,
+            linear_attachment_id=?18, linear_comment_id=?19, linear_link_error=?20,
+            merge_mode=?21, merge_requested_at=?22, merge_head_sha=?23,
+            pr_title=?24, pr_body=?25, pr_copy_head_sha=?26
+         WHERE id=?1 AND task_id=?2 AND sequence=?3 AND slug=?4
+           AND branch=?5 AND base_commit=?6 AND created_at=?12",
+        params![
+            pr.id.as_str(),
+            pr.task_id.as_str(),
+            i64::from(pr.sequence),
+            pr.slug,
+            pr.branch,
+            pr.base_commit,
+            publication.map(|publication| publication.requested_at.unix_timestamp()),
+            github.map(|github| i64::from(github.number)),
+            github.map(|github| github.url.as_str()),
+            pr.merge_commit,
+            pr.abandoned_at.map(OffsetDateTime::unix_timestamp),
+            pr.created_at.unix_timestamp(),
+            pr.updated_at.unix_timestamp(),
+            github.and_then(|github| github.head_sha.as_deref()),
+            task_pr_ci_json(pr)?,
+            pr.parent_pr_id.as_ref().map(TaskPrId::as_str),
+            task_pr_github_observation_json(pr)?,
+            pr.linear_attachment_id.as_deref(),
+            pr.linear_comment_id.as_deref(),
+            pr.linear_link_error.as_deref(),
+            merge.map(|request| request.mode.as_str()),
+            merge.map(|request| request.requested_at.unix_timestamp()),
+            merge.map(|request| request.head_sha.as_str()),
+            presentation.map(|copy| copy.title.as_str()),
+            presentation.map(|copy| copy.body.as_str()),
+            presentation.map(|copy| copy.head_sha.as_str()),
+        ],
+    )?;
+    if changed != 0 && publication_changed {
+        if let Some(published) = published_pr(pr) {
+            write_published_pr(conn, &pr.task_id, published)?;
+        }
+    }
+    Ok(changed)
+}
+
+/// Serialize a Task PR's CI observation to JSON for the `ci_observation` column,
+/// or `None` when the head has not been observed.
+fn task_pr_ci_json(pr: &TaskPr) -> StoreResult<Option<String>> {
+    pr.ci_observation
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(StoreError::from)
+}
+
+fn task_pr_github_observation_json(pr: &TaskPr) -> StoreResult<Option<String>> {
+    pr.github_observation
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(StoreError::from)
+}
+
+pub(super) fn task_pr_on(conn: &Connection, pr_id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+    conn.prepare_cached(&format!(
+        "{TASK_PR_COLUMNS} WHERE id=?1 AND task_id IS NOT NULL"
+    ))?
+    .query_row(params![pr_id.as_str()], map_task_pr_row)
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(super) fn active_task_pr_on(
+    conn: &Connection,
+    task_id: &TaskId,
+) -> StoreResult<Option<TaskPr>> {
+    let query = format!(
+        "{TASK_PR_COLUMNS}
+         WHERE task_id=?1 AND historical=0 ORDER BY sequence DESC LIMIT 1"
+    );
+    conn.query_row(&query, [task_id.as_str()], map_task_pr_row)
+        .optional()
+        .map_err(StoreError::from)
+}
+
+fn settle_task_pr_on(conn: &Connection, settled: &TaskPr) -> StoreResult<()> {
+    let current = task_pr_on(conn, &settled.id)?.ok_or(StoreError::NotFound)?;
+    if current.is_settled() {
+        if !same_task_pr(&current, settled) {
+            return Err(StoreError::InvalidData(format!(
+                "Task PR {} is already settled differently",
+                settled.id
+            )));
+        }
+    } else if update_task_pr(conn, settled)? == 0 {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
+}
+
+fn validate_task_pr_settlement(settled: &TaskPr) -> StoreResult<()> {
+    validate_task_pr(settled)?;
+    if !settled.is_settled() {
+        return Err(StoreError::InvalidData(
+            "Task PR transition requires a settled PR".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn settle_task_pr_merged_in(
+    conn: &Connection,
+    settled: &TaskPr,
+    merged_at: Option<OffsetDateTime>,
+) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
+    let accepted_at = conn.query_row(
+        "SELECT merged_at FROM pull_requests WHERE id=?1",
+        [settled.id.as_str()],
+        |row| row.get::<_, Option<i64>>(0),
+    )?;
+    let observed_at = merged_at.map(OffsetDateTime::unix_timestamp);
+    let outcome = match (accepted_at, observed_at) {
+        (None, Some(_)) => crate::TaskPrMergeEvidenceOutcome::Accepted,
+        (Some(accepted), Some(observed)) if accepted == observed => {
+            crate::TaskPrMergeEvidenceOutcome::Repeated
+        }
+        (Some(accepted), Some(_)) => crate::TaskPrMergeEvidenceOutcome::Conflict {
+            accepted_at: accepted,
+        },
+        (_, None) => crate::TaskPrMergeEvidenceOutcome::Missing,
+    };
+
+    settle_task_pr_on(conn, settled)?;
+    if let crate::TaskPrMergeEvidenceOutcome::Conflict { accepted_at } = outcome {
+        let checked_at = settled
+            .github_observation
+            .as_ref()
+            .map(|observation| observation.checked_at)
+            .unwrap_or_else(OffsetDateTime::now_utc);
+        let observation = GithubObservation {
+            checked_at,
+            result: crate::work::task::GithubObservationResult::Partial {
+                reason: format!(
+                    "GitHub merged_at conflicts with first accepted value {accepted_at}"
+                ),
+            },
+        };
+        conn.execute(
+            "UPDATE pull_requests SET github_observation=?2 WHERE id=?1",
+            params![settled.id.as_str(), serde_json::to_string(&observation)?],
+        )?;
+    }
+    if let Some(observed_at) = observed_at {
+        conn.execute(
+            "UPDATE pull_requests SET merged_at=COALESCE(merged_at, ?2) WHERE id=?1",
+            params![settled.id.as_str(), observed_at],
+        )?;
+    }
+    Ok(outcome)
+}
+
+fn same_task_pr(left: &TaskPr, right: &TaskPr) -> bool {
+    left.id == right.id
+        && left.task_id == right.task_id
+        && left.sequence == right.sequence
+        && left.slug == right.slug
+        && left.branch == right.branch
+        && left.base_commit == right.base_commit
+        && left.publication == right.publication
+        && left.merge_commit == right.merge_commit
+        && same_settle_instant(left.abandoned_at, right.abandoned_at)
+}
+
+/// The column stores unix seconds, so a settle re-presented with the same
+/// wall-clock instant but nanosecond precision is the same settle, not a
+/// conflicting one.
+fn same_settle_instant(
+    left: Option<time::OffsetDateTime>,
+    right: Option<time::OffsetDateTime>,
+) -> bool {
+    left.map(time::OffsetDateTime::unix_timestamp)
+        == right.map(time::OffsetDateTime::unix_timestamp)
+}
+
+pub(super) fn map_task_pr_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskPr> {
+    let publication_requested_at = row.get::<_, Option<i64>>(6)?;
+    let github_number = row.get::<_, Option<i64>>(7)?.map(|number| number as u32);
+    let github_url = row.get::<_, Option<String>>(8)?;
+    let github_head_sha = row.get::<_, Option<String>>(13)?;
+    let ci_observation = row
+        .get::<_, Option<String>>(14)?
+        .map(|json| serde_json::from_str::<CiObservation>(&json))
+        .transpose()
+        .map_err(|error| invalid_column(14, error))?;
+    let github_observation = row
+        .get::<_, Option<String>>(16)?
+        .map(|json| serde_json::from_str::<GithubObservation>(&json))
+        .transpose()
+        .map_err(|error| invalid_column(16, error))?;
+    let merge = match (
+        row.get::<_, Option<String>>(20)?,
+        row.get::<_, Option<i64>>(21)?,
+        row.get::<_, Option<String>>(22)?,
+    ) {
+        (Some(mode), Some(requested_at), Some(head_sha)) => Some(PrMergeRequest {
+            mode: mode.parse().map_err(|error| invalid_column(20, error))?,
+            requested_at: crate::rows::unix_to_datetime(requested_at),
+            head_sha,
+        }),
+        (None, None, None) => None,
+        _ => {
+            return Err(invalid_column(
+                20,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "PR merge request fields must all be present or absent",
+                ),
+            ))
+        }
+    };
+    let presentation = match (
+        row.get::<_, Option<String>>(23)?,
+        row.get::<_, Option<String>>(24)?,
+        row.get::<_, Option<String>>(25)?,
+    ) {
+        (Some(title), Some(body), Some(head_sha)) => Some(PrPresentation {
+            title,
+            body,
+            head_sha,
+        }),
+        (None, None, None) => None,
+        _ => {
+            return Err(invalid_column(
+                23,
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "PR presentation fields must all be present or absent",
+                ),
+            ))
+        }
+    };
+    let publication = match publication_requested_at {
+        Some(requested_at) => Some(PrPublication {
+            requested_at: crate::rows::unix_to_datetime(requested_at),
+            presentation,
+            github: match (github_number, github_url) {
+                (Some(number), Some(url)) => Some(GithubPr {
+                    number,
+                    url,
+                    head_sha: github_head_sha,
+                }),
+                (None, None) => None,
+                _ => {
+                    return Err(invalid_column(
+                        7,
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "GitHub PR number and URL must both be present or absent",
+                        ),
+                    ))
+                }
+            },
+            merge,
+        }),
+        None => None,
+    };
+    let pr = TaskPr {
+        id: TaskPrId::from_raw(row.get::<_, String>(0)?),
+        task_id: TaskId::from_raw(row.get::<_, String>(1)?),
+        sequence: row.get::<_, i64>(2)? as u32,
+        slug: row.get(3)?,
+        branch: row.get(4)?,
+        base_commit: row.get(5)?,
+        parent_pr_id: row.get::<_, Option<String>>(15)?.map(TaskPrId::from_raw),
+        publication,
+        merge_commit: row.get(9)?,
+        abandoned_at: row
+            .get::<_, Option<i64>>(10)?
+            .map(crate::rows::unix_to_datetime),
+        ci_observation,
+        github_observation,
+        linear_attachment_id: row.get::<_, Option<String>>(17)?,
+        linear_comment_id: row.get::<_, Option<String>>(18)?,
+        linear_link_error: row.get::<_, Option<String>>(19)?,
+        created_at: crate::rows::unix_to_datetime(row.get(11)?),
+        updated_at: crate::rows::unix_to_datetime(row.get(12)?),
+    };
+    pr.validate_persisted()
+        .map_err(|error| invalid_column(6, error))?;
+    Ok(pr)
 }
 
 #[cfg(test)]

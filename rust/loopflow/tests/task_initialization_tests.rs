@@ -504,15 +504,39 @@ fn abandon_fixture(fixture: &support::RegisteredTask) {
         .unwrap();
 }
 
+fn retire_fixture_checkout(fixture: &support::RegisteredTask) {
+    let sqlite = &fixture.store.sqlite;
+    let retirement = sqlite
+        .reconcile_task_retirement(
+            &fixture.task.id,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+            None,
+        )
+        .unwrap()
+        .unwrap();
+    assert!(sqlite
+        .retirement_progress(&retirement, "retired", None)
+        .unwrap());
+}
+
 #[test]
 fn reopen_archives_the_closed_pr_and_checks_out_from_current_main() {
     let home = tempfile::tempdir().unwrap();
-    let _env = EnvGuard::with_lf_home(&[("gh", "#!/bin/sh\nexit 1\n")], home.path());
+    let gh = r#"#!/bin/sh
+case "$1 $2" in
+    "--version ") echo 'gh version fixture' ;;
+    "pr list") echo '[]' ;;
+    "pr create") echo 'fixture lost the create reply' >&2; exit 1 ;;
+    *) exit 1 ;;
+esac
+"#;
+    let _env = EnvGuard::with_lf_home(&[("gh", gh)], home.path());
     let repo = TestRepo::new();
     let fixture =
         register_task_with_pr(home.path(), repo.path(), "test/abandoned", &repo.head_sha());
     close_fixture_pr(&fixture, &home.path().join("deleted-checkout"));
     abandon_fixture(&fixture);
+    retire_fixture_checkout(&fixture);
     let read = |args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_lf"))
             .args(args)
@@ -574,14 +598,24 @@ fn reopen_archives_the_closed_pr_and_checks_out_from_current_main() {
         matches!(event.kind, TaskEventKind::CheckoutReady { base_commit, .. } if base_commit == placed.base_commit)
     );
 
-    let context = task::task_pr_context(checkout).unwrap().unwrap();
-    let body = format!(
-        "> **Task:** [{} · {}]({})",
-        context.title,
-        context.identifier,
-        context.url.unwrap()
+    std::fs::write(checkout.join("second-attempt.txt"), "A new diff").unwrap();
+    let attempted = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .current_dir(checkout)
+        .args([
+            "wt",
+            "publish",
+            "--title",
+            "Second attempt",
+            "--body",
+            "Deliver the follow-up change.",
+        ])
+        .output()
+        .unwrap();
+    let diagnostic = String::from_utf8_lossy(&attempted.stderr);
+    assert!(
+        !attempted.status.success() && diagnostic.contains("fixture lost the create reply"),
+        "{diagnostic}"
     );
-    assert!(task::request_task_pr_publication(checkout, "Second attempt", &body).unwrap());
     let history = runtime
         .block_on(fixture.store.task_prs(&placed.id))
         .unwrap();
@@ -620,6 +654,7 @@ esac
     let fixture = register_task_with_pr(home.path(), repo.path(), branch, &repo.head_sha());
     close_fixture_pr(&fixture, &home.path().join("deleted-checkout"));
     abandon_fixture(&fixture);
+    retire_fixture_checkout(&fixture);
     assert!(task::task_reopen("INF-123", None)
         .unwrap()
         .worktree

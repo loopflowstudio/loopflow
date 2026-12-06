@@ -4,11 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection};
 
-use super::children::{
-    ids_json, map_task_event_row, map_task_pr_row, tracker_states_in, TASK_PR_COLUMNS,
-};
+use super::children::{ids_json, map_task_event_row, tracker_states_in};
 use super::task_pause::PauseCleanup;
 use super::work_tree::{work_links_in, work_rows_in, WorkLink, WorkRow};
+use super::workspaces::{map_task_pr_row, TASK_PR_COLUMNS};
 use super::{AutoState, SqliteStore};
 use crate::execution::{TaskSection, TaskState, WorkingGroup};
 use crate::planning_sync::TrackerActions;

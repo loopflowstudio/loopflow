@@ -140,11 +140,6 @@ pub(super) fn next_task_pr(store: &SharedStore, task: &Task) -> OpsResult<TaskPr
     })
 }
 
-pub fn request_task_pr_publication(repo: &Path, title: &str, body: &str) -> OpsResult<bool> {
-    let managed = block_on_task(resolve_managed_task(repo))?;
-    request_task_pr_publication_for(repo, title, body, &managed)
-}
-
 pub(in crate::ops) fn request_task_pr_publication_for(
     repo: &Path,
     title: &str,
@@ -318,11 +313,6 @@ pub(in crate::ops) fn refresh_task_pr_for_publication_for(
         }
         Ok(())
     })
-}
-
-pub fn task_pr_context(repo: &Path) -> OpsResult<Option<TaskPrContext>> {
-    let managed = block_on_task(resolve_managed_task(repo))?;
-    task_pr_context_for(&managed)
 }
 
 pub(in crate::ops) fn task_pr_context_for(

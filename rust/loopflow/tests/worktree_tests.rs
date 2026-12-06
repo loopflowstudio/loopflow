@@ -317,6 +317,96 @@ fn lf_stdout(home: &Path, checkout: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+fn lf_error(home: &Path, checkout: &Path, args: &[&str]) -> String {
+    let output = lf_command(home)
+        .current_dir(checkout)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "lf {args:?}: {output:?}");
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+fn workspace_guardrails_refuse_detached_and_bare_callers_without_placing() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let working = scratch.path().join("working");
+    // The bare repo has a working checkout. It still must not pick that
+    // checkout on behalf of a caller standing in Git's metadata directory.
+    worktree_add(repo.bare_path(), &working, "main", WorktreeBranch::Existing).unwrap();
+    git_stdout(repo.path(), &["switch", "--detach"]);
+    for (path, hint) in [
+        (repo.path(), "git switch -c <branch>"),
+        (repo.bare_path(), "clone a working checkout"),
+    ] {
+        let before = git_stdout(path, &["worktree", "list", "--porcelain"]);
+        for args in [
+            ["wt", "create", "spike"].as_slice(),
+            &["wt", "create", "spike", "--stack"],
+            &["wt", "publish", "--title", "Spiked"],
+            &["wt", "land", "--no-wait"],
+        ] {
+            let error = lf_error(home.path(), path, args);
+            assert!(error.contains(hint), "{error}");
+        }
+        assert_eq!(
+            git_stdout(path, &["worktree", "list", "--porcelain"]),
+            before
+        );
+    }
+    assert!(!home.path().join("workspaces").exists());
+    assert!(!home.path().join("loopflow.db").exists());
+}
+
+#[test]
+fn workspace_guardrails_refuse_second_clone_without_registering_or_moving_it() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let duplicate = scratch.path().join("another-name");
+    let remote = reqwest::Url::from_file_path(repo.bare_path()).unwrap();
+    git_stdout(
+        repo.path(),
+        &["clone", remote.as_str(), duplicate.to_str().unwrap()],
+    );
+    let first = lf_stdout(home.path(), repo.path(), &["wt", "create", "first"]);
+    assert!(first.contains("Created worktree:"));
+    let selected = repo.path().canonicalize().unwrap();
+    let before = repo_state(&duplicate);
+    for args in [
+        ["wt", "create", "spike"].as_slice(),
+        &["wt", "create", "spike", "--plan"],
+        &["wt", "publish", "--title", "Spiked"],
+    ] {
+        let error = lf_error(home.path(), &duplicate, args);
+        for hint in [
+            "second clone",
+            selected.to_str().unwrap(),
+            "lf repo path",
+            "lf wt create <name>",
+        ] {
+            assert!(error.contains(hint), "{error}");
+        }
+    }
+    assert_eq!(repo_state(&duplicate), before);
+    assert!(!duplicate.join(".git/loopflow").exists());
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let selected_count: i64 = db
+        .query_row("SELECT count(*) FROM repo_paths", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(selected_count, 1);
+    git_stdout(
+        &duplicate,
+        &["remote", "set-url", "origin", selected.to_str().unwrap()],
+    );
+    assert!(lf_error(home.path(), &duplicate, &["wt", "create", "spike"]).contains("second clone"));
+    assert!(
+        lf_stdout(home.path(), &selected, &["wt", "create", "spike"]).contains("Created worktree:")
+    );
+}
+
 fn git_stdout(repo: &std::path::Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .args(args)

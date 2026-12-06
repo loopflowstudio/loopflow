@@ -32,6 +32,19 @@ int perform(int argc, const char **argv) {
             fprintf(file, "%d", getpid()); fclose(file);
             while (1) pause();
         }
+        if (!strcmp(argv[1], "status")) {
+            SMAppService *service = [SMAppService agentServiceWithPlistName:
+                [NSString stringWithUTF8String:argv[2]]];
+            switch (service.status) {
+                case SMAppServiceStatusNotRegistered: puts("NotRegistered"); break;
+                case SMAppServiceStatusEnabled: puts("Enabled"); break;
+                case SMAppServiceStatusRequiresApproval: puts("RequiresApproval"); break;
+                case SMAppServiceStatusNotFound: puts("NotFound"); break;
+                default: printf("Unknown (%ld)\n", (long)service.status); break;
+            }
+            fflush(stdout);
+            return 0;
+        }
         if (!strcmp(argv[1], "remove")) {
             NSError *error = nil;
             SMAppService *service = [SMAppService agentServiceWithPlistName:
@@ -80,7 +93,7 @@ def _run(*args: str) -> None:
     subprocess.run(args, check=True, stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
 
-def _probe(executable: Path, action: str, plist: str, candidate: Path | str | None = None) -> None:
+def _probe(executable: Path, action: str, plist: str, candidate: Path | str | None = None) -> str:
     bundle = executable.parent.parent.parent
     result = bundle.parent / "probe-result"
     log = bundle.parent / "probe.log"
@@ -111,9 +124,10 @@ def _probe(executable: Path, action: str, plist: str, candidate: Path | str | No
         if outcome:
             break
         time.sleep(0.05)
+    diagnostic = log.read_text().strip() if log.exists() else ""
     if outcome != "0":
-        diagnostic = log.read_text().strip() if log.exists() else ""
         raise RuntimeError(diagnostic or f"Registrar did not succeed: {outcome or 'no result'}")
+    return diagnostic
 
 
 def _pid(path: Path, prior: str | None = None) -> str:
@@ -124,6 +138,42 @@ def _pid(path: Path, prior: str | None = None) -> str:
             return value
         time.sleep(0.05)
     raise RuntimeError("Registered bundled helper did not become ready")
+
+
+def _job_loaded(target: str) -> bool:
+    return (
+        subprocess.run(["launchctl", "print", target], capture_output=True, check=False).returncode
+        == 0
+    )
+
+
+def _bootout(target: str) -> None:
+    _run("launchctl", "bootout", target)
+    deadline = time.monotonic() + 10
+    while _job_loaded(target):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Bootout left the proof job loaded")
+        time.sleep(0.05)
+
+
+def _probe_bootout(executable: Path, plist: str, target: str, pid_file: Path, prior: str) -> str:
+    _bootout(target)
+    status = _probe(executable, "status", plist)
+    print(f"SMAppService.status after bootout: {status}", flush=True)
+    _probe(executable, "register", plist)
+    if _job_loaded(target):
+        prior = _pid(pid_file, prior)
+        print("Registration with replace=false restarted the helper.", flush=True)
+        _bootout(target)
+    else:
+        print(
+            "Registration with replace=false returned success without loading the helper.",
+            flush=True,
+        )
+    _probe(executable, "replace", plist)
+    current = _pid(pid_file, prior)
+    print("Registration with replace=true restarted the helper.", flush=True)
+    return current
 
 
 def main() -> None:
@@ -227,22 +277,22 @@ def main() -> None:
                     replaced = True
                     print("replaced", flush=True)
                 return
-            first = _pid(root / "pid")
+            pid_file = root / "pid"
+            first = _pid(pid_file)
             _probe(executable, "register", plist_name)
-            assert _pid(root / "pid") == first, "Repeated registration replaced a live helper"
+            assert _pid(pid_file) == first, "Repeated registration replaced a live helper"
             _probe(executable, "replace", plist_name)
-            second = _pid(root / "pid", first)
+            second = _pid(pid_file, first)
+            domain = f"gui/{os.getuid()}"
+            restored = _probe_bootout(executable, plist_name, f"{domain}/{label}", pid_file, second)
             _probe(executable, "remove", plist_name)
             _probe(executable, "register", legacy_name)
-            previous = _pid(root / "pid", second)
+            previous = _pid(pid_file, restored)
             _probe(executable, "migrate", plist_name, legacy_name)
-            assert _pid(root / "pid", previous) != previous
-            old_job = subprocess.run(
-                ["launchctl", "print", f"gui/{os.getuid()}/{legacy_label}"],
-                capture_output=True,
-                check=False,
+            _pid(pid_file, previous)
+            assert not _job_loaded(f"{domain}/{legacy_label}"), (
+                "Migration left the old helper registered"
             )
-            assert old_job.returncode != 0, "Migration left the old helper registered"
             print(
                 "Signed bundle registered, repeated startup preserved it, "
                 "replacement and legacy migration each left one new helper."

@@ -108,13 +108,16 @@ lf machine logout codex mini
 ```
 
 `lf machine logins [<machine>] [--json]` asks the Machine's own clients
-(`claude auth status`, `codex login status`) and shows `unknown` when one can't
-answer. On another Machine, Claude reads `forwarded` when your `forward.env`
-names `CLAUDE_CODE_OAUTH_TOKEN` and this Machine has its value (exported or in
+(`claude auth status`, `codex login status`) and checks that stored service
+credentials can be decrypted, showing `unknown` when a client can't answer or a
+stored login is unreadable (with the recovery step in the account column). On
+another Machine, Claude reads `forwarded` when your `forward.env` names
+`CLAUDE_CODE_OAUTH_TOKEN` and this Machine has its value (exported or in
 Doppler); named with no value here, it shows the Machine's own answer with
 `CLAUDE_CODE_OAUTH_TOKEN has no value here`. Each row also shows the provider's last
 refusal there, login missing or usage limit, and when. `lf machine logout` runs
-each provider's own logout.
+the provider's logout and clears its stored service token, if any, without
+needing the encryption key.
 
 Every launch, local or remote, asks the same clients first, with the launch's
 environment, so a forwarded token counts as signed in. A Machine with no
@@ -216,12 +219,29 @@ The provider keeps running if delivery fails or the refreshed login is unusable.
 ```bash
 lf machine login github
 lf machine login linear --chrome-profile Work
+lf machine login linear mini
 lf machine login opencode mini
 lf machine login opencode --api-key
 ```
 
 The same command signs in GitHub, Linear, Asana, Doppler and OpenCode here;
-GitHub, Linear and OpenCode also reach another Machine. Sending one to another Machine signs it in here
-first if needed, then installs it there over SSH: a GitHub token, a Linear
-access token refreshed here, or a fresh OpenCode device login. A destination
-already signed in to a different account keeps its own.
+GitHub, Linear and OpenCode also reach another Machine. Sending one to another
+Machine signs it in here first if needed, then installs it there over SSH: a
+GitHub token, a Linear access token refreshed here, or a fresh OpenCode device
+login. A destination already signed in to a different account keeps its own.
+
+SSH sessions and background sync read the same service credentials. If
+`lf machine logins` shows `unknown` with `stored login unreadable`, restore the
+original `$LF_HOME/provider-token.key` (or your `LF_PROVIDER_TOKEN_KEY_PATH`
+override) with mode `0600`. On a Mac upgraded from `v0.16.1` that uses the
+default home and no explicit key path, unlock the login Keychain once and run
+`lf machine logins` to recover a missing key.
+
+If the key is lost, sign out every service marked `stored login unreadable` on
+that Machine before signing back in. For a Machine named `mini` with only
+Linear affected, run
+
+```bash
+lf machine logout linear mini
+lf machine login linear mini
+```

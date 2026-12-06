@@ -8,13 +8,14 @@ use tokio::sync::Barrier;
 
 use super::test_fixture::{now, token, Fixture, PlanningEnvironment};
 use super::{
-    planning_refresh_lock, resolve_planning_token, LinearTestContext, LINEAR_TEST_CONTEXT,
+    planning_refresh_lock, resolve_planning_token, resolve_planning_token_from_store,
+    LinearTestContext, LINEAR_TEST_CONTEXT,
 };
 use crate::linear::test_server::{self, json_response, QueuedResponse};
 use crate::linear::LinearProjectId;
 use crate::ops::error::OpsResult;
 use crate::provider_auth::{PmRefreshError, Provider, PM_REFRESH_CONFIG, PM_REFRESH_URL};
-use crate::store::{open_ephemeral_store, ProviderToken, StorageConfig};
+use crate::store::{open_ephemeral_store, ProviderToken, StorageConfig, Store};
 use crate::work::wave::Wave;
 use loopflow_storage::work::project::{Project, ProjectId};
 
@@ -49,6 +50,60 @@ fn failure_message<T>(result: OpsResult<T>) -> String {
     match result {
         Err(error) => error.to_string(),
         Ok(_) => panic!("operation should fail"),
+    }
+}
+
+#[tokio::test]
+async fn planning_token_reads_preserve_recovery_advice_without_quoting_credential_bytes() {
+    use crate::store::token_crypto::{TokenCryptoError, KEY_BYTES};
+
+    fn locked() -> Result<[u8; KEY_BYTES], TokenCryptoError> {
+        Err(TokenCryptoError::KeyRetrieval(
+            "unlock the macOS login Keychain once".into(),
+        ))
+    }
+
+    let fixture = Fixture::new().await;
+    let mut token = token("synthetic-access", "synthetic-refresh", now() + 86_400);
+    for provider in [Provider::Linear, Provider::Asana] {
+        token.provider = provider.to_string();
+        fixture.store.upsert_provider_token(&token).await.unwrap();
+    }
+    let store = Store {
+        sqlite: crate::store::sqlite::SqliteStore::open_read_only(&fixture.database, locked)
+            .unwrap(),
+    };
+    for provider in [Provider::Linear, Provider::Asana] {
+        let resolve = || {
+            resolve_planning_token_from_store(
+                provider,
+                &store,
+                &fixture.database,
+                Instant::now() + Duration::from_secs(1),
+                false,
+            )
+        };
+        let message = failure_message(resolve().await);
+        assert!(
+            message.contains("unlock the macOS login Keychain once"),
+            "{message}"
+        );
+        assert!(message.contains("no credential was cleared"), "{message}");
+        assert!(!message.contains("synthetic"));
+
+        rusqlite::Connection::open(&fixture.database)
+            .unwrap()
+            .execute(
+                "UPDATE provider_tokens SET access_token = '!' WHERE provider = ?1",
+                [provider.as_str()],
+            )
+            .unwrap();
+        let message = failure_message(resolve().await);
+        assert!(message.contains("ciphertext is malformed"), "{message}");
+        assert!(
+            !message.contains("33") && !message.contains('!'),
+            "{message}"
+        );
     }
 }
 

@@ -74,12 +74,15 @@ lf --machine mini -a codex implement
 - **Service transfer:** OpenSSH verifies the host key and Loopflow checks the
   saved Machine identity before transfer. Credential bytes travel through SSH
   stdin, never in command arguments or logs, and land with owner-only
-  permissions (`0600`). Linear tokens in SQLite are encrypted with an
-  AES-256-GCM key stored in macOS Keychain (`loopflow.provider-token-key`),
-  without persisting a plaintext key file alongside `loopflow.db` (existing
-  `provider-token.key` files migrate into Keychain automatically on macOS;
-  Linux and headless setups can use an owner-only key file via
-  `LF_PROVIDER_TOKEN_KEY_PATH`).
+  permissions (`0600`). Loopflow encrypts SQLite service tokens with AES-256-GCM.
+  On macOS and Linux the key lives in `~/.lf/provider-token.key` (mode `0600`).
+  `LF_HOME` changes the directory and `LF_PROVIDER_TOKEN_KEY_PATH` selects an
+  explicit file. Anyone with both the database and the key can decrypt the
+  tokens, including processes running as the Machine's OS user over SSH.
+  After a macOS upgrade from `v0.16.1`, Loopflow can recover the login Keychain
+  item `loopflow.provider-token-key` for the default home when no explicit key
+  path is set. If encrypted credentials remain and the key file is missing,
+  Loopflow reads the item and saves the recovered key to the file.
 - **SSH agent forwarding:** SSH agent forwarding remains opt-in with
   `lf --machine <machine> --forward-agent`.
 

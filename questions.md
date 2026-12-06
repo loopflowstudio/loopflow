@@ -16,3 +16,7 @@
 - **Assumed:** the Linux `secret-tool` read can go now (installs older than 2026-10-08 only; a Machine that still depends on it signs in again). Reversible.
 - **Assumed:** the Keychain item stays in place after the file is retained, until the removal Task. Deleting it early would make a still-running `v0.16.1` process move the file back into the Keychain.
 - **Correction to the kickoff record above:** the Machine server on `mini-heart` does read the Keychain and has been publishing to Linear throughout (observed 2026-12-06). The server-proxy option is rejected because credential install, launches, and `lf machine logins` also need the key in the ssh process, not because the server cannot read it.
+
+# Implementation
+
+- **Keychain lookup is only for migration.** When the key file and encrypted rows are both absent, create a fresh key without running `security`. With encrypted rows, an unavailable key still requires recovery. Private homes and explicit key paths fail closed without consulting Keychain.

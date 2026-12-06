@@ -34,14 +34,14 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 - **Why we reject per-launch `forward.env` (like `CLAUDE_CODE_OAUTH_TOKEN`):** Raw `ssh mini-heart`, `lf task create --no-run`, `lf task sync`, and `lf server`'s 15s background `watch_trackers` loop do not carry `forward.env` (which only runs on agent launches). Linear and Asana use OAuth with rotating refresh grants in SQLite, not static API keys (`Provider::api_key_configure_error`).
 - **Observed on `mini-heart` (2026-12-06 16:18 UTC, `v0.16.1`, read-only):** the Machine server runs as LaunchAgent `gui/<uid>/com.loopflow.server` under a console login and reaches Linear: the `provider_tokens` row was refreshed at 02:46 UTC and tracker actions were sent at 16:16 UTC. In the ssh session `security find-generic-password … -w` exits `36` and `~/.lf/provider-token.key` is absent. Only `lf` processes started in an ssh session fail; they stamped `Could not read the credential` on 4,283 `tracker_actions` rows (4,266 already `confirmed` by the server).
 - **Why we reject routing only tracker sync through the Machine server while keeping Keychain-only:** it would fix `lf task sync` and the post-create sync, but three other ssh-session paths read or write the key in their own process: `lf machine credentials receive` (how `lf machine login linear <machine>` installs a login), `provider_auth::provider_env_vars` at launch (`stored provider credentials are unavailable` in the mini's `lf.log`), and `lf machine logins`. Serving the key over the same-user `~/.lf/server.sock` would be the same OS-user boundary as a `0600` file. Single ownership of tracker I/O is still the right model; it is a separate outcome (see `## Deferred findings`).
-- **Committed mechanism:** Unify macOS and Linux onto one retained owner-only (`0600`) key file (`~/.lf/provider-token.key`), retaining any existing Keychain/`secret-tool` key once on first readable access, isolating custom `LF_HOME` stores from the host keyring, verifying decryption in `lf machine logins`, and preserving safe key-retrieval diagnostics in `ops::linear`.
+- **Committed mechanism:** Unify macOS and Linux onto one retained owner-only (`0600`) key file (`~/.lf/provider-token.key`), retaining an existing macOS Keychain key once on first readable access when encrypted rows still need it, isolating custom `LF_HOME` stores from the host keyring, verifying decryption in `lf machine logins`, and preserving safe key-retrieval diagnostics in `ops::linear`.
 
 ## Source of truth & affected surfaces
 
 - **Canonical key & credential store:**
   - Encrypted tokens live in `$LF_HOME/loopflow.db` table `provider_tokens` (`encrypted = 1`, AES-256-GCM).
   - The 32-byte key lives in `$LF_HOME/provider-token.key` (mode `0600`), or `LF_PROVIDER_TOKEN_KEY_PATH` when explicitly set.
-  - **Migration-only:** the macOS Keychain item (`security find-generic-password`) is a read-only source for the default `~/.lf` home when `~/.lf/provider-token.key` is absent. It serves `v0.16.1` installs and leaves with a removal Task about 30 days after release; that Task also deletes the Keychain item. Until then the item stays (a `v0.16.1` process still running needs it). Custom `LF_HOME` homes (`store::custom_home_selected()`), `LF_PROVIDER_TOKEN_KEY_PATH`, and `cfg!(test)` never touch the Keychain, so tests and private installs cannot copy the real key into their homes.
+  - **Migration-only:** the macOS Keychain item (`security find-generic-password`) is a read-only source for the default `~/.lf` home when `~/.lf/provider-token.key` is absent and encrypted rows exist. It serves `v0.16.1` installs and leaves with a removal Task about 30 days after release; that Task also deletes the Keychain item. Until then the item stays (a `v0.16.1` process still running needs it). Custom `LF_HOME` homes (`store::custom_home_selected()`), `LF_PROVIDER_TOKEN_KEY_PATH`, and `cfg!(test)` never touch the Keychain, so tests and private installs cannot copy the real key into their homes.
   - The Linux `secret-tool` read is deleted: it served installs older than `#1493` (2026-10-08), past the staged window.
 - **Every consumer & sibling provider/tracker/host trace:**
   - **Linear & Asana (`ops/linear.rs::resolve_planning_token`, `ops/tracker.rs::asana`, `server/plan_sync.rs::watch_trackers`, `ops/task.rs::task_sync`, `ops/task.rs::sync_admitted`):** Both trackers share `resolve_planning_token(Provider::Linear | Provider::Asana)` -> `store.get_provider_token` -> `token_key::encryption_key()`. Both work identically in GUI, LaunchAgent, and SSH once `~/.lf/provider-token.key` is retained.
@@ -84,14 +84,8 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 
 ## Passes
 
-### Pass 1: Unify `token_key.rs` onto retained `0600` file storage on macOS and Linux
-- Replace the macOS/non-macOS split in `rust/loopflow-execution/src/store/token_key.rs` with one `load_or_create_retained_key` path:
-  - Isolate `cfg!(test)`, `LF_PROVIDER_TOKEN_KEY_PATH`, and `crate::store::custom_home_selected()` to file-only (never touch OS keyring).
-  - Read existing `~/.lf/provider-token.key` first without touching Keychain.
-  - When absent on macOS, read the Keychain item and retain it atomically in `~/.lf/provider-token.key` (`0600`). No cache: every call starts at the file.
-  - When the Keychain is unavailable/locked (or on Linux) and `!has_encrypted_tokens()`, create a fresh key file (`0600`); when `has_encrypted_tokens()` is `true`, fail closed with an actionable `TokenCryptoError::KeyRetrieval` naming both recovery paths (unlock Keychain once, or `lf machine logout` + `lf machine login`).
-- Replace the `#2081` Keychain-only test with unit tests covering file-first bypass, one-time Keychain retention to `0600`, fresh creation under locked Keychain (`exit 36`), fail-closed under locked/empty Keychain with existing encrypted tokens, custom `LF_HOME` isolation, and one process re-retaining the file after it is deleted underneath it (the `v0.16.1` straggler case).
-- **Check:** `cargo test -p loopflow-execution --lib store::token_key::`
+### Pass 1: Done
+- `7da0d37e5` retained the key in a file on both platforms and removed keyring writes, Linux keyring reads, and process caching. The focused `store::token_key::` macOS tests passed (3), including failure with encrypted rows, retention after one unlock, and re-retention after deletion. A fresh store never calls Keychain.
 
 ### Pass 2: Honest `lf machine logins`, preserved `ops/linear.rs` diagnostics, and end-to-end tests
 - Update `service_login` in `rust/loopflow-execution/src/machine/login.rs` to call `store.get_provider_token(provider.as_str()).await` and map unreadable/decryption errors to `LoginState::Unknown` with the fix in `account`; remove now-unused `Store::provider_auth_snapshot` in `rust/loopflow-execution/src/store/mod.rs`.
@@ -99,14 +93,14 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 - Add focused tests:
   - `ops/linear/oauth_tests.rs`: unreadable key surfaces actionable reason (for both Linear and Asana).
   - `rust/loopflow/tests/machine_credentials.rs` (or `machine_commands.rs`): end-to-end CLI test with a locked `security` stand-in (`exit 36`) and no `LF_PROVIDER_TOKEN_KEY_PATH` proving (a) fresh `receive` + `lf machine logins --json` (`signed_in`) + token readability, (b) trapped encrypted token reports `unknown` with the fix in `account` in `lf machine logins --json`, retains key to `0600` file when Keychain unlocks once, and succeeds afterwards with Keychain locked again, and (c) `logout` + `receive` recovers without unlocking Keychain.
-- **Check:** focused Cargo tests for `store::token_key`, `ops::linear::oauth_tests`, `machine::login`, and `machine_credentials`.
+- **Check:** focused Cargo tests for `ops::linear::oauth_tests`, `machine::login`, and `machine_credentials`. CLI fixtures cannot select the real default Machine home by setting `HOME` (the default follows the OS account). Use a private `LF_HOME` with no key override for CLI receive/sync/logout coverage, and the Pass 1 stand-in for default-home Keychain recovery. Do not touch the live Machine store.
 
 ### Pass 3: Docs, upgrade note, and security review
 - User-facing docs drafted before implementation:
   - `docs/security.md` ("Credentials over SSH" -> Service transfer)
   - `docs/subscriptions.md` ("Sign in on any Machine" -> `lf machine logins`, and "Service authentication")
   - `release/unreleased/ssh-tracker-credential-key.md` (`v0.16.1` -> next-release transition and headless recovery)
-- Re-check drafted docs against final implementation copy (especially the exact `lf machine logins` `unknown` recovery string) and remove `process:secret-tool` from `docs/dev/reference.md` once `load_key_from_secret_tool` is deleted.
+- Re-check drafted docs against final implementation copy (especially the exact `lf machine logins` `unknown` recovery string).
 - Run `cargo fmt --check`, `uv run python scripts/check_repo_rules.py`, and focused Rust tests.
 
 ## Open questions from write-docs

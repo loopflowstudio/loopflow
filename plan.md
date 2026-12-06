@@ -58,7 +58,7 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 - **Absent / error states:**
   - No `provider_tokens` row -> `Ok(None)` -> `SignedOut` / `"No Linear credential found..."` (key is never read or created on empty reads).
   - Key file missing + `has_encrypted_tokens() == true` + Keychain locked or item missing -> **fail closed** (`TokenCryptoError::KeyRetrieval`), never generate a mismatched key. `lf machine logins` reports `unknown`; `ops/linear.rs` preserves the safe key-retrieval message (telling the operator to unlock the login Keychain once or run `lf machine logout <provider>` then `lf machine login <provider>`).
-  - `lf machine logout <provider>` deletes the row via `delete_provider_token` without reading `token_key`, so a headless Machine trapped on a `v0.16.1` Keychain key can always recover without unlocking Keychain.
+  - `lf machine logout <provider>` deletes the row via `delete_provider_token` without reading `token_key`. If the file is missing and no key can be recovered, clear every unreadable stored service before signing back in. A native login does not hide an unreadable stored row.
 
 ## Boundaries & security
 
@@ -90,13 +90,8 @@ mini$ lf task create --wave coverage --no-run 'ssh publication check' && lf task
 ### Pass 2: Done
 - `3d26d2f9ea` reports unreadable credentials as `unknown`, keeps receive fail-closed, and preserves sanitized errors through Linear and Asana sync. Both CLI credential tests passed (isolated receive, publication, missing-key diagnostics, restore, and logout/re-receive). OAuth (15), key and store opening (4), format, repo rules, Rust test inventory, and architecture checks passed.
 
-### Pass 3: Docs, upgrade note, and security review
-- User-facing docs drafted before implementation:
-  - `docs/security.md` ("Credentials over SSH" -> Service transfer)
-  - `docs/subscriptions.md` ("Sign in on any Machine" -> `lf machine logins`, and "Service authentication")
-  - `release/unreleased/ssh-tracker-credential-key.md` (`v0.16.1` -> next-release transition and headless recovery)
-- Re-check drafted docs against final implementation copy (especially the exact `lf machine logins` `unknown` recovery string).
-- Review the retained-key trust boundary and secret-safe diagnostics before publishing. Do not rerun the passing Pass 2 checks unless the reviewed code or docs change.
+### Pass 3: Done
+- `2565f670c` matched the security, subscription, and upgrade docs to the CLI and fixed a native OpenCode/GitHub login hiding an unreadable stored row. Both Machine credential integration tests passed after the new case failed on Pass 2, and repo rules and architecture passed. Real Keychain upgrade on a live Machine remains release verification.
 
 ## Deferred findings
 

@@ -25,3 +25,4 @@
 
 - Keep credential receive fail-closed. The `unknown` row points to restoring the key or signing out unreadable services on that Machine before signing in again. Signing in alone must not replace an unreadable encrypted row.
 - The CLI proof uses an isolated `LF_HOME` and the existing test-only Linear endpoint override extended to the CLI via `test-support`. It exercises real credential receive, logout and Task sync without host Keychain or account access. The separate token-key test exercises the default-home Keychain reader.
+- An unreadable stored service token takes precedence over a healthy native login in `lf machine logins`. The shared key can't be recreated until all unreadable encrypted rows are gone, so hiding one behind a native OpenCode or GitHub login makes the missing-key recovery incomplete. Healthy credentials keep native precedence.

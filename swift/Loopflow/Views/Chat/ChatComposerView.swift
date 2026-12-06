@@ -2,12 +2,11 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
-    let steer: SessionChatModel.Steer
-    let messageFocused: FocusState<Bool>.Binding
+    let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
+    let dismissCitation: () -> Bool
 
     @Environment(\.palette) private var palette
-
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if !model.submissions.isEmpty {
@@ -25,25 +24,7 @@ struct ChatComposerView: View {
             if model.stash != nil || !model.composerDraft.attachments.isEmpty {
                 attachments
             }
-            TextField("Message", text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(Typography.text)
-                .lineLimit(2...5)
-                .focused(messageFocused)
-                .onKeyPress(.upArrow) { model.recallLastPrompt() ? .handled : .ignored }
-                .padding(Spacing.sm)
-                .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                .overlay {
-                    RoundedRectangle(cornerRadius: CornerRadius.control)
-                        .strokeBorder(messageFocused.wrappedValue ? palette.keyboardFocus : palette.borderStrong)
-                        .allowsHitTesting(false)
-                }
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                Button(model.submitLabel) { Task { await model.submit(using: steer) } }
-                    .buttonStyle(LoopflowButtonStyle(.accent))
-                    .disabled(!model.canSubmit)
-            }
+            ChatComposerControls(model: model, actions: actions, dismissCitation: dismissCitation)
         }
         .padding(Spacing.md)
         .background(palette.surfaceMuted)
@@ -104,7 +85,7 @@ struct ChatComposerView: View {
             if submission.state != .submitting {
                 HStack(spacing: Spacing.sm) {
                     if case .unconfirmed = submission.state {
-                        Button("Resend") { Task { await model.resend(submission.id, using: steer) } }
+                        Button("Resend") { Task { await model.resend(submission.id, using: actions.steer) } }
                             .buttonStyle(LoopflowButtonStyle())
                             .disabled(!model.canResend(submission))
                     }
@@ -117,6 +98,34 @@ struct ChatComposerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.sm)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+    }
+}
+
+extension View {
+    func chatComposerField(focused: Bool, palette: LoopflowPalette) -> some View {
+        background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+            .overlay {
+                RoundedRectangle(cornerRadius: CornerRadius.control)
+                    .strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
+struct ChatComposerSubmitBar<Status: View>: View {
+    let title: String
+    let enabled: Bool
+    let submit: () -> Void
+    @ViewBuilder let status: () -> Status
+
+    var body: some View {
+        HStack(spacing: Spacing.sm) {
+            status()
+            Spacer(minLength: 0)
+            Button(title, action: submit)
+                .buttonStyle(LoopflowButtonStyle(.accent))
+                .disabled(!enabled)
+        }
     }
 }
 

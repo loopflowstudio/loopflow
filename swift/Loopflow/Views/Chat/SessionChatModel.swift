@@ -57,6 +57,15 @@ public final class SessionChatModel {
         didSet { if density != oldValue { projectTimeline() } }
     }
     var composerDraft = ChatDraft()
+    private(set) var shellError: String?
+    private var shellTask: Task<Void, Never>?
+
+    var isRunningShell: Bool { shellTask != nil }
+    var shellCommand: String? {
+        guard draft.hasPrefix("!") else { return nil }
+        let command = draft.dropFirst()
+        return command.allSatisfy(\.isWhitespace) ? "" : String(command)
+    }
     /// Mobile's persisted plain-text draft. Attachments belong to the live composer.
     public var draft: String {
         get { composerDraft.text }
@@ -151,6 +160,27 @@ public final class SessionChatModel {
     func removeAttachment(at index: Int) {
         composerDraft.attachments.remove(at: index)
     }
+
+    func runShell(using run: @escaping SessionChatActions.RunShell) {
+        guard shellTask == nil, let command = shellCommand, !command.isEmpty else { return }
+        let original = draft
+        shellError = nil
+        shellTask = Task { [weak self] in
+            defer { self?.shellTask = nil }
+            do {
+                try Task.checkCancellation()
+                let attachment = try await run(command)
+                try Task.checkCancellation()
+                guard let self else { return }
+                if draft == original { draft = "" }
+                composerDraft.attachments.append(attachment)
+            } catch {
+                if !Task.isCancelled { self?.shellError = error.localizedDescription }
+            }
+        }
+    }
+
+    func cancelShell() { shellTask?.cancel() }
 
     public func cycleDensity() {
         switch density {
@@ -349,6 +379,8 @@ public final class SessionChatModel {
     }
 
     public func resetComposer() {
+        cancelShell()
+        shellError = nil
         composerDraft = ChatDraft()
         stash = nil
         submissions.removeAll()

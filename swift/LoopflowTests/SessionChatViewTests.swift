@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Testing
 import ViewInspector
@@ -234,6 +235,152 @@ struct SessionChatViewTests {
         #expect(copied == ["cat README.md"])
     }
 
+    @Test func nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() async throws {
+        let model = SessionChatModel()
+        let earlier = item(1, .request(from: .person, body: ChatText("An earlier prompt")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([earlier])])))
+        var sent: [String] = []
+        var completed: [String] = []
+        let window = host(SessionChatView(model: model, actions: actions(
+            steer: { body, _ in
+                sent.append(body)
+                return ChatSteerReceipt(steerID: "test", sentence: "Saved")
+            },
+            completions: {
+                guard $0.kind == .file else { return ChatCompletions([]) }
+                completed.append($0.query)
+                return ChatCompletions([.init(token: "@first.swift"), .init(token: "@second.swift")])
+            }
+        )))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        editor.keyDown(with: try terminalKeyEvent("\u{f700}", 126))
+        try await settle(window, "recalled prompt") { editor.string == "An earlier prompt" }
+        editor.insertText("compare @partial with @b.swift", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        editor.setSelectedRange(NSRange(location: "compare @par".utf16.count, length: 0))
+        try await settle(window, "file completion at the caret") { completed.last == "par" }
+        editor.keyDown(with: try terminalKeyEvent("\u{f701}", 125))
+        editor.keyDown(with: try terminalKeyEvent("\t", 48))
+        try await settle(window, "completion replaced the whole token") {
+            editor.string == "compare @second.swift with @b.swift"
+        }
+        #expect(sent.isEmpty)
+        #expect(editor.selectedRange().location == "compare @second.swift".utf16.count)
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        editor.keyDown(with: try terminalKeyEvent("\r", 36, .shift))
+        #expect(model.draft.hasSuffix("\n"))
+        #expect(sent.isEmpty)
+        editor.keyDown(with: try terminalKeyEvent("\r", 36))
+        try await settle(window, "native Enter sent the draft") { sent.count == 1 }
+        #expect(sent == ["compare @second.swift with @b.swift\n"])
+    }
+
+    @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
+        let model = SessionChatModel()
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let text = String(repeating: "é", count: 16_385)
+        try #require(board.setString(text, forType: .string))
+        #expect(editor.paste(from: board, raw: false))
+        #expect(model.composerDraft.attachments == [.paste(text)])
+        #expect(editor.string.isEmpty)
+        #expect(editor.paste(from: board, raw: true))
+        #expect(model.draft == text)
+        #expect(model.composerDraft.attachments.count == 1)
+    }
+
+    @Test func shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "!printf ok"
+        let remote = SessionChatView(model: model, actions: actions())
+        _ = try remote.inspect().find(text: "Local checkout unavailable. Use the Shell tab (⌃`).")
+        #expect(try remote.inspect().find(button: "Run").isDisabled())
+
+        let local = SessionChatView(model: model, actions: actions(runShell: { command in
+            #expect(command == "printf ok")
+            return .shell(command: command, output: "ok", exitCode: 0, truncated: false)
+        }))
+        try local.inspect().find(button: "Run").tap()
+        try await eventually("shell output chip", timeout: .seconds(3)) { !model.isRunningShell }
+        #expect(model.draft.isEmpty)
+        #expect(model.submissions.isEmpty)
+        _ = try local.inspect().find(text: "printf ok · Exit 0")
+    }
+
+    @Test func nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() async throws {
+        let model = SessionChatModel()
+        let prompt = item(1, .request(from: .person, body: ChatText("Not an agent reply")))
+        let reply = item(2, .message(body: ChatText("Select this agent reply")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt, reply])])))
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        func field(_ text: String) -> NSTextField? {
+            descendants(window.contentView, NSTextField.self).first { $0.stringValue == text }
+        }
+        try await settle(window, "native selectable transcript text") { field("Select this agent reply") != nil }
+        let person = try #require(field("Not an agent reply"))
+        person.selectText(nil)
+        let personEditor = try #require(person.currentEditor() as? NSTextView)
+        personEditor.setSelectedRange(NSRange(location: 0, length: 3))
+        #expect(element("Cite in composer", in: window) == nil)
+        let agent = try #require(field("Select this agent reply"))
+        agent.selectText(nil)
+        let agentEditor = try #require(agent.currentEditor() as? NSTextView)
+        agentEditor.setSelectedRange(NSRange(location: 7, length: 4))
+        try await settle(window, "Cite in composer pill") { element("Cite in composer", in: window) != nil }
+        let pill = try #require(element("Cite in composer", in: window))
+        let press = NSSelectorFromString("accessibilityPerformPress")
+        try #require(pill.responds(to: press))
+        pill.perform(press)
+        #expect(model.composerDraft.attachments == [.quote(text: "this", source: reply.key)])
+    }
+
+    private func host(_ view: SessionChatView) -> NSWindow {
+        _ = NSApplication.shared
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view)
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.layoutIfNeeded()
+        return window
+    }
+
+    private func descendants<T: NSView>(_ view: NSView?, _ type: T.Type) -> [T] {
+        guard let view else { return [] }
+        return ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { descendants($0, type) }
+    }
+
+    private func element(_ label: String, in window: NSWindow) -> NSObject? {
+        func find(_ root: Any?) -> NSObject? {
+            guard let object = root as? NSObject else { return nil }
+            if object.responds(to: NSSelectorFromString("accessibilityLabel")),
+               object.value(forKey: "accessibilityLabel") as? String == label { return object }
+            guard object.responds(to: NSSelectorFromString("accessibilityChildren")),
+                  let children = object.value(forKey: "accessibilityChildren") as? [Any] else { return nil }
+            return children.lazy.compactMap(find).first
+        }
+        return find(window.contentView)
+    }
+
+    private func settle(_ window: NSWindow, _ description: String, until ready: () -> Bool) async throws {
+        try await eventually(description, timeout: .seconds(3)) {
+            window.contentView?.layoutSubtreeIfNeeded()
+            window.layoutIfNeeded()
+            if let content = window.contentView,
+               let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) {
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+            }
+            return ready()
+        }
+    }
+
     private func item(_ record: Int, _ content: ChatItem.Content, at: String? = nil) -> ChatItem {
         ChatItem(key: ChatItemKey(sourceGen: "test", recordLocator: String(record), partOrdinal: 0), at: at, content: content)
     }
@@ -248,13 +395,17 @@ struct SessionChatViewTests {
         loadMore: @escaping (ChatItemKey) -> Void = { _ in },
         retry: @escaping () -> Void = {},
         openTerminal: @escaping () -> Void = {},
-        openReference: @escaping (MarkdownReference) -> Void = { _ in }
+        openReference: @escaping (MarkdownReference) -> Void = { _ in },
+        steer: @escaping SessionChatModel.Steer = { _, _ in
+            Issue.record("Unexpected steer")
+            throw CancellationError()
+        },
+        completions: SessionChatActions.Complete? = nil,
+        runShell: SessionChatActions.RunShell? = nil
     ) -> SessionChatActions {
-        SessionChatActions(steer: { _, _ in
-                               Issue.record("Unexpected steer")
-                               throw CancellationError()
-                           },
+        SessionChatActions(steer: steer,
                            loadEarlier: loadEarlier, loadMore: loadMore, retry: retry,
-                           openTerminal: openTerminal, openReference: openReference)
+                           openTerminal: openTerminal, openReference: openReference,
+                           completions: completions, runShell: runShell)
     }
 }

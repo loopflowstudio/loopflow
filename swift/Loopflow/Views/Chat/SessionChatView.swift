@@ -17,6 +17,9 @@ public struct SessionChatCommand: Identifiable {
 
 @MainActor
 public struct SessionChatActions {
+    public typealias Complete = @MainActor (ChatCompletionTrigger) async -> ChatCompletions
+    public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
+
     let steer: SessionChatModel.Steer
     let loadEarlier: () -> Void
     let loadMore: (ChatItemKey) -> Void
@@ -24,6 +27,9 @@ public struct SessionChatActions {
     let openTerminal: () -> Void
     let openReference: (MarkdownReference) -> Void
     let commands: () -> [SessionChatCommand]
+    let completions: Complete?
+    let runShell: RunShell?
+    let shellUnavailable: String
 
     public init(
         steer: @escaping SessionChatModel.Steer,
@@ -32,7 +38,10 @@ public struct SessionChatActions {
         retry: @escaping () -> Void,
         openTerminal: @escaping () -> Void,
         openReference: @escaping (MarkdownReference) -> Void,
-        commands: @escaping () -> [SessionChatCommand] = { [] }
+        commands: @escaping () -> [SessionChatCommand] = { [] },
+        completions: Complete? = nil,
+        runShell: RunShell? = nil,
+        shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`)."
     ) {
         self.steer = steer
         self.loadEarlier = loadEarlier
@@ -41,6 +50,9 @@ public struct SessionChatActions {
         self.openTerminal = openTerminal
         self.openReference = openReference
         self.commands = commands
+        self.completions = completions
+        self.runShell = runShell
+        self.shellUnavailable = shellUnavailable
     }
 }
 
@@ -60,7 +72,7 @@ public struct SessionChatView: View {
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var userScrolling = false
-    @FocusState private var composerFocused: Bool
+    @State private var citation: ChatCitationSelection?
 
     public init(
         model: SessionChatModel,
@@ -93,7 +105,8 @@ public struct SessionChatView: View {
             }
             transcript
             Divider()
-            ChatComposerView(model: model, steer: actions.steer, messageFocused: $composerFocused, jumpToQuote: jumpToQuote)
+            ChatComposerView(model: model, actions: actions,
+                             jumpToQuote: jumpToQuote, dismissCitation: dismissCitation)
         }
         .overlay(alignment: .top) {
             if model.commandListOpen {
@@ -116,13 +129,8 @@ public struct SessionChatView: View {
         .onChange(of: model.isFollowingLatest) { _, following in
             if following { position.scrollTo(edge: .bottom) }
         }
-        .onChange(of: model.composeFocus) { _, _ in composerFocused = true }
         .onKeyPress(.escape) {
-            model.handleEscape(leaveComposer: {
-                guard composerFocused else { return false }
-                composerFocused = false
-                return true
-            }) ? .handled : .ignored
+            model.handleEscape(dismissCitation: dismissCitation) ? .handled : .ignored
         }
         .task(id: model.flashedQuote) {
             guard model.flashedQuote != nil else { return }
@@ -207,7 +215,8 @@ public struct SessionChatView: View {
                 if hasOlder { loadEarlier }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
-                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model)
+                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore,
+                                        model: model, citation: $citation)
                 }
             }
             .scrollTargetLayout()
@@ -258,6 +267,12 @@ public struct SessionChatView: View {
                 .padding(Spacing.sm)
             }
         }
+    }
+
+    private func dismissCitation() -> Bool {
+        guard citation != nil else { return false }
+        citation = nil
+        return true
     }
 
     private func jumpToQuote(_ key: ChatItemKey) {

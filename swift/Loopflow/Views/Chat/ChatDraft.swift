@@ -94,6 +94,16 @@ public struct ChatCompletionTrigger: Equatable, Sendable {
     }
 }
 
+public struct ChatCompletions: Equatable, Sendable {
+    let candidates: [ChatCompletionCandidate]
+    let note: String?
+
+    public init(_ candidates: [ChatCompletionCandidate], note: String? = nil) {
+        self.candidates = candidates
+        self.note = note
+    }
+}
+
 public struct ChatCompletionCandidate: Equatable, Sendable {
     public let token: String
     public let detail: String?

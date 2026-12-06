@@ -1,11 +1,18 @@
 import SwiftUI
 
+struct ChatCitationSelection {
+    let source: ChatItemKey
+    let text: String
+}
+
+
 struct ChatTimelineRowView: View {
     let row: ChatTimelineProjection.Row
     let turn: ChatTurn
     let referencePrefixes: Set<String>
     let loadMore: (ChatItemKey) -> Void
     let model: SessionChatModel
+    @Binding var citation: ChatCitationSelection?
 
     @Environment(\.palette) private var palette
     @Environment(\.copyText) private var copyText
@@ -101,7 +108,7 @@ struct ChatTimelineRowView: View {
             }
             .contextMenu { Button("Copy turn", action: copyTurn) }
         case .message(let body):
-            prose(body, key: item.key)
+            prose(body, key: item.key, selectableCitation: true)
                 .contextMenu {
                     Button("Copy turn", action: copyTurn)
                     #if canImport(AppKit)
@@ -198,11 +205,15 @@ struct ChatTimelineRowView: View {
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
 
-    private func prose(_ body: ChatText, key: ChatItemKey) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            MarkdownBlocks(source: body.text, highlight: model.find?.proseHighlight(for: key),
-                           referencePrefixes: referencePrefixes)
-                .equatable()
+    private func prose(_ body: ChatText, key: ChatItemKey, selectableCitation: Bool = false) -> some View {
+        let markdown = MarkdownBlocks(source: body.text, highlight: model.find?.proseHighlight(for: key),
+                                      referencePrefixes: referencePrefixes).equatable()
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            if selectableCitation {
+                markdown.chatSelectionCitation(source: key, selection: $citation, cite: model.cite)
+            } else {
+                markdown
+            }
             if body.hasMore { loadMoreButton(body.omittedBytes, key: key) }
         }
     }

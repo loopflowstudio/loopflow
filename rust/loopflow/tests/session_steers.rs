@@ -813,7 +813,7 @@ fn public_commands_save_steers_without_launching_providers() {
         .append_task_comment(
             &task.task.id,
             &loopflow_execution::work::task::comment::TaskComment {
-                id: "later-thread-entry".into(),
+                id: "00000000-0000-4000-8000-000000000001".into(),
                 author: loopflow_execution::work::task::comment::TaskCommentAuthor::Integration,
                 body: "Existing thread entry".into(),
                 created_at: Some("9999-12-31T23:59:59Z".into()),

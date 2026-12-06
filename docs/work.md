@@ -428,7 +428,8 @@ If the checkouts have different IDs, run `lf config repo` in the checkout
 holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
 When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
 in a rebound checkout keep their old ID and disappear from `lf work list`
-and the Desktop dashboard.
+and the Desktop dashboard. Rebinding a checkout to another repository ID starts
+its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
@@ -535,11 +536,24 @@ plan records.
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf config repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
-- **Protocol version mismatch:** if a Machine and its hub speak different plan
-  protocol versions, the exchange fails with no partial writes and names which
-  side to upgrade (`upgrade the hub` or `upgrade this Machine`).
-  Before upgrading to the Work exchange, let `lf repo tracker` reach zero
-  unsent edits, then upgrade the hub and its spokes.
+- **Protocol version mismatch.** Plan Sync stops if a Machine and its hub
+  speak different plan protocols or if the local build and store disagree.
+  Local reads still work. `lf repo tracker` names the side that needs attention.
+
+  ```text
+  $ lf repo tracker
+  Hub mini.
+    this store's plan is at protocol v3; this lf speaks v2; upgrade this Machine
+  ```
+
+  Before a planned upgrade, let `lf repo tracker` reach zero unsent edits,
+  then upgrade the hub and its spokes. Exchange resumes automatically once the
+  versions match.
+- **Malformed record.** Plan Sync refuses the whole page and keeps its cursor.
+  `lf repo tracker` identifies the record, for example `Work task_… carries a
+  field of another kind`. Sync can retry once the peer corrects the record.
+  Conflicts such as an unknown parent or a name collision still appear as
+  `not taken` for the affected record.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
 

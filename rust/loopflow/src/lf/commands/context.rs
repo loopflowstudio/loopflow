@@ -17,7 +17,7 @@ use loopflow_execution::prompt::context_budget::{
 };
 use loopflow_execution::prompt::{gather_documents_with_walk, GatherSpec};
 use loopflow_execution::store::RecordingGap;
-use loopflow_execution::work_context::{WorkContextRequest, WorkContextWalk};
+use loopflow_execution::work_context::WorkContextWalk;
 
 #[derive(Debug, Serialize)]
 struct ContextReport {
@@ -38,33 +38,29 @@ pub fn run(json: bool, work: Option<&str>) -> Result<()> {
     let invoking =
         loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
     let home = loopflow_execution::store::lf_home_dir();
-    let declared = if work.is_none() && !loopflow_execution::journal::request::active() {
-        std::env::var(loopflow_execution::ops::WORK_DECLARATION_ENV).ok()
-    } else {
-        None
-    };
-    let declared = declared
-        .as_deref()
-        .map(loopflow_execution::ops::WorkSelection::parse)
-        .transpose()?;
-    let ambient = loopflow_execution::work::wave::context::ambient_wave_id();
-    let selector = work
-        .or_else(|| declared.and_then(|selection| selection.task.or(selection.wave)))
-        .or_else(|| ambient.as_ref().map(|id| id.as_str()));
-    let selectors: Vec<_> = selector.into_iter().collect();
-    let walk = WorkContextWalk::load(&WorkContextRequest {
-        checkout: Some(&invoking),
-        repository: None,
-        selectors: &selectors,
-        home: &home,
-        inspect_checkout: work.is_none(),
-    })?;
-    if let Some(work) = work {
+    let walk = if let Some(work) = work {
+        let walk = WorkContextWalk::load(Some(&invoking), &[work], &home)?;
         anyhow::ensure!(
             walk.matched_work().is_some(),
             "unknown Work {work:?} in this repository"
         );
-    }
+        walk
+    } else {
+        let declared = if loopflow_execution::journal::request::active() {
+            None
+        } else {
+            std::env::var(loopflow_execution::ops::WORK_DECLARATION_ENV).ok()
+        };
+        let declared = declared
+            .as_deref()
+            .map(loopflow_execution::ops::WorkSelection::parse)
+            .transpose()?;
+        let ambient = loopflow_execution::work::wave::context::ambient_wave_id();
+        let selector = declared
+            .and_then(|selection| selection.task.or(selection.wave))
+            .or_else(|| ambient.as_ref().map(|id| id.as_str()));
+        WorkContextWalk::for_checkout(&invoking, selector.as_slice(), &home)?
+    };
     let repo = walk.workspace_root().unwrap_or(&invoking).to_path_buf();
     let wave = walk.repo_relative_wave_path().map(str::to_owned);
     let task = walk

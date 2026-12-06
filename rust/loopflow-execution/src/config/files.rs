@@ -15,7 +15,7 @@ use yaml_edit::{Mapping, YamlFile};
 use super::{settings::SettingScope, ConfigSource};
 use crate::engine::Error;
 use crate::work::wave::context::{resolve_address, WaveResolveError};
-use crate::work_context::{WorkContextRequest, WorkContextWalk};
+use crate::work_context::WorkContextWalk;
 
 /// Your own settings for a clone, beside the committed `.lf/config.yaml`.
 pub const PRIVATE_FILE: &str = ".lf/config.local.yaml";
@@ -60,13 +60,7 @@ pub(crate) fn wave_key(repo: &Path, name: &str) -> Result<Option<String>> {
     if let Ok(id) = loopflow_model::id::WaveId::parse(name) {
         return Ok(Some(id.to_string()));
     }
-    let walk = WorkContextWalk::load(&WorkContextRequest {
-        checkout: Some(repo),
-        repository: None,
-        selectors: &[name],
-        home: &crate::store::lf_home_dir(),
-        inspect_checkout: false,
-    })?;
+    let walk = WorkContextWalk::load(Some(repo), &[name], &crate::store::lf_home_dir())?;
     if let Some(work) = walk.matched_work() {
         return Ok(Some(work.id.to_string()));
     }

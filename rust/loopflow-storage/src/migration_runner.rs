@@ -2479,9 +2479,8 @@ mod tests {
         let wave_work = WorkId::parse(wave.as_str()).unwrap();
         for body in ["Saved by a released lf", "Saved to a released Project"] {
             assert!(walk
-                .nodes
+                .memories
                 .iter()
-                .flat_map(|node| &node.memories)
                 .any(|note| note.body == body && note.owner == wave_work));
         }
     }

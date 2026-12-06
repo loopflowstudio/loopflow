@@ -2,24 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use loopflow_storage::sqlite::{
-    work_context::StoredWorkContext, work_memories::MemoryEntry, SqliteStore, WorkSettings,
-};
-
-#[derive(Debug)]
-pub struct WorkContextRequest<'a> {
-    pub checkout: Option<&'a Path>,
-    pub repository: Option<&'a Path>,
-    pub selectors: &'a [&'a str],
-    pub home: &'a Path,
-    /// Inspection without an explicit address prefers the checkout's Work.
-    pub inspect_checkout: bool,
-}
+use loopflow_storage::sqlite::{work_context::StoredWorkContext, SqliteStore, WorkSettings};
 
 #[derive(Debug, Default)]
 pub struct WorkContextWalk {
     pub stored: StoredWorkContext,
-    pub checkout_root: Option<PathBuf>,
     pub repository_path: Option<PathBuf>,
 }
 
@@ -35,42 +22,41 @@ pub enum WorkContextError {
 }
 
 impl WorkContextWalk {
-    pub fn load(request: &WorkContextRequest<'_>) -> Result<Self, WorkContextError> {
-        let checkout_root = request.checkout.map(Path::to_path_buf);
-        let database = request.home.join("loopflow.db");
+    pub fn load(
+        repository: Option<&Path>,
+        selectors: &[&str],
+        home: &Path,
+    ) -> Result<Self, WorkContextError> {
+        Self::read(repository, selectors, None, home)
+    }
+
+    /// Implicit inspection prefers the checkout's owner to ambient selectors.
+    pub fn for_checkout(
+        checkout: &Path,
+        fallback: &[&str],
+        home: &Path,
+    ) -> Result<Self, WorkContextError> {
+        Self::read(Some(checkout), fallback, Some(checkout), home)
+    }
+
+    fn read(
+        repository: Option<&Path>,
+        selectors: &[&str],
+        checkout_owner_at: Option<&Path>,
+        home: &Path,
+    ) -> Result<Self, WorkContextError> {
+        let database = home.join("loopflow.db");
         if !crate::observe::database_exists(&database)? {
-            return Ok(Self {
-                checkout_root,
-                ..Self::default()
-            });
+            return Ok(Self::default());
         }
-        let repository = request
-            .repository
-            .or(request.checkout)
-            .map(crate::repository::discover)
-            .transpose()?;
+        let repository = repository.map(crate::repository::discover).transpose()?;
         let address = repository.as_ref().map(ToString::to_string);
         let store =
             SqliteStore::open_read_only(&database, crate::store::token_key::encryption_key)?;
-        let stored = store.work_context_walk(
-            address.as_deref(),
-            request.selectors,
-            request.checkout.filter(|_| request.inspect_checkout),
-        )?;
+        let stored = store.work_context_walk(address.as_deref(), selectors, checkout_owner_at)?;
         Ok(Self {
             stored,
-            checkout_root,
             repository_path: repository.map(|repo| repo.as_path().to_path_buf()),
-        })
-    }
-
-    pub fn personal(home: &Path) -> Result<Self, WorkContextError> {
-        Self::load(&WorkContextRequest {
-            checkout: None,
-            repository: None,
-            selectors: &[],
-            home,
-            inspect_checkout: false,
         })
     }
 
@@ -87,10 +73,6 @@ impl WorkContextWalk {
 
     pub fn repository_work(&self) -> Option<&WorkSettings> {
         self.settings_lineage().find(|work| work.id.is_repository())
-    }
-
-    pub fn memories(&self) -> impl Iterator<Item = &MemoryEntry> {
-        self.stored.nodes.iter().flat_map(|node| &node.memories)
     }
 
     /// Inspection can follow the stored placement. A launch uses its checkout.
@@ -112,18 +94,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_missing_store_leaves_the_checkout_and_creates_no_database() {
+    fn a_missing_store_stays_absent() {
         let home = tempfile::tempdir().unwrap();
         let checkout = home.path().join("checkout");
-        let walk = WorkContextWalk::load(&WorkContextRequest {
-            checkout: Some(&checkout),
-            repository: None,
-            selectors: &["LOO-14"],
-            home: home.path(),
-            inspect_checkout: false,
-        })
-        .unwrap();
-        assert_eq!(walk.checkout_root.as_deref(), Some(checkout.as_path()));
+        let walk = WorkContextWalk::load(Some(&checkout), &["LOO-14"], home.path()).unwrap();
         assert!(walk.settings_lineage().next().is_none());
         assert!(walk.matched_work().is_none());
         assert!(walk.workspace_root().is_none());
@@ -136,7 +110,7 @@ mod tests {
         let database = home.path().join("loopflow.db");
         drop(crate::store::opening::open_ephemeral(&database).unwrap());
 
-        let walk = WorkContextWalk::personal(home.path()).unwrap();
+        let walk = WorkContextWalk::load(None, &[], home.path()).unwrap();
         let id = &walk.settings_lineage().next().unwrap().id;
         assert_eq!(*id, loopflow_model::id::WorkId::personal_root());
         assert!(walk.repository_path.is_none());

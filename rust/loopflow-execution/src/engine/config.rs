@@ -19,7 +19,7 @@ use crate::config::catalog::Definition;
 use crate::config::files::{edit, Destination, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
-use crate::work_context::{WorkContextRequest, WorkContextWalk};
+use crate::work_context::WorkContextWalk;
 
 /// `config.catalog`: every typed setting, its schema and its policies.
 pub fn catalog() -> Vec<&'static Definition> {
@@ -217,16 +217,10 @@ impl<'a> SettingEdit<'a> {
 }
 
 pub fn select_work(repo: &Path, address: &str) -> Result<WorkId> {
-    WorkContextWalk::load(&WorkContextRequest {
-        checkout: Some(repo),
-        repository: None,
-        selectors: &[address],
-        home: &crate::store::lf_home_dir(),
-        inspect_checkout: false,
-    })?
-    .matched_work()
-    .map(|work| work.id.clone())
-    .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
+    WorkContextWalk::load(Some(repo), &[address], &crate::store::lf_home_dir())?
+        .matched_work()
+        .map(|work| work.id.clone())
+        .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
 }
 
 fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<ResolvedDestination> {
@@ -261,13 +255,7 @@ fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<Resolve
 /// Bootstrap only on a write. Read-only settings can still resolve files on a released checkout.
 pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
     let home = crate::store::lf_home_dir();
-    let walk = WorkContextWalk::load(&WorkContextRequest {
-        checkout: Some(repo),
-        repository: None,
-        selectors: &[address],
-        home: &home,
-        inspect_checkout: false,
-    })?;
+    let walk = WorkContextWalk::load(Some(repo), &[address], &home)?;
     let discovered;
     let main = match walk.repository_path.as_deref() {
         Some(path) => path,
@@ -330,7 +318,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         key,
         edit,
         || {
-            let mut walk = WorkContextWalk::personal(&crate::store::lf_home_dir())?;
+            let mut walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
             Ok(walk.stored.nodes.pop().map(|node| node.settings))
         },
         |_| Ok(("personal".into(), WorkId::personal_root())),
@@ -345,13 +333,7 @@ pub fn work_declaration(
     edit: SettingEdit<'_>,
 ) -> Result<Declaration> {
     let home = crate::store::lf_home_dir();
-    let walk = WorkContextWalk::load(&WorkContextRequest {
-        checkout: Some(repo),
-        repository: None,
-        selectors: address.as_slice(),
-        home: &home,
-        inspect_checkout: false,
-    })?;
+    let walk = WorkContextWalk::load(Some(repo), address.as_slice(), &home)?;
     let saved = match address {
         Some(address) => Some(walk.matched_work().ok_or_else(|| {
             anyhow::anyhow!("Work {address:?} is not registered in this repository")

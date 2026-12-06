@@ -14,55 +14,21 @@ use super::SqliteStore;
 use crate::work::ancestry::{select_in, select_personal};
 use crate::{StoreError, StoreResult};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum WorkContextRole {
-    PersonalRoot,
-    OrgArea,
-    Repository,
-    Work,
-}
-
 #[derive(Debug)]
 pub struct WorkContextNode {
     pub settings: WorkSettings,
     pub repo_relative_path: Option<String>,
     pub brief: Option<String>,
-    pub memories: Vec<MemoryEntry>,
-}
-
-impl WorkContextNode {
-    fn role(&self, below_repository: bool) -> WorkContextRole {
-        let id = &self.settings.id;
-        if id.as_str() == WorkId::PERSONAL_ROOT_ID {
-            WorkContextRole::PersonalRoot
-        } else if id.is_repository() {
-            WorkContextRole::Repository
-        } else if below_repository {
-            WorkContextRole::Work
-        } else {
-            WorkContextRole::OrgArea
-        }
-    }
 }
 
 #[derive(Debug, Default)]
 pub struct StoredWorkContext {
     pub nodes: Vec<WorkContextNode>,
+    pub memories: Vec<MemoryEntry>,
     pub repository_id: Option<RepositoryId>,
     /// Position in the requested selectors, distinct from the repository fallback.
     pub matched_selector: Option<usize>,
     pub workspace_root: Option<PathBuf>,
-}
-
-impl StoredWorkContext {
-    pub fn nodes_with_roles(&self) -> impl Iterator<Item = (WorkContextRole, &WorkContextNode)> {
-        self.nodes.iter().scan(false, |below_repository, node| {
-            let role = node.role(*below_repository);
-            *below_repository |= role == WorkContextRole::Repository;
-            Some((role, node))
-        })
-    }
 }
 
 impl SqliteStore {
@@ -88,42 +54,13 @@ impl SqliteStore {
         let has_workspaces = snapshot
             .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='workspaces' AND type='table'")?
             .exists([])?;
-        let checkout_owner = match (&repository_id, inspect_checkout) {
-            (Some(repo), Some(path)) if has_workspaces => {
-                super::task_work::checkout_owner_in(&snapshot, path, Some(repo))?
-                    .map(|id| WorkId::parse(id.as_str()))
-                    .transpose()
-                    .map_err(|error| StoreError::InvalidData(error.to_string()))?
-            }
-            _ => None,
-        };
-        let mut selected = None;
-        for (index, selector) in selectors
-            .iter()
-            .enumerate()
-            .take_while(|_| checkout_owner.is_none())
-        {
-            let selector = WorkSelector::parse(selector);
-            let id = match &repository_id {
-                Some(id) => select_in(&snapshot, id, &selector)?,
-                None if repo.is_none() => select_personal(&snapshot, &selector)?,
-                None => break,
-            };
-            if let Some(id) = id {
-                selected = Some((index, id));
-                break;
-            }
-        }
-        let matched_selector = selected.as_ref().map(|(index, _)| *index);
-        let leaf = match (
-            checkout_owner.or_else(|| selected.map(|(_, id)| id)),
-            &repository_id,
-        ) {
-            (Some(id), _) => id,
-            (None, Some(id)) => WorkId::parse(id.as_str())
-                .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-            (None, None) => WorkId::personal_root(),
-        };
+        let (leaf, matched_selector) = select_leaf(
+            &snapshot,
+            repo,
+            repository_id.as_ref(),
+            selectors,
+            inspect_checkout.filter(|_| has_workspaces),
+        )?;
         let request = TaskId::from_raw(leaf.as_str());
         let lineage = settings_lineages(&snapshot, &[&request])?
             .remove(&request)
@@ -133,7 +70,8 @@ impl SqliteStore {
             "SELECT NULLIF(issue_description,''),abandoned_at IS NOT NULL FROM tasks WHERE id=?1",
         )?;
         let mut nodes = Vec::with_capacity(lineage.len());
-        let mut memory_scopes = Vec::new();
+        let mut personal_scopes = Vec::new();
+        let mut repository_scopes = Vec::new();
         let mut repo_position = None;
         let mut path = String::new();
         for settings in lineage {
@@ -155,22 +93,34 @@ impl SqliteStore {
                 None
             };
             if !abandoned || settings.short_name.is_none() {
-                memory_scopes.push(nodes.len());
+                let scopes = if repo_position.is_some() {
+                    &mut repository_scopes
+                } else {
+                    &mut personal_scopes
+                };
+                scopes.push(settings.id.clone());
             }
             nodes.push(WorkContextNode {
                 settings,
                 repo_relative_path,
                 brief,
-                memories: Vec::new(),
             });
         }
-        let personal_scopes = repo_position
-            .map(|pos| memory_scopes.partition_point(|scope| *scope < pos))
-            .unwrap_or(memory_scopes.len());
-        let (personal, repository) = memory_scopes.split_at(personal_scopes);
-        attach_memories(&snapshot, PERSONAL_CHANNEL, &mut nodes, personal, None)?;
-        if let Some(repo) = repo {
-            attach_memories(&snapshot, repo, &mut nodes, repository, repo_position)?;
+        let mut memories = scoped_entries(
+            &snapshot,
+            PERSONAL_CHANNEL,
+            &personal_scopes,
+            None,
+            MemoryFilter::default(),
+        )?;
+        if let (Some(repo), Some(pos)) = (repo, repo_position) {
+            memories.extend(scoped_entries(
+                &snapshot,
+                repo,
+                &repository_scopes,
+                Some(&nodes[pos].settings.id),
+                MemoryFilter::default(),
+            )?);
         }
 
         let workspace_root = match (&repository_id, repo_position) {
@@ -181,6 +131,7 @@ impl SqliteStore {
         };
         Ok(StoredWorkContext {
             nodes,
+            memories,
             repository_id,
             matched_selector,
             workspace_root,
@@ -188,25 +139,36 @@ impl SqliteStore {
     }
 }
 
-fn attach_memories(
+fn select_leaf(
     conn: &Connection,
-    repo: &str,
-    nodes: &mut [WorkContextNode],
-    positions: &[usize],
-    repo_position: Option<usize>,
-) -> StoreResult<()> {
-    if positions.is_empty() {
-        return Ok(());
+    repo: Option<&str>,
+    repository: Option<&RepositoryId>,
+    selectors: &[&str],
+    checkout: Option<&Path>,
+) -> StoreResult<(WorkId, Option<usize>)> {
+    let work_id =
+        |id: &str| WorkId::parse(id).map_err(|error| StoreError::InvalidData(error.to_string()));
+    if let (Some(path), Some(repository)) = (checkout, repository) {
+        if let Some(owner) = super::task_work::checkout_owner_in(conn, path, Some(repository))? {
+            return Ok((work_id(owner.as_str())?, None));
+        }
     }
-    let scopes = positions
-        .iter()
-        .map(|&pos| &nodes[pos].settings.id)
-        .collect::<Vec<_>>();
-    let root = repo_position.map(|pos| &nodes[pos].settings.id);
-    for (scope, entry) in scoped_entries(conn, repo, &scopes, root, MemoryFilter::default())? {
-        nodes[positions[scope]].memories.push(entry);
+    for (index, address) in selectors.iter().enumerate() {
+        let selector = WorkSelector::parse(address);
+        let selected = match repository {
+            Some(repository) => select_in(conn, repository, &selector)?,
+            None if repo.is_none() => select_personal(conn, &selector)?,
+            None => break,
+        };
+        if let Some(work) = selected {
+            return Ok((work, Some(index)));
+        }
     }
-    Ok(())
+    let root = match repository {
+        Some(repository) => work_id(repository.as_str())?,
+        None => WorkId::personal_root(),
+    };
+    Ok((root, None))
 }
 
 fn live_workspace(
@@ -341,35 +303,23 @@ mod tests {
             Some(std::path::Path::new("/repo.live"))
         );
         let expected = [
-            (WorkContextRole::PersonalRoot, &root, "Personal brief", None),
-            (WorkContextRole::OrgArea, &org, "Org brief", None),
-            (
-                WorkContextRole::Repository,
-                &repository,
-                "Repository brief",
-                None,
-            ),
-            (WorkContextRole::Work, &area, "Area brief", Some("platform")),
-            (WorkContextRole::Work, &task, "Task brief", None),
+            (&root, "Personal brief", None),
+            (&org, "Org brief", None),
+            (&repository, "Repository brief", None),
+            (&area, "Area brief", Some("platform")),
+            (&task, "Task brief", None),
         ];
         assert_eq!(walk.nodes.len(), expected.len());
-        for ((role, node), (expected_role, id, brief, path)) in
-            walk.nodes_with_roles().zip(expected)
-        {
-            assert_eq!(role, expected_role);
+        for (node, (id, brief, path)) in walk.nodes.iter().zip(expected) {
             assert_eq!(&node.settings.id, id);
             assert_eq!(node.brief.as_deref(), Some(brief));
             assert_eq!(node.settings.values["branch_prefix"], json!(brief));
             assert_eq!(node.repo_relative_path.as_deref(), path);
         }
         let notes = walk
-            .nodes
+            .memories
             .iter()
-            .flat_map(|node| {
-                node.memories
-                    .iter()
-                    .map(|note| (&note.owner, note.body.as_str()))
-            })
+            .map(|note| (&note.owner, note.body.as_str()))
             .collect::<Vec<_>>();
         assert_eq!(
             notes,
@@ -386,9 +336,11 @@ mod tests {
         let ended = store
             .work_context_walk(Some(repo), &[retired.as_str()], None)
             .unwrap();
-        let ended = ended.nodes.last().unwrap();
-        assert_eq!(ended.brief.as_deref(), Some("Retired area brief"));
-        assert!(ended.memories.is_empty());
+        assert_eq!(
+            ended.nodes.last().unwrap().brief.as_deref(),
+            Some("Retired area brief")
+        );
+        assert!(ended.memories.iter().all(|note| note.owner != retired));
         let fallback = store
             .work_context_walk(Some(repo), &["missing", "platform"], None)
             .unwrap();

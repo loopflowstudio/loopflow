@@ -143,7 +143,7 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
     let home = crate::store::lf_home_dir();
     let global_path = home.join("config.yaml");
     let mut global = _read_preferences(&global_path, SettingScope::Global)?;
-    let walk = WorkContextWalk::personal(&home)?;
+    let walk = WorkContextWalk::load(None, &[], &home)?;
     if let Some(settings) = walk.settings_lineage().next() {
         let mut stored = serde_yaml_ng::to_value(&settings.values)?;
         super::settings::filter_file_preferences(

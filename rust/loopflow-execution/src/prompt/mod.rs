@@ -22,8 +22,8 @@ use crate::graph::{load_skill, Skill};
 use crate::harness::Mode;
 use crate::prompt::change::{Change, ChangeRange};
 use crate::repository::RepoId;
-use crate::work_context::{WorkContextRequest, WorkContextWalk};
-use loopflow_storage::sqlite::{work_context::WorkContextRole, work_memories::MemoryEntry};
+use crate::work_context::WorkContextWalk;
+use loopflow_storage::sqlite::{work_context::WorkContextNode, work_memories::MemoryEntry};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use tiktoken_rs::CoreBPE;
@@ -82,6 +82,18 @@ pub struct GatherSpec {
     pub task: Option<String>,
     /// Related repos resolved from the edge graph.
     pub related_repos: Vec<RelatedRepoContext>,
+}
+
+impl GatherSpec {
+    fn work_context(&self) -> WorkContextWalk {
+        load_context_walk(
+            &self.repo_root,
+            self.task.as_deref(),
+            self.wave.as_deref(),
+            &crate::store::lf_home_dir(),
+        )
+        .unwrap_or_default()
+    }
 }
 
 /// Whether context includes clipboard text.
@@ -294,15 +306,8 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
     // Gather document sources through a single pipeline.
     let docs_start = Instant::now();
-    let walk = load_context_walk(
-        repo_root,
-        None,
-        spec.task.as_deref(),
-        spec.wave.as_deref(),
-        &crate::store::lf_home_dir(),
-    );
-    let gathered_docs =
-        gather_documents_with_walk(&spec, walk.as_ref().unwrap_or(&WorkContextWalk::default()))?;
+    let walk = spec.work_context();
+    let gathered_docs = gather_documents_with_walk(&spec, &walk)?;
     debug!(
         elapsed_ms = docs_start.elapsed().as_millis(),
         count = gathered_docs.len(),
@@ -362,7 +367,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
         diff_files,
         skill,
         repo_root: repo_root.to_string_lossy().to_string(),
-        repository: walk.and_then(|walk| walk.stored.repository_id.zip(walk.repository_path)),
+        repository: walk.stored.repository_id.zip(walk.repository_path),
         clipboard,
         summaries,
         wave: opts.wave.clone(),
@@ -374,14 +379,7 @@ pub fn gather_context(opts: &GatherContextOpts) -> Result<PromptComponents, Core
 
 /// Gather all requested document sources in stable prompt order.
 pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
-    let walk = load_context_walk(
-        &spec.repo_root,
-        None,
-        spec.task.as_deref(),
-        spec.wave.as_deref(),
-        &crate::store::lf_home_dir(),
-    );
-    gather_documents_with_walk(spec, walk.as_ref().unwrap_or(&WorkContextWalk::default()))
+    gather_documents_with_walk(spec, &spec.work_context())
 }
 
 /// Read files from the requested checkout using an already selected Work.
@@ -389,8 +387,9 @@ pub fn gather_documents_with_walk(
     spec: &GatherSpec,
     walk: &WorkContextWalk,
 ) -> Result<Vec<Document>, CoreError> {
-    let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref(), walk)?;
-    docs.extend(walk.memories().map(memory_document));
+    let mut docs =
+        gather_checkout_documents(&spec.repo_root, spec.wave.as_deref(), &walk.stored.nodes)?;
+    docs.extend(walk.stored.memories.iter().map(memory_document));
     if !spec.docs.is_empty() {
         let explicit_docs = gather_doc_targets(&spec.repo_root, &spec.docs, &spec.related_repos)?;
         if explicit_docs.len() > MAX_EXPLICIT_DOC_FILES {
@@ -417,20 +416,13 @@ pub fn gather_documents_with_walk(
 
 /// Hooks and prompt assembly can still read checkout files if the store is unavailable.
 pub(crate) fn load_context_walk(
-    checkout: &Path,
-    repository: Option<&Path>,
+    repository: &Path,
     task: Option<&str>,
     wave: Option<&str>,
     home: &Path,
 ) -> Option<WorkContextWalk> {
     let selectors = task.into_iter().chain(wave).collect::<Vec<_>>();
-    match WorkContextWalk::load(&WorkContextRequest {
-        checkout: Some(checkout),
-        repository,
-        selectors: &selectors,
-        home,
-        inspect_checkout: false,
-    }) {
+    match WorkContextWalk::load(Some(repository), &selectors, home) {
         Ok(walk) => Some(walk),
         Err(error) => {
             warn!(%error, "Work context unavailable; reading checkout files");
@@ -442,13 +434,14 @@ pub(crate) fn load_context_walk(
 pub(crate) fn gather_checkout_documents(
     repo_root: &Path,
     wave: Option<&str>,
-    walk: &WorkContextWalk,
+    nodes: &[WorkContextNode],
 ) -> Result<Vec<Document>, CoreError> {
     let mut docs = gather_scratch_docs(repo_root)?;
-    let mut nodes = walk.stored.nodes_with_roles().peekable();
-    while let Some((_, node)) = nodes.next_if(|(role, _)| *role != WorkContextRole::Work) {
-        docs.extend(brief_document(node));
-    }
+    let repository = nodes
+        .iter()
+        .position(|node| node.settings.id.is_repository());
+    let (ancestors, descendants) = nodes.split_at(repository.map_or(nodes.len(), |i| i + 1));
+    docs.extend(ancestors.iter().filter_map(brief_document));
     let repo_memory = repo_root.join("MEMORY.md");
     if !repo_memory.is_symlink() && repo_memory.is_file() {
         docs.push(Document {
@@ -458,7 +451,7 @@ pub(crate) fn gather_checkout_documents(
         });
     }
     let mut has_named_work = false;
-    for (_, node) in nodes {
+    for node in descendants {
         // An unnamed Task already carries its direction in the launch's Task brief.
         if let Some(path) = node.repo_relative_path.as_deref() {
             has_named_work = true;
@@ -481,9 +474,7 @@ pub(crate) fn gather_checkout_documents(
     Ok(docs)
 }
 
-fn brief_document(
-    node: &loopflow_storage::sqlite::work_context::WorkContextNode,
-) -> Option<Document> {
+fn brief_document(node: &WorkContextNode) -> Option<Document> {
     Some(Document {
         path: format!("work/{}/description", node.settings.id),
         content: node.brief.clone()?,
@@ -1688,13 +1679,7 @@ mod tests {
         std::fs::write(child.join("GOAL.md"), "Parse tokens").unwrap();
         std::fs::write(child.join("MEMORY.md"), "First decision").unwrap();
         std::fs::write(child.join("README.md"), "Additional context").unwrap();
-        let gather = || {
-            gather_checkout_documents(
-                repo.path(),
-                Some("tools/parser"),
-                &WorkContextWalk::default(),
-            )
-        };
+        let gather = || gather_checkout_documents(repo.path(), Some("tools/parser"), &[]);
         let first = gather().unwrap();
         assert_eq!(
             first

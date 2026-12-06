@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::error::LoadError;
-use crate::work_context::{WorkContextRequest, WorkContextWalk};
+use crate::work_context::WorkContextWalk;
 use loopflow_harness::HarnessKind;
 use loopflow_storage::sqlite::WorkSettings;
 
@@ -711,14 +711,13 @@ pub(crate) fn context_config_layers(
     walk: &WorkContextWalk,
     home: &Path,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    let work = walk.settings_lineage().collect::<Vec<_>>();
     layers_for_work(
         Some(checkout),
         walk.repository_path.as_deref().or(Some(checkout)),
         None,
         home,
         remote::incoming_text().as_deref(),
-        &work,
+        walk.settings_lineage(),
     )
 }
 
@@ -739,13 +738,7 @@ fn file_layers(
             selectors.extend(prefixes.rev().skip(1));
         }
     }
-    let walk = WorkContextWalk::load(&WorkContextRequest {
-        checkout: repo_root,
-        repository,
-        selectors: &selectors,
-        home,
-        inspect_checkout: false,
-    })?;
+    let walk = WorkContextWalk::load(repository.or(repo_root), &selectors, home)?;
     let fallback = if walk.stored.matched_selector == Some(0) {
         None
     } else {
@@ -757,8 +750,14 @@ fn file_layers(
                 .map_or(0, |index| selectors[index].split('/').count()),
         })
     };
-    let work = walk.settings_lineage().collect::<Vec<_>>();
-    layers_for_work(repo_root, repository, fallback, home, remote, &work)
+    layers_for_work(
+        repo_root,
+        repository,
+        fallback,
+        home,
+        remote,
+        walk.settings_lineage(),
+    )
 }
 
 /// Resolve one known Work using the settings already read for the planning pane.
@@ -774,7 +773,7 @@ pub fn resolved_with_work_settings(
         None,
         &outside.home,
         outside.remote.as_deref(),
-        &work.iter().collect::<Vec<_>>(),
+        work.iter(),
     )?;
     settings::resolve_with(&layers, None, &outside)
 }
@@ -784,19 +783,20 @@ struct LegacyWave {
     registered_depth: usize,
 }
 
-fn layers_for_work(
+fn layers_for_work<'a>(
     repo_root: Option<&Path>,
     repository: Option<&Path>,
     fallback: Option<LegacyWave>,
     home: &Path,
     remote: Option<&str>,
-    work: &[&WorkSettings],
+    work: impl Iterator<Item = &'a WorkSettings>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
     use loopflow_model::durable::RepositoryId;
     use serde_yaml_ng::Value;
     use settings::SettingScope;
 
     let mut layers = Vec::new();
+    let work = work.collect::<Vec<_>>();
     let repo_index = work.iter().position(|item| item.id.is_repository());
     let repo_id = repo_index.map(|index| {
         RepositoryId::parse(work[index].id.as_str()).expect("Repository Work has a RepositoryId")
@@ -847,29 +847,21 @@ fn layers_for_work(
             }
         }
     }
-    let repo_end = repo_index.map_or(work.len(), |index| index + 1);
-    let (work, repo_work, private) = match &fallback {
-        Some(legacy) => {
-            let stored = &named[named.len().saturating_sub(legacy.registered_depth)..];
-            let private = repository.map_or(PrivateWaves::Lineage(&[]), |checkout| {
-                PrivateWaves::Legacy(checkout, &legacy.path, stored)
-            });
-            (
-                &work[..repo_end],
-                &repo_work[..repo_work.len().min(1)],
-                private,
-            )
-        }
-        None => {
-            // A forwarded file carries Wave slots. Local files also have
-            // declarations keyed to unnamed Work.
-            let private = if remote.is_some() {
-                named.as_slice()
-            } else {
-                repo_work.get(1..).unwrap_or_default()
-            };
-            (work, repo_work, PrivateWaves::Lineage(private))
-        }
+    // A legacy child uses registered parents only for private file keys.
+    let private = if let Some(legacy) = &fallback {
+        let stored = &named[named.len().saturating_sub(legacy.registered_depth)..];
+        repository.map_or(PrivateWaves::Lineage(&[]), |checkout| {
+            PrivateWaves::Legacy(checkout, &legacy.path, stored)
+        })
+    } else if remote.is_some() {
+        PrivateWaves::Lineage(&named)
+    } else {
+        // Local files can also carry declarations keyed to unnamed Work.
+        PrivateWaves::Lineage(repo_work.get(1..).unwrap_or_default())
+    };
+    let work = match (repo_index, &fallback) {
+        (Some(index), Some(_)) => &work[..=index],
+        _ => work.as_slice(),
     };
     for (index, item) in work.iter().enumerate() {
         let (scope, position) = match repo_index {
@@ -907,7 +899,11 @@ fn layers_for_work(
         });
     }
     layers.extend(personal_file_layers(
-        repository, private, home, remote, repo_work,
+        repository,
+        private,
+        home,
+        remote,
+        repo_index.map_or(&[], |index| &work[index..]),
     )?);
     Ok(layers)
 }

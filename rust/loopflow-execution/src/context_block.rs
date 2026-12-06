@@ -192,8 +192,9 @@ impl ContextDelivery {
             .as_ref()
             .and_then(|identity| identity.task.as_ref());
         let walk = load_context_walk(
-            &self.repo,
-            self.repository.as_ref().map(|(_, root)| root.as_path()),
+            self.repository
+                .as_ref()
+                .map_or(&self.repo, |(_, root)| root),
             task.map(|(id, _)| id.as_str()),
             wave,
             &self.home,
@@ -201,7 +202,8 @@ impl ContextDelivery {
         let mut documents = gather_checkout_documents(
             &self.repo,
             wave,
-            walk.as_ref().unwrap_or(&WorkContextWalk::default()),
+            walk.as_ref()
+                .map_or(&[], |walk| walk.stored.nodes.as_slice()),
         )?;
         documents.retain(|doc| {
             let path = self.repo.join(&doc.path);
@@ -452,7 +454,7 @@ fn render_block(
         }
         _ => None,
     };
-    let memory = walk.map(|walk| walk.memories().collect::<Vec<_>>());
+    let memory = walk.map(|walk| &walk.stored.memories);
     let wave = walk
         .and_then(WorkContextWalk::repo_relative_wave_path)
         .or(delivery.wave.as_deref());
@@ -498,7 +500,7 @@ fn render_block(
             );
         }
     }
-    if let Some(entries) = &memory {
+    if let Some(entries) = memory {
         let body_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
         let inline = body_bytes <= HOOK_CONTEXT_BYTES - text.len() && {
             let rendered = entries

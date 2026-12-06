@@ -832,7 +832,7 @@ mod tests {
                 )
                 .unwrap();
             assert_eq!(walk.matched_selector, Some(2));
-            assert_eq!(walk.nodes.last().unwrap().memories.len(), 1);
+            assert_eq!(walk.memories.len(), 1);
             assert_eq!(
                 walk.workspace_root.as_deref(),
                 Some(std::path::Path::new("/repo.probe"))

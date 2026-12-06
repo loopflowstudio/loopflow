@@ -96,10 +96,13 @@ fn entry_from_row(
 pub(super) fn scoped_entries(
     conn: &Connection,
     repo: &str,
-    scopes: &[&WorkId],
+    scopes: &[WorkId],
     root: Option<&WorkId>,
     filter: MemoryFilter<'_>,
-) -> StoreResult<Vec<(usize, MemoryEntry)>> {
+) -> StoreResult<Vec<MemoryEntry>> {
+    if scopes.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut query = conn.prepare_cached(SCOPED_ENTRIES)?;
     let mut rows = query.query(params![
         repo,
@@ -112,11 +115,8 @@ pub(super) fn scoped_entries(
     let mut entries = Vec::new();
     while let Some(row) = rows.next()? {
         let position = row.get::<_, u32>(6)? as usize;
-        let owner = scopes[position];
-        entries.push((
-            position,
-            entry_from_row(row, owner.clone(), names.name(owner)?)?,
-        ));
+        let owner = &scopes[position];
+        entries.push(entry_from_row(row, owner.clone(), names.name(owner)?)?);
     }
     Ok(entries)
 }
@@ -365,11 +365,7 @@ impl SqliteStore {
             chain.truncate(1);
         }
         let root = chain.last().filter(|id| id.is_repository());
-        let scopes = chain.iter().collect::<Vec<_>>();
-        let entries = scoped_entries(&snapshot, repo, &scopes, root, filter)?
-            .into_iter()
-            .map(|(_, entry)| entry)
-            .collect();
+        let entries = scoped_entries(&snapshot, repo, &chain, root, filter)?;
         Ok((resolved, entries))
     }
 }
@@ -422,11 +418,7 @@ mod tests {
         let walk = store
             .work_context_walk(Some(repo), &[owner.as_str()], None)
             .unwrap();
-        let notes = walk
-            .nodes
-            .into_iter()
-            .flat_map(|node| node.memories)
-            .collect::<Vec<_>>();
+        let notes = walk.memories;
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].body, "Review this");
         let conn = store.conn.lock().unwrap();
@@ -553,12 +545,7 @@ mod tests {
         let walk = store
             .work_context_walk(Some("/repo"), &[task.as_str()], None)
             .unwrap();
-        let inherited = walk
-            .nodes
-            .iter()
-            .flat_map(|node| &node.memories)
-            .collect::<Vec<_>>();
-        assert_eq!(inherited, [&shown]);
+        assert_eq!(walk.memories, [shown]);
         assert!(store
             .list_memory("/repo", &task, true, false)
             .unwrap()
@@ -608,9 +595,8 @@ mod tests {
             .work_context_walk(Some(repo), &[child.as_str()], None)
             .unwrap();
         assert_eq!(
-            walk.nodes
+            walk.memories
                 .iter()
-                .flat_map(|node| &node.memories)
                 .map(|note| note.body.as_str())
                 .collect::<Vec<_>>(),
             ["Parent wave", "Parent task"]

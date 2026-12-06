@@ -349,11 +349,14 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             unreachable!("reads return before any runtime")
         }
         SessionCommand::Move {
+            id,
             selector,
             all,
             json,
         } => {
-            use loopflow_execution::ops::session::moves_bulk::{move_sessions, parse_target};
+            use loopflow_execution::ops::session::moves_bulk::{
+                move_session, move_sessions, parse_target,
+            };
             let target = parse_target(cli.agent.as_deref())?;
             let filter = loopflow_execution::session::SessionFilter {
                 on: selector.on.clone(),
@@ -366,7 +369,10 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
                 ..Default::default()
             };
             let store = open_shared_store().await?;
-            let report = move_sessions(&store, &filter, &target).await?;
+            let report = match id {
+                Some(id) => move_session(&store, id, &target).await?,
+                None => move_sessions(&store, &filter, &target).await?,
+            };
             if *json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {

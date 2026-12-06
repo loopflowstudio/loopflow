@@ -68,13 +68,14 @@ names the exact path and branch to restore before launching.
 
 ## The Task is idle, but waiting on something
 
-Task state says what the Task is doing (`idle`, `active`, `moving`, `paused`,
-…); whether anyone owns it is separate (`lf work claim`, `lf work unassign`). What it is waiting on (a child Task, review, CI, merge) is its
-`reason`; Desktop's condition, with the evidence behind it, is in `lf work show`:
+Read the Run's state separately from Work ownership (`lf work claim`,
+`lf work unassign`). Start by finding the primary Run and Workspace on this
+Machine. The Work brief and comments are still available when nothing is live.
 
 ```bash
-lf work status <ID> --json
-lf work show <ID> --json
+lf work show WORK
+lf machine state --json
+lf run status RUN_ID --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,

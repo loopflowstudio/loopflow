@@ -1123,32 +1123,30 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         }
         TaskCommand::Tree { .. } => loopflow::lf::commands::screens::print(Read::WorkList),
         TaskCommand::SyncStatus { .. } => loopflow::lf::commands::screens::print(Read::SyncStatus),
-        TaskCommand::Get { issue, .. } => loopflow::lf::commands::screens::print(Read::WorkGet {
-            directory: repo.to_owned(),
-            work: issue.clone(),
-        }),
         TaskCommand::Detail { issue, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskDetail {
                 directory: repo.to_owned(),
                 issue: issue.clone(),
             })
         }
+        TaskCommand::Pane {
+            issue, subscribe, ..
+        } => loopflow::lf::commands::desktop::task_pane(issue, *subscribe),
         TaskCommand::Show {
             issue,
-            subscribe,
             json,
+            subscribe,
             ..
-        } => {
-            if *json || *subscribe {
-                loopflow::lf::commands::desktop::task_pane(issue, *subscribe)
-            } else {
-                run_work_status(repo, Some(issue), false, false)
-            }
+        } => loopflow::lf::commands::work::show(repo, issue, *json || cli.json, *subscribe),
+        TaskCommand::Spend { issue, json } => {
+            loopflow::lf::commands::work::spend(repo, issue, *json || cli.json)
         }
         TaskCommand::Links { issue, json } => {
             loopflow::lf::commands::work::links(repo, issue, *json)
         }
-        TaskCommand::Pin { .. }
+        TaskCommand::Open { .. }
+        | TaskCommand::Close { .. }
+        | TaskCommand::Pin { .. }
         | TaskCommand::Unpin { .. }
         | TaskCommand::Link { .. }
         | TaskCommand::Unlink { .. }
@@ -1602,12 +1600,14 @@ fn checkout_task(directory: &Path, wave: Option<&str>) -> anyhow::Result<Option<
 
 fn run() -> anyhow::Result<()> {
     // A terminal relay is exec'd by the process that resolved its connection.
-    // The relay avoids the command tree.
+    // Keep the old, version-compatible relay argv. Interactive attach uses
+    // the ordinary command tree unless the exact relay marker follows it.
     let mut raw_args: Vec<String> = std::env::args().collect();
-    if raw_args
-        .get(1..3)
-        .is_some_and(|args| args == ["session", "attach"])
-    {
+    if raw_args.get(1..4).is_some_and(|args| {
+        args[0] == "session"
+            && args[1] == "attach"
+            && (args[2] == "--terminal" || args[2] == "--" && raw_args.len() > 5)
+    }) {
         let args = &raw_args[3..];
         journal::mark_effect_free_read();
         ctrlc::set_handler(|| loopflow_execution::agent::exit_on_interrupt())
@@ -1856,6 +1856,9 @@ fn run() -> anyhow::Result<()> {
             &cli.command,
             Some(
                 Commands::Memory { .. }
+                    | Commands::Task {
+                        cmd: TaskCommand::Show { .. } | TaskCommand::Spend { .. }
+                    }
                     | Commands::Ws {
                         cmd: loopflow::lf::WsCommand::Path { .. }
                             | loopflow::lf::WsCommand::Ls { sync: false, .. },
@@ -1989,7 +1992,8 @@ fn run() -> anyhow::Result<()> {
     if !cli.context && !cli.explain {
         if let Some(Commands::Task {
             cmd:
-                command @ (TaskCommand::Get { .. }
+                command @ (TaskCommand::Show { .. }
+                | TaskCommand::Spend { .. }
                 | TaskCommand::Tree { .. }
                 | TaskCommand::SyncStatus { .. }),
         }) = &cli.command
@@ -3320,13 +3324,12 @@ fn execute_command(
                 )
                 .map(drop)
             } else {
-                loopflow::lf::commands::waves::show(
-                    wave.as_deref(),
-                    task.as_deref(),
-                    true,
-                    *all,
-                    false,
-                )
+                loopflow::lf::commands::screens::print(Read::PlanList {
+                    directory: std::env::current_dir()?,
+                    wave: wave.clone(),
+                    task: task.clone(),
+                    all: *all,
+                })
             }
         }
 
@@ -3338,6 +3341,8 @@ fn execute_command(
                 cmd @ (TaskCommand::Diff { .. }
                 | TaskCommand::Changes { .. }
                 | TaskCommand::Show { .. }
+                | TaskCommand::Spend { .. }
+                | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }
                 | TaskCommand::Context { .. }
                 | TaskCommand::Runs { .. }

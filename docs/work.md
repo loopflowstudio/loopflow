@@ -59,7 +59,7 @@ context without changing its Run position or completion state.
 
 ```bash
 lf steer LOO-12 "keep the retry budget at 3"   # delivered at the next step or turn
-lf work show LOO-12 --json                     # state, Run, PR, thread: your steers, teammates' comments, agent reports
+lf work show LOO-12 --json                     # saved brief and comments
 lf run pause --stop LOO-12                     # stop its running Flow; stay in Working
 lf run pause LOO-12                            # pause the Run and keep the conversation open
 lf run LOO-12                                  # continue from the saved step
@@ -120,8 +120,8 @@ $ lf run pause LOO-12
 LOO-12 paused
 
 $ lf work show LOO-12
-LOO-12  idle
-  Flow code: Paused in build at implement. `lf run` continues it.
+LOO-12 · Retry budget
+Paused in build at implement.
 ```
 
 The worker and any subprocesses in its OS session stop. Other Tasks keep running.
@@ -156,7 +156,8 @@ Use `lf run pause --stop LOO-12` to stop the current Run and allow another to st
 
 ```bash
 lf work ls                                     # the repository Work tree (`list` also works)
-lf work show LOO-12                            # state, Flow step, PR, Sessions, and Runs
+lf work show LOO-12                            # saved brief and live execution here
+lf machine state --json                        # runs, checkpoints, workspaces and Sessions here
 lf work spend LOO-12                           # rollup tokens and cost across LOO-12 and its descendants
 lf work open LOO-12                            # mark LOO-12 open on this Machine (routes checkpoints to you)
 lf work close LOO-12                           # close LOO-12 on this Machine (routes checkpoints to an open parent Session)
@@ -179,11 +180,10 @@ and Desktop/Mobile **Ready** when the Work is `open` on this Machine). Open it
 to read the finished step's result and respond, or answer directly with
 `lf run answer`.
 
-`lf work show` and Desktop's workflow bar show the same sentence about
-the current step and the next stop. For scripts, `--json` includes the steps,
-the current step index, `graph.control` for the action and position label,
-and `graph.sentence`. Before a Task starts, Desktop gets its Flow from
-[the Flow catalog](orchestration.md#describe-a-flow).
+`lf work show --json` returns `work`, its root-to-leaf `lineage`, `brief`,
+inherited `memory` and `settings`, saved `comments`, and `spend`. For
+execution, find the Work ID in `lf machine state --json`. Use
+`lf run status <run-id> --json` for the frozen Flow's steps and Run state.
 
 Subtree spend (`lf work spend <ID>`) rolls up across your Machines (laptop,
 hub, and drained rentals) from `usage_daily_rollups` over the Personal sync
@@ -261,18 +261,7 @@ lf work create --title "Retry budget per host" --parent LOO-12  # child of LOO-1
 lf work create --title "Unrelated cleanup"                      # top-level work
 lf work update LOO-30 --parent LOO-12                           # adopt existing Task
 lf work update LOO-30 --parent none                             # clear parent
-lf work show LOO-12                                             # LOO-12 and its children
-```
-
-```text
-$ lf work show LOO-12
-LOO-12  idle
-  …
-  PR: #1972 merged
-  Merged · 3 children open
-  child: LOO-14  Retry budget per host  moving
-  child: LOO-15  Log each retry         active after ship-review · #1981 open
-  child: LOO-16  Document the budget    unstarted
+lf work ls --work LOO-12                                       # LOO-12 and its children
 ```
 
 The receipt of a child names its parent:
@@ -724,14 +713,10 @@ Place a Workspace for Work with `lf ws place --work <address>`. Give existing
 Work a name with `lf work update <address> --name work-tree`. Clear it with
 `--name none` to free the name for a sibling. Paths through that Work then use
 its ID segment. Both edits keep the Workspace, Flow, PR, and tracker links on
-the same Work. Use `lf work show <address>` to read the brief, placement,
-links, and any execution details.
-
-In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
-`row.task.rank_area_id` identifies the closest named Work, including the row
-itself when named. The row also carries `short_name`, the answering Machine's `pinned`
-value, and effective `links`. Each link's `work_id` identifies the Work that
-owns it.
+the same Work. Use `lf work show <address>` for the brief and local execution,
+and `lf work links <address>` for effective links. Each link's `work_id` names
+the Work that owns it. In `lf work show --json`, `work.parent_id` identifies
+the direct parent.
 
 `lf work list --json` marks named backlog Work with `section: "area"`.
 Checked-out Work stays in Working. The list shows children under their parent,

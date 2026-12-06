@@ -870,7 +870,7 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     // `lf planning` is the plans namespace; its old repository spellings move.
     for (old, path) in [
         (vec!["planning"], vec!["repo", "tracker"]),
-        (vec!["desktop", "task"], vec!["task", "show"]),
+        (vec!["desktop", "task"], vec!["task", "pane"]),
         (vec!["wave", "status", "--sync"], vec!["wave", "sync"]),
         (
             vec!["desktop", "view", "--plan"],

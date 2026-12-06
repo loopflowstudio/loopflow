@@ -1080,7 +1080,7 @@ fn public_local_planning_survives_restart_with_generated_identity() {
     let read_comments = lf(
         repo.path(),
         home.path(),
-        &["task", "show", identity.as_str(), "--json"],
+        &["task", "pane", identity.as_str(), "--json"],
     )["comments"]
         .clone();
     assert_eq!(read_comments, comments);
@@ -2316,7 +2316,7 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
     let foreign_read = command(
         first.path(),
         home.path(),
-        &["task", "show", foreign, "--json"],
+        &["task", "pane", foreign, "--json"],
     )
     .output()
     .unwrap();
@@ -2350,7 +2350,7 @@ fn task_selectors_use_repository_scope_and_preserve_exact_identity_through_alias
     let missing = command(
         first.path(),
         home.path(),
-        &["task", "show", "MISSING-1", "--json"],
+        &["task", "pane", "MISSING-1", "--json"],
     )
     .output()
     .unwrap();

@@ -51,7 +51,7 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
 }
 
 #[test]
-fn work_get_matches_cli_and_server_without_local_history() {
+fn work_show_matches_work_get_without_local_history() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let home = home.path().canonicalize().unwrap();
@@ -75,8 +75,12 @@ fn work_get_matches_cli_and_server_without_local_history() {
     let work = created["task"]["id"].as_str().unwrap();
     let history = home.join("history.db");
     fs::remove_file(&history).unwrap();
-    let cli = read(path, &home, &["work", "get", work, "--json"], None);
-    assert!(!history.exists(), "reading Work must not create history");
+    let cli = read(path, &home, &["work", "show", work, "--json"], None);
+    let spend = json_cli(path, &home, &["work", "spend", work, "--json"]);
+    assert!(
+        !history.exists(),
+        "reading Work or spend must not create history"
+    );
     // The server's startup maintenance legitimately initializes absent history.
     // Keep it unavailable without racing that worker against this read.
     std::os::unix::fs::symlink(home.join("missing/history.db"), &history).unwrap();
@@ -89,6 +93,7 @@ fn work_get_matches_cli_and_server_without_local_history() {
         })
     };
     let served = peer.request(operation(work)).unwrap().result;
+    assert_eq!(spend, served["spend"]);
     assert_eq!(cli.strip_suffix('\n').unwrap(), served.to_string());
     let detail: WorkDetail = serde_json::from_value(served.clone()).unwrap();
     assert_eq!(detail.work.id.as_str(), work);
@@ -113,11 +118,74 @@ fn work_get_matches_cli_and_server_without_local_history() {
         error.downcast_ref::<Error>().unwrap().code,
         ErrorCode::NotFound
     );
-    let missing = isolated_lf::isolated_lf(path, &home, &["work", "get", "missing", "--json"])
+    let missing = isolated_lf::isolated_lf(path, &home, &["work", "show", "missing", "--json"])
         .wait_with_output()
         .unwrap();
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Work \"missing\" was not found"));
+}
+
+#[test]
+fn work_open_close_and_spend_use_the_saved_machine_facts() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let home = home.path();
+    support::seed_store(home);
+    let created = json_cli(
+        path,
+        home,
+        &[
+            "work",
+            "create",
+            "--name",
+            "viewer",
+            "--description",
+            "Check the local receipt",
+            "--json",
+        ],
+    );
+    let id = &created["task"]["id"];
+    let show = || json_cli(path, home, &["work", "show", "viewer", "--json"]);
+    let detail = show();
+    assert_eq!(&detail["work"]["id"], id);
+    assert_eq!(
+        json_cli(path, home, &["work", "spend", "viewer", "--json"]),
+        detail["spend"],
+    );
+    let watched = json_cli(
+        path,
+        home,
+        &["work", "show", "viewer", "--json", "--subscribe"],
+    );
+    assert_eq!(watched["body"], detail);
+
+    let state = || json_cli(path, home, &["machine", "state", "--json"]);
+    let open = || json_cli(path, home, &["work", "open", "viewer", "--json"]);
+    let opened = open();
+    assert!(opened.as_i64().is_some());
+    assert_eq!(open(), opened);
+    assert!(state()["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["work_id"] == *id && entry["open"] == true));
+    assert_eq!(
+        json_cli(path, home, &["work", "ls", "--pinned", "--json"])[0]["task"]["id"],
+        *id,
+    );
+    let rendered = read(path, home, &["work", "show", "viewer"], None);
+    assert!(rendered.contains("viewer · viewer"), "{rendered}");
+    assert!(
+        rendered.contains("Open here with nothing running."),
+        "{rendered}"
+    );
+    assert!(json_cli(path, home, &["work", "close", "viewer", "--json"]).is_null());
+    assert!(state()["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|entry| entry["work_id"] != *id));
 }
 
 #[test]

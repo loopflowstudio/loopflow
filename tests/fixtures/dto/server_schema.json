@@ -8096,7 +8096,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> task show <issue>`: the Task pane.",
+          "description": "`lf --cwd <directory> task pane <issue>`: the Task pane.",
           "properties": {
             "directory": {
               "type": "string"
@@ -8121,7 +8121,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf --cwd <directory> work get <work> --json`: saved planning and local spend.",
+          "description": "`lf --cwd <directory> work show <work> --json`: saved planning and local spend.",
           "examples": [
             {
               "directory": "/repo",

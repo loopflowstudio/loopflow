@@ -33,3 +33,14 @@ remove a Workspace.
 `id` and a nullable `work_id`. It lists live managed Workspaces across this
 Machine, not raw Git worktrees in one repository. Update scripts parsing the
 old bare array even if they still invoke `lf wt list --json`.
+
+## Read Work and attach Sessions
+
+`lf work show WORK --json` now returns the `work.get` contract. The saved
+Work is in `work`, its parent is in `work.parent_id`, and its thread is in
+`comments`. Use `lf machine state --json` for live execution and
+`lf run status RUN_ID --json` for the Run's steps. `lf work spend WORK`
+prints the same spend breakdown as the `spend` field in `work show`.
+
+Use `lf session attach`, `lf session ls`, and `lf session switch`.
+The previous Session spellings remain hidden aliases through Step 6.

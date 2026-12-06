@@ -53,7 +53,7 @@ pub const MOVED: &[Moved] = &[
     moved(&["repository"], &[], &["repo"]),
     moved(&["repository"], &["planning"], &["repo", "tracker"]),
     moved(&["repository", "planning"], &[], &["repo", "tracker"]),
-    moved(&["desktop", "task"], &[], &["task", "show"]),
+    moved(&["desktop", "task"], &[], &["task", "pane"]),
     moved(&["desktop", "done"], &[], &["task", "list", "--closed"]),
     moved(
         &["task", "list"],

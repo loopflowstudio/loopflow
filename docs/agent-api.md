@@ -35,7 +35,7 @@ lf run INF-124 --stack-on INF-123                                # dependent Tas
 lf run INF-123 --flow .lf/scratch/custom-flow.yaml --request-id r1  # admit an ephemeral Flow for one Run
 lf sync INF-123                                                  # stack the current Task on INF-123
 lf work report INF-123 "took the smaller approach"               # post progress (not treated as a steer)
-lf work show INF-123 --json                                      # read its recorded state
+lf work show INF-123 --json                                      # read its saved brief and comments
 lf work wait INF-123 --until terminal                            # block until done or abandoned
 ```
 
@@ -142,9 +142,9 @@ Every read surface returns structured JSON, and works remotely with
 
 ```bash
 lf work ls --named --json                             # named areas
-lf work show <area> --json                            # links, children, subtree spend, and execution
+lf work show <area> --json                            # saved brief, lineage, settings, and spend
 lf work ls --json                                     # open Work with their parent IDs
-lf work show INF-123 --json                           # one Task, its Sessions, Runs, and thread
+lf work show INF-123 --json                           # one Work and its saved comments
 lf work spend INF-123 --json                          # rollup spend across INF-123 and its descendants
 lf ws ls --json                                       # managed Workspaces on this Machine
 lf config --json                                      # Skill→Agent routes and rollup usage matrix

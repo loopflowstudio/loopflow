@@ -1274,10 +1274,11 @@ impl Commands {
 impl TaskCommand {
     pub fn changes_work(&self) -> bool {
         match self {
-            Self::Get { .. }
-            | Self::Tree { .. }
+            Self::Tree { .. }
             | Self::SyncStatus { .. }
             | Self::Detail { .. }
+            | Self::Pane { .. }
+            | Self::Spend { .. }
             | Self::List(_)
             | Self::Show { .. }
             | Self::Location { .. }
@@ -1307,6 +1308,8 @@ impl TaskCommand {
             | Self::Abandon { .. }
             | Self::Delete { .. }
             | Self::Update { .. }
+            | Self::Open { .. }
+            | Self::Close { .. }
             | Self::Pin { .. }
             | Self::Unpin { .. }
             | Self::Link { .. }
@@ -1909,12 +1912,16 @@ pub struct SessionSelectorArgs {
 // History carries its feed filters and its own commands; Clap owns the layout.
 #[allow(clippy::large_enum_variant)]
 pub enum SessionCommand {
-    /// Move the selected open Sessions to another agent (-a harness[:model]);
-    /// `lf session list` with the same flags previews them
+    /// Switch a Session (or a set selected by --on) to another agent
     #[command(
-        after_help = "Idle Sessions move now; a busy one moves after its turn.\n  lf session list --on claude\n  lf session move --on claude -a codex"
+        name = "switch",
+        alias = "move",
+        after_help = "A busy Session switches after its turn.\n  lf session switch SESSION -a codex\n  lf session ls --on claude\n  lf session switch --on claude -a codex"
     )]
     Move {
+        /// A recorded Session to switch
+        #[arg(conflicts_with_all = ["on", "all"], required_unless_present = "on")]
+        id: Option<String>,
         #[command(flatten)]
         selector: SessionSelectorArgs,
         /// Sessions from every repository on this machine
@@ -1993,6 +2000,7 @@ pub enum SessionCommand {
         selection: crate::lf::Selection,
     },
     /// List unfinished Sessions; use `lf history` for finished conversations
+    #[command(name = "ls", alias = "list")]
     List(SessionListArgs),
     /// Show direct provider-authored usage from recorded Session inputs
     Usage(commands::history::UsageArgs),
@@ -2003,7 +2011,9 @@ pub enum SessionCommand {
     },
     /// Get back to a conversation: this scope's, a Task's, or an exact one
     #[command(
-        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session move --on claude -a codex      continue Claude Sessions on Codex\n  lf --machine <machine> resume <session>  move only this conversation to another Machine\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
+        name = "attach",
+        alias = "resume",
+        after_help = "Opens the conversation in this terminal. With none for this scope, it starts one and says so. A conversation running in an lf terminal gains one more view here, and every view types. An ended or crashed one continues its provider thread from history. One running in a client lf can't share is taken over: that client ends, unsent text there is lost, and resume says so. If attachment fails, resume reports the failure, leaves that work intact and resends no input.\n\nOther harness:\n  lf resume -a codex                       continue on Codex, seeded with what the last thread knew\nMoves:\n  lf session switch --on claude -a codex      continue Claude Sessions on Codex\n  lf --machine <machine> resume <session>  move only this conversation to another Machine\n  lf task move <task> --machine <machine>  move a Task with its Workflow and Session"
     )]
     Resume {
         /// Session ID, Task identifier, or provider conversation ID; beside
@@ -2591,15 +2601,8 @@ pub enum TaskCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Read the saved Work plan and Machine-local spend
+    /// Legacy Desktop detail payload
     #[command(hide = true)]
-    Get {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Read one Work, its PR, checks, Graphs, comments and current Session
     Detail {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2609,8 +2612,10 @@ pub enum TaskCommand {
         selection: crate::lf::Selection,
     },
     /// List open Work in the selected repository
+    #[command(name = "ls", alias = "list")]
     List(TaskListArgs),
-    /// Show the Work brief, placement, and execution details
+    /// Show the saved Work brief and its execution on this Machine
+    #[command(alias = "get")]
     Show {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2621,6 +2626,40 @@ pub enum TaskCommand {
         subscribe: bool,
         #[command(flatten)]
         selection: crate::lf::Selection,
+    },
+
+    /// Read the pane used by the released Desktop
+    #[command(hide = true)]
+    Pane {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
+        #[arg(short = 's', long)]
+        subscribe: bool,
+        #[command(flatten)]
+        selection: crate::lf::Selection,
+    },
+    /// Show recorded spend across a Work subtree
+    Spend {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Address this Work's checkpoints to the person on this Machine
+    Open {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Stop addressing this Work's checkpoints directly to the person
+    Close {
+        #[arg(value_name = "WORK")]
+        issue: String,
+        #[arg(long)]
+        json: bool,
     },
 
     /// Exchange the repository plan with its hub, or sync a selected Work with its tracker
@@ -2732,7 +2771,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Read recorded execution location without preparing or transferring Work
+    /// Read recorded execution location for legacy peers and Desktop
+    #[command(hide = true)]
     Location {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2753,7 +2793,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(long)]
         json: bool,
     },
-    /// Show durable Work facts and its recorded work
+    /// Read the legacy Task status payload
+    #[command(hide = true)]
     Status {
         /// Work selector. Defaults to this checkout's Work.
         #[arg(value_name = "WORK")]
@@ -3045,8 +3086,11 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_deref(),
             Self::Auto { cmd } => cmd.issue().as_deref(),
-            Self::Get { issue, .. }
-            | Self::Admit { issue, .. }
+            Self::Admit { issue, .. }
+            | Self::Pane { issue, .. }
+            | Self::Spend { issue, .. }
+            | Self::Open { issue, .. }
+            | Self::Close { issue, .. }
             | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
@@ -3093,8 +3137,11 @@ impl TaskCommand {
             | Self::Checkout { issue, .. }
             | Self::Sync { issue, .. } => issue.as_mut(),
             Self::Auto { cmd } => cmd.issue_mut().as_mut(),
-            Self::Get { issue, .. }
-            | Self::Admit { issue, .. }
+            Self::Admit { issue, .. }
+            | Self::Pane { issue, .. }
+            | Self::Spend { issue, .. }
+            | Self::Open { issue, .. }
+            | Self::Close { issue, .. }
             | Self::Pin { issue }
             | Self::Unpin { issue }
             | Self::Links { issue, .. }
@@ -4681,7 +4728,7 @@ mod tests {
             assert!(Cli::try_parse_from(args).is_err());
         }
 
-        let open = Cli::try_parse_from(["lf", "session", "resume", "run_123", "--fork"])
+        let open = Cli::try_parse_from(["lf", "session", "attach", "run_123", "--fork"])
             .expect("parse forked open");
         assert!(matches!(
             open.command,
@@ -4696,7 +4743,6 @@ mod tests {
         ));
         for removed in [
             vec!["lf", "session", "connect", "run_123"],
-            vec!["lf", "session", "attach", "run_123"],
             vec!["lf", "session", "resume", "run_123", "--takeover"],
             vec!["lf", "session", "resume", "run_123", "--try"],
             vec!["lf", "session", "resume", "--fresh"],

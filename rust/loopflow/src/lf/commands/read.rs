@@ -160,11 +160,11 @@ pub enum Read {
     #[serde(rename = "session.card")]
     #[schemars(extend("x-result" = generator.subschema_for::<super::screens::SessionCard>()))]
     SessionCard { id: String },
-    /// `lf --cwd <directory> task show <issue>`: the Task pane.
+    /// `lf --cwd <directory> task pane <issue>`: the Task pane.
     #[serde(rename = "task.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
     TaskGet { directory: PathBuf, issue: String },
-    /// `lf --cwd <directory> work get <work> --json`: saved planning and local spend.
+    /// `lf --cwd <directory> work show <work> --json`: saved planning and local spend.
     #[serde(rename = "work.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
@@ -540,8 +540,8 @@ impl Read {
                 argv.push("--json".into());
                 argv
             }
-            Self::TaskGet { directory, issue } => at(directory, &["task", "show", issue, "--json"]),
-            Self::WorkGet { directory, work } => at(directory, &["work", "get", work, "--json"]),
+            Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
+            Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
             Self::WorkList => words(&["work", "tree", "--json"]),
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
@@ -1018,20 +1018,7 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
-            Self::WorkGet { directory, work } => {
-                let repo = loopflow_execution::repository::containing(directory)?;
-                let detail = loopflow_execution::ops::work::detail(
-                    repo.as_ref().map(|repo| repo.as_path()),
-                    work,
-                )?
-                .ok_or_else(|| {
-                    not_found(
-                        format!("Work {work:?} was not found"),
-                        serde_json::json!({ "work": work }),
-                    )
-                })?;
-                value(&detail)
-            }
+            Self::WorkGet { directory, work } => value(&super::work::detail(directory, work)?),
             Self::WorkList => value(&loopflow_execution::ops::work::list()?),
             Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
@@ -1383,6 +1370,9 @@ impl Read {
             } => super::session::subscribe_list(self.session_filter(directory)?, transport),
             Self::TaskGet { directory, issue } => {
                 super::desktop::subscribe_task_pane(&directory, &issue, transport)
+            }
+            Self::WorkGet { directory, work } => {
+                super::work::subscribe_detail(directory, work, transport)
             }
             Self::TaskStatus { directory, issue } => {
                 super::waves::subscribe_task_status(&directory, issue, transport)

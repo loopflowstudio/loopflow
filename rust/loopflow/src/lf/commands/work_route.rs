@@ -385,7 +385,7 @@ fn launch_task(cli: &Cli) -> Option<&str> {
             | Commands::Eval { .. },
         )
         | Some(Commands::Task {
-            cmd: TaskCommand::Get { .. } | TaskCommand::Location { .. },
+            cmd: TaskCommand::Show { .. } | TaskCommand::Spend { .. } | TaskCommand::Location { .. },
         })
         | Some(Commands::Session {
             cmd: SessionCommand::Transcript { .. },

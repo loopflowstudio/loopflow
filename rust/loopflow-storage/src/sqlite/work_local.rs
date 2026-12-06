@@ -6,21 +6,28 @@ use super::SqliteStore;
 use crate::StoreResult;
 
 impl SqliteStore {
-    pub fn set_work_open(&self, work: &WorkId, open: bool) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if open {
-            conn.execute(
-                "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())
-                 ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at WHERE open_at IS NULL",
-                [work],
-            )?;
-        } else {
+    pub fn set_work_open(&self, work: &WorkId, open: bool) -> StoreResult<Option<i64>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        if !open {
             conn.execute(
                 "UPDATE work_local SET open_at=NULL WHERE work_id=?1 AND open_at IS NOT NULL",
                 [work],
             )?;
+            return Ok(None);
         }
-        Ok(())
+        let change = conn.savepoint()?;
+        change.execute(
+            "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())
+             ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at WHERE open_at IS NULL",
+            [work],
+        )?;
+        let opened_at = change.query_row(
+            "SELECT open_at FROM work_local WHERE work_id=?1",
+            [work],
+            |row| row.get(0),
+        )?;
+        change.commit()?;
+        Ok(Some(opened_at))
     }
 
     /// When the Task was opened to a person here; `None` while it is closed.
@@ -158,9 +165,10 @@ mod tests {
         for open in [true, false] {
             let mut expected = store.revision_map().unwrap();
             *expected.0.get_mut("planning").unwrap() += 1;
-            store.set_work_open(&work, open).unwrap();
+            let opened_at = store.set_work_open(&work, open).unwrap();
+            assert_eq!(opened_at.is_some(), open);
             assert_eq!(store.revision_map().unwrap(), expected);
-            store.set_work_open(&work, open).unwrap();
+            assert_eq!(store.set_work_open(&work, open).unwrap(), opened_at);
             assert_eq!(store.revision_map().unwrap(), expected);
 
             let reads = statements(&store, || {

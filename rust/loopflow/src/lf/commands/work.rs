@@ -8,11 +8,152 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
+use loopflow_model::contract::{Remote, WorkDetail};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::work_tree::WorkRow;
 use serde_json::json;
+
+fn read_saved<T>(
+    directory: &Path,
+    address: &str,
+    read: impl FnOnce(Option<&Path>, Option<&Path>, &str) -> Result<Option<T>>,
+) -> Result<T> {
+    let repo = loopflow_execution::repository::containing(directory)?;
+    let checkout = loopflow_execution::git::worktree_root(directory).ok();
+    read(
+        repo.as_ref().map(|repo| repo.as_path()),
+        checkout.as_deref(),
+        address,
+    )?
+    .ok_or_else(|| {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Work {address:?} was not found"),
+        )
+        .with(json!({ "work": address }))
+        .into()
+    })
+}
+
+pub(super) fn detail(directory: &Path, address: &str) -> Result<WorkDetail> {
+    read_saved(directory, address, work::detail)
+}
+
+pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
+    if subscribe {
+        return subscribe_detail(
+            directory.to_owned(),
+            address.to_owned(),
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    let detail = detail(directory, address)?;
+    if json {
+        println!(
+            "{}",
+            loopflow_execution::read_stream::selected_answer(&detail)?
+        );
+        return Ok(());
+    }
+    println!(
+        "{} · {}",
+        detail
+            .work
+            .short_name
+            .as_deref()
+            .unwrap_or(detail.work.id.as_str()),
+        detail.work.title
+    );
+    if !detail.brief.is_empty() && detail.brief.trim() != detail.work.title.trim() {
+        println!("{}", detail.brief);
+    }
+    if let Some(state) = loopflow_execution::ops::machine_state::machine()?
+        .works
+        .into_iter()
+        .find(|state| state.work_id == detail.work.id)
+    {
+        println!("{}", state.sentence);
+        if let Some(run) = state.primary_run {
+            println!("  Run {}", run.id);
+        }
+        for workspace in state.workspaces {
+            println!("  Workspace {} · {}", workspace.branch, workspace.path);
+            if let Some(pr) = workspace.pull_request {
+                if let (Some(number), Some(url)) = (pr.number, pr.url) {
+                    println!("  PR #{number} · {} · {url}", pr.phase.as_str());
+                }
+            }
+        }
+        for session in state.sessions {
+            println!("  Session {} · {}", session.id, session.title);
+        }
+    } else {
+        println!("No live execution recorded here.");
+    }
+    Ok(())
+}
+
+pub(crate) fn subscribe_detail(
+    directory: std::path::PathBuf,
+    work: String,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    #[derive(Clone, serde::Deserialize)]
+    struct Args {
+        work: String,
+    }
+    use loopflow_execution::read_stream::{start, Watch};
+    start(
+        Watch::State,
+        Args { work },
+        move |_, args| {
+            let directory = directory.clone();
+            async move { detail(&directory, &args.work) }
+        },
+        transport,
+    )
+}
+
+pub fn spend(directory: &Path, address: &str, json: bool) -> Result<()> {
+    let spend = read_saved(directory, address, work::spend)?;
+    if json {
+        println!(
+            "{}",
+            loopflow_execution::read_stream::selected_answer(&spend)?
+        );
+        return Ok(());
+    }
+    if spend.machines.is_empty() {
+        println!("No recorded spend.");
+    }
+    for reading in spend.machines {
+        match reading {
+            Remote::Live { value } | Remote::Cached { value, .. } => {
+                let cost = value
+                    .cost_usd
+                    .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+                let tokens = |count: Option<u64>| {
+                    count.map_or_else(|| "unknown".to_owned(), |count| count.to_string())
+                };
+                println!(
+                    "{} · {:?} · {cost} · {} in / {} out",
+                    value.machine_id,
+                    value.completeness,
+                    tokens(value.input_tokens),
+                    tokens(value.output_tokens)
+                );
+            }
+            Remote::Unreachable {
+                machine, reason, ..
+            } => println!("{} · {reason}", machine.name()),
+            other => anyhow::bail!("Unknown spend evidence: {other:?}"),
+        }
+    }
+    Ok(())
+}
 
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     let Some(store) = read_existing_registry()? else {
@@ -281,12 +422,12 @@ pub(crate) fn retire(
     })
 }
 
-pub(crate) fn pin(directory: &Path, address: &str, pin: bool) -> Result<()> {
+pub(crate) fn set_open(directory: &Path, address: &str, open: bool) -> Result<Option<i64>> {
     let repo = discover(directory)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;
         let work = require_work(&store, &repo.to_string(), address)?;
-        Ok(work::set_open(&store.sqlite, &work.id, pin)?)
+        Ok(work::set_open(&store.sqlite, &work.id, open)?)
     })
 }
 

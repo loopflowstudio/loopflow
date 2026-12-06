@@ -453,6 +453,7 @@ fn work_step2_single_writer_acceptance() {
         loopflow_storage::sqlite::work_detail::work_detail(
             &machine.path().unwrap(),
             channel,
+            None,
             owner.as_str(),
         )
         .unwrap()

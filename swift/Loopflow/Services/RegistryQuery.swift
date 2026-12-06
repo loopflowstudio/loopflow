@@ -101,9 +101,9 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskDetail(_, let issue):
             return ["task", "detail", issue, "--json"]
         case .taskGet(_, let issue):
-            return ["task", "show", issue, "--json"]
+            return ["task", "pane", issue, "--json"]
         case .workGet(_, let work):
-            return ["work", "get", work, "--json"]
+            return ["work", "show", work, "--json"]
         case .taskChanges(let issue, let base, let head):
             return ["task", "changes", issue, "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
         case .taskDiff(let issue, let path, let base, let head, let draft):

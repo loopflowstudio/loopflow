@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use loopflow_model::comment::TaskComment;
-use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
+use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList, WorkSpend};
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
@@ -16,11 +16,30 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{Task, TaskUpdate};
 use loopflow_storage::StoreResult;
 
-pub fn detail(repo: Option<&Path>, address: &str) -> anyhow::Result<Option<WorkDetail>> {
+pub fn detail(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkDetail>> {
     let path = crate::store::database_path_from_env()?;
     Ok(loopflow_storage::sqlite::work_detail::work_detail(
         &path,
         &repo.map(Path::to_string_lossy).unwrap_or_default(),
+        checkout,
+        address,
+    )?)
+}
+
+pub fn spend(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkSpend>> {
+    let path = crate::store::database_path_from_env()?;
+    Ok(loopflow_storage::sqlite::work_detail::work_spend(
+        &path,
+        &repo.map(Path::to_string_lossy).unwrap_or_default(),
+        checkout,
         address,
     )?)
 }
@@ -80,7 +99,7 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<()> {
+pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<Option<i64>> {
     store.set_work_open(id, open)
 }
 

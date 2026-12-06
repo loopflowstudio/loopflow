@@ -10,12 +10,72 @@ use loopflow_model::id::{WorkId, WorkSelector};
 use rusqlite::{params, Connection, Row};
 
 use super::usage_rollups::subtree_spend;
-use crate::work::ancestry::{full_lineage, select_in, spend_subtree};
+use crate::work::ancestry::{full_lineage, select_in_scope, spend_subtree};
 use crate::{StoreError, StoreResult};
 
-/// This read must see a missing history file as missing, even when the shared
-/// connection pool has an older attachment or would create an empty history.
-pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option<WorkDetail>> {
+pub fn work_detail(
+    path: &Path,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+) -> StoreResult<Option<WorkDetail>> {
+    read_work(path, repo, checkout, address, |snapshot, id| {
+        let (lineage, brief) = work_lineage(snapshot, id)?;
+        let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
+        let mut memory = Vec::new();
+        let mut settings = Vec::new();
+        let mut owner_channel = "personal";
+        for owner in &lineage {
+            if owner.repository_id.is_some() {
+                owner_channel = repo;
+            }
+            memory.extend(memory_in(snapshot, owner_channel, owner)?);
+            settings.extend(
+                super::work_records::settings_in(snapshot, owner.id.as_str())?
+                    .into_iter()
+                    .map(|(key, value)| Setting {
+                        work_id: owner.id.clone(),
+                        key,
+                        value: (!value.is_null()).then_some(value),
+                    }),
+            );
+        }
+        Ok(WorkDetail {
+            work,
+            lineage,
+            brief,
+            memory,
+            settings,
+            comments: comments_in(snapshot, id)?,
+            spend: WorkSpend {
+                machines: subtree_spend(snapshot, path, id)?,
+            },
+        })
+    })
+}
+
+pub fn work_spend(
+    path: &Path,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+) -> StoreResult<Option<WorkSpend>> {
+    read_work(path, repo, checkout, address, |snapshot, id| {
+        Ok(WorkSpend {
+            machines: subtree_spend(snapshot, path, id)?,
+        })
+    })
+}
+
+/// Never attach a placeholder or initialize history. A read must see a missing
+/// history file as missing, even when a pooled connection has an old attachment.
+fn read_work<T>(
+    path: &Path,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+    read: impl FnOnce(&Connection, &WorkId) -> StoreResult<T>,
+) -> StoreResult<Option<T>> {
     if !path
         .try_exists()
         .map_err(|err| StoreError::InvalidData(format!("cannot find the Work registry: {err}")))?
@@ -33,45 +93,27 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
             Some(id)
         }
         _ => match super::repositories::repository_id_in(&snapshot, repo)? {
-            Some(repository) => select_in(&snapshot, &repository, &WorkSelector::parse(address))?,
+            Some(repository) => {
+                let scope = checkout
+                    .map(|root| {
+                        let sql = format!("SELECT {}", super::task_work::checkout_at("?1"));
+                        snapshot.query_row(&sql, [root.to_string_lossy()], |row| {
+                            row.get::<_, Option<String>>(0)
+                        })
+                    })
+                    .transpose()?
+                    .flatten();
+                select_in_scope(
+                    &snapshot,
+                    &repository,
+                    &WorkSelector::parse(address),
+                    scope.as_deref(),
+                )?
+            }
             None => None,
         },
     };
-    let Some(id) = id else {
-        return Ok(None);
-    };
-    let (lineage, brief) = work_lineage(&snapshot, &id)?;
-    let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
-
-    let mut memory = Vec::new();
-    let mut settings = Vec::new();
-    let mut owner_channel = "personal";
-    for owner in &lineage {
-        if owner.repository_id.is_some() {
-            owner_channel = repo;
-        }
-        memory.extend(memory_in(&snapshot, owner_channel, owner)?);
-        settings.extend(
-            super::work_records::settings_in(&snapshot, owner.id.as_str())?
-                .into_iter()
-                .map(|(key, value)| Setting {
-                    work_id: owner.id.clone(),
-                    key,
-                    value: (!value.is_null()).then_some(value),
-                }),
-        );
-    }
-    let comments = comments_in(&snapshot, &id)?;
-    let machines = subtree_spend(&snapshot, path, &id)?;
-    Ok(Some(WorkDetail {
-        work,
-        lineage,
-        brief,
-        memory,
-        settings,
-        comments,
-        spend: WorkSpend { machines },
-    }))
+    id.map(|id| read(&snapshot, &id)).transpose()
 }
 
 impl super::SqliteStore {
@@ -316,7 +358,9 @@ mod tests {
                 )
                 .unwrap();
         }
-        let detail = work_detail(&path, REPO, "area/leaf").unwrap().unwrap();
+        let detail = work_detail(&path, REPO, None, "area/leaf")
+            .unwrap()
+            .unwrap();
         assert_eq!(
             store.work_by_id(&leaf).unwrap().unwrap().identifier,
             "area/leaf"
@@ -387,7 +431,9 @@ mod tests {
         assert_eq!(measured.output_tokens, Some(5));
         assert_eq!(measured.cost_usd, Some(0.25));
         assert_eq!(measured.cost_usd, store.work_cost(&detail.work.id).unwrap());
-        let sibling = work_detail(&path, REPO, sibling.as_str()).unwrap().unwrap();
+        let sibling = work_detail(&path, REPO, None, sibling.as_str())
+            .unwrap()
+            .unwrap();
         assert_eq!(spend(&sibling).completeness, SpendCompleteness::Complete);
     }
 
@@ -404,7 +450,9 @@ mod tests {
         let held = history
             .transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)
             .unwrap();
-        let detail = work_detail(&path, REPO, root.as_str()).unwrap().unwrap();
+        let detail = work_detail(&path, REPO, None, root.as_str())
+            .unwrap()
+            .unwrap();
         assert_eq!(detail.work.id, root);
         assert_eq!(spend(&detail).completeness, SpendCompleteness::Unavailable);
         assert_eq!(spend(&detail).input_tokens, None);
@@ -453,7 +501,9 @@ mod tests {
             ),
             "{plan:?}"
         );
-        let detail = work_detail(&path, REPO, root.as_str()).unwrap().unwrap();
+        let detail = work_detail(&path, REPO, None, root.as_str())
+            .unwrap()
+            .unwrap();
         assert_eq!(spend(&detail).input_tokens, Some(12));
         assert_eq!(spend(&detail).cost_usd, None);
     }

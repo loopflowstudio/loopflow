@@ -1120,10 +1120,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["wave", "status", "platform", "--json"])["task"],
         area["task"]
     );
-    assert_eq!(
-        json(&["wave", "show", "platform", "--json"])["task"],
-        json(&["work", "show", "platform", "--json"])["task"],
-    );
     assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
     let root = json(&[
         "work",
@@ -1174,7 +1170,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(uuid.to_string(), parent_id);
     let compact = uuid.simple().to_string();
     assert_eq!(
-        json(&["work", "show", &compact[..12], "--json"])["task"]["id"],
+        json(&["work", "show", &compact[..12], "--json"])["work"]["id"],
         parent_id
     );
     let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
@@ -1286,7 +1282,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "A saved brief",
     ]);
     run(&["work", "pin", "work-tree"]);
-    let detail = json(&["work", "show", "work-tree", "--json"]);
+    let detail = json(&["work", "pane", "work-tree", "--json"]);
     assert_eq!(detail["task"]["description"], "A saved brief");
     assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(detail["row"]["task"]["short_name"], "work-tree");
@@ -1297,7 +1293,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(detail["links"], detail["row"]["task"]["links"]);
     assert_eq!(detail["links"][0]["work_id"], platform["task"]["id"]);
     assert_eq!(detail["links"][0]["external_id"], "external-project");
-    let child_detail = json(&["work", "show", child_id, "--json"]);
+    let child_detail = json(&["work", "pane", child_id, "--json"]);
     assert_eq!(child_detail["row"]["task"]["parent_id"], parent_id);
     assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);

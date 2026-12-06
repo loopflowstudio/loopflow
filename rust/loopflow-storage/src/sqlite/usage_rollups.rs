@@ -825,7 +825,7 @@ mod tests {
             .transaction_with_behavior(TransactionBehavior::Exclusive)
             .unwrap();
         assert_no_empty_writes(&store, || store.refresh_local_usage_rollups().unwrap());
-        let detail = super::super::work_detail::work_detail(&path, REPO, repo.as_str())
+        let detail = super::super::work_detail::work_detail(&path, REPO, None, repo.as_str())
             .unwrap()
             .unwrap();
         assert!(
@@ -860,7 +860,7 @@ mod tests {
         reads.push(machine_spend_sql());
         reads.push(live_spend_sql());
         let id = repo.as_str();
-        let work = super::super::work_detail::work_detail(&store.path().unwrap(), REPO, id)
+        let work = super::super::work_detail::work_detail(&store.path().unwrap(), REPO, None, id)
             .unwrap()
             .unwrap();
         assert_eq!(work.work.id.as_str(), id);

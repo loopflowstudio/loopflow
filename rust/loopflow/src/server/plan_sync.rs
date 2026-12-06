@@ -1741,7 +1741,7 @@ mod tests {
             assert_eq!(average.average_cost_usd, Some(3.0));
             assert_eq!(store.skill_agent_spend(day, next).unwrap().len(), 3);
         }
-        let detail = work_detail(&hub.path().unwrap(), repo, measured.as_str())
+        let detail = work_detail(&hub.path().unwrap(), repo, None, measured.as_str())
             .unwrap()
             .unwrap();
         assert_eq!(detail.spend.machines.len(), 3);

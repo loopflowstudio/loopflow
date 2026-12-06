@@ -170,9 +170,9 @@ run `lf resume`.
 ## Auto-recovery after a kill, crash, or reboot
 
 ```bash
-lf work show LOO-12
-# Conversation: died 12:01 (exit 137) · starting again
-# Conversation: running (started again 12:01, attempt 1)
+lf session card <session>
+# died 12:01 (exit 137) · starting again
+# running (started again 12:01, attempt 1)
 ```
 
 - **Task work sessions** that die without you quitting them (killed, crashed,
@@ -264,7 +264,8 @@ unless the agent reports status directly.
 ## Switch agents mid-conversation
 
 ```bash
-lf session switch <session> -a codex  # continue the same Session on Codex
+lf session switch <session> -a codex  # continue that Session on Codex
+lf session switch --on claude -a codex # switch the open Claude Sessions in this repository
 lf session new -a claude              # continue this scope on Claude
 ```
 
@@ -273,7 +274,8 @@ always means moving Work or a Session to another Machine.)
 
 The Session keeps its title, Task, and history. The new harness starts from a
 plain log of the conversation so far (requests, answers, and one line per tool
-call) rather than a lossy summary. The switch sticks: future `lf session attach`
+call) rather than a lossy summary. A busy Session switches after its current
+turn, and an idle Session uses the new agent at its next open. Future `lf session attach`
 and `lf open` calls and Desktop reopen on the new provider until you switch
 again.
 
@@ -372,7 +374,7 @@ pending until delivery is recorded.
   start, once each. A recorded run end limits those lines to conversations
   that were open during the run. Claude shows the newest line in its status bar,
   under your own `statusLine` when you have one. Codex, OpenCode and Antigravity
-  show steps in Desktop and `lf work status` only. The run settling is still
+  show steps in Desktop and `lf run status <run-id>` only. The run settling is still
   the one update that wakes the conversation.
 - **Stopped interactive Sessions** start in a held terminal when steered by
   name. A Task steer starts its stopped primary conversation and

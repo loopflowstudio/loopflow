@@ -117,7 +117,7 @@ lf run <ID> --flow .lf/scratch/custom-flow.yaml
 - Check progress anytime:
 
 ```bash
-lf work show <ID>                # state, Run step, PR status, and what it needs
+lf work show <ID>                # saved brief and live execution on this Machine
 lf machine ready                 # checkpoints waiting for your answer
 lf session ls                    # live conversations, OS-confirmed
 ```

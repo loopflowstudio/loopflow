@@ -539,7 +539,7 @@ fn offline_completion_and_reopening_reach_an_open_watch() {
     // An open window keeps the repository's planning exchanged; no Task is selected.
     let _sync = home.subscribe(&["repo", "tracker"]);
     let tasks = home.subscribe(&["work", "list"]);
-    let status = home.subscribe(&["work", "show", "FIX-1"]);
+    let status = home.subscribe(&["work", "pane", "FIX-1"]);
     let listed = |body: &serde_json::Value, listed: bool| {
         body.as_array().is_some_and(|rows| {
             rows.iter().any(|row| row["task"]["identifier"] == "FIX-1") == listed

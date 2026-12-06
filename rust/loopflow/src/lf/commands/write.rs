@@ -281,9 +281,7 @@ writes! {
     } => Option<i64>;
     { work, open, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        store.sqlite.set_work_open(work, *open)?;
-        let task = loopflow_model::durable::TaskId::from_raw(work.as_str().to_owned());
-        anyhow::Ok(store.sqlite.task_open_at(&task)?)
+        anyhow::Ok(loopflow_execution::ops::work::set_open(&store.sqlite, work, *open)?)
     })?,
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started

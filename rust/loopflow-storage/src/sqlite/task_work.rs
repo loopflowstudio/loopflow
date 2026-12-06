@@ -51,7 +51,7 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
 }
 
 /// SQL for the Task whose checkout is exactly `root`, lower id on a shared root.
-fn checkout_at(root: &str) -> String {
+pub(super) fn checkout_at(root: &str) -> String {
     format!(
         "(SELECT c.work_id FROM workspaces c INDEXED BY workspaces_live_root
           WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL

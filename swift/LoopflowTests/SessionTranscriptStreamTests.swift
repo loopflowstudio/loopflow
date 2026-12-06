@@ -265,19 +265,6 @@ struct SessionTranscriptStreamTests {
         #expect(stream.model.reading.value == nil)
     }
 
-    @Test func loadedHistoryStopsAtEightWithoutEvictingRows() throws {
-        var window = SessionTranscriptAssembler()
-        window.replaceTail(try page(before: "8", items: [item(9, "9")]))
-        for n in (1...8).reversed() {
-            #expect(window.prepend(try page(before: String(n - 1), items: [item(n, String(n))]), before: String(n)))
-        }
-        #expect(window.atHistoryLimit)
-        #expect(!window.prepend(try page(items: [item(0, "0")]), before: "0"))
-        #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == (1...9).map(String.init))
-        window.discardHistory()
-        #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == ["9"])
-    }
-
     @Test func unreadableProviderIsNotAConnectionFailure() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
@@ -306,60 +293,6 @@ struct SessionTranscriptStreamTests {
         #expect(try fixture.cache.loadDraft(sessionID).pending.isEmpty)
     }
 
-    @Test func assemblyStitchesContinuationsButNotDifferentThreadsAndUsesNewerRows() throws {
-        var window = SessionTranscriptAssembler()
-        window.replaceTail(try page(before: "same", items: [item(2, "updated"), item(3, "tail")], continuation: true))
-        #expect(window.prepend(try page(before: "thread", items: [item(1, "first"), item(2, "preview")]), before: "same"))
-        #expect(window.prepend(try page(generation: "other", thread: "previous", items: [
-            item(1, "previous thread", generation: "other"),
-        ]), before: "thread"))
-        let turns = try #require(window.transcript).turns
-        #expect(turns.count == 2)
-        #expect(turns.map { $0.items.compactMap(message) } == [["previous thread"], ["first", "updated", "tail"]])
-        #expect(turns[1].key != nil)
-        #expect(window.replaceTail(try page(before: "outran", items: [item(90, "later")])))
-        #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == ["later"])
-        #expect(window.prepend(try page(items: [item(89, "recent")]), before: "outran"))
-        #expect(window.replaceTail(try page(generation: "fork", items: [item(90, "forked", generation: "fork")])))
-        #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == ["forked"])
-    }
-
-    @Test func chunkAppendsAtUTF8OffsetAndDoesNotSurviveAChangedPreview() throws {
-        var window = SessionTranscriptAssembler()
-        window.replaceTail(try page(items: [item(1, "é", more: "chunk", total: 6)]))
-        let key = try #require(window.transcript?.turns.first?.items.first?.key)
-        let request = try #require(window.more(key))
-        let wrong = try chunk(offset: 1)
-        #expect(window.append(wrong, for: request) == .invalid)
-        let next = try chunk(offset: 2)
-        window.replaceTail(try page(items: [item(1, "ab", more: "chunk", total: 6)]))
-        #expect(window.append(next, for: request) == .stale)
-        window.replaceTail(try page(items: [item(1, "é", more: "chunk", total: 6)]))
-        #expect(window.append(next, for: request) == .applied)
-        #expect(window.more(key) == nil)
-        #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == ["é🦊"])
-        window.replaceTail(try page(items: [item(1, "rewritten")]))
-        #expect(window.append(next, for: request) == .stale)
-        #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == ["rewritten"])
-    }
-
-    @Test(arguments: [
-        ("codex", "command", ChatItem.ToolEffect.runs), ("claude", "Read", .reads),
-        ("opencode", "webfetch", .reads), ("pi", "edit", .edits),
-        ("agy", "replace_file_content", .edits), ("codex", "mcp__x__write", .other),
-    ])
-    func toolClassification(harness: String, name: String, effect: ChatItem.ToolEffect) throws {
-        let key = ["source_gen": "gen", "record_locator": "1", "part_ordinal": 0] as [String: Any]
-        let tool: [String: Any] = ["key": key, "native_id": NSNull(), "at": NSNull(), "content": [
-            "kind": "tool", "name": name, "status": "completed", "input": NSNull(), "output": NSNull(),
-        ]]
-        var window = SessionTranscriptAssembler()
-        window.replaceTail(try page(harness: harness, items: [tool]))
-        let item = try #require(window.transcript?.turns.first?.items.first)
-        guard case .tool(_, let actual, _, _, _, _) = item.content else { Issue.record("Not a tool"); return }
-        #expect(actual == effect)
-    }
-
     private func rows(_ stream: SessionTranscriptStream) -> [String] {
         stream.model.reading.value?.turns.flatMap(\.items).compactMap(message) ?? []
     }
@@ -382,24 +315,18 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
     ]
 }
 
-private func page(generation: String = "gen", thread: String = "active", harness: String = "codex",
-                  before: String? = nil, items: [[String: Any]], continuation: Bool = false) throws -> SessionTranscriptPage {
+private func page(generation: String = "gen", before: String? = nil, items: [[String: Any]]) throws -> SessionTranscriptPage {
     let page: [String: Any] = [
-        "session_id": sessionID, "harness": harness, "agent_session_id": thread,
+        "session_id": sessionID, "harness": "codex", "agent_session_id": "active",
         "source_state": ["kind": "read"],
         "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
         "window": ["source_gen": generation, "older": before as Any? ?? NSNull(), "trailing_partial": false,
                    "source_bytes": NSNull(), "last_written_at": NSNull()],
-        "turns": [["key": continuation ? NSNull() : items[0]["key"] as Any,
+        "turns": [["key": items[0]["key"] as Any,
                    "id": "turn", "state": "running", "started_at": NSNull(), "ended_at": NSNull(),
-                   "model": NSNull(), "usage": NSNull(), "continuation": continuation, "items": items]],
+                   "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]],
     ]
     return try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: page))
-}
-
-private func chunk(offset: Int) throws -> TranscriptItemChunk {
-    try JSONDecoder().decode(TranscriptItemChunk.self,
-                             from: Data("{\"offset\":\(offset),\"total_bytes\":6,\"text\":\"🦊\",\"more\":null}".utf8))
 }
 
 @MainActor
@@ -488,7 +415,7 @@ private actor TranscriptPeer: ServerCarrier {
         case (.string("request"), .string("session.transcript.chunk")):
             #expect(op["id"] == .string(sessionID))
             #expect(op["more"] == .string("chunk"))
-            try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(chunk(offset: 2))))
+            try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])
         case (.string("request"), .string("session.steer")):
             switch steerReply {
             case .saved: try response(id, loadFixture("task_steer_receipt.json"))

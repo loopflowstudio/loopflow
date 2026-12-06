@@ -177,23 +177,22 @@ final class SessionTranscriptStore {
                 pagingFailure = reason
                 return
             }
-            window.prepend(page, before: cursor)
+            guard window.prepend(page, before: cursor) else { return }
             publish(readAt: model.reading.readAt)
         }
     }
 
     func loadMore(_ key: ChatItemKey) async {
-        guard let slot = window.nextChunk(for: key) else { return }
-        await loadPage(cursor: { window.chunkCursor(at: slot) }, read: { cursor in
-            try await query.sessionTranscriptChunk(id: sessionID, more: cursor)
-        }) { chunk, cursor in
-            window.append(chunk, at: slot, after: cursor)
+        await loadPage(cursor: { window.nextChunk(for: key) }, read: { request in
+            try await query.sessionTranscriptChunk(id: sessionID, more: request.token)
+        }) { chunk, request in
+            guard window.append(chunk, for: request) == .applied else { return }
             publish(readAt: model.reading.readAt)
         }
     }
 
-    private func loadPage<Page>(cursor currentCursor: () -> String?, read: (String) async throws -> Page,
-                                apply: (Page, String) -> Void) async {
+    private func loadPage<Cursor: Equatable, Page>(cursor currentCursor: () -> Cursor?, read: (Cursor) async throws -> Page,
+                                                   apply: (Page, Cursor) -> Void) async {
         guard visible, !paging, model.reading.current != nil, let cursor = currentCursor() else { return }
         let generation = visibility
         func stillCurrent() -> Bool {
@@ -216,7 +215,7 @@ final class SessionTranscriptStore {
             pagingFailure = error.localizedDescription
             return
         }
-        window.invalidateCursors()
+        window.discardHistory()
         let revision = tailRevision
         do {
             let page = try await query.sessionTranscript(id: sessionID)

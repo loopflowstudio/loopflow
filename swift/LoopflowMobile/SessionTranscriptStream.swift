@@ -20,7 +20,7 @@ public final class SessionTranscriptStream {
     private var draft: SessionTranscriptCache.Draft?
     private var restoredIDs: Set<String> = []
 
-    @ObservationIgnored private var window = SessionTranscriptAssembler()
+    @ObservationIgnored private var window = SessionTranscriptWindow(earlierLimit: 8, expansionBytes: 2 * 1024 * 1024)
     @ObservationIgnored private var watch: ServerWatch<RawJSON>?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var deadline: Task<Void, Never>?
@@ -180,7 +180,7 @@ public final class SessionTranscriptStream {
             // the available rows with an unreadable provider source.
             model.apply(.available(ChatTranscript(source: .unreadable(reason: reason))))
         } else {
-            let sourceChanged = window.tail?.window.sourceGen != page.window.sourceGen
+            let sourceChanged = !window.isSameSource(as: page)
             if window.replaceTail(page) {
                 pageRead = nil
                 notice = "The live transcript moved past the loaded history. Load earlier to read it again."
@@ -247,7 +247,7 @@ public final class SessionTranscriptStream {
     }
 
     public func loadMore(_ key: ChatItemKey) async {
-        guard model.reading.current != nil, let request = window.more(key) else { return }
+        guard model.reading.current != nil, let request = window.nextChunk(for: key) else { return }
         await readPage {
             try await client.query.sessionTranscriptChunk(id: sessionID, more: request.token)
         } apply: { chunk in

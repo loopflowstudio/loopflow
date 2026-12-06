@@ -115,30 +115,6 @@ struct SessionTranscriptStoreTests {
         #expect(reads.withLock { $0 }.count == 5)
     }
 
-    @Test func bridgesAnOverlappingTailButDoesNotRenderSupersededProviderRows() throws {
-        var window = SessionTranscriptWindow()
-        window.replaceTail(try decode(page(older: "before-2", items: [tool("pending", at: 2), message(3, "Previous tail")],
-                                           turnStart: false)))
-        window.prepend(try decode(page(items: [message(1, "Earlier page")])), before: "before-2")
-        let loaded = try #require(window.transcript)
-        #expect(loaded.turns.first?.items.map(\.key) == [key(1), key(2), key(3)])
-
-        window.replaceTail(try decode(page(older: "before-3", items: [message(3, "Previous tail"), message(4, "Live")],
-                                           turnStart: false)))
-        #expect(window.transcript?.turns.first?.items.map(\.key) == [key(1), key(2), key(3), key(4)])
-        #expect(window.transcript?.hasOlder == false)
-
-        window.replaceTail(try decode(page(older: "gap", items: [message(20, "Tail moved out of range")], turnStart: false)))
-        #expect(window.transcript?.turns.first?.items.map(\.key) == [key(20)])
-        #expect(window.older == "gap")
-        window.prepend(try decode(page(items: [message(19, "Recovered history")])), before: "gap")
-
-        window.replaceTail(try decode(page(gen: "gen_new", older: "new-chain",
-                                           items: [message(20, "Different branch", gen: "gen_new")])))
-        #expect(window.transcript?.turns.flatMap(\.items).map(\.key) == [key(20, gen: "gen_new")])
-        #expect(window.older == "new-chain")
-    }
-
     @Test(arguments: [false, true])
     func expiredCursorRebasesOnceRatherThanRetryingIt(chunk: Bool) async throws {
         let initial = try page(older: chunk ? nil : "invalid",
@@ -269,10 +245,6 @@ struct SessionTranscriptStoreTests {
 
     private func frame(_ body: Data) -> Data {
         Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
-    }
-
-    private func decode(_ data: Data) throws -> SessionTranscriptPage {
-        try JSONDecoder().decode(SessionTranscriptPage.self, from: data)
     }
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,

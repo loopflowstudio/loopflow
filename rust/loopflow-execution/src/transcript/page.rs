@@ -194,7 +194,7 @@ impl<'a> Session<'a> {
             None => Err(format!("no transcript reader for {name:?}")),
         };
         Ok(Conversation {
-            key: self.key(Some(name).filter(|_| !name.is_empty()), thread),
+            key: self.key((!name.is_empty()).then_some(name), thread),
             harness,
             name: name.to_owned(),
             thread: thread.clone(),

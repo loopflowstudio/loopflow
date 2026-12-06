@@ -6,7 +6,7 @@ use crate::harness::LaunchKind;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -114,7 +114,7 @@ impl Driver {
         super::configure_agent_env(&mut command, config, self.kind.mode());
         command.env(
             "OPENCODE_CONFIG_CONTENT",
-            settings(config, config.cwd.as_deref(), None, self.kind, thread)?,
+            settings(config, config.cwd.as_deref(), None, self.kind, Some(thread))?,
         );
         super::configure_vendor_std_env(command.as_std_mut())?;
         let stderr = Stderr::pipe(&mut command, config, "opencode")?;
@@ -261,12 +261,12 @@ impl StreamDriver for Driver {
     }
 }
 
-fn settings(
+pub(super) fn settings(
     config: &AgentConfig,
     cwd: Option<&std::path::Path>,
     context_file: Option<&std::path::Path>,
     kind: LaunchKind,
-    thread: &AgentSessionId,
+    thread: Option<&AgentSessionId>,
 ) -> Result<String> {
     // An inherited value is the calling OpenCode conversation's, with its plugin.
     let mut settings: serde_json::Value = config
@@ -292,7 +292,9 @@ fn settings(
             context,
             &crate::agent::system_prompt_with_structured_replies(config),
             kind,
-            thread.as_str(),
+            thread
+                .context("OpenCode context delivery requires a recorded thread")?
+                .as_str(),
         )?;
     } else {
         let instructions = match context_file {
@@ -436,7 +438,7 @@ impl super::Launcher for loopflow_harness::OpenCode {
                     Some(&context.cwd),
                     launch.context_file,
                     launch.kind,
-                    &thread,
+                    Some(&thread),
                 )?,
             )
             .args(["--standalone", "--session", thread.as_str()]);
@@ -536,7 +538,7 @@ mod tests {
             None,
             Some(std::path::Path::new("/tmp/context.md")),
             LaunchKind::WorkSession,
-            &loopflow_model::id::AgentSessionId::from("ses_model"),
+            Some(&loopflow_model::id::AgentSessionId::from("ses_model")),
         )
         .unwrap();
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();

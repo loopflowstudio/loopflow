@@ -23,8 +23,9 @@ and `lf open`). See [Get started](getting-started.md) for walkthrough examples.
 - `--work <selector>` selects Work by name, path, ID, or tracker identifier.
   `--wt <name>` selects a Git worktree.
 - `-a <harness[:model]>` selects an explicit harness/model for the command.
-  Headless launches without an explicit pin follow configured `agents`
-  failover; interactive launches keep refusals visible.
+  Inside Git, headless launches without an explicit pin follow configured `agents`
+  failover. Outside Git, the selected harness runs directly and returns its own
+  exit status.
 - `--json` emits one JSON document; `--subscribe --json` streams NDJSON lines
   until stdin closes. Diagnostics print to stderr.
 - Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,

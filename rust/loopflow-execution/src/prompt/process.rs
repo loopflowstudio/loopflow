@@ -133,24 +133,11 @@ fn prepare_prompt(
     if let Some(skill) = resolved_skill {
         components.skill = Some(skill);
     }
-    if !config.context.exclude.is_empty() {
-        let mut patterns = ignore::gitignore::GitignoreBuilder::new(&repo_root);
-        for pattern in &config.context.exclude {
-            patterns
-                .add_line(None, pattern)
-                .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
-        }
-        let excluded = patterns
-            .build()
-            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
-        for docs in [&mut components.docs, &mut components.diff_files] {
-            docs.retain(|doc| {
-                !excluded
-                    .matched_path_or_any_parents(&doc.path, false)
-                    .is_ignore()
-            });
-        }
-    }
+    super::exclude_documents(
+        &repo_root,
+        &config.context.exclude,
+        [&mut components.docs, &mut components.diff_files],
+    )?;
     let deduplication_decisions = drop_duplicate_docs(&mut components, &repo_root);
 
     if let Some(summary) = summary {

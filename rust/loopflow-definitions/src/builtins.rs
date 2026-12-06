@@ -8,6 +8,9 @@ use crate::name::portable_name;
 /// Launcher guidance every launch carries: driving lf, Tasks, delegation and notes.
 pub const LOOPFLOW_DOC: &str = include_str!("builtins/LOOPFLOW.md");
 
+/// How a standalone chat can become managed Work.
+pub const LOOPFLOW_OUTSIDE_GIT: &str = include_str!("builtins/LOOPFLOW_OUTSIDE_GIT.md");
+
 /// Default engineering principles and voice; repositories and homes may replace or extend it via SOUL.md.
 pub const SOUL_DOC: &str = include_str!("builtins/SOUL.md");
 

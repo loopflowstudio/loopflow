@@ -1850,7 +1850,8 @@ fn run() -> anyhow::Result<()> {
     }
     // Only a command that changes Work writes a journal trace, and a Graph
     // step always does.
-    if !journal::take_graph_step() && !cli.command.as_ref().is_none_or(Commands::changes_work) {
+    let graph_step = journal::take_graph_step();
+    if !graph_step && !cli.command.as_ref().is_none_or(Commands::changes_work) {
         if matches!(
             &cli.command,
             Some(
@@ -1932,19 +1933,56 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
-    if matches!(
-        &cli.command,
+    let checkout_required = match &cli.command {
         Some(
             Commands::Ws { .. }
-                | Commands::Task {
-                    cmd: TaskCommand::Checkout { .. }
-                }
-        )
-    ) {
+            | Commands::Task {
+                cmd: TaskCommand::Checkout { .. },
+            },
+        ) => Some("Workspace commands"),
+        Some(Commands::Task { .. }) if !cli.explain => Some("Work commands"),
+        _ => None,
+    };
+    if let Some(operation) = checkout_required {
         anyhow::ensure!(
             loopflow_execution::repo::discover_repo_root(&std::env::current_dir()?)?.is_some(),
-            "Workspace commands need a Git checkout. Run `git init`, `cd <repo>`, or use bare `lf` to chat."
+            "{operation} need a Git checkout. Run `git init`, `cd <repo>`, or use bare `lf` to chat."
         );
+    }
+    // A direct chat or batch without a checkout owns no Work or journal Process.
+    if !cli.explain
+        && !graph_step
+        && cli.task.is_none()
+        && cli.work.is_none()
+        && cli.wave.is_none()
+        && cli.wt.is_none()
+        && matches!(
+            &cli.command,
+            None | Some(Commands::Inline { .. } | Commands::External(_))
+                | Some(Commands::Skill {
+                    cmd: SkillCommand::External(_)
+                })
+        )
+    {
+        let cwd = std::env::current_dir()?;
+        if loopflow_execution::repo::discover_repo_root(&cwd)?.is_none() {
+            // No inherited execution receipt belongs to this conversation.
+            std::env::remove_var(journal::LF_EXECUTION_ID_ENV);
+            let invocation = definition_invocation(&cli)?;
+            let inline = match &cli.command {
+                Some(Commands::Inline { prompt }) => Some(prompt.join(" ")),
+                _ => None,
+            };
+            return loopflow::lf::commands::run::outside_git(
+                &cwd,
+                invocation.as_ref().map(|selected| selected.name),
+                invocation
+                    .as_ref()
+                    .and_then(|selected| selected.message.as_deref())
+                    .or(inline.as_deref()),
+                &cli,
+            );
+        }
     }
     // Read the saved plan before ordinary Work commands reconcile locators or
     // open a ledger. Those paths can initialize a missing history database.

@@ -363,17 +363,11 @@ pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     let mut docs = gather_checkout_documents(&spec.repo_root, spec.wave.as_deref())?;
     let memory = gather_work_memory(&spec.repo_root, spec.task.as_deref(), spec.wave.as_deref());
     docs.extend(memory.iter().flatten().map(memory_document));
-    if !spec.docs.is_empty() {
-        let explicit_docs = gather_doc_targets(&spec.repo_root, &spec.docs, &spec.related_repos)?;
-        if explicit_docs.len() > MAX_EXPLICIT_DOC_FILES {
-            return Err(CoreError::ExecutionFailed(format!(
-                "--docs resolved to {} files; narrow --docs to {} files or fewer",
-                explicit_docs.len(),
-                MAX_EXPLICIT_DOC_FILES
-            )));
-        }
-        docs.extend(explicit_docs);
-    }
+    docs.extend(gather_explicit_documents(
+        &spec.repo_root,
+        &spec.docs,
+        &spec.related_repos,
+    )?);
 
     if spec.include_files {
         let files = if spec.files.is_empty() {
@@ -385,6 +379,50 @@ pub fn gather_documents(spec: &GatherSpec) -> Result<Vec<Document>, CoreError> {
     }
 
     Ok(docs)
+}
+
+/// Read explicitly requested documents without consulting checkout or Work memory.
+pub fn gather_explicit_documents(
+    directory: &Path,
+    targets: &[String],
+    related_repos: &[RelatedRepoContext],
+) -> Result<Vec<Document>, CoreError> {
+    let docs = gather_doc_targets(directory, targets, related_repos)?;
+    if docs.len() > MAX_EXPLICIT_DOC_FILES {
+        return Err(CoreError::ExecutionFailed(format!(
+            "--docs resolved to {} files; narrow --docs to {} files or fewer",
+            docs.len(),
+            MAX_EXPLICIT_DOC_FILES
+        )));
+    }
+    Ok(docs)
+}
+
+pub fn exclude_documents<'a>(
+    directory: &Path,
+    patterns: &[String],
+    sources: impl IntoIterator<Item = &'a mut Vec<Document>>,
+) -> Result<(), CoreError> {
+    if patterns.is_empty() {
+        return Ok(());
+    }
+    let mut builder = ignore::gitignore::GitignoreBuilder::new(directory);
+    for pattern in patterns {
+        builder
+            .add_line(None, pattern)
+            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
+    }
+    let excluded = builder
+        .build()
+        .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
+    for docs in sources {
+        docs.retain(|doc| {
+            !excluded
+                .matched_path_or_any_parents(&doc.path, false)
+                .is_ignore()
+        });
+    }
+    Ok(())
 }
 
 pub(crate) fn gather_checkout_documents(

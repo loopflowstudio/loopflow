@@ -34,10 +34,10 @@ cannot dirty `main`. Bare `lf` opens a general-purpose conversation with no
 initial prompt.
 
 Outside a Git repository, `lf`, `lf <skill>`, and `lf : <prompt>` launch your
-harness directly with zero server or SQLite writes and create no `.lf/` files in
-your working directory. The agent receives compact instructions explaining how
-to run `git init` and step into managed Work when ready. Because nothing is
-written to the store, outside-Git chats do not appear in Desktop, Mobile, or
+harness directly without starting a Machine server or opening Loopflow's SQLite
+stores. They create no `.lf/` files in your working directory. The agent
+receives instructions to run `git init`, make an initial commit, and step into
+managed Work when ready. These chats do not appear in Desktop, Mobile, or
 `lf session ls`, cannot be reattached later, and their spend does not enter
 usage rollups or `lf config`. Running `lf work` or `lf ws` outside Git prints a
 short reminder to run `git init`, `cd` into a repository, or use bare `lf`.

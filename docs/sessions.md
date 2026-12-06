@@ -85,8 +85,8 @@ managed by the local server vs. bare:
 
 Outside any Git repository, `lf`, `lf <skill>`, and `lf : <prompt>` work across
 all supported harnesses (`claude`, `codex`, `opencode`, `pi`, `agy`) without
-starting the server, opening SQLite, or creating `.lf/` in your working
-directory (prompt files go to a temporary directory only):
+starting the Machine server, opening Loopflow's SQLite stores, or creating
+`.lf/` in your working directory. Prompt files stay in a temporary directory.
 
 ```bash
 cd ~/scratch-notes
@@ -94,12 +94,14 @@ lf : "organize these markdown files by topic"
 lf -b debug -c
 ```
 
-Loopflow injects compact instructions telling the agent how to run `git init`
-and step into managed Work (`lf work create --run`) whenever the scratch folder
-turns into a project. Because outside-Git launches write nothing to the store,
-they stay invisible to Desktop and Mobile — which also means they do not appear
-in `lf session ls`, cannot be reattached later via `lf session attach`, and
-their spend does not enter `usage_daily_rollups` or `lf config`.
+These launches use your native harness login and file-based agent preferences.
+Use `-a <harness[:model]>` to pick a provider explicitly. Batch mode prints
+the native CLI's output and returns its exit status.
+
+Loopflow tells the agent how to run `git init`, make an initial commit, and
+start managed Work with `lf work create --run`. Outside-Git launches do not
+appear in Desktop, Mobile, or `lf session ls`. They cannot be reattached by
+`lf session attach`, and their spend does not enter `lf config`.
 
 A Session can change kind between launches: for example, binding a chat to a
 Task reopens it as a work session next time.

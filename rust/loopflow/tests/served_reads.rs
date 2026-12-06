@@ -3030,6 +3030,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             session,
             wave,
             message,
+            ..
         } => {
             let mut spelled = Vec::new();
             if let Some(wave) = wave {

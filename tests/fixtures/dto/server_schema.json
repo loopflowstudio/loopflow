@@ -11673,6 +11673,13 @@
         {
           "additionalProperties": false,
           "description": "How the Sessions that could read this saved steer are receiving it.",
+          "examples": [
+            {
+              "kind": "steer.delivery",
+              "steer": "11111111-1111-4111-8111-111111111111",
+              "task": "MTG-419"
+            }
+          ],
           "properties": {
             "kind": {
               "const": "steer.delivery",
@@ -11680,11 +11687,19 @@
             },
             "steer": {
               "$ref": "#/$defs/SteerId"
+            },
+            "task": {
+              "description": "The Session's Task: the server reads delivery wherever the Task runs.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "kind",
-            "steer"
+            "steer",
+            "task"
           ],
           "type": "object",
           "x-result": {
@@ -21440,6 +21455,7 @@
               "kind": "session.steer",
               "message": "Ship the smallest slice first",
               "session": null,
+              "task": null,
               "wave": "product"
             }
           ],
@@ -21460,6 +21476,13 @@
                 "null"
               ]
             },
+            "task": {
+              "description": "The Session's Task: the server saves the steer wherever the Task runs.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "wave": {
               "type": [
                 "string",
@@ -21472,6 +21495,7 @@
             "directory",
             "session",
             "wave",
+            "task",
             "message"
           ],
           "type": "object",
@@ -22932,8 +22956,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 17,
-  "x-revision": 17,
+  "x-min-revision": 18,
+  "x-revision": 18,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

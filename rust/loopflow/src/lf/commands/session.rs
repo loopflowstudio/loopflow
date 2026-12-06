@@ -145,6 +145,7 @@ pub fn steer(
             &directory,
             scope,
             message,
+            None,
             super::write::steer_delivery,
         ))?;
     match json {

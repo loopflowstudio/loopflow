@@ -630,9 +630,10 @@ switch between a Task's interactive Sessions).
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
-  relaunches: tap **Resend** to retry with the same request ID (the Machine
-  running the Task returns the remembered receipt without creating a duplicate
-  steer) or **Dismiss** to clear it. A rejected first send restores your draft.
+  relaunches: tap **Resend** to retry with the same request ID or **Dismiss**
+  to clear it. The Machine that saved a steer remembers its receipt for one
+  day. Resending after the Task moves can save a second steer on the new
+  Machine. A rejected first send restores your draft.
   Switching to another paired Machine blocks resending steers saved under the
   previous pairing until you reconnect it, and forgetting a Machine deletes its
   cached transcripts, drafts, and unconfirmed steers from the phone.

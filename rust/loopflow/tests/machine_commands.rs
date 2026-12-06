@@ -1812,7 +1812,8 @@ if "'server' 'connect'" not in sys.argv[-1]:
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer"}}
+drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer",
+          "session.steer": "drop-session-steer"}}
 dropping = {{}}
 def up():
     hold_tracker = False
@@ -1860,7 +1861,7 @@ while True:
     if flag:
         if flag.endswith("drop-apply"):
             os.rename(flag, flag + ".lost")
-        else:
+        elif not flag.endswith("drop-session-steer"):
             os.remove(flag)
         child.kill()
         os._exit(255)
@@ -6886,11 +6887,15 @@ echo %local-tab
 }
 
 #[test]
-fn cross_machine_session_transcript_routes_to_the_owner() {
-    use loopflow::lf::commands::read::Read;
-    use loopflow::server::wire::{ClientMessage, Operation};
+fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::{ClientMessage, Operation, ServerOperation};
+    use loopflow_execution::engine::steer::SteerReceipt;
+    use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
     use loopflow_execution::store::{machines, ownership};
+    use loopflow_model::durable::Author;
+    use loopflow_model::id::SteerId;
     use serde_json::json;
 
     let fixture = preview_machines();
@@ -6899,6 +6904,8 @@ fn cross_machine_session_transcript_routes_to_the_owner() {
     let laptop = machines::local_machine(&plan.local).unwrap();
     ownership::claim_task(&plan.remote, &task).unwrap();
     plan.exchange();
+    git(&plan.local_path, &["config", "user.name", "Phone caller"]);
+    git(&plan.remote_path, &["config", "user.name", "Mini resident"]);
 
     let id = "session_00000000000040008000000000000000";
     let seed_session = |machine: &str,
@@ -6952,23 +6959,26 @@ fn cross_machine_session_transcript_routes_to_the_owner() {
     append(68, &long);
     assert!(plan.local.session(id).unwrap().is_none());
 
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
     let mini = served_mini(&fixture);
     let (_laptop, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
-    let request = |phone: &mut PairedPhone, query: Read| {
+    let send = |phone: &mut PairedPhone, operation, request_id: Option<&str>| {
         PairedPhone::send(
             &mut phone.control,
             ClientMessage::Request {
-                id: "read".into(),
-                operation: Operation::Read(query),
+                id: "phone-command".into(),
+                operation,
                 sender: None,
                 select: None,
-                request_id: None,
+                request_id: request_id.map(str::to_owned),
             },
         );
         tailscale::text(&mut phone.control)
     };
+    let request = |phone: &mut PairedPhone, query| send(phone, Operation::Read(query), None);
     let result = |mut frame: Value| {
         assert_eq!(frame["type"], "response", "{frame}");
         frame["result"].take()
@@ -7025,6 +7035,61 @@ fn cross_machine_session_transcript_routes_to_the_owner() {
     let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
     assert_eq!(cli["body"], page);
 
+    let steer = |task, message: &str| Write::SessionSteer {
+        directory: plan.local_path.clone(),
+        session: Some(id.into()),
+        wave: None,
+        task,
+        message: message.into(),
+    };
+    let mut steer_there = |message, request_id| {
+        send(
+            &mut phone,
+            Operation::Write(steer(Some(task.to_string()), message)),
+            Some(request_id),
+        )
+    };
+    let (message, request_id) = (
+        "Keep the remote conversation on course",
+        "session-steer-on-mini",
+    );
+    let drop_reply = flags.join("drop-session-steer");
+    // Cut both the original reply and the pool's reconnect retry, after mini saves.
+    fs::write(&drop_reply, "").unwrap();
+    let unconfirmed = steer_there(message, request_id);
+    assert_eq!(unconfirmed["code"], "outcome_unknown", "{unconfirmed}");
+    assert!(plan.local.command_answer(request_id).unwrap().is_none());
+    let remembered = plan.remote.command_answer(request_id).unwrap().unwrap();
+    let receipt: SteerReceipt = serde_json::from_value(remembered.outcome.unwrap()).unwrap();
+    let steers = plan.remote.session_steers(id, 0, 32).unwrap().items;
+    assert_eq!(steers.len(), 1);
+    assert_eq!(steers[0].steer.id, receipt.steer_id);
+    assert_eq!(steers[0].steer.text, message);
+    assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
+
+    // Change what a live reading says. Resend returns the original saved receipt.
+    plan.remote
+        .deliver_session_steers(id, std::slice::from_ref(&receipt.steer_id))
+        .unwrap();
+    fs::remove_file(drop_reply).unwrap();
+    let resent = result(steer_there(message, request_id));
+    assert_eq!(resent, json!(receipt));
+    assert_eq!(
+        plan.remote.session_steers(id, 0, 32).unwrap().items.len(),
+        1
+    );
+    let delivery = |steer: SteerId, task| ServerOperation::SteerDelivery { steer, task };
+    let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
+    let delivered = phone.request(delivery_there());
+    assert_eq!(delivered["sessions"][0]["session"], id, "{delivered}");
+    assert!(
+        delivered["summary"]
+            .as_str()
+            .unwrap()
+            .contains("already received it"),
+        "{delivered}"
+    );
+
     let subscribe = |phone: &mut PairedPhone, stream: &str, query: Read| {
         PairedPhone::send(
             &mut phone.control,
@@ -7062,7 +7127,7 @@ fn cross_machine_session_transcript_routes_to_the_owner() {
         .to_string()
         .contains("new words on mini"));
 
-    let offline = fixture.root.path().join("bin/ssh.offline");
+    let offline = flags.join("down");
     fs::write(&offline, "").unwrap();
     drop(mini);
     let outage = live(&mut phone);
@@ -7074,24 +7139,58 @@ fn cross_machine_session_transcript_routes_to_the_owner() {
     let refused = client
         .request(&tail)
         .unwrap_err()
-        .downcast::<loopflow_execution::engine::Error>()
+        .downcast::<Error>()
         .unwrap();
-    assert_eq!(
-        refused.code,
-        loopflow_execution::engine::ErrorCode::Unavailable
-    );
+    assert_eq!(refused.code, ErrorCode::Unavailable);
+    assert!(refused.message.contains("mini"), "{refused}");
+    let refused = client
+        .query(delivery_there())
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::Unavailable);
     assert!(refused.message.contains("mini"), "{refused}");
 
-    seed_session("local", &plan.local, local_thread, "now on laptop");
+    let local_text = "on laptop ".repeat(800);
+    seed_session("local", &plan.local, local_thread, &local_text);
     let local = Read::SessionTranscript {
         id: id.into(),
         task: None,
         before: None,
     };
+    let local_page = client.request(local).unwrap().result;
+    assert_eq!(local_page["agent_session_id"], local_thread);
+    let cut = &local_page["turns"][0]["items"][0]["content"]["body"];
+    let local_chunk = client
+        .request(Read::SessionTranscriptChunk {
+            id: id.into(),
+            task: None,
+            more: cut["more"].as_str().unwrap().into(),
+        })
+        .unwrap()
+        .result;
     assert_eq!(
-        client.request(local).unwrap().result["agent_session_id"],
-        local_thread
+        local_chunk["text"],
+        &local_text[cut["text"].as_str().unwrap().len()..]
     );
+    let local_receipt: SteerReceipt = serde_json::from_value(
+        client
+            .request(steer(None, "Keep this steer here"))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let local_delivery = client
+        .query(delivery(local_receipt.steer_id.clone(), None))
+        .unwrap()
+        .result;
+    assert_eq!(
+        local_delivery["sessions"][0]["session"], id,
+        "{local_delivery}"
+    );
+    let local_steers = plan.local.session_steers(id, 0, 32).unwrap().items;
+    assert_eq!(local_steers.len(), 1);
+    assert_eq!(local_steers[0].steer.id, local_receipt.steer_id);
 
     let _mini = served_mini(&fixture);
     fs::remove_file(offline).unwrap();

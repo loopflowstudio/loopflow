@@ -57,6 +57,26 @@ mod tests {
     use super::ClientMessage;
 
     #[test]
+    fn steer_requests_round_trip_and_require_the_nullable_task() {
+        use serde_json::{from_str, from_value, to_value, Value};
+
+        for fixture in [
+            include_str!(
+                "../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"
+            ),
+            include_str!(
+                "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
+            ),
+        ] {
+            let mut request: Value = from_str(fixture).unwrap();
+            let decoded: ClientMessage = from_value(request.clone()).unwrap();
+            assert_eq!(to_value(decoded).unwrap(), request);
+            request["operation"].as_object_mut().unwrap().remove("task");
+            assert!(from_value::<ClientMessage>(request).is_err());
+        }
+    }
+
+    #[test]
     fn a_request_another_machine_sent_carries_its_secrets_and_never_prints_them() {
         let raw = include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/machine_request.json"

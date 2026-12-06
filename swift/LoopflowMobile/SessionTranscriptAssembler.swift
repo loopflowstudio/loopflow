@@ -55,6 +55,7 @@ struct SessionTranscriptAssembler: Sendable {
         fileprivate let slot: Slot
         let token: String
         fileprivate let offset: UInt64
+        fileprivate let preview: TranscriptText
     }
 
     fileprivate enum Field: Sendable { case body, input, output }
@@ -66,9 +67,9 @@ struct SessionTranscriptAssembler: Sendable {
 
     private struct Expansion: Sendable {
         let base: TranscriptText
-        var text: String
-        var more: String?
-        var totalBytes: UInt64
+        let text: String
+        let more: String?
+        let totalBytes: UInt64
     }
 
     private var items: [ChatItemKey: TranscriptItem] {
@@ -77,16 +78,15 @@ struct SessionTranscriptAssembler: Sendable {
     }
 
     func more(_ key: ChatItemKey) -> ChunkRequest? {
-        guard let item = items[key] else { return nil }
+        guard let item = pages.lazy.flatMap(\.turns).flatMap(\.items).last(where: { Self.key($0.key) == key })
+        else { return nil }
         // The shared tool row has one Load more button for both payloads.
         for field: Field in [.body, .input, .output] {
             let slot = Slot(item: key, field: field)
-            if let present = expanded[slot] {
-                if let token = present.more {
-                    return ChunkRequest(slot: slot, token: token, offset: UInt64(present.text.utf8.count))
-                }
-            } else if let body = item.content.text(field), let token = body.more {
-                return ChunkRequest(slot: slot, token: token, offset: UInt64(body.text.utf8.count))
+            guard let preview = item.content.text(field) else { continue }
+            let (text, more) = expanded[slot].map { ($0.text, $0.more) } ?? (preview.text, preview.more)
+            if let more {
+                return ChunkRequest(slot: slot, token: more, offset: UInt64(text.utf8.count), preview: preview)
             }
         }
         return nil
@@ -95,8 +95,8 @@ struct SessionTranscriptAssembler: Sendable {
     enum AppendResult { case applied, stale, invalid, full }
 
     mutating func append(_ chunk: TranscriptItemChunk, for request: ChunkRequest) -> AppendResult {
-        guard more(request.slot.item) == request,
-              let base = items[request.slot.item]?.content.text(request.slot.field) else { return .stale }
+        guard more(request.slot.item) == request else { return .stale }
+        let base = request.preview
         let end = chunk.offset.addingReportingOverflow(UInt64(chunk.text.utf8.count))
         guard chunk.offset == request.offset, !chunk.text.isEmpty, !end.overflow,
               end.partialValue <= chunk.totalBytes, chunk.more != request.token,
@@ -123,7 +123,7 @@ struct SessionTranscriptAssembler: Sendable {
         let id: String?
         let key: ChatItemKey?
         var state: ChatTurn.State
-        var items: [ChatItemKey]
+        var items: [ChatItem]
     }
 
     var transcript: ChatTranscript? {
@@ -135,12 +135,13 @@ struct SessionTranscriptAssembler: Sendable {
         case .unreadable(let reason, _): .unreadable(reason: reason)
         }
         var turns: [Turn] = []
-        var seen: Set<ChatItemKey> = []
+        // Keep the first position of an overlapping item, with its newest contents.
+        var remaining = items
         for page in pages {
             guard let thread = page.agentSessionId, let harness = page.harness else { continue }
             let conversation = ChatConversation(harness: harness, agentSessionID: thread.rawValue)
             for turn in page.turns {
-                let keys = turn.items.map { Self.key($0.key) }.filter { seen.insert($0).inserted }
+                let rows = turn.items.compactMap { remaining.removeValue(forKey: Self.key($0.key)).map(project) }
                 let key = turn.key.map(Self.key)
                 let state: ChatTurn.State = switch turn.state {
                 case .running: .running
@@ -151,17 +152,15 @@ struct SessionTranscriptAssembler: Sendable {
                    (key != nil && key == last.key) ||
                     ((turn.continuation || key == nil) && (last.id == turn.id || last.id == nil || turn.id == nil)) {
                     turns[turns.count - 1].state = state
-                    turns[turns.count - 1].items.append(contentsOf: keys)
-                } else if !keys.isEmpty {
+                    turns[turns.count - 1].items.append(contentsOf: rows)
+                } else if !rows.isEmpty {
                     turns.append(Turn(conversation: conversation, sourceGen: page.window.sourceGen, id: turn.id,
-                                      key: key, state: state, items: keys))
+                                      key: key, state: state, items: rows))
                 }
             }
         }
-        let newest = items
         return ChatTranscript(source: source, hasOlder: older != nil, turns: turns.map { turn in
-            ChatTurn(key: turn.key, conversation: turn.conversation, state: turn.state,
-                     items: turn.items.compactMap { newest[$0].map(project) })
+            ChatTurn(key: turn.key, conversation: turn.conversation, state: turn.state, items: turn.items)
         })
     }
 

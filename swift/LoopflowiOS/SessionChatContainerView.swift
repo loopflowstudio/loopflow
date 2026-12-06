@@ -66,10 +66,7 @@ struct SessionChatContainerView: View {
 
     private func actions(_ stream: SessionTranscriptStream) -> SessionChatActions {
         SessionChatActions(steer: { body, requestID in
-            guard let directory else {
-                throw SessionChatModel.SteerRejected("The Task’s checkout isn’t known yet. Nothing was sent.")
-            }
-            return try await stream.steer(body: body, requestID: requestID, directory: directory)
+            try await stream.steer(body: body, requestID: requestID, directory: directory)
         }, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in

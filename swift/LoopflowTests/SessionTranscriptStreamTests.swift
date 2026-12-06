@@ -20,7 +20,7 @@ struct SessionTranscriptStreamTests {
         stream.persistDraft()
         chats.setForeground(true)
         chats.select(sessionID)
-        try await waitForSubscription(peer)
+        try await peer.waitForMessages("subscribe")
         try await peer.reading(tail)
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
         await stream.loadEarlier()
@@ -36,7 +36,7 @@ struct SessionTranscriptStreamTests {
         #expect(restarted.model.draft == "unfinished")
         #expect(!restarted.model.canSubmit)
         restarted.resume()
-        try await waitForSubscription(peer, count: 2)
+        try await peer.waitForMessages("subscribe", count: 2)
         try await peer.reading(tail)
         try await eventually("a live frame enables steer", timeout: .seconds(2)) { restarted.model.canSubmit }
 
@@ -56,7 +56,7 @@ struct SessionTranscriptStreamTests {
         let stream = chats.stream(for: sessionID)
         chats.select(sessionID)
         chats.setForeground(true)
-        try await waitForSubscription(peer)
+        try await peer.waitForMessages("subscribe")
         try await peer.reading(try page(before: "older", items: [item(2, "é", more: "chunk", total: 6)]))
         try await eventually("live tail", timeout: .seconds(2)) { stream.isLive }
         let key = try #require(stream.model.reading.current?.turns.first?.items.first?.key)
@@ -68,6 +68,7 @@ struct SessionTranscriptStreamTests {
         // Pushing a file does not change the workspace's Session selection.
         chats.select(sessionID)
         #expect(stream.model.reading.current == reading)
+        await stream.loadMore(key) // Already fully expanded.
         let messages = await peer.messages
         #expect(messages.filter { $0["type"] == .string("subscribe") }.count == 1)
         #expect(messages.filter { $0["operation"]["before"] == .string("older") }.count == 1)
@@ -87,7 +88,7 @@ struct SessionTranscriptStreamTests {
         defer { stream.suspend() }
         stream.model.draft = "keep this"
         stream.resume()
-        try await waitForSubscription(first)
+        try await first.waitForMessages("subscribe")
         let tail = try page(items: [item(1, "working")])
         try await first.reading(tail)
         try await eventually("first reading", timeout: .seconds(2)) { stream.model.canSubmit }
@@ -99,7 +100,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("store recovered", timeout: .seconds(2)) { stream.isLive }
 
         first.close()
-        try await waitForSubscription(second)
+        try await second.waitForMessages("subscribe")
         let resumed = try #require(await second.messages.first { $0["type"] == .string("subscribe") })
         #expect(resumed["resume"] != .null)
         let checkpoint = try await second.nextCheckpoint()
@@ -107,6 +108,8 @@ struct SessionTranscriptStreamTests {
         #expect(rows(stream) == ["working"])
         try await second.reading(tail, answers: checkpoint)
         try await eventually("the checkpoint establishes freshness", timeout: .seconds(2)) { stream.model.canSubmit }
+        try await second.reading(try page(items: [item(2, "next")]))
+        try await eventually("later frames need no new checkpoint", timeout: .seconds(2)) { rows(stream) == ["next"] }
         #expect(stream.model.draft == "keep this")
         #expect(await second.steerWrites.isEmpty)
     }
@@ -120,7 +123,7 @@ struct SessionTranscriptStreamTests {
         defer { stream.suspend() }
         stream.resume()
         let tail = try page(items: [item(1, "ready")])
-        try await waitForSubscription(first)
+        try await first.waitForMessages("subscribe")
         try await first.reading(tail)
         try await eventually("first live page", timeout: .seconds(2)) { stream.isLive }
         await first.replyToSteer(.disconnect)
@@ -145,7 +148,7 @@ struct SessionTranscriptStreamTests {
         await restarted.resendRestored(stored.id)
         #expect(await second.steerWrites.isEmpty)
         restarted.resume()
-        try await waitForSubscription(second)
+        try await second.waitForMessages("subscribe")
         try await second.reading(tail)
         try await eventually("live after app relaunch", timeout: .seconds(2)) { restarted.canResendRestored }
         #expect(await second.steerWrites.isEmpty)
@@ -164,7 +167,7 @@ struct SessionTranscriptStreamTests {
         let stream = fixture.stream()
         defer { stream.suspend() }
         stream.resume()
-        try await waitForSubscription(peer)
+        try await peer.waitForMessages("subscribe")
         let tail = try page(items: [item(1, "working")])
         try await peer.reading(tail)
         try await eventually("can steer", timeout: .seconds(2)) { stream.isLive }
@@ -185,7 +188,7 @@ struct SessionTranscriptStreamTests {
         let pending = try #require(stream.model.submissions.last)
         guard case .unconfirmed = pending.state else { Issue.record("Expected unknown outcome"); return }
         await peer.replyToSteer(.error("conflict"))
-        await stream.model.resend(pending.id, using: steer)
+        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, directory: nil) }
         guard case .unconfirmed = try #require(stream.model.submissions.last).state else {
             Issue.record("A failed resend is not evidence about the first write"); return
         }
@@ -210,7 +213,7 @@ struct SessionTranscriptStreamTests {
         let stream = fixture.stream()
         defer { stream.suspend() }
         stream.resume()
-        try await waitForSubscription(peer)
+        try await peer.waitForMessages("subscribe")
         try await peer.reading(try page(items: [item(1, "ready")]))
         try await eventually("live", timeout: .seconds(2)) { stream.isLive }
         try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: true)
@@ -234,13 +237,13 @@ struct SessionTranscriptStreamTests {
         defer { stream.suspend() }
         await peer.answer("older", with: try page(before: "expired", items: [item(1, "old")]))
         stream.resume()
-        try await waitForSubscription(peer)
+        try await peer.waitForMessages("subscribe")
         try await peer.reading(try page(before: "older", items: [item(2, "tail")]))
         try await eventually("tail is ready", timeout: .seconds(2)) { stream.isLive }
         await stream.loadEarlier()
         #expect(rows(stream) == ["old", "tail"])
         await stream.loadEarlier()
-        try await waitForSubscription(peer, count: 2)
+        try await peer.waitForMessages("subscribe", count: 2)
         #expect(rows(stream) == ["tail"])
         #expect(!stream.isLive)
         try await peer.reading(try page(generation: "new", items: [item(2, "new", generation: "new")]))
@@ -260,23 +263,6 @@ struct SessionTranscriptStreamTests {
         try await eventually("missing on this Machine", timeout: .seconds(2)) { stream.sessionMissing }
         #expect(!stream.isLive)
         #expect(stream.model.reading.value == nil)
-    }
-
-    @Test func loadMoreReadsOnlyTheItemChunk() async throws {
-        let peer = TranscriptPeer()
-        let fixture = try Fixture(peers: [peer])
-        defer { peer.close(); fixture.remove() }
-        let stream = fixture.stream()
-        defer { stream.suspend() }
-        stream.resume()
-        try await waitForSubscription(peer)
-        try await peer.reading(try page(items: [item(1, "é", more: "chunk", total: 6)]))
-        try await eventually("body preview", timeout: .seconds(2)) { stream.isLive }
-        let key = try #require(stream.model.reading.current?.turns.first?.items.first?.key)
-        await stream.loadMore(key)
-        #expect(rows(stream) == ["é🦊"])
-        await stream.loadMore(key)
-        #expect(await peer.messages.filter { $0["operation"]["kind"] == .string("session.transcript.chunk") }.count == 1)
     }
 
     @Test func loadedHistoryStopsAtEightWithoutEvictingRows() throws {
@@ -300,7 +286,7 @@ struct SessionTranscriptStreamTests {
         defer { stream.suspend() }
         stream.model.draft = "keep writing"
         stream.resume()
-        try await waitForSubscription(peer)
+        try await peer.waitForMessages("subscribe")
         let pages = try #require(loadFixture("session_transcript.json")["pages"] as? [[String: Any]])
         func fixturePage(_ index: Int) throws -> SessionTranscriptPage {
             try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: pages[index]))
@@ -346,6 +332,9 @@ struct SessionTranscriptStreamTests {
         let wrong = try chunk(offset: 1)
         #expect(window.append(wrong, for: request) == .invalid)
         let next = try chunk(offset: 2)
+        window.replaceTail(try page(items: [item(1, "ab", more: "chunk", total: 6)]))
+        #expect(window.append(next, for: request) == .stale)
+        window.replaceTail(try page(items: [item(1, "é", more: "chunk", total: 6)]))
         #expect(window.append(next, for: request) == .applied)
         #expect(window.more(key) == nil)
         #expect(window.transcript?.turns.flatMap(\.items).compactMap(message) == ["é🦊"])
@@ -382,10 +371,6 @@ struct SessionTranscriptStreamTests {
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(MobileSteerReceipt.self, from: JSONSerialization.data(withJSONObject: fields))
         }
-    }
-
-    private func waitForSubscription(_ peer: TranscriptPeer, count: Int = 1) async throws {
-        try await peer.waitForMessages("subscribe", count: count)
     }
 
     private func rows(_ stream: SessionTranscriptStream) -> [String] {

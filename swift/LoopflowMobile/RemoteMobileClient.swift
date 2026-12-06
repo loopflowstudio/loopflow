@@ -76,14 +76,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// One Task as `lf task show` reads it, kept current: each update is a whole reading as sent.
     public func observeTask(issue: String) -> ServerWatch<RawJSON> {
         // The Machine finds a Task by its ID from any directory, as Desktop asks.
-        ServerLink.subscribe(.taskGet(directory: "/", issue: issue), connect: { [self] in try await connection() }, map: { update in
-            guard case .reading(let frame) = update else { return nil }
-            return frame
-        })
+        observe(.taskGet(directory: "/", issue: issue))
     }
 
-    func observeSessionTranscript(id: String, connecting: @escaping @MainActor @Sendable () -> Void) -> ServerWatch<RawJSON> {
-        ServerLink.subscribe(.sessionTranscript(id: id, before: nil), connect: { [self] in
+    func observe(_ read: ServedRead, connecting: @escaping @MainActor @Sendable () -> Void = {}) -> ServerWatch<RawJSON> {
+        ServerLink.subscribe(read, connect: { [self] in
             await connecting()
             return try await connection()
         }, map: { update in
@@ -173,14 +170,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// The phone's one shell in a Task, named the same on every Machine.
     static func shellID(task: String) -> String { "mobile-\(task)" }
-
-    /// The Task's checkout revision after each change there, wherever the Task runs.
-    func observeTaskFiles(issue: String) -> ServerWatch<RawJSON> {
-        ServerLink.subscribe(.taskFilesWatch(issue: issue), connect: { [self] in try await connection() }, map: { update in
-            guard case .reading(let frame) = update else { return nil }
-            return frame
-        })
-    }
 
     public func creationContext() async throws -> MobileCreationContext {
         let portfolio = try await query.portfolio()

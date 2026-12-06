@@ -27,9 +27,7 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var receiptRefresh: Task<Void, Never>?
     @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
-    @ObservationIgnored private var hasConnected = false
-    @ObservationIgnored private var checkpoint: Int = 0
-    @ObservationIgnored private var awaitingCheckpoint = false
+    @ObservationIgnored private var requiredCheckpoint: Int?
     @ObservationIgnored private var forgotten = false
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
@@ -65,9 +63,8 @@ public final class SessionTranscriptStream {
         let run = UUID()
         active = run
         sessionMissing = false
-        hasConnected = false
-        awaitingCheckpoint = false
-        let watch = client.observeSessionTranscript(id: sessionID) { [weak self] in
+        requiredCheckpoint = nil
+        let watch = client.observe(.sessionTranscript(id: sessionID, before: nil)) { [weak self] in
             self?.connecting(run)
         }
         self.watch = watch
@@ -142,15 +139,15 @@ public final class SessionTranscriptStream {
 
     private func connecting(_ run: UUID) {
         guard active == run else { return }
-        if hasConnected {
+        if let previous = requiredCheckpoint {
             unavailable("Reconnecting for a live transcript.")
-            // An unchanged subscription can resume without sending a reading.
-            // Ask it to confirm a fresh baseline before making Chat writable.
-            awaitingCheckpoint = true
-            checkpoint += 1
-            watch?.checkpoint(UInt64(checkpoint))
+            // An unchanged subscription can resume silently. Require a fresh acknowledgement.
+            let next = previous + 1
+            requiredCheckpoint = next
+            watch?.checkpoint(UInt64(next))
+        } else {
+            requiredCheckpoint = 0
         }
-        hasConnected = true
         deadline?.cancel()
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: ServerLink.readDeadline) } catch { return }
@@ -166,10 +163,7 @@ public final class SessionTranscriptStream {
     }
 
     private func receive(_ update: TailUpdate) {
-        if awaitingCheckpoint {
-            guard update.confirmed >= checkpoint else { return }
-            awaitingCheckpoint = false
-        }
+        guard let requiredCheckpoint, update.confirmed >= requiredCheckpoint else { return }
         deadline?.cancel()
         deadline = nil
         if let reason = update.unavailable {
@@ -241,9 +235,10 @@ public final class SessionTranscriptStream {
             notice = "Eight earlier pages are loaded. Use the terminal for more history."
             return
         }
-        await readPage { [self] read in
-            let page = try await client.query.sessionTranscript(id: sessionID, before: cursor)
-            guard pageRead == read, model.reading.current != nil, window.older == cursor else { return }
+        await readPage {
+            try await client.query.sessionTranscript(id: sessionID, before: cursor)
+        } apply: { page in
+            guard window.older == cursor else { return }
             guard page.sessionId == sessionID, window.prepend(page, before: cursor) else {
                 throw RegistryQueryError("The Machine did not return an earlier transcript page.")
             }
@@ -253,9 +248,9 @@ public final class SessionTranscriptStream {
 
     public func loadMore(_ key: ChatItemKey) async {
         guard model.reading.current != nil, let request = window.more(key) else { return }
-        await readPage { [self] read in
-            let chunk = try await client.query.sessionTranscriptChunk(id: sessionID, more: request.token)
-            guard pageRead == read, model.reading.current != nil else { return }
+        await readPage {
+            try await client.query.sessionTranscriptChunk(id: sessionID, more: request.token)
+        } apply: { chunk in
             switch window.append(chunk, for: request) {
             case .applied: applyWindow()
             case .stale: break
@@ -265,14 +260,16 @@ public final class SessionTranscriptStream {
         }
     }
 
-    private func readPage(_ read: (UUID) async throws -> Void) async {
+    private func readPage<T>(_ read: () async throws -> T, apply: (T) throws -> Void) async {
         guard pageRead == nil else { return }
         let id = UUID()
         pageRead = id
         defer { if pageRead == id { pageRead = nil } }
         notice = nil
         do {
-            try await read(id)
+            let page = try await read()
+            guard pageRead == id, model.reading.current != nil else { return }
+            try apply(page)
         } catch let error as ServerError where error.code == .invalid && error.message == "cursor_expired" {
             guard pageRead == id else { return }
             window.discardHistory()
@@ -319,17 +316,19 @@ public final class SessionTranscriptStream {
         }
     }
 
-    public func steer(body: String, requestID: String, directory: String) async throws -> ChatSteerReceipt {
-        guard !forgotten, isLive, !isSending else {
+    public func steer(body: String, requestID: String, directory: String?) async throws -> ChatSteerReceipt {
+        guard isLive, !isSending else {
             throw SessionChatModel.SteerRejected("Wait for a live transcript and any current send to finish.")
         }
         guard var saved = draft else {
             throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
         }
         if let pending = saved.pending.first(where: { $0.id == requestID }) {
-            return try await send(pending, firstSend: false)
+            return try await send(pending)
         }
-
+        guard let directory else {
+            throw SessionChatModel.SteerRejected("The Task’s checkout isn’t known yet. Nothing was sent.")
+        }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
                                           sessionID: sessionID, directory: directory)
         saved.text = model.draft
@@ -341,13 +340,18 @@ public final class SessionTranscriptStream {
         } catch {
             throw SessionChatModel.SteerRejected("Couldn't save this steer on the phone. Nothing was sent.")
         }
-        return try await send(pending, firstSend: true)
+        do {
+            return try await send(pending)
+        } catch let rejection as SessionChatModel.SteerRejected {
+            removePending(pending.id, restore: pending.body)
+            throw rejection
+        }
     }
 
     public func resendRestored(_ id: String) async {
         guard canResendRestored, let pending = restoredUnconfirmed.first(where: { $0.id == id }) else { return }
         do {
-            notice = try await send(pending, firstSend: false).sentence
+            notice = try await send(pending).sentence
         } catch {
             let reason = (error as? SessionChatModel.SteerRejected)?.reason ?? error.localizedDescription
             notice = "Delivery still unconfirmed. \(reason)"
@@ -359,17 +363,12 @@ public final class SessionTranscriptStream {
         removePending(id)
     }
 
-    private func send(_ pending: PendingSessionSteer, firstSend: Bool) async throws -> ChatSteerReceipt {
+    private func send(_ pending: PendingSessionSteer) async throws -> ChatSteerReceipt {
         isSending = true
         defer { isSending = false }
-        do {
-            let receipt = try await client.steerSession(pending)
-            removePending(pending.id)
-            return receipt
-        } catch let rejection as SessionChatModel.SteerRejected {
-            if firstSend { removePending(pending.id, restore: pending.body) }
-            throw rejection
-        }
+        let receipt = try await client.steerSession(pending)
+        removePending(pending.id)
+        return receipt
     }
 
     private func removePending(_ id: String, restore body: String? = nil) {

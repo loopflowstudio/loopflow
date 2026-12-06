@@ -1294,6 +1294,7 @@ mod tests {
 
     use super::{changed, identity, retry_due, start_pull, Subscription, Watch};
     use loopflow_storage::sqlite::StoreRevisions;
+    use loopflow_storage::steer::SteerDeliveryMode;
 
     fn next_frame(subscription: &Subscription, wakes: &mpsc::Receiver<()>) -> serde_json::Value {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1737,10 +1738,20 @@ mod tests {
             &loopflow_storage::session_record::new_artifact_key(),
         );
         let first = store
-            .save_session_steer(session, "Fixture", "First steer")
+            .save_session_steer(
+                session,
+                "Fixture",
+                "First steer",
+                SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let second = store
-            .save_session_steer(session, "Fixture", "Second steer")
+            .save_session_steer(
+                session,
+                "Fixture",
+                "Second steer",
+                SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let follow = |steer: loopflow_model::id::SteerId| {
             let (sender, wakes) = mpsc::channel();

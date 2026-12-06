@@ -174,8 +174,14 @@ struct AtlasTreeProjection {
 
     func readyReports(for id: WorkId, open: Set<WorkId>) -> [Report<ReadyItem>] {
         let reports = ready[id] ?? []
-        guard open.contains(id) || openAncestor(of: id, in: open) != nil else { return reports }
-        return reports.filter { if case .checkpoint = $0.value.kind { return false }; return true }
+        guard open.contains(id) else { return reports }
+        return reports.filter { $0.value.checkpoint == nil }
+    }
+
+    func reportedCheckpoints(for id: WorkId) -> [Report<Checkpoint>] {
+        (ready[id] ?? []).compactMap { report in
+            report.value.checkpoint.map { checkpoint in report.map { _ in checkpoint } }
+        }
     }
 
     func readyCount(open: Set<WorkId>) -> Int {
@@ -350,5 +356,12 @@ struct AtlasTreeProjection {
         case .cached(let at, let value): return Report(machine: machine, cachedAt: at, value: value)
         case .unreachable, nil: return nil
         }
+    }
+}
+
+private extension ReadyItem {
+    var checkpoint: Checkpoint? {
+        guard case .checkpoint(let checkpoint) = kind else { return nil }
+        return checkpoint
     }
 }

@@ -16,6 +16,8 @@ struct AtlasDesktopTests {
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = AtlasWorkRow(store: store, entry: task)
             let sidebar = AtlasSidebarView(store: store, search: {})
+            let ready = AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
+            let sentence = "Review is waiting for your answer."
             try row.inspect().find(button: "Page").tap()
             #expect(store.canvas == .page(.work(task.id)))
             #expect(store.preferences.openWork.isEmpty)
@@ -35,10 +37,23 @@ struct AtlasDesktopTests {
             try row.inspect().find(button: "Open").tap()
             #expect(store.projection.openEntries(store.preferences.openWork).map(\.depth) == [0, 1])
             #expect(store.readyCount == 3)
+            let checkpoint = try #require(store.projection.ready[task.id]?.first { $0.value.sentence == sentence })
+            let at = try #require(checkpoint.cachedAt)
+            #expect(try sidebar.inspect().findAll(ViewType.Text.self).contains {
+                try $0.string() == "Checkpoint · \(atlasAsOf(at))"
+            })
+            #expect(throws: (any Error).self) { try ready.inspect().find(text: sentence) }
             try taskPage.inspect().find(button: "Hand back").tap()
             #expect(store.canvas == .page(.work(area.id)))
             #expect(store.preferences.openWork == [area.id])
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Record one Run") }
+            #expect(store.readyCount == 4)
+            _ = try sidebar.inspect().find(text: "4")
+            _ = try areaPage.inspect().find(text: sentence)
+            try sidebar.inspect().find(button: "Ready").tap()
+            #expect(store.canvas == .ready)
+            _ = try ready.inspect().find(text: task.work.title)
+            _ = try ready.inspect().find(text: sentence)
             try sidebar.inspect().find(button: "All Work").tap()
             #expect(store.canvas == .allWork)
         }

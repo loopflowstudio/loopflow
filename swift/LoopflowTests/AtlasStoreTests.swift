@@ -156,6 +156,45 @@ struct AtlasStoreTests {
         #expect(store.projection.worklessReady.isEmpty)
     }
 
+    @Test func cachedReadyFollowsTheTasksOwnOpenMembershipWithoutMachineState() async throws {
+        let fixture = try AtlasFixtureTransport(fixturesAt: Self.fixtures)
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var snapshot = await fixture.snapshot()
+        let laptop = try #require(snapshot.machines.first { $0.value.machine?.label == "Laptop" }?.key)
+        let list = try #require(snapshot.machines[laptop]?.ready)
+        let item = try #require(list.items.first {
+            if case .checkpoint = $0.kind { return true }
+            return false
+        })
+        let task = try #require(item.workId)
+        snapshot.machines[laptop]?.state = nil
+        try await save(snapshot, to: AtlasSnapshotCache(directory: directory))
+        let store = AtlasStore(transport: fixture, directory: directory)
+        let area = try #require(store.projection.ancestors(of: task).first)
+
+        store.open(area.id)
+        store.open(task)
+        #expect(store.machineStates[laptop] == nil)
+        #expect(store.readyCount == 3)
+        #expect(store.projection.readyReports(for: task, open: store.preferences.openWork).map(\.value) == list.items.filter {
+            $0.workId == task && $0 != item
+        })
+        let parked = try #require(store.projection.reportedCheckpoints(for: task).first)
+        #expect(item.kind == .checkpoint(checkpoint: parked.value))
+        #expect(parked.cachedAt == list.observedAt)
+        #expect(parked.machine.id == laptop)
+
+        store.close(task)
+        #expect(store.canvas == .page(.work(area.id)))
+        #expect(store.readyCount == 4)
+        let report = try #require(store.projection.readyReports(for: task, open: store.preferences.openWork)
+            .first { $0.value == item })
+        #expect(report.cachedAt == parked.cachedAt)
+        #expect(report.machine == parked.machine)
+        #expect(await fixture.callCount == 0)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() async throws {
         let fixture = try AtlasFixtureTransport(fixturesAt: Self.fixtures)

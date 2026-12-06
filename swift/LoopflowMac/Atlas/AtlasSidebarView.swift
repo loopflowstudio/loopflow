@@ -79,23 +79,14 @@ private struct AtlasOpenRow: View {
         return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")
     }
 
-    private var parked: AtlasTreeProjection.Report<WorkState>? {
-        store.projection.states[entry.id]?.first { report in
-            report.cachedAt == nil && report.value.checkpoints.contains { $0.answeredAt == nil }
-        }
-    }
-
     var body: some View {
+        let checkpoints = store.projection.reportedCheckpoints(for: entry.id)
         HStack(spacing: 0) {
             Button { store.show(.page(.work(entry.id))) } label: {
                 VStack(alignment: .leading, spacing: Spacing.xxs) {
                     Text(entry.work.title).font(Typography.textStrong)
-                    if let parked {
-                        AtlasRunRead(store: store, report: parked) { run in
-                            let step = run?.steps.first { $0.id == run?.position.currentStepId }?.name
-                            Text(step.map { "Checkpoint \($0)" } ?? "Checkpoint")
-                                .foregroundStyle(palette.accentInk)
-                        }
+                    if let checkpoint = checkpoints.first {
+                        checkpointLine(checkpoint, reports: checkpoints)
                     } else {
                         Text(location).foregroundStyle(palette.textSecondary)
                     }
@@ -121,5 +112,29 @@ private struct AtlasOpenRow: View {
         .padding(.trailing, Spacing.xs)
         .background(store.canvas == .page(.work(entry.id)) ? palette.selectionFill : hovering ? palette.surfaceElement : .clear)
         .onHover { hovering = $0 }
+    }
+
+    private func checkpointLine(
+        _ checkpoint: AtlasTreeProjection.Report<Checkpoint>, reports: [AtlasTreeProjection.Report<Checkpoint>]
+    ) -> some View {
+        let hint = reports.map { "\($0.value.question) · \(atlasEvidence($0))" }.joined(separator: "\n")
+        return Group {
+            if reports.count == 1, checkpoint.cachedAt == nil,
+               let state = store.projection.states[entry.id]?.first(where: {
+                   $0.cachedAt == nil && $0.machine.id == checkpoint.machine.id &&
+                   $0.value.primaryRun?.currentStepId == checkpoint.value.runStepId
+               }) {
+                AtlasRunRead(store: store, report: state) { run in
+                    let step = run?.steps.first { $0.id == checkpoint.value.runStepId }?.name
+                    Text(step.map { "Checkpoint \($0)" } ?? "Checkpoint")
+                }
+            } else {
+                let title = reports.count == 1 ? "Checkpoint" : "\(reports.count) Checkpoints"
+                let freshness = reports.compactMap(\.cachedAt).min().map(atlasAsOf)
+                Text([title, freshness].compactMap { $0 }.joined(separator: " · "))
+            }
+        }
+        .foregroundStyle(palette.accentInk)
+        .help(hint)
     }
 }

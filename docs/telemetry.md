@@ -167,7 +167,9 @@ lf session transcript session_21fe… --subscribe --json        # stream live ta
 
 `lf session transcript` reads the same provider stores read-only across Claude,
 Codex, OpenCode, Pi, and Antigravity, while bounding every page to 64 items and
-256 KiB and trimming long text fields to 4 KiB UTF-8 previews.
+256 KiB and trimming long text fields to 4 KiB UTF-8 previews. Use the Loopflow
+Session ID on the Machine that recorded it. For collected copies, use
+`lf session history show <id> --transcript`.
 
 - **Paging and chunks.** Pass `window.older` to `--before` to walk backward;
   when a page reaches a thread's first record, `older` continues into the
@@ -176,7 +178,10 @@ Codex, OpenCode, Pi, and Antigravity, while bounding every page to 64 items and
   conversation's start. Pass any non-null `more` token to `--more` to read the
   remaining text in 64 KiB UTF-8 chunks (`{"offset", "text", "total_bytes",
   "more"}`) until `more` is `null`. Both tokens are opaque server strings and
-  fail with `cursor_expired` after a file rewrite or Pi branch fork.
+  fail with `cursor_expired` if their source generation or record no longer
+  matches, for example after replacing the file or forking a Pi branch.
+  Without `--json`, the page prints turns and any paging hints, while
+  `--more` writes just the chunk text.
   In OpenCode, updating a tool result in place preserves its item key and
   paging boundary but can expire a chunk token for the old text.
   `--subscribe` streams live tail updates and cannot be combined with `--before`

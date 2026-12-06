@@ -1,0 +1,151 @@
+{
+  "type": "response",
+  "id": "session-transcript-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "session_id": "session_00000000000000000000000000000001",
+    "harness": "claude",
+    "agent_session_id": "0199a213",
+    "source_state": {
+      "kind": "read"
+    },
+    "retention": {
+      "path": "/tmp/0199a213.jsonl",
+      "policy": {
+        "kind": "claude_cleanup",
+        "days": 30,
+        "settings": null
+      },
+      "expires_after": 1799100000
+    },
+    "window": {
+      "source_gen": "gen_a91c",
+      "older": "v1:older",
+      "trailing_partial": true,
+      "source_bytes": 148200,
+      "last_written_at": 1796508000
+    },
+    "turns": [
+      {
+        "key": null,
+        "id": null,
+        "state": "running",
+        "started_at": null,
+        "ended_at": null,
+        "model": null,
+        "usage": null,
+        "continuation": false,
+        "items": [
+          {
+            "key": {
+              "source_gen": "gen_a91c",
+              "record_locator": "142100:612",
+              "part_ordinal": 0
+            },
+            "native_id": "msg_01",
+            "at": "2026-12-05T18:10:04Z",
+            "content": {
+              "kind": "thought",
+              "body": {
+                "text": "résumé",
+                "total_bytes": 20028,
+                "more": "v1:chunk"
+              }
+            }
+          },
+          {
+            "key": {
+              "source_gen": "gen_a91c",
+              "record_locator": "142100:612",
+              "part_ordinal": 1
+            },
+            "native_id": null,
+            "at": null,
+            "content": {
+              "kind": "omitted_record",
+              "reason": "record exceeds the transcript parse limit",
+              "source_bytes": 20000000
+            }
+          }
+        ]
+      },
+      {
+        "key": {
+          "source_gen": "gen_a91c",
+          "record_locator": "149200:300",
+          "part_ordinal": 0
+        },
+        "id": "turn_42",
+        "state": "ended",
+        "started_at": "2026-12-05T18:10:04Z",
+        "ended_at": "2026-12-05T18:10:19Z",
+        "model": "claude-sonnet",
+        "usage": {
+          "input_tokens": 41200,
+          "cached_input_tokens": 38000,
+          "output_tokens": 1100
+        },
+        "continuation": false,
+        "items": [
+          {
+            "key": {
+              "source_gen": "gen_a91c",
+              "record_locator": "149200:300",
+              "part_ordinal": 0
+            },
+            "native_id": null,
+            "at": null,
+            "content": {
+              "kind": "request",
+              "from": "person",
+              "body": {
+                "text": "Check the retry",
+                "total_bytes": 15,
+                "more": null
+              }
+            }
+          },
+          {
+            "key": {
+              "source_gen": "gen_a91c",
+              "record_locator": "149500:300",
+              "part_ordinal": 0
+            },
+            "native_id": null,
+            "at": null,
+            "content": {
+              "kind": "message",
+              "phase": null,
+              "body": {
+                "text": "Check the retry",
+                "total_bytes": 15,
+                "more": null
+              }
+            }
+          },
+          {
+            "key": {
+              "source_gen": "gen_a91c",
+              "record_locator": "149800:300",
+              "part_ordinal": 0
+            },
+            "native_id": null,
+            "at": null,
+            "content": {
+              "kind": "tool",
+              "name": "shell",
+              "status": "completed",
+              "input": null,
+              "output": {
+                "text": "résumé",
+                "total_bytes": 20028,
+                "more": "v1:chunk"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "revisions": null
+}

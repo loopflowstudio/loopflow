@@ -25,6 +25,7 @@ pub enum SteerReached {
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SteerDelivery {
     pub reached: SteerReached,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -42,14 +43,6 @@ pub struct SteerReceipt {
     pub delivery: SteerDelivery,
 }
 
-/// What the machine answering the steer can see about its readers.
-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct SteerReaders {
-    pub sessions: Vec<SessionDelivery>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub summary: Option<String>,
-}
-
 /// The wake facilities of the Machine answering the write.
 #[derive(Debug, Clone, Copy)]
 pub enum SteerDeliveryContext<'a> {
@@ -58,19 +51,18 @@ pub enum SteerDeliveryContext<'a> {
 }
 
 impl SteerDelivery {
-    pub fn saved(steer: &SteerId, readers: anyhow::Result<SteerReaders>) -> Self {
+    pub fn saved(steer: &SteerId, delivery: anyhow::Result<Self>) -> Self {
         // Saving succeeded. A failed reading cannot turn it into a refused write.
-        let (sessions, summary) = match readers {
-            Ok(readers) => (readers.sessions, readers.summary),
+        match delivery {
+            Ok(delivery) => delivery,
             Err(error) => {
                 tracing::warn!(%steer, %error, "saved steer delivery unread");
-                (Vec::new(), None)
+                Self::owner(steer, "delivery status is unavailable", Vec::new())
             }
-        };
-        // Older servers can return the Sessions without a summary.
-        let next = summary
-            .as_deref()
-            .unwrap_or("delivery status is unavailable");
+        }
+    }
+
+    fn owner(steer: &SteerId, next: &str, sessions: Vec<SessionDelivery>) -> Self {
         Self {
             reached: SteerReached::Owner,
             runs_on: None,
@@ -78,6 +70,14 @@ impl SteerDelivery {
             sessions,
         }
     }
+}
+
+/// Who would read a steer that has not been saved yet.
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SteerReaders {
+    pub sessions: Vec<SessionDelivery>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub summary: Option<String>,
 }
 
 /// Every Machine derives one steer's rows from the same source (a Task
@@ -121,8 +121,9 @@ impl SteerDeliveryContext<'_> {
         self,
         store: &SqliteStore,
         steer: &SteerId,
-    ) -> loopflow_storage::StoreResult<SteerReaders> {
-        self.readers(store, store.steer_recipients(steer)?)
+    ) -> loopflow_storage::StoreResult<SteerDelivery> {
+        let (summary, sessions) = self.readers(store, store.steer_recipients(steer)?)?;
+        Ok(SteerDelivery::owner(steer, &summary, sessions))
     }
 
     /// Who would read a steer sent now to `target`, by the same resolver and
@@ -134,7 +135,13 @@ impl SteerDeliveryContext<'_> {
     ) -> loopflow_storage::StoreResult<Option<SteerReaders>> {
         store
             .preview_steer_recipients(target)?
-            .map(|recipients| self.readers(store, recipients))
+            .map(|recipients| {
+                let (summary, sessions) = self.readers(store, recipients)?;
+                Ok(SteerReaders {
+                    sessions,
+                    summary: Some(summary),
+                })
+            })
             .transpose()
     }
 
@@ -142,7 +149,7 @@ impl SteerDeliveryContext<'_> {
         self,
         store: &SqliteStore,
         SteerRecipients { readers, task }: SteerRecipients,
-    ) -> loopflow_storage::StoreResult<SteerReaders> {
+    ) -> loopflow_storage::StoreResult<(String, Vec<SessionDelivery>)> {
         let mut read = Vec::with_capacity(readers.len());
         for reader in &readers {
             let process = ReaderProcess::observe(reader);
@@ -196,10 +203,7 @@ impl SteerDeliveryContext<'_> {
                 format!("{others} other Sessions: {counted}")
             });
         }
-        Ok(SteerReaders {
-            sessions,
-            summary: Some(clauses.join(" · ")),
-        })
+        Ok((clauses.join(" · "), sessions))
     }
 
     /// The saved steer with each Session's receipt from the same resolver
@@ -556,7 +560,11 @@ mod tests {
                 .iter()
                 .map(|reader| reader.session.to_string())
                 .collect(),
-            readers.summary.unwrap(),
+            readers
+                .sentence
+                .strip_prefix(&format!("Saved {} · ", steer.id))
+                .unwrap()
+                .to_owned(),
         )
     }
 
@@ -890,7 +898,7 @@ mod tests {
         );
         assert_eq!(readers.sessions[0].session.as_str(), "worker");
         assert_eq!(readers.sessions[0].sentence, expected);
-        assert_eq!(readers.summary.as_deref(), Some(expected));
+        assert_eq!(readers.sentence, format!("Saved {} · {expected}", steer.id));
     }
 
     #[test]

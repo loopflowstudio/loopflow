@@ -307,15 +307,6 @@ pub enum ServerOperation {
     #[serde(rename = "session.boundary")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionBoundaryAnswer>()))]
     SessionBoundary(SessionBoundary),
-    /// How the Sessions that could read this saved steer are receiving it.
-    #[serde(rename = "steer.delivery")]
-    #[schemars(extend("x-result" = generator.subschema_for::<crate::engine::steer::SteerReaders>()))]
-    SteerDelivery {
-        steer: loopflow_model::id::SteerId,
-        /// The Session's Task: the server reads delivery wherever the Task runs.
-        #[serde(deserialize_with = "Option::deserialize")]
-        task: Option<String>,
-    },
     /// One saved steer: its owner, its cross-Machine origin, whether it can
     /// still be retracted, and each Session's receipt. Null when the
     /// Machine that answers never saved it.

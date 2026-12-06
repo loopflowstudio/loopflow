@@ -56,6 +56,19 @@ fn run_command(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Result
         SessionCommand::List(args) => list_sessions(args),
         SessionCommand::Usage(args) => super::history::usage(args, cli.work.as_deref()),
         SessionCommand::Retention { json } => super::history_transcript::retention(*json),
+        SessionCommand::Transcript {
+            id,
+            before,
+            more,
+            json,
+            subscribe,
+        } => super::session_transcript::run(
+            id,
+            before.as_deref(),
+            more.as_deref(),
+            *json,
+            *subscribe,
+        ),
         SessionCommand::History { cmd: Some(cmd), .. } => super::history::run(cmd),
         SessionCommand::History {
             id: None,
@@ -324,6 +337,7 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
         SessionCommand::Card { .. }
         | SessionCommand::List(_)
         | SessionCommand::Usage(_)
+        | SessionCommand::Transcript { .. }
         | SessionCommand::Retention { .. } => {
             unreachable!("reads return before any runtime")
         }

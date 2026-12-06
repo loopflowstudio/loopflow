@@ -2,11 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
-use serde_json::Value;
-
-use crate::transcript::{self, Turn};
+use crate::transcript;
 use crate::{command_program, Harness, HarnessKind, OpenCode};
+use anyhow::Result;
 
 fn is_supported_model_variant(variant: &str) -> bool {
     let variant = variant.trim().to_ascii_lowercase();
@@ -55,9 +53,6 @@ impl Harness for OpenCode {
     /// OpenCode honors `XDG_DATA_HOME`.
     fn transcript_home(&self) -> PathBuf {
         crate::home_from_env("XDG_DATA_HOME", ".local/share").join("opencode")
-    }
-    fn transcript_reader(&self) -> fn(&[Value]) -> Vec<Turn> {
-        transcript::opencode::read
     }
     fn transcript_root(&self, home: &Path) -> (PathBuf, usize) {
         (home.to_path_buf(), 0)

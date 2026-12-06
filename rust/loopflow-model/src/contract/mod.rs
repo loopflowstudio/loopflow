@@ -4,6 +4,7 @@ mod machine_state;
 mod ready;
 mod run;
 mod session;
+mod session_transcript;
 mod system;
 mod work;
 mod workspace;
@@ -15,6 +16,12 @@ pub use run::{
     FlowSource, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStatus, RunStep, RunStepState,
 };
 pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
+pub use session_transcript::{
+    SessionTranscriptPage, TranscriptItem, TranscriptItemChunk, TranscriptItemContent,
+    TranscriptItemKey, TranscriptRequestSource, TranscriptRetention, TranscriptRetentionPolicy,
+    TranscriptSourceState, TranscriptText, TranscriptTurn, TranscriptTurnFact, TranscriptTurnState,
+    TranscriptUsage, TranscriptWindow,
+};
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, Remote, SyncChannelStatus,
     SyncScope, SyncStatus,

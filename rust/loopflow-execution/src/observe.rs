@@ -10,6 +10,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, SystemTime};
 
+use loopflow_harness::transcript::page::{
+    read_page, PageRequest, RawTranscriptPage, SourceMissing, PAGE_BYTES,
+};
+use loopflow_harness::{
+    transcript::{ExpiryPolicy, Source},
+    HarnessKind,
+};
+
 mod fs;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
@@ -73,10 +81,10 @@ enum Fact {
     Deadline(i64),
     Clock,
     /// A conversation's current turn from its transcript's end.
-    Turn(
-        loopflow_harness::HarnessKind,
-        loopflow_harness::transcript::Source,
-    ),
+    Turn(HarnessKind, Source),
+    TranscriptTail(HarnessKind, Source),
+    TranscriptPath(HarnessKind, PathBuf, String, PathBuf),
+    TranscriptPolicy(PathBuf),
     /// Conversations open on this Machine that Loopflow never launched.
     RawConversations,
 }
@@ -110,6 +118,9 @@ enum Answer {
     Time(i64),
     Process(Result<Option<OsProcess>, Failure>),
     Turn(Option<loopflow_harness::transcript::live::CurrentTurn>),
+    TranscriptTail(Arc<TranscriptTail>),
+    TranscriptPath(Option<PathBuf>),
+    TranscriptPolicy(ExpiryPolicy),
     Raw(Vec<crate::transcript::raw::RawDirectory>),
 }
 
@@ -130,6 +141,9 @@ impl PartialEq for Answer {
             (Self::Time(a), Self::Time(b)) => a == b,
             (Self::Process(a), Self::Process(b)) => a == b,
             (Self::Turn(a), Self::Turn(b)) => a == b,
+            (Self::TranscriptTail(a), Self::TranscriptTail(b)) => a == b,
+            (Self::TranscriptPath(a), Self::TranscriptPath(b)) => a == b,
+            (Self::TranscriptPolicy(a), Self::TranscriptPolicy(b)) => a == b,
             (Self::Raw(a), Self::Raw(b)) => a == b,
             _ => false,
         }
@@ -197,6 +211,8 @@ impl Fact {
             | Self::Directory(path)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
             Self::Metadata(path) => Some(stat_stamp(path, true)),
+            Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
+            Self::TranscriptPolicy(home) => Some(stat_stamp(&home.join("settings.json"), false)),
             _ => None,
         }
     }
@@ -214,6 +230,8 @@ impl Fact {
             Self::Github(..) | Self::Clock => 60,
             // Transcript watches say when to look sooner; these bound a missed event.
             Self::Turn(..) => TURN_RECONCILE.as_secs(),
+            Self::TranscriptTail(_, Source::OpenCode { .. }) => 5,
+            Self::TranscriptTail(..) | Self::TranscriptPath(..) => 30,
             Self::RawConversations => 10,
             _ => 1,
         })
@@ -267,6 +285,19 @@ impl Fact {
             Self::Turn(harness, source) => Answer::Turn(
                 loopflow_harness::transcript::live::read_current(*harness, source),
             ),
+            Self::TranscriptTail(harness, source) => {
+                Answer::TranscriptTail(Arc::new(TranscriptTail {
+                    page: read_page(*harness, source, &transcript_request(None))
+                        .map_err(TranscriptProblem::from),
+                    file_epoch: 0,
+                }))
+            }
+            Self::TranscriptPath(harness, home, id, cwd) => {
+                Answer::TranscriptPath(locate_transcript_path(*harness, home, id, cwd, true))
+            }
+            Self::TranscriptPolicy(home) => {
+                Answer::TranscriptPolicy(ExpiryPolicy::read(HarnessKind::Claude, Some(home)))
+            }
             Self::RawConversations => Answer::Raw(crate::transcript::raw::discover()),
         }
     }
@@ -276,8 +307,50 @@ impl Fact {
 pub(crate) const TURN_RECONCILE: Duration = Duration::from_secs(30);
 /// A transcript growing steadily is read again at most this often.
 pub(crate) const TURN_HINTED: Duration = Duration::from_secs(1);
+pub(crate) const TRANSCRIPT_HINTED: Duration = Duration::from_millis(250);
 /// How long an unheld observation entry stays cached before eviction.
 const UNHELD_TTL: Duration = Duration::from_secs(300);
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct TranscriptTail {
+    pub page: Result<RawTranscriptPage, TranscriptProblem>,
+    // Stateless file cursors check their own committed tail. A held reader
+    // can also tell that a file shrank since it last read it.
+    pub file_epoch: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TranscriptProblem {
+    Missing,
+    Unreadable(String),
+}
+
+pub(crate) fn transcript_missing(error: &anyhow::Error) -> bool {
+    error.is::<SourceMissing>()
+        || error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
+impl From<anyhow::Error> for TranscriptProblem {
+    fn from(error: anyhow::Error) -> Self {
+        if transcript_missing(&error) {
+            Self::Missing
+        } else {
+            Self::Unreadable(format!("{error:#}"))
+        }
+    }
+}
+
+pub(crate) fn transcript_request(before: Option<&str>) -> PageRequest<'_> {
+    PageRequest {
+        before,
+        // Leave room for Session identity, retention and wrapping the
+        // provider's cursors. Session assembly checks the full encoded page.
+        bytes: PAGE_BYTES - 24 * 1024,
+        ..PageRequest::default()
+    }
+}
 
 #[derive(Debug)]
 struct Entry {
@@ -305,7 +378,20 @@ impl Entry {
         }
     }
 
-    fn update(&mut self, answer: Answer, stat: Option<StatStamp>, now: SystemTime) -> bool {
+    fn update(&mut self, mut answer: Answer, stat: Option<StatStamp>, now: SystemTime) -> bool {
+        if let (Some(Answer::TranscriptTail(previous)), Answer::TranscriptTail(next)) =
+            (&self.answer, &mut answer)
+        {
+            let next = Arc::get_mut(next).expect("new transcript observation is unshared");
+            next.file_epoch = previous.file_epoch;
+            if matches!(
+                (&self.stat, &stat),
+                (Some(StatStamp::Present { size: before, .. }), Some(StatStamp::Present { size: after, .. }))
+                    if after < before
+            ) {
+                next.file_epoch = self.revision + 1;
+            }
+        }
         let changed = self.answer.as_ref() != Some(&answer);
         if changed {
             self.answer = Some(answer);
@@ -314,6 +400,10 @@ impl Entry {
         self.stat = stat;
         self.checked = now;
         changed
+    }
+
+    fn transcript_failed(&self) -> bool {
+        matches!(&self.answer, Some(Answer::TranscriptTail(tail)) if tail.page.is_err())
     }
 }
 
@@ -623,8 +713,22 @@ impl Cache {
             Fact::Git(..) | Fact::CheckoutFiles(..) if checkout_watched => entry
                 .hinted_due
                 .or_else(|| entry.dirty.then(|| entry.checked + fact.interval())),
-            Fact::Turn(..) | Fact::RawConversations => {
-                let regular = entry.checked + fact.interval();
+            Fact::Turn(..)
+            | Fact::TranscriptTail(..)
+            | Fact::TranscriptPath(..)
+            | Fact::RawConversations => {
+                let interval = match &entry.answer {
+                    Some(Answer::TranscriptTail(tail))
+                        if tail
+                            .page
+                            .as_ref()
+                            .is_ok_and(|page| page.window.trailing_partial) =>
+                    {
+                        TRANSCRIPT_HINTED
+                    }
+                    _ => fact.interval(),
+                };
+                let regular = entry.checked + interval;
                 Some(match entry.hinted_due {
                     Some(hinted) => regular.min(hinted),
                     None => regular,
@@ -708,13 +812,16 @@ impl Cache {
             let current_stat = slot.fact.stat_stamp();
             if current_stat.is_some() && current_stat == prior_stat {
                 let mut entry = slot.entry.lock().expect("observed fact");
-                if entry.checked == checked {
+                if entry.checked == checked && !entry.transcript_failed() {
                     entry.checked = now;
+                    if entry.hinted_due.is_some_and(|hint| hint <= now) {
+                        entry.hinted_due = None;
+                    }
+                    if let Some(next) = Self::held_due_at(&slot.fact, &entry, checkout_watched) {
+                        min_time(&mut earliest_future, next);
+                    }
+                    continue;
                 }
-                if let Some(next) = Self::held_due_at(&slot.fact, &entry, checkout_watched) {
-                    min_time(&mut earliest_future, next);
-                }
-                continue;
             }
             // Clear dirty/hint before observing so events arriving during the
             // observation schedule another pass.
@@ -767,15 +874,20 @@ impl Cache {
     /// `None` means events were lost and every transcript is due.
     pub(crate) fn hint_transcripts(&self, paths: Option<&HashSet<PathBuf>>, created: bool) {
         let now = SystemTime::now();
-        let target = now + TURN_HINTED;
         let slots = self.held_slots(|fact| match fact {
-            Fact::Turn(_, watched) => paths.is_none_or(|paths| paths.contains(watched.path())),
-            Fact::RawConversations => created || paths.is_none(),
+            Fact::Turn(_, watched) | Fact::TranscriptTail(_, watched) => {
+                paths.is_none_or(|paths| paths.contains(watched.path()))
+            }
+            Fact::TranscriptPath(..) | Fact::RawConversations => created || paths.is_none(),
             _ => false,
         });
         for slot in &slots {
             let mut entry = slot.entry.lock().expect("observed fact");
-            let due = (entry.checked + TURN_HINTED).max(target);
+            let delay = match slot.fact {
+                Fact::TranscriptTail(..) | Fact::TranscriptPath(..) => TRANSCRIPT_HINTED,
+                _ => TURN_HINTED,
+            };
+            let due = (entry.checked + delay).max(now + delay);
             min_time(&mut entry.hinted_due, due);
         }
         if !slots.is_empty() {
@@ -908,7 +1020,10 @@ impl Cache {
             (true, fact.stat_stamp())
         } else if !slot.is_held() {
             match fact.stat_stamp() {
-                Some(current) if observed.stat.as_ref() == Some(&current) => {
+                Some(current)
+                    if observed.stat.as_ref() == Some(&current)
+                        && !observed.transcript_failed() =>
+                {
                     observed.checked = now;
                     (false, None)
                 }
@@ -917,6 +1032,12 @@ impl Cache {
                 // observe fresh once per reading so explicit diffs/changes
                 // never return a stale answer after a file write.
                 None if matches!(fact, Fact::Git(..)) => {
+                    (observed.observed_by_reading != reading_id, None)
+                }
+                // A one-shot OpenCode read must see WAL commits even when the
+                // database file itself has not moved. Captures share the first
+                // observation, including when they arrive before it is held.
+                None if dependencies.is_none() && matches!(fact, Fact::TranscriptTail(..)) => {
                     (observed.observed_by_reading != reading_id, None)
                 }
                 None => (
@@ -1231,19 +1352,23 @@ fn metadata(path: &Path) -> io::Result<FileMetadata> {
     restored(answer)
 }
 
-pub fn try_exists(path: &Path) -> io::Result<bool> {
+fn try_metadata(path: &Path) -> io::Result<Option<FileMetadata>> {
     match metadata(path) {
-        Ok(_) => Ok(true),
+        Ok(metadata) => Ok(Some(metadata)),
         Err(error)
             if matches!(
                 error.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
             ) =>
         {
-            Ok(false)
+            Ok(None)
         }
         Err(error) => Err(error),
     }
+}
+
+pub fn try_exists(path: &Path) -> io::Result<bool> {
+    Ok(try_metadata(path)?.is_some())
 }
 
 pub fn exists(path: &Path) -> bool {
@@ -1254,6 +1379,10 @@ pub fn is_dir(path: &Path) -> bool {
 }
 pub fn is_file(path: &Path) -> bool {
     metadata(path).is_ok_and(|metadata| metadata.kind.is_file())
+}
+
+pub(crate) fn try_is_file(path: &Path) -> io::Result<bool> {
+    Ok(try_metadata(path)?.is_some_and(|metadata| metadata.kind.is_file()))
 }
 
 pub fn is_symlink(path: &Path) -> bool {
@@ -1291,18 +1420,105 @@ pub(crate) fn transcript_current(
     harness: loopflow_harness::HarnessKind,
     source: &loopflow_harness::transcript::Source,
 ) -> Option<loopflow_harness::transcript::live::CurrentTurn> {
-    use loopflow_harness::transcript::Source;
-    let source = match source {
+    let Answer::Turn(answer) = read(Fact::Turn(harness, transcript_source(source))) else {
+        unreachable!("a transcript returns its turn")
+    };
+    answer
+}
+
+pub(crate) fn transcript_source(source: &Source) -> Source {
+    match source {
         Source::File(path) => Source::File(absolute(path)),
         Source::OpenCode { store, id } => Source::OpenCode {
             store: absolute(store),
             id: id.clone(),
         },
+    }
+}
+
+pub(crate) fn transcript_tail(harness: HarnessKind, source: &Source) -> Arc<TranscriptTail> {
+    let Answer::TranscriptTail(tail) =
+        read(Fact::TranscriptTail(harness, transcript_source(source)))
+    else {
+        unreachable!("a transcript tail returns its page")
     };
-    let Answer::Turn(answer) = read(Fact::Turn(harness, source)) else {
-        unreachable!("a transcript returns its turn")
+    tail
+}
+
+pub(crate) fn transcript_path(
+    harness: HarnessKind,
+    home: &Path,
+    id: &str,
+    cwd: &Path,
+) -> Option<PathBuf> {
+    // A located transcript holds its own stat dependency. A missing one has
+    // no path to watch yet, so hold a discovery fact until it appears.
+    let found = locate_transcript_path(harness, home, id, cwd, false);
+    if !active() {
+        return found;
+    }
+    found.or_else(|| {
+        let Answer::TranscriptPath(path) = read(Fact::TranscriptPath(
+            harness,
+            absolute(home),
+            id.to_owned(),
+            cwd.to_path_buf(),
+        )) else {
+            unreachable!("transcript discovery returns a path")
+        };
+        path
+    })
+}
+
+fn locate_transcript_path(
+    harness: HarnessKind,
+    home: &Path,
+    id: &str,
+    cwd: &Path,
+    reconcile: bool,
+) -> Option<PathBuf> {
+    if harness == HarnessKind::Pi {
+        let path = crate::harness::pi::find_conversation_file(&id.into(), Some(home.to_owned()));
+        return (path != Path::new(id)).then_some(path);
+    }
+    if reconcile {
+        loopflow_harness::transcript::reconcile_path(harness, home, id, cwd)
+    } else {
+        loopflow_harness::transcript::find(harness, home, id, cwd)
+    }
+}
+
+pub(crate) fn transcript_policy(harness: HarnessKind, home: Option<&Path>) -> ExpiryPolicy {
+    let (HarnessKind::Claude, Some(home)) = (harness, home) else {
+        return ExpiryPolicy::read(harness, home);
     };
-    answer
+    let Answer::TranscriptPolicy(policy) = read(Fact::TranscriptPolicy(absolute(home))) else {
+        unreachable!("a transcript policy returns a retention policy")
+    };
+    policy
+}
+
+/// A direct cursor read need not reparse the tail. Use shrink evidence still
+/// held by this cache, and let the provider cursor validate its own anchors.
+pub(crate) fn transcript_file_epoch(harness: HarnessKind, source: &Source) -> Option<u64> {
+    if !matches!(source, Source::File(_)) {
+        return None;
+    }
+    READING.with(|reading| {
+        let reading = reading.borrow();
+        let cache = &reading.as_ref()?.cache;
+        let slot = cache
+            .entries
+            .lock()
+            .expect("observation cache")
+            .get(&Fact::TranscriptTail(harness, transcript_source(source)))?
+            .clone();
+        let entry = slot.entry.lock().expect("observed fact");
+        match entry.answer.as_ref()? {
+            Answer::TranscriptTail(tail) => (tail.file_epoch != 0).then_some(tail.file_epoch),
+            _ => unreachable!("a transcript tail returns its page"),
+        }
+    })
 }
 
 /// Directories with provider processes open on this Machine that Loopflow
@@ -1943,3 +2159,6 @@ mod tests {
         assert!(String::from_utf8_lossy(&fresh).contains("unheld.txt"));
     }
 }
+
+#[cfg(test)]
+mod transcript_tests;

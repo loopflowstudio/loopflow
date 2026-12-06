@@ -84,9 +84,6 @@ impl Harness for Claude {
     fn transcript_home(&self) -> PathBuf {
         crate::home_from_env("CLAUDE_CONFIG_DIR", ".claude")
     }
-    fn transcript_reader(&self) -> fn(&[Value]) -> Vec<Turn> {
-        transcript::claude::read
-    }
     fn transcript_id<'a>(&self, name: &'a str) -> Option<&'a str> {
         name.strip_suffix(".jsonl")
     }

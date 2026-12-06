@@ -9,15 +9,17 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::Value;
 
+use loopflow_model::chat::types::ConversationItem;
+
 use super::live::TurnState;
-use super::{text_of, Calls, Launch, RequestSource, Turn, Turns};
+use super::{text_of, Calls, Launch, RequestSource, Row, Turns};
 
 /// The store in OpenCode's home.
 pub fn store(home: &Path) -> PathBuf {
     home.join("opencode.db")
 }
 
-fn open(store: &Path) -> Result<Connection> {
+pub(super) fn open(store: &Path) -> Result<Connection> {
     let connection = Connection::open_with_flags(
         store,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -42,16 +44,19 @@ pub(crate) fn messages(store: &Path, id: &str) -> Result<Vec<Value>> {
     let mut messages = Vec::new();
     for row in rows {
         let (id, kind, data) = row?;
-        let Ok(mut message) = serde_json::from_str::<Value>(&data) else {
-            continue;
-        };
-        if let Some(fields) = message.as_object_mut() {
-            fields.insert("id".into(), id.into());
-            fields.insert("type".into(), kind.into());
+        if let Some(message) = message_with_identity(id, kind, &data) {
             messages.push(message);
         }
     }
     Ok(messages)
+}
+
+pub(super) fn message_with_identity(id: String, kind: String, data: &str) -> Option<Value> {
+    let mut message: Value = serde_json::from_str(data).ok()?;
+    let fields = message.as_object_mut()?;
+    fields.insert("id".into(), id.into());
+    fields.insert("type".into(), kind.into());
+    Some(message)
 }
 
 /// The newest user message of conversation `id`: the request a run answers.
@@ -106,90 +111,150 @@ pub fn written_in(store: &Path, cwd: &Path, since: i64) -> Vec<(String, i64)> {
 /// assistant message is one model call with its usage and cost; one that
 /// completed with any `finish` but `tool-calls` hands back, and an `idle` row
 /// says how the turn ended.
-pub fn read(messages: &[Value]) -> Vec<Turn> {
-    let mut turns = Turns::default();
-    let mut calls = Calls::default();
-    for message in messages {
-        let id = message["id"].as_str().unwrap_or_default();
-        let time = |key: &str| super::rfc3339(message["time"][key].as_i64()? / 1000);
-        match message["type"].as_str() {
-            Some("user") => {
-                let text = message["text"].as_str().unwrap_or_default();
-                turns.start(Some(id.to_owned()), time("created"));
-                if Launch::parse(text).is_some() {
-                    turns.request(time("created"), text.to_owned(), RequestSource::Injected);
-                } else {
-                    let typed = text.split("<lf:").next().unwrap_or_default();
-                    if !typed.trim().is_empty() {
-                        turns.request(time("created"), typed.to_owned(), RequestSource::Person);
-                    }
-                }
-            }
-            Some("synthetic") => turns.wake(Some(id.to_owned()), time("created"), false),
-            Some("assistant") => {
-                turns.current();
-                parts(&mut turns, id, &message["content"]);
-                let tokens = &message["tokens"];
-                let count = |value: &Value| value.as_u64().unwrap_or(0);
-                let turn = calls.add(
-                    &mut turns,
-                    "opencode",
-                    [
-                        count(&tokens["input"]),
-                        count(&tokens["cache"]["read"]),
-                        count(&tokens["cache"]["write"]),
-                        count(&tokens["output"]),
-                        count(&tokens["reasoning"]),
-                    ],
-                    message["cost"].as_f64(),
-                    message["model"]["id"].as_str(),
-                );
-                if !message["error"].is_null() {
-                    turn.receipt.errors.push(message["error"].clone());
-                }
-                if message["time"]["completed"].is_null() || message["finish"] == "tool-calls" {
-                    continue;
-                }
-                let aborted = message["error"]["type"]
-                    .as_str()
-                    .is_some_and(|kind| kind.contains("abort"));
-                let state = if aborted {
-                    TurnState::Interrupted
-                } else {
-                    TurnState::Ended
-                };
-                turns.end(state, time("completed"));
-            }
-            Some("idle") if !turns.turns.is_empty() => {
-                let state = match message["outcome"].as_str() {
-                    Some("interrupted") => TurnState::Interrupted,
-                    _ => TurnState::Ended,
-                };
-                turns.end(state, time("created"));
-            }
-            _ => {}
-        }
-    }
-    turns.finish()
+pub fn read(rows: &[Value]) -> Vec<super::Turn> {
+    super::read_values(crate::HarnessKind::OpenCode, rows)
 }
 
-fn parts(turns: &mut Turns, id: &str, content: &Value) {
-    for part in content.as_array().into_iter().flatten() {
+pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turns) -> Turns {
+    let mut calls = Calls::default();
+    for row in rows {
+        normalize_message(&mut turns, &mut calls, row, None);
+    }
+    turns
+}
+
+/// A large row supplies its visible content already trimmed to field previews.
+#[derive(Debug)]
+pub(super) struct Projection {
+    pub part_start: u32,
+    pub injected: bool,
+}
+
+pub(super) fn normalize_message(
+    turns: &mut Turns,
+    calls: &mut Calls,
+    row: Row<'_>,
+    projection: Option<Projection>,
+) {
+    let Some(message) = turns.enter(row) else {
+        return;
+    };
+    let id = message["id"].as_str().unwrap_or_default();
+    let time = |key: &str| super::rfc3339(message["time"][key].as_i64()? / 1000);
+    match message["type"].as_str() {
+        Some("user") => {
+            let text = message["text"].as_str().unwrap_or_default();
+            turns.start(Some(id.to_owned()), time("created"));
+            let (text, from) = if let Some(projected) = &projection {
+                (
+                    text,
+                    if projected.injected {
+                        RequestSource::Injected
+                    } else {
+                        RequestSource::Person
+                    },
+                )
+            } else if Launch::parse(text).is_some() {
+                (text, RequestSource::Injected)
+            } else {
+                let typed = text.split("<lf:").next().unwrap_or_default();
+                (
+                    if typed.trim().is_empty() { "" } else { typed },
+                    RequestSource::Person,
+                )
+            };
+            if !text.is_empty() {
+                turns.request(time("created"), text.to_owned(), from);
+            }
+        }
+        Some("synthetic") => turns.wake(Some(id.to_owned()), time("created"), false),
+        Some("assistant") => {
+            turns.current();
+            parts(turns, id, &message["content"], projection.as_ref());
+            let tokens = &message["tokens"];
+            let count = |value: &Value| value.as_u64().unwrap_or(0);
+            let turn = calls.add(
+                turns,
+                "opencode",
+                [
+                    count(&tokens["input"]),
+                    count(&tokens["cache"]["read"]),
+                    count(&tokens["cache"]["write"]),
+                    count(&tokens["output"]),
+                    count(&tokens["reasoning"]),
+                ],
+                message["cost"].as_f64(),
+                message["model"]["id"].as_str(),
+            );
+            if !message["error"].is_null() {
+                turn.receipt.errors.push(message["error"].clone());
+            }
+            if message["time"]["completed"].is_null() || message["finish"] == "tool-calls" {
+                return;
+            }
+            let aborted = message["error"]["type"]
+                .as_str()
+                .is_some_and(|kind| kind.contains("abort"));
+            let state = if aborted {
+                TurnState::Interrupted
+            } else {
+                TurnState::Ended
+            };
+            turns.end(state, time("completed"));
+        }
+        Some("idle") if !turns.turns.is_empty() => {
+            let state = match message["outcome"].as_str() {
+                Some("interrupted") => TurnState::Interrupted,
+                _ => TurnState::Ended,
+            };
+            turns.end(state, time("created"));
+        }
+        _ => {}
+    }
+}
+
+fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Projection>) {
+    let part_start = projection.map_or(0, |projection| projection.part_start);
+    for (index, part) in content.as_array().into_iter().flatten().enumerate() {
+        // A part that is not rendered still owns its slot in the provider's array.
+        turns.part = part_start + index as u32;
+        turns.output_part = turns.part;
         match part["type"].as_str() {
-            Some("text") => turns.message(id, part["text"].as_str().unwrap_or("")),
-            Some("reasoning") => turns.thought(id, part["text"].as_str().unwrap_or("")),
+            Some(kind @ ("text" | "reasoning")) => {
+                let Some(text) = part["text"].as_str() else {
+                    continue;
+                };
+                let visible = if projection.is_some() {
+                    !text.is_empty()
+                } else {
+                    !text.trim().is_empty()
+                };
+                if visible {
+                    let id = id.to_owned();
+                    let text = text.to_owned();
+                    turns.agent(if kind == "text" {
+                        ConversationItem::Message {
+                            id,
+                            text,
+                            phase: None,
+                        }
+                    } else {
+                        ConversationItem::Thought { id, text }
+                    });
+                }
+            }
             Some("tool") => {
                 let state = &part["state"];
                 let call = part["id"].as_str().unwrap_or_default();
                 turns.tool(Some(call), part["name"].as_str(), state["input"].clone());
                 match state["status"].as_str() {
-                    Some("error") => turns.resolve(call, true, text_of(&state["error"])),
+                    Some("error") => turns.resolve(Some(call), true, text_of(&state["error"])),
                     Some("completed") => {
                         let output = match state["output"].as_str() {
                             Some(output) => output.to_owned(),
                             None => text_of(&state["content"]),
                         };
-                        turns.resolve(call, false, output);
+                        turns.resolve(Some(call), false, output);
                     }
                     _ => {}
                 }

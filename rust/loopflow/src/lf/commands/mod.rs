@@ -31,6 +31,7 @@ pub mod screens;
 pub mod server;
 pub mod session;
 pub mod session_history;
+mod session_transcript;
 pub mod setting;
 pub mod ssh;
 pub mod tracker;

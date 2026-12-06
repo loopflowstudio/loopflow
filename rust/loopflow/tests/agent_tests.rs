@@ -1,6 +1,8 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::process::Command;
 use std::time::Duration;
 
 use loopflow_execution::agent::{run_agent, AgentConfig, AgentFailure, ProcessConfig};
@@ -14,6 +16,9 @@ const HEADLESS: LaunchKind = LaunchKind::Batch;
 fn claude_script(body: &str) -> String {
     r#"#!/usr/bin/python3
 import json, os, sys, time
+if sys.argv[1:3] == ['auth', 'status']:
+    print(json.dumps({'loggedIn': True}))
+    sys.exit(0)
 if '--version' in sys.argv:
     print('fixture')
     sys.exit(0)
@@ -243,13 +248,20 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
     }
 }
 
-/// LOO-974's refusal, 2026-11-18, as Codex's app-server words it: the cause
-/// is in `codexErrorInfo`, and the sentence's apostrophe is U+2019.
 #[test]
-fn codex_usage_limit_goes_on_under_the_next_agent() {
+fn codex_usage_limit_requires_a_provider_signal_before_moving() {
+    // Codex's refusal from LOO-974. The apostrophe in the message is U+2019.
     const REFUSAL: &str = r#"{"message":"You\u2019ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:36 PM.","codexErrorInfo":"usageLimitExceeded","additionalDetails":null,"misalignment":null}"#;
-    let codex = support::codex_socket_script(
-        &r#"#!/bin/sh
+    const UNTYPED: &str = r#"{"message":"quota exceeded","codexErrorInfo":null}"#;
+    const UNAUTHORIZED: &str = r#"{"message":"stream disconnected before completion: HTTP 401","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":401}}}"#;
+    for (error, used, moves) in [
+        (REFUSAL, 2, true),
+        (UNTYPED, 100, true),
+        (UNTYPED, 2, false),
+        (UNAUTHORIZED, 100, false),
+    ] {
+        let codex = support::codex_socket_script(
+            &r#"#!/bin/sh
 read -r initialize
 echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read -r initialized
@@ -258,30 +270,331 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"0197f00d-aaaa-7000-8000-
 read -r turn_start
 echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
 echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"inProgress"}}}'
-echo '{"jsonrpc":"2.0","method":"error","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"turn","error":__REFUSAL__,"willRetry":false}}'
-echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"failed","error":__REFUSAL__}}}'
+echo '{"jsonrpc":"2.0","method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":__USED__}}}}'
+echo '{"jsonrpc":"2.0","method":"error","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"turn","error":__ERROR__,"willRetry":false}}'
+echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"failed","error":__ERROR__}}}'
 if [ -n "$LF_TEST_CODEX_STDIO" ]; then exit 0; fi
 while read -r line; do :; done
 "#
-        .replace("__REFUSAL__", REFUSAL),
+            .replace("__ERROR__", error)
+            .replace("__USED__", &used.to_string()),
+        );
+        let home = TempDir::new().unwrap();
+        let claude = claude_script("text = 'finished on claude'");
+        let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
+        let _directory = support::InDirectory::enter(home.path());
+        let launch = AgentConfig {
+            agent: loopflow_execution::config::Agent::parse("codex:gpt-6.2-astra").unwrap(),
+            fallback_agents: vec![loopflow_execution::config::Agent::parse("claude:fable").unwrap()],
+            cwd: Some(home.path().to_path_buf()),
+            ..base_launch()
+        };
+        let process = ProcessConfig {
+            wait_for_capacity: true,
+            ..base_process()
+        };
+        let result = run_agent(&launch, &process, HEADLESS).unwrap();
+        if moves {
+            assert_eq!(result.exit_code, 0, "{}", result.stderr);
+            assert_eq!(result.stdout, "finished on claude");
+        } else {
+            assert_ne!(
+                result.exit_code, 0,
+                "unexpected fallback: {}",
+                result.stdout
+            );
+            assert_eq!(result.failure, None, "{}", result.stderr);
+            assert!(result.stderr.contains(if used == 100 {
+                "HTTP 401"
+            } else {
+                "quota exceeded"
+            }));
+        }
+    }
+}
+
+#[test]
+fn codex_startup_retries_disconnected_initialize() {
+    check_codex_startup("initialize", "disconnect");
+}
+
+#[test]
+fn codex_startup_retries_disconnected_thread_start() {
+    check_codex_startup("thread/start", "disconnect");
+}
+
+#[test]
+fn codex_startup_retries_disconnected_thread_resume() {
+    check_codex_startup("thread/resume", "disconnect");
+}
+
+#[test]
+fn codex_startup_stops_after_initialize_rejection() {
+    check_codex_startup("initialize", "reject");
+}
+
+#[test]
+fn codex_startup_stops_after_thread_start_rejection() {
+    check_codex_startup("thread/start", "reject");
+}
+
+#[test]
+fn codex_startup_stops_after_thread_resume_rejection() {
+    check_codex_startup("thread/resume", "reject");
+}
+
+fn check_codex_startup(method: &str, failure: &str) {
+    const THREAD: &str = "0197f00d-aaaa-7000-8000-000000000001";
+    let codex = support::codex_socket_script(
+        &r#"#!/bin/sh
+# Fail the selected RPC once and verify its app-server is gone on retry.
+startup_rpc() {
+    echo "$1" >> "$LF_HOME/startup-requests"
+    if [ "$1" != "$LF_TEST_RPC" ]; then return; fi
+    if [ -e "$LF_HOME/failed-pid" ]; then
+        if kill -0 "$(cat "$LF_HOME/failed-pid")" 2>/dev/null; then
+            echo '{"jsonrpc":"2.0","id":'"$2"',"error":{"message":"previous app-server still alive"}}'
+            exit 1
+        fi
+        return
+    fi
+    echo "$PPID" > "$LF_HOME/failed-pid"
+    case "$LF_TEST_FAILURE" in
+        disconnect) exit 0 ;;
+        reject) echo '{"jsonrpc":"2.0","id":'"$2"',"error":{"code":-32600,"message":"stream disconnected after invalid arguments, token=fixture-credential"}}' ;;
+    esac
+    while read -r line; do :; done
+    exit 0
+}
+read -r initialize
+startup_rpc initialize 1
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r initialized
+read -r thread_request
+case "$thread_request" in
+    *'"method":"thread/resume"'*)
+        case "$thread_request" in
+            *'"threadId":"__THREAD__"'*) method=thread/resume ;;
+            *) exit 1 ;;
+        esac ;;
+    *'"method":"thread/start"'*) method=thread/start ;;
+    *) exit 1 ;;
+esac
+startup_rpc "$method" 2
+echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"__THREAD__"}}}'
+read -r turn_start
+echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
+echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"__THREAD__","turn":{"id":"turn","status":"inProgress"}}}'
+if [ "$method" = thread/start ] && [ "$LF_TEST_RPC" = thread/resume ]; then
+    # An interrupted turn makes the next attempt resume an admitted thread.
+    exit 0
+fi
+echo '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"__THREAD__","turnId":"turn","itemId":"message","delta":"finished on Codex"}}'
+echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"__THREAD__","turn":{"id":"turn","status":"completed"}}}'
+while read -r line; do :; done
+"#
+        .replace("__THREAD__", THREAD),
     );
+    let claude = claude_script("text = 'unexpected fallback'");
     let home = TempDir::new().unwrap();
-    let claude = claude_script("text = 'finished on claude'");
     let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
     let _directory = support::InDirectory::enter(home.path());
     let launch = AgentConfig {
-        agent: loopflow_execution::config::Agent::parse("codex:gpt-6.2-astra").unwrap(),
-        fallback_agents: vec![loopflow_execution::config::Agent::parse("claude:fable").unwrap()],
+        agent: loopflow_execution::config::Agent::parse("codex").unwrap(),
+        fallback_agents: vec![loopflow_execution::config::Agent::parse("claude").unwrap()],
         cwd: Some(home.path().to_path_buf()),
+        env: BTreeMap::from([
+            ("LF_TEST_RPC".into(), method.into()),
+            ("LF_TEST_FAILURE".into(), failure.into()),
+        ]),
         ..base_launch()
     };
-    let process = ProcessConfig {
-        wait_for_capacity: true,
-        ..base_process()
+    let result = run_agent(&launch, &base_process(), HEADLESS);
+    let mut expected_requests = match method {
+        "initialize" => vec!["initialize"],
+        "thread/start" => vec!["initialize", "thread/start"],
+        "thread/resume" => vec!["initialize", "thread/start", "initialize", "thread/resume"],
+        _ => unreachable!(),
     };
-    let result = run_agent(&launch, &process, HEADLESS).unwrap();
-    assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert_eq!(result.stdout, "finished on claude");
+    if failure == "reject" {
+        let expected = format!(
+            "codex {method} rejected: stream disconnected after invalid arguments, token=[redacted]"
+        );
+        assert!(
+            matches!(&result, Err(CoreError::ExecutionFailed(message)) if message == &expected),
+            "{method} {failure}: {result:?}"
+        );
+    } else {
+        let result = result.unwrap_or_else(|error| panic!("{method} {failure}: {error}"));
+        assert_eq!(result.exit_code, 0, "{method} {failure}: {}", result.stderr);
+        assert_eq!(result.stdout, "finished on Codex");
+        expected_requests.extend([
+            "initialize",
+            if method == "thread/resume" {
+                method
+            } else {
+                "thread/start"
+            },
+        ]);
+    }
+    assert_eq!(
+        fs::read_to_string(home.path().join("startup-requests"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        expected_requests,
+        "{method} {failure}"
+    );
+}
+
+#[test]
+fn codex_graph_retries_disconnects_without_recording_a_usage_refusal() {
+    let codex = support::codex_socket_script(
+        r#"#!/bin/sh
+read -r initialize
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r initialized
+read -r thread_request
+case "$thread_request" in
+    *'"thread/start"'*) method=start ;;
+    *'"thread/resume"'*) method=resume ;;
+    *) exit 1 ;;
+esac
+echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"0197f00d-aaaa-7000-8000-000000000001"}}}'
+read -r turn_start
+printf 'codex %s\n' "$method" >> "$LF_HOME/launches"
+turn=$(awk 'END {print NR}' "$LF_HOME/launches")
+printf '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"%s"}}}\n' "$turn"
+printf '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"inProgress"}}}\n' "$turn"
+if [ -e "$LF_HOME/refusal" ]; then
+    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"failed","error":{"message":"You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.","codexErrorInfo":"usageLimitExceeded"}}}}\n' "$turn"
+elif [ -e "$LF_HOME/persistent" ]; then
+    # The last server disappears without completing its turn. No later Codex
+    # resume will settle it once the Graph moves to Claude.
+    if [ "$turn" = 5 ]; then exit 0; fi
+    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"failed","error":{"message":"stream disconnected before completion","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}}}}}}\n' "$turn"
+elif [ "$method" = start ]; then
+    exit 0
+else
+    printf '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"%s","itemId":"message","delta":"finished on Codex"}}\n' "$turn"
+    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"completed"}}}\n' "$turn"
+fi
+while read -r line; do :; done
+"#,
+    );
+    let claude = claude_script(
+        "with open(os.path.join(os.environ['LF_HOME'], 'launches'), 'a') as launches:\n    launches.write('claude\\n')\ntext = 'finished on Claude'",
+    );
+    for (case, retries, answer, evidence, move_line) in [
+        (
+            "refusal",
+            0,
+            "finished on Claude",
+            "provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.",
+            Some("provider usage limit"),
+        ),
+        (
+            "recovers",
+            1,
+            "finished on Codex",
+            "codex_disconnected: codex app-server disconnected",
+            None,
+        ),
+        (
+            "persistent",
+            4,
+            "finished on Claude",
+            "provider_transport: stream disconnected before completion",
+            Some("provider transport after 4 retries"),
+        ),
+    ] {
+        let home = TempDir::new().unwrap();
+        let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
+        let repo = loopflow_test_support::TestRepo::new();
+        repo.create_file(".lf/graphs/recover.yaml", "- recover-turn\n");
+        repo.create_file(".lf/skills/recover-turn.md", "Finish the fixture turn.\n");
+        repo.stage_all();
+        repo.commit("Define the recovery fixture Graph");
+        fs::write(
+            home.path().join("config.yaml"),
+            "agents: [codex:gpt-6.2-astra, claude:fable]\n",
+        )
+        .unwrap();
+        fs::write(home.path().join(case), "").unwrap();
+
+        let output = Command::new(loopflow_test_support::lf_binary())
+            .current_dir(repo.path())
+            .args(["graph", "recover", "--batch"])
+            .env_remove("RUST_LOG")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{case}: {stdout}\n{stderr}");
+        assert!(stdout.contains(answer), "{case}: {stdout}\n{stderr}");
+        let move_evidence = if case == "persistent" {
+            "codex_disconnected: codex app-server disconnected"
+        } else {
+            evidence
+        };
+        let mut launches = format!("codex start\n{}", "codex resume\n".repeat(retries));
+        if let Some(move_line) = move_line {
+            launches.push_str("claude\n");
+            assert!(
+                stderr.contains(&format!(
+                    "codex:gpt-6.2-astra: {move_line} ({move_evidence}); continuing on claude:fable"
+                )),
+                "{stderr}"
+            );
+        } else {
+            assert!(!stderr.contains("continuing on"), "{stderr}");
+        }
+        assert_eq!(
+            fs::read_to_string(home.path().join("launches")).unwrap(),
+            launches
+        );
+        assert_eq!(stderr.contains("provider usage limit"), case == "refusal", "{stderr}");
+
+        let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
+        let retry_lines = log
+            .lines()
+            .filter(|line| line.contains("retrying the same agent"));
+        let mut attempts = 0;
+        for line in retry_lines {
+            assert!(line.contains("agent=codex:gpt-6.2-astra"), "{line}");
+            assert!(
+                line.contains("failure=provider transport") && line.contains(evidence),
+                "{line}"
+            );
+            attempts += 1;
+        }
+        assert_eq!(attempts, retries, "{log}");
+        if move_line.is_some() {
+            let moved = log.lines().find(|line| line.contains("moving to the next agent"));
+            assert!(moved.is_some_and(|line| {
+                line.contains(move_evidence) && line.contains("next=claude:fable")
+            }), "{log}");
+        }
+        if case == "persistent" {
+            let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
+            let status: Option<String> = history
+                .query_row(
+                    "SELECT status FROM turns WHERE provider = 'codex' AND provider_turn = '5'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(status.as_deref(), Some("interrupted"));
+        }
+        let store =
+            loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+        let refusal = store.unanswered_refusal("codex").unwrap();
+        if case == "refusal" {
+            assert_eq!(refusal.unwrap().0, format!("{evidence}; continuing on claude:fable"));
+        } else {
+            assert!(refusal.is_none(), "{refusal:?}");
+        }
+    }
 }
 
 #[test]

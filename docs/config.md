@@ -49,13 +49,12 @@ skill:
     default_agent: codex               # tries Codex first, falls back to Claude
 ```
 
-When headless work (Graph steps, `lf -b <skill>`, commit messages, PR titles,
-or sync conflict resolution) hits a usage limit or unavailable model, Loopflow
-moves to the next entry in `agents` and logs why:
-
-```text
-codex: provider usage limit; continuing on claude:fable
-```
+Headless work follows the configured `agents` order. When the provider reports a usage
+limit or an unavailable model, the run moves to the next entry immediately. A revoked login
+skips the remaining models on that provider. For transient failures Loopflow
+handles, it retries the same agent after 2, 5, 15, and 30 seconds before moving
+on. Each move prints the provider's error and the next agent. See
+[Rate limits and usage refusals](troubleshooting.md#rate-limits-and-usage-refusals).
 
 - A new Session or worker walks the Skill’s model order on its execution Machine.
   It checks the launcher and, for Claude and Codex, the native login. The first
@@ -63,6 +62,7 @@ codex: provider usage limit; continuing on claude:fable
   Loopflow checks the other installed harnesses.
 - **Graph steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
   minutes, retrying from the first entry after each wait before stopping.
+  If the last agent exhausts its transient retries, the step stops.
 - **Other headless commands** stop once the list is exhausted (commit message
   generation falls back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
@@ -70,9 +70,6 @@ codex: provider usage limit; continuing on claude:fable
 - **Single-entry bare `claude`** (`agents: [claude]` or `default_agent: claude`)
   tries Claude's other models (Opus → Sonnet → Haiku). Pinning a model
   (`claude:opus`) stays on that model.
-- **Every harness** moves on the same three refusals: usage spent, a login
-  revoked, a model it can't serve. OpenCode out of credits moves on with
-  `opencode_error: Insufficient balance…`.
 
 Scope `agents` per repository, Work, or Skill. A narrower `agents` replaces the
 wider one as a unit:

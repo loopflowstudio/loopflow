@@ -236,6 +236,12 @@ keystrokes or resizes.
   reason. For **Delivery unconfirmed**, **Resend** reuses the original request
   ID. The Machine that saved the steer remembers its receipt for one day.
   Resending after the Task moves can save a second steer on the new Machine.
+- Press `h` while reading Chat (outside the composer) or click **Continue on
+  iPhone** in the Chat toolbar to record your reading position and flush any
+  draft to the Session’s Machine without touching the running terminal. Drafts
+  started on iPhone appear above the composer as `iPhone is drafting (N chars) ·
+  Continue here`, and returning after a disconnect or Mac sleep adds a quiet
+  catch-up summary rule ([Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone)).
 
 | Condition | Chat shows |
 |---|---|
@@ -243,7 +249,8 @@ keystrokes or resizes.
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available |
 | Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
-| Task runs on another Machine | Live transcript, paging, and steers routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away |
+| Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
+| Task runs on another Machine | Live transcript, paging, steers, drafts, and reading handoffs routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away |
 
 ### Links in terminal panes
 
@@ -675,6 +682,64 @@ switch between a Task's interactive Sessions).
   names the Machine, and offers **Retry**. If the Machine answers that the
   conversation is missing, **Session** shows **Session not found** with
   **Retry** and **Use terminal here**.
+
+### Pick up between Mac and iPhone
+
+Suppose you are reading `LOO-12` in Desktop's **Chat** pane and have typed half
+a steer before stepping away from your desk. Press `h` (outside the composer) or
+click **Continue on iPhone** in the toolbar. Desktop flushes your draft to the
+Session's owning Machine, records the bottom-most visible transcript item, and
+confirms the Session keeps running untouched.
+
+Open `LOO-12` on your iPhone and **Session** stays in Chat:
+
+```text
+─────── Read on Mac up to here ───────
+  (newer turns and tool runs below)
+
+Mac is drafting (38 chars) · Continue here
+[ Steer Session…                          ]
+```
+
+Tap **Continue here** to move the draft into the phone's composer and clear it
+on the Mac. Going the other way works the same: tap **Continue on Mac** in the
+iPhone toolbar and pick up in Desktop's Chat pane. Neither direction attaches a
+terminal, shifts terminal focus, or resizes the held PTY.
+
+- **One held draft per Session.** Drafting in Chat syncs to the owning Machine
+  after a short pause (no per-keystroke mirroring) and clears immediately when
+  the composer is emptied or sent. Draft text lives only in the Machine server's
+  memory (up to 24 hours idle—never written to SQLite, journals, or logs), and
+  other devices receive only the holding device and character count until one
+  explicitly taps **Continue here**. Local drafts survive disconnects and server
+  restarts untouched, and older servers that do not support continuity stay
+  quiet while Chat and steers keep working.
+- **Reading handoff follows once.** A handoff inserts a quiet `Read on Mac up to
+  here` (or `Read on iPhone up to here`) hairline rule immediately after the
+  recorded item—even when that item is folded inside a **Compact** read group or
+  hidden in **Zen**—and scrolls to it once: live when the other device is
+  already subscribed, or on open when the handoff is newer than the last
+  transcript that device received. If the recorded item has aged past the loaded
+  tail window, no rule is inserted.
+- **Deterministic catch-up summary after being away.** When Chat returns after
+  the transcript was out of reach—a dropped connection, Mac sleep, or iPhone
+  suspend or cold relaunch—it counts committed activity strictly past the last
+  item received before the gap and renders one quiet hairline rule at the resume
+  point:
+
+  ```text
+  While away (4 min): 2 turns finished, 3 commands ran, none failed.
+  ```
+
+  Counts come strictly from committed transcript facts (finished or interrupted
+  turns, commands, file edits, failed tools, and omitted records—never
+  LLM-summarized). Nothing new landed means no rule appears; if activity moved
+  past the bounded tail window while away, the rule reports truncation instead
+  of inventing counts. Switching away from Desktop on a Mac keeps reading live
+  and never adds a catch-up rule. When both a handoff rule and a catch-up rule
+  are present, Chat scrolls to the handoff rule.
+- **Tasks on another Machine.** Drafts, handoffs, and continuity subscriptions
+  route to the Task's owning Machine and follow Task moves automatically.
 
 ## Script Desktop
 

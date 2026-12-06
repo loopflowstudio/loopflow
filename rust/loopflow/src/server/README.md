@@ -81,6 +81,57 @@ Send the original write’s `task` with the steer ID. A null Task reads locally.
 A Task ID follows the Task to its Machine. If that Machine goes offline, the
 subscription names it in an `unavailable` frame.
 
+## Session continuity
+
+`session.continuity` (one-shot read and live `subscribe`) plus
+`session.draft.set`, `session.draft.claim`, and `session.reading.handoff`
+(additive `ServerOperation` requests on protocol revision 19) hold one
+ephemeral draft and one reading-position handoff per Session strictly in server
+memory, touching zero SQLite tables.
+
+```json
+// Subscribe to continuity metadata (never includes raw draft text)
+{"type":"subscribe","id":"sc-1","operation":{"kind":"session.continuity","session":"session_21fe…","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+
+// Claim the draft on iPhone — returns text only to the claiming client
+{"type":"request","id":"dc-1","operation":{"kind":"session.draft.claim","session":"session_21fe…","task":"LOO-12","seat":{"id":"seat_iphone_1","device":"iPhone"}},"select":null,"sender":null,"request_id":null}
+```
+
+```json
+{
+  "text": "Check the retry budget before landing.",
+  "continuity": {
+    "session_id": "session_21fe…",
+    "draft": {"holder": {"id": "seat_iphone_1", "device": "iPhone"}, "char_count": 38, "updated_at": 1796507012},
+    "handoff": {"from": {"id": "seat_mac_1", "device": "Mac"}, "last_read_key": {"source_gen": "gen_1", "record_locator": "line:18", "part_ordinal": 0}, "handed_off_at": 1796507004}
+  }
+}
+```
+
+- **Seats and ownership.** Each app install identifies itself with
+  `seat: { id, device }` (`ContinuitySeat`, preserved across reconnects).
+  `session.draft.set` upserts (or clears with `""`) when the draft is empty or
+  held by `seat`, returning `SessionContinuity` or `conflict` when another seat
+  holds it. `session.draft.claim` transfers ownership to `seat`, notifies
+  subscribers so the previous holder clears its composer, and is idempotent for
+  the current holder (enabling lost-reply recovery); it returns `not_found` when
+  no draft exists. `session.reading.handoff` records `{ from, last_read_key,
+  handed_off_at }` without carrying draft text (clients flush any pending
+  `session.draft.set` first on the same ordered connection).
+- **Privacy and lifecycle.** Draft text stays only in server RAM (never written
+  to SQLite, `.lf/journal`, or logs; debug formatting redacts it) and never
+  appears on `session.continuity` broadcasts. All four operations return
+  `not_found` for a Session this Machine has no record of; a known untouched
+  Session reads `{ draft: null, handoff: null }`. Restarting the server drops
+  continuity cleanly while clients retain their local drafts.
+- **Peer routing and bounds.** Passing `task` forwards all four operations to
+  the Task's owning Machine (`session.continuity` subscriptions follow Task
+  moves and emit `unavailable` when that Machine is offline). Drafts are capped
+  at `64 KiB` UTF-8 (`seat.id` 1–128 bytes, `seat.device` 1–64 bytes,
+  `TranscriptItemKey` string fields ≤ 512 bytes; invalid inputs return
+  `invalid`). The store tracks up to `1,024` Sessions and prunes entries idle
+  over 24 hours (`SystemTime`).
+
 ## Client contract invariants
 
 - `session.open` sends startup updates as `progress` frames with the

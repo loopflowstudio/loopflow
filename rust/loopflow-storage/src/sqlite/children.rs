@@ -1929,19 +1929,14 @@ impl TaskIdentifiers {
             conn.prepare_cached("SELECT id,issue_identifier FROM tasks WHERE id<>repository_id")?;
         let rows = statement
             .query_map([], |row| {
-                Ok((
-                    work_hex(&row.get::<_, String>(0)?),
-                    row.get::<_, String>(1)?,
-                ))
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut by_prefix = HashMap::<String, Vec<String>>::new();
-        for (hex, _) in &rows {
+        for (id, _) in &rows {
+            let hex = work_hex(id);
             if hex.len() >= 6 {
-                by_prefix
-                    .entry(hex[..6].to_string())
-                    .or_default()
-                    .push(hex.clone());
+                by_prefix.entry(hex[..6].to_string()).or_default().push(hex);
             }
         }
         Ok(Self {
@@ -1953,7 +1948,7 @@ impl TaskIdentifiers {
     /// What `short_task_id` answers for `id`, without another statement.
     pub(super) fn short(&self, id: &TaskId) -> Option<String> {
         let hex = work_hex(id.as_str());
-        let identifier = self.issue_identifiers.get(&hex)?;
+        let identifier = self.issue_identifiers.get(id.as_str())?;
         if hex.len() < 6 || *identifier != format!("lf-{hex}") {
             return Some(identifier.clone());
         }
@@ -3173,6 +3168,40 @@ mod local_planning_tests {
 
     use loopflow_model::durable::{ProjectId, TaskId};
     use loopflow_model::id::WaveId;
+
+    #[test]
+    fn task_list_keeps_labels_by_saved_id_not_normalized_uuid() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repository = crate::test_fixture::repository(&store, "/label-fixture");
+        let legacy = "task_639e1319b28b42a19d97ede612e870a2";
+        let work = "639e1319-b28b-42a1-9d97-ede612e870a2";
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,created_at,updated_at) VALUES
+                 (?2,?1,'ENG-1','Legacy',1,1), (?3,?1,'ENG-2','Work',1,1)",
+                params![repository.as_str(), legacy, work],
+            )
+            .unwrap();
+
+        let mut tasks: Vec<_> = store
+            .list_tasks(None)
+            .unwrap()
+            .into_iter()
+            .map(|task| (task.id.to_string(), task.identifier))
+            .collect();
+        tasks.sort();
+        assert_eq!(
+            tasks,
+            [
+                (work.into(), "ENG-2".into()),
+                (legacy.into(), "ENG-1".into())
+            ]
+        );
+    }
 
     #[test]
     fn a_saved_work_id_wins_over_an_external_id_in_the_selected_repository() {

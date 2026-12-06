@@ -850,25 +850,18 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
 /// ask for a repaint. A view that takes the size meanwhile keeps it.
 #[test]
 fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
-    let _ledger = TestLedgerGuard::new();
-    let place = holder();
-    let first = Registry::open(BUILD, Default::default()).unwrap();
-    let script = "trap 'echo size:$(stty size)' WINCH; echo up; \
-                  while :; do read -r line && echo now:$(stty size); done";
-    let terminal = first.start(shell(None, "request-1", script)).unwrap();
-    let mut view = View::attach(&terminal);
-    view.wait_for("up");
-    first.close();
-    drop(view);
+    let now = Instant::now();
+    let mut nudge = super::Nudge::Replaying { until: 42 };
+    assert_eq!(nudge.resize(41, 80, now), None);
+    assert_eq!(nudge.resize(42, 80, now), Some(79));
 
-    let second = Registry::open(BUILD, Default::default()).unwrap();
-    let mut wide = View::attach_sized(&terminal, None, 120);
-    wide.wait_for("size:24 120");
-    std::thread::sleep(super::NUDGE * 3);
-    wide.type_in(b"\n");
-    wide.wait_for("now:24 120");
-    second.close();
-    kill(&place, &terminal);
+    // A wider view takes the size before the nudge restores it.
+    assert_eq!(nudge.resize(42, 120, now + super::NUDGE / 2), None);
+    let restore_at = now + super::NUDGE;
+    assert_eq!(nudge.deadline(), Some(restore_at));
+    assert_eq!(nudge.resize(42, 120, restore_at), Some(120));
+    assert_eq!(nudge.deadline(), None);
+    assert_eq!(nudge.resize(42, 120, restore_at), None);
 }
 
 #[test]

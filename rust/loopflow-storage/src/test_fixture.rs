@@ -86,11 +86,28 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
             .plan_records_since(hub_repo, since.unwrap_or(0), usize::MAX)
             .unwrap();
         local
-            .import_hub_records(local_repo, &page.records, page.seq, &Default::default())
+            .import_hub_records(
+                local_repo,
+                &page.records,
+                page.seq,
+                &Default::default(),
+                &held.peer,
+            )
             .unwrap()
     };
-    if !held.bootstrapped {
-        pull(held.seen_seq);
+    if !held.may_upload() {
+        let skipped = pull(held.seen_seq);
+        if !local
+            .plan_carrier(local_repo)
+            .unwrap()
+            .unwrap()
+            .may_upload()
+        {
+            local
+                .record_carrier_exchange(local_repo, Ok(NotTaken::of(&skipped).as_ref()))
+                .unwrap();
+            return;
+        }
     }
     let mut skipped = Vec::new();
     let repository = local.repository_id(local_repo).unwrap().unwrap();

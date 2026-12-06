@@ -611,13 +611,13 @@ fn worktree_prune_all_reads_released_checkout_ownership_without_migrating() {
             "{stdout}"
         );
         assert!(held.exists());
+        assert_eq!(
+            schema_version(),
+            before,
+            "{args:?} changed the registry schema"
+        );
     }
     assert!(!spare.exists());
-    assert_eq!(
-        schema_version(),
-        before,
-        "prune changed the registry schema"
-    );
 }
 
 #[test]

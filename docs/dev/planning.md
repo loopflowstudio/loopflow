@@ -52,11 +52,11 @@ import in flight for the previous ID cannot commit its cursor after that reset.
 
 [Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
 `WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed
-`fields`. Ingress decodes the whole page before touching storage: a record
-whose ID or fields do not match its kind (or with empty or repeated fields)
-refuses the entire page naming kind and ID, while stateful conflicts (unknown
-parent, cycle, name collision, another repository's Work) remain per-record
-`not_taken` skips. Comment IDs retain both UUIDs and numeric Asana story IDs.
+`fields`. Ingress validates every record before applying the page. A mismatched
+ID or field kind, an empty field list, or a repeated field rejects the page
+with the offending kind and ID. Stateful conflicts such as a cycle or a name
+collision produce a per-record `not_taken` receipt. Comments accept UUIDs
+and decimal Asana story IDs.
 Parent and memory owner fields carry Work IDs, including the root ID for
 repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new

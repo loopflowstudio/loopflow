@@ -360,7 +360,7 @@ fn read_hub_status(store: &Store, repo: &str, hub: &Machine) -> Result<HubCarrie
         not_taken: None,
     };
     let unsent = if hub.is_local() {
-        store.sqlite.plan_change_sequence().map(|_| None)
+        store.sqlite.require_plan_epoch().map(|()| None)
     } else {
         store
             .sqlite

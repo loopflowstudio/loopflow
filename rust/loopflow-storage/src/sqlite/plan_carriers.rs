@@ -295,11 +295,12 @@ pub(super) fn reset_carrier_in(
     Ok(())
 }
 
-fn require_selected_repository(
+fn require_plan_repository(
     conn: &Connection,
     repo: &str,
     repository: &RepositoryId,
 ) -> StoreResult<()> {
+    require_plan_epoch(conn)?;
     if super::repositories::repository_id_in(conn, repo)?.as_ref() != Some(repository) {
         return Err(StoreError::Stale(format!(
             "{repo} is no longer bound to repository {repository}"
@@ -396,6 +397,40 @@ struct PendingPlanPage {
     next: Option<PendingCursor>,
 }
 
+fn pending_plan_records(
+    conn: &Connection,
+    repo: &str,
+    after: Option<&PendingCursor>,
+    budget: usize,
+) -> StoreResult<PendingPlanPage> {
+    let mut query = conn.prepare_cached(
+        "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
+         WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND (owner_table,owner_id)>(?2,?3)
+         ORDER BY owner_table,owner_id",
+    )?;
+    let (table, id) = after.map_or(("", ""), |(table, id)| (table.as_str(), id.as_str()));
+    let mut rows = query.query(params![repo, table, id])?;
+    let mut page = Vec::new();
+    let mut held = BTreeSet::new();
+    let mut bytes = 0;
+    let mut cursor = None;
+    while let Some(row) = rows.next()? {
+        if bytes >= budget {
+            return Ok(PendingPlanPage {
+                records: page,
+                next: cursor,
+            });
+        }
+        let (table, id): PendingCursor = (row.get(0)?, row.get(1)?);
+        bytes += push_record(conn, &mut page, &mut held, repo, (kind(&table), &id), true)?;
+        cursor = Some((table, id));
+    }
+    Ok(PendingPlanPage {
+        records: page,
+        next: None,
+    })
+}
+
 fn staged_upload(
     conn: &Connection,
     repository: &RepositoryId,
@@ -420,6 +455,12 @@ impl SqliteStore {
         carrier_in(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
 
+    pub fn require_plan_epoch(&self) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        require_plan_epoch(&snapshot)
+    }
+
     pub fn plan_sync_carrier(
         &self,
         repo: &str,
@@ -427,8 +468,7 @@ impl SqliteStore {
     ) -> StoreResult<Option<PlanCarrier>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        require_plan_epoch(&snapshot)?;
-        require_selected_repository(&snapshot, repo, repository)?;
+        require_plan_repository(&snapshot, repo, repository)?;
         carrier_in(&snapshot, repo)
     }
 
@@ -438,30 +478,26 @@ impl SqliteStore {
         repository: &RepositoryId,
         peer: &str,
     ) -> StoreResult<PlanCarrier> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        if let Some(held) = self
+            .plan_sync_carrier(repo, repository)?
+            .filter(|held| held.peer == peer)
         {
-            let snapshot = conn.savepoint()?;
-            require_plan_epoch(&snapshot)?;
-            require_selected_repository(&snapshot, repo, repository)?;
-            if let Some(held) = carrier_in(&snapshot, repo)?.filter(|held| held.peer == peer) {
-                return Ok(held);
-            }
+            return Ok(held);
         }
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
-        let selected = carrier_in(&tx, repo)?;
-        if selected.as_ref().is_none_or(|held| held.peer != peer) {
-            if selected.is_some() {
-                reset_carrier_in(&tx, repo, Some(peer))?;
-            } else {
+        require_plan_repository(&tx, repo, repository)?;
+        match carrier_in(&tx, repo)? {
+            Some(held) if held.peer == peer => return Ok(held),
+            Some(_) => reset_carrier_in(&tx, repo, Some(peer))?,
+            None => {
                 tx.execute(
                     "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)",
                     params![repo, peer],
                 )?;
             }
-            super::tracker_actions::retire_replica_actions(&tx, repo)?;
         }
+        super::tracker_actions::retire_replica_actions(&tx, repo)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         tx.commit()?;
         Ok(held)
@@ -596,24 +632,22 @@ impl SqliteStore {
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
-        {
+        let page = {
             let mut conn = self.conn.lock().expect("store mutex poisoned");
             let snapshot = conn.savepoint()?;
-            require_plan_epoch(&snapshot)?;
-            require_selected_repository(&snapshot, repo, repository)?;
+            require_plan_repository(&snapshot, repo, repository)?;
             if let Some(upload) = staged_upload(&snapshot, repository, hub)? {
                 return Ok(Some(upload));
             }
-        }
-        let page = self.pending_plan_records(repo, repository, after, budget)?;
+            pending_plan_records(&snapshot, repo, after, budget)?
+        };
         if page.records.is_empty() {
             return Ok(None);
         }
         let encoded = serde_json::to_string(&page)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
+        require_plan_repository(&tx, repo, repository)?;
         let seq = tx
             .prepare_cached(
                 "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,?2,1,?3)
@@ -629,52 +663,6 @@ impl SqliteStore {
         };
         tx.commit()?;
         Ok(upload)
-    }
-
-    fn pending_plan_records(
-        &self,
-        repo: &str,
-        repository: &RepositoryId,
-        after: Option<&PendingCursor>,
-        budget: usize,
-    ) -> StoreResult<PendingPlanPage> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        require_plan_epoch(&snapshot)?;
-        require_selected_repository(&snapshot, repo, repository)?;
-        let mut query = snapshot.prepare_cached(
-            "SELECT DISTINCT owner_table,owner_id FROM plan_unsent
-             WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND (owner_table,owner_id)>(?2,?3)
-             ORDER BY owner_table,owner_id",
-        )?;
-        let (table, id) = after.map_or(("", ""), |(table, id)| (table.as_str(), id.as_str()));
-        let mut rows = query.query(params![repo, table, id])?;
-        let mut page = Vec::new();
-        let mut held = BTreeSet::new();
-        let mut bytes = 0;
-        let mut cursor = None;
-        while let Some(row) = rows.next()? {
-            if bytes >= budget {
-                return Ok(PendingPlanPage {
-                    records: page,
-                    next: cursor,
-                });
-            }
-            let (table, id): PendingCursor = (row.get(0)?, row.get(1)?);
-            bytes += push_record(
-                &snapshot,
-                &mut page,
-                &mut held,
-                repo,
-                (kind(&table), &id),
-                true,
-            )?;
-            cursor = Some((table, id));
-        }
-        Ok(PendingPlanPage {
-            records: page,
-            next: None,
-        })
     }
 
     /// Clear only the accepted values from the frozen page. Both a spoke
@@ -694,8 +682,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let page = {
             let snapshot = conn.savepoint()?;
-            require_plan_epoch(&snapshot)?;
-            require_selected_repository(&snapshot, repo, repository)?;
+            require_plan_repository(&snapshot, repo, repository)?;
             let Some((_, page)) =
                 staged_upload(&snapshot, repository, hub)?.filter(|(seq, _)| *seq == sequence)
             else {
@@ -704,8 +691,7 @@ impl SqliteStore {
             page
         };
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
+        require_plan_repository(&tx, repo, repository)?;
         // Another exchange may have acknowledged this page since we read it.
         if tx.execute(
             "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND hub_id=?2 AND seq=?3 AND page IS NOT NULL",
@@ -749,8 +735,7 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
+        require_plan_repository(&tx, repo, repository)?;
         match result {
             Err(error) => tx.execute(
                 "UPDATE plan_carriers SET error=?2,failing_since=COALESCE(failing_since,?3)
@@ -805,8 +790,7 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
+        require_plan_repository(&tx, repo, repository)?;
         match result {
             Ok(reading) => {
                 let reading = serde_json::to_string(reading)?;
@@ -891,8 +875,7 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
+        require_plan_repository(&tx, repo, repository)?;
         let records = decode_page(records)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
         let skipped = import_hub_page(&mut tx, repo, &held, &records, seq, true, names)?;
@@ -912,8 +895,7 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        require_plan_epoch(&tx)?;
-        require_selected_repository(&tx, repo, repository)?;
+        require_plan_repository(&tx, repo, repository)?;
         require_page_version(page.protocol_version)?;
         let records = decode_page(&page.records)?;
         let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
@@ -1457,11 +1439,9 @@ mod tests {
         let repo = store.repository_id(REPO).unwrap().unwrap();
         let hub = "hub";
         let names = MachineNames::default();
+        store.select_carrier(REPO, &repo, hub).unwrap();
         store
-            .select_carrier(REPO, &fixture_repository(), hub)
-            .unwrap();
-        store
-            .import_hub_records(REPO, &fixture_repository(), &[], 1, &names)
+            .import_hub_records(REPO, &repo, &[], 1, &names)
             .unwrap();
         let (upload, _) = store
             .stage_plan_upload(REPO, &repo, hub, None, usize::MAX)
@@ -1501,9 +1481,7 @@ mod tests {
             store.plan_change_sequence().map(drop),
             store.plan_records_since(REPO, 1, usize::MAX).map(drop),
             store.plan_unsent(REPO, hub, 1).map(drop),
-            store
-                .pending_plan_records(REPO, &fixture_repository(), None, usize::MAX)
-                .map(drop),
+            store.require_plan_epoch(),
             store
                 .stage_plan_upload(REPO, &repo, hub, None, usize::MAX)
                 .map(drop),
@@ -1512,20 +1490,16 @@ mod tests {
                 .map(drop),
             store.acknowledge_plan_upload(REPO, &repo, hub, upload.sender_seq, &[]),
             store
-                .import_hub_records(REPO, &fixture_repository(), &page.records, page.seq, &names)
+                .import_hub_records(REPO, &repo, &page.records, page.seq, &names)
                 .map(drop),
             store
-                .apply_replica_page(REPO, &fixture_repository(), &page, &names, hub)
+                .apply_replica_page(REPO, &repo, &page, &names, hub)
                 .map(drop),
             store
                 .receive_plan_upload(REPO, &upload, &names, None)
                 .map(drop),
-            store
-                .select_carrier(REPO, &fixture_repository(), hub)
-                .map(drop),
-            store
-                .select_carrier(REPO, &fixture_repository(), "other")
-                .map(drop),
+            store.select_carrier(REPO, &repo, hub).map(drop),
+            store.select_carrier(REPO, &repo, "other").map(drop),
             store.record_carrier_exchange(REPO, &repo, hub, Err("no connection")),
             store.record_tracker_reading(REPO, &repo, &MachineId::new(), Err("offline")),
             store.forget_carrier(),
@@ -1546,12 +1520,10 @@ mod tests {
         task(&store, "local");
         let names = MachineNames::default();
         let repo = store.repository_id(REPO).unwrap().unwrap();
-        store
-            .select_carrier(REPO, &fixture_repository(), "hub")
-            .unwrap();
+        store.select_carrier(REPO, &repo, "hub").unwrap();
         let mut page = store.plan_records_since(REPO, 0, usize::MAX).unwrap();
         store
-            .import_hub_records(REPO, &fixture_repository(), &[], page.seq + 1, &names)
+            .import_hub_records(REPO, &repo, &[], page.seq + 1, &names)
             .unwrap();
         let (mut upload, _) = store
             .stage_plan_upload(REPO, &repo, "hub", None, usize::MAX)
@@ -1566,7 +1538,7 @@ mod tests {
         page.protocol_version -= 1;
         upload.protocol_version -= 1;
         for result in [
-            store.apply_replica_page(REPO, &fixture_repository(), &page, &names, "hub"),
+            store.apply_replica_page(REPO, &repo, &page, &names, "hub"),
             store.receive_plan_upload(REPO, &upload, &names, None),
         ] {
             assert!(
@@ -1582,12 +1554,10 @@ mod tests {
         let store = machine(&dir, "store.db");
         let names = MachineNames::default();
         let repo = store.repository_id(REPO).unwrap().unwrap();
-        store
-            .select_carrier(REPO, &fixture_repository(), "hub")
-            .unwrap();
+        store.select_carrier(REPO, &repo, "hub").unwrap();
         let (_, task) = task(&store, "local");
         store
-            .import_hub_records(REPO, &fixture_repository(), &[], 1, &names)
+            .import_hub_records(REPO, &repo, &[], 1, &names)
             .unwrap();
         let (upload, _) = store
             .stage_plan_upload(REPO, &repo, "hub", None, usize::MAX)
@@ -1599,14 +1569,9 @@ mod tests {
             .is_empty());
         // Re-selecting the hub starts its first read over, with an upload still
         // on disk for that hub. A malformed page must not reset that upload.
-        store
-            .select_carrier(REPO, &fixture_repository(), "other-hub")
-            .unwrap();
+        store.select_carrier(REPO, &repo, "other-hub").unwrap();
         assert_eq!(
-            store
-                .select_carrier(REPO, &fixture_repository(), "hub")
-                .unwrap()
-                .seen_seq,
+            store.select_carrier(REPO, &repo, "hub").unwrap().seen_seq,
             None
         );
         let good = PlanRecord {
@@ -1645,14 +1610,8 @@ mod tests {
                 ..upload.clone()
             };
             for result in [
-                store.import_hub_records(
-                    REPO,
-                    &fixture_repository(),
-                    &page.records,
-                    page.seq,
-                    &names,
-                ),
-                store.apply_replica_page(REPO, &fixture_repository(), &page, &names, "hub"),
+                store.import_hub_records(REPO, &repo, &page.records, page.seq, &names),
+                store.apply_replica_page(REPO, &repo, &page, &names, "hub"),
                 store.receive_plan_upload(REPO, &request, &names, None),
                 store.receive_plan_upload(
                     REPO,

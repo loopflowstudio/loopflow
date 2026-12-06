@@ -536,12 +536,9 @@ plan records.
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf config repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
-- **Protocol version mismatch:** if a Machine and its hub speak different plan
-  protocol versions, or an older `lf` runs against a store whose planning rows
-  are already at a newer protocol version, Plan Sync refuses every read and
-  write before changing any row, cursor, staged page, or receipt. Ordinary local
-  reads still open the store, and `lf repo tracker` reports the mismatch and
-  which side to upgrade:
+- **Protocol version mismatch.** Plan Sync stops if a Machine and its hub
+  speak different plan protocols or if the local build and store disagree.
+  Local reads still work. `lf repo tracker` names the side that needs attention.
 
   ```text
   $ lf repo tracker
@@ -549,17 +546,14 @@ plan records.
     this store's plan is at protocol v3; this lf speaks v2; upgrade this Machine
   ```
 
-  Once the older side is upgraded, exchange resumes with nothing to reset by
-  hand. Before upgrading across plan protocol versions, let `lf repo tracker`
-  reach zero unsent edits, then upgrade the hub and its spokes.
-- **Malformed record in an exchange page:** if a peer sends a record whose ID
-  or fields do not match its kind, Loopflow refuses the whole page before
-  changing any row, cursor, staged page, or receipt. `lf repo tracker` reports
-  the kind and ID (for example, `Work task_… carries a field of another kind`),
-  and sync for that repository stays stopped until the bad record is fixed;
-  nothing needs to be reset by hand. Other conflicts on valid records (such as
-  an unknown parent or a name collision) still skip only the affected record as
-  `not taken`.
+  Before a planned upgrade, let `lf repo tracker` reach zero unsent edits,
+  then upgrade the hub and its spokes. Exchange resumes automatically once the
+  versions match.
+- **Malformed record.** Plan Sync refuses the whole page and keeps its cursor.
+  `lf repo tracker` identifies the record, for example `Work task_… carries a
+  field of another kind`. Sync can retry once the peer corrects the record.
+  Conflicts such as an unknown parent or a name collision still appear as
+  `not taken` for the affected record.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
 

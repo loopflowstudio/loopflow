@@ -943,7 +943,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
     }
     // A missing checkout normally prompts the spoke to ask for a clone.
     store
-        .plan_change_sequence()
+        .require_plan_epoch()
         .map_err(|error| served_store_error(&error, "the serving Machine"))?;
     Err(Error::new(
         ErrorCode::NotFound,

@@ -843,6 +843,30 @@ mod tests {
     }
 
     #[test]
+    fn named_work_keeps_its_checkout_when_only_its_tracker_is_done() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("unified.db");
+        released_registry(&path);
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "ALTER TABLE tasks ADD COLUMN short_name TEXT;
+                 ALTER TABLE tasks ADD COLUMN external_issue_id TEXT;
+                 ALTER TABLE tasks ADD COLUMN planning_completed_at TEXT;
+                 UPDATE tasks SET short_name='named-work' WHERE id='done';",
+            )
+            .unwrap();
+
+        let checkouts = super::sqlite::read_task_worktree_ownership(&path).unwrap();
+        let named = checkouts.iter().find(|owner| owner.task == "done").unwrap();
+        assert!(named.unfinished);
+        assert!(!named.completed);
+        assert!(read_nonterminal_task_worktrees(&path)
+            .unwrap()
+            .contains(&named.path));
+    }
+
+    #[test]
     fn advancing_the_shared_frontier_is_exclusive_to_the_promotion_boundary() {
         use super::FrontierAdvance::{Authorized, Forbidden};
         let directory = tempfile::tempdir().unwrap();

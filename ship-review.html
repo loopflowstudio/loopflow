@@ -1,0 +1,3223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ship review: Stop labelling Codex failures as a provider usage limit</title>
+<style>
+/* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
+:root {
+  --lf-bg: #faf8f5;
+  --lf-surface: #fffdf9;
+  --lf-surface-muted: #f3eee7;
+  --lf-surface-element: #ece6dd;
+  --lf-border: #e6dfd6;
+  --lf-border-strong: #d6ccc0;
+  --lf-text: #2a2624;
+  --lf-text-secondary: #5f5752;
+  --lf-text-tertiary: #65605d;
+  --lf-accent: #722f37;
+  --lf-accent-hover: #5e2630;
+  --lf-accent-text: #faf8f5;
+  --lf-working-ink: #2f629f;
+  --lf-working-fill: #d5dde6;
+  --lf-warning-ink: #7f5a19;
+  --lf-warning-fill: #e4dccd;
+  --lf-failure-ink: #a64038;
+  --lf-failure-fill: #ecd9d5;
+  --lf-success-ink: #386c48;
+  --lf-success-fill: #d7dfd6;
+  --lf-highlight: rgba(114, 47, 55, 0.14);
+  --lf-highlight-active: rgba(114, 47, 55, 0.28);
+  --lf-highlight-line: rgba(114, 47, 55, 0.45);
+  --lf-shadow: 0 8px 26px rgba(42, 38, 36, 0.14);
+  --lf-shadow-sm: 0 3px 12px rgba(42, 38, 36, 0.08);
+  --lf-bubble-bg: #24201e;
+  --lf-bubble-text: #faf8f5;
+  --lf-bubble-border: #3a3430;
+  --lf-font-serif: "Old Standard TT", Georgia, "Times New Roman", serif;
+  --lf-font-sans: "Atkinson Hyperlegible Next", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lf-font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lf-bg: #181615;
+    --lf-surface: #201d1b;
+    --lf-surface-muted: #282422;
+    --lf-surface-element: #312c29;
+    --lf-border: #38322e;
+    --lf-border-strong: #4a423d;
+    --lf-text: #efeae4;
+    --lf-text-secondary: #b9afa6;
+    --lf-text-tertiary: #8f857d;
+    --lf-accent: #c96b76;
+    --lf-accent-hover: #d8838d;
+    --lf-accent-text: #181615;
+    --lf-working-ink: #7eb2f0;
+    --lf-working-fill: #203147;
+    --lf-warning-ink: #e0b25c;
+    --lf-warning-fill: #3d311c;
+    --lf-failure-ink: #e67c73;
+    --lf-failure-fill: #452422;
+    --lf-success-ink: #7cc490;
+    --lf-success-fill: #213828;
+    --lf-highlight: rgba(201, 107, 118, 0.22);
+    --lf-highlight-active: rgba(201, 107, 118, 0.38);
+    --lf-highlight-line: rgba(201, 107, 118, 0.65);
+    --lf-shadow: 0 10px 30px rgba(0, 0, 0, 0.44);
+    --lf-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.30);
+    --lf-bubble-bg: #efeae4;
+    --lf-bubble-text: #181615;
+    --lf-bubble-border: #d6ccc0;
+  }
+}
+
+/* Base layout and component styles for compiled Loopflow review pages. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+main.lf-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 44px 24px max(168px, var(--lf-dock-room, 0px));
+}
+
+h1 {
+  font-family: var(--lf-font-serif);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-ligatures: no-common-ligatures;
+  margin: 0 0 12px;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 32px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lf-border);
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 20px 0 8px;
+}
+
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; }
+li { margin-bottom: 4px; }
+
+code, pre {
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+}
+
+code {
+  background: var(--lf-surface-muted);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+pre {
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0 16px;
+  font-size: 14px;
+}
+
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--lf-border);
+  vertical-align: top;
+}
+
+th {
+  color: var(--lf-text-secondary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* Meta bar & server status banner */
+.lf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--lf-text-secondary);
+  font-size: 12.5px;
+  margin-bottom: 24px;
+}
+
+.lf-meta code { font-size: 12px; }
+
+.lf-banner {
+  background: var(--lf-warning-fill);
+  color: var(--lf-warning-ink);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+
+/* Diff and File blocks */
+.lf-codeblock {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  margin: 14px 0;
+  overflow: hidden;
+}
+
+.lf-codeblock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  background: var(--lf-surface-muted);
+  border-bottom: 1px solid var(--lf-border);
+  font-size: 12.5px;
+}
+
+.lf-codeblock-path {
+  font-family: var(--lf-font-mono);
+  color: var(--lf-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-codeblock-scroll { overflow-x: auto; }
+
+.lf-code-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0;
+  font-family: var(--lf-font-mono);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.lf-code-table td {
+  border: 0;
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.lf-code-table td.lf-ln {
+  width: 1%;
+  min-width: 38px;
+  text-align: right;
+  color: var(--lf-text-tertiary);
+  user-select: none;
+  border-right: 1px solid var(--lf-border);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+}
+
+.lf-code-table tr.lf-code-row td.lf-ln { cursor: pointer; }
+
+.lf-code-table tr.lf-code-row td.lf-ln-old,
+.lf-code-table tr.lf-code-row td.lf-ln-single {
+  min-width: 52px;
+  padding-left: 24px;
+}
+
+.lf-code-table .lf-gutter-plus {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 4px;
+  border: none;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+
+.lf-code-table tr.lf-code-row:hover .lf-gutter-plus,
+.lf-code-table .lf-gutter-plus:focus-visible {
+  opacity: 1;
+}
+
+/* A noted row keeps its diff tint; only the gutter carries the note. */
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln { background: var(--lf-highlight-active); }
+
+.lf-code-table tr.lf-code-row.lf-row-has-note td.lf-ln:first-child {
+  box-shadow: inset 3px 0 0 var(--lf-accent);
+}
+
+.lf-code-table tr.lf-code-row.lf-row-selecting td { background: var(--lf-working-fill); }
+
+.lf-code-table td.lf-sign {
+  width: 18px;
+  text-align: center;
+  user-select: none;
+  padding: 0 2px;
+}
+
+.lf-code-table tr.lf-add { background: var(--lf-success-fill); }
+.lf-code-table tr.lf-add td.lf-sign { color: var(--lf-success-ink); }
+.lf-code-table tr.lf-del { background: var(--lf-failure-fill); }
+.lf-code-table tr.lf-del td.lf-sign { color: var(--lf-failure-ink); }
+.lf-code-table tr.lf-hunk td {
+  background: var(--lf-surface-muted);
+  color: var(--lf-text-secondary);
+  padding: 3px 10px;
+}
+
+.lf-code-table tr.lf-line-note td {
+  white-space: normal;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text);
+  padding: 6px 12px;
+  border-top: 1px solid var(--lf-border);
+  border-bottom: 1px solid var(--lf-border);
+}
+
+.lf-codeblock.lf-notes-hidden tr.lf-line-note { display: none; }
+
+/* Builtin components */
+.lf-decision {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.lf-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.lf-decision-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.lf-decision-rec {
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-before-after {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.lf-before-after-pane {
+  border: 1px solid var(--lf-border);
+  border-radius: 8px;
+  background: var(--lf-surface);
+  padding: 12px 14px;
+}
+
+.lf-before-after-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lf-text-secondary);
+  margin-bottom: 8px;
+}
+
+/* Controls: choices, questions, direct actions */
+[data-choice], [data-multiselect] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Draw `data-label` as a heading only when the control has no selectable prompt child;
+   a decision card shows its title instead. */
+:is([data-choice], [data-multiselect], [data-question])[data-label]:not(:has(> p, > label, > h3, > h4, > legend))::before {
+  content: attr(data-label);
+  display: block;
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+  font-weight: 600;
+}
+
+:is([data-choice], [data-multiselect]) > :is(p, label, h3, h4, legend) {
+  flex-basis: 100%;
+  margin: 10px 0 2px;
+}
+
+.lf-decision [data-choice][data-label]::before { content: none; }
+
+button {
+  appearance: none;
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 11px;
+  border-radius: 4px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  cursor: pointer;
+}
+
+button:hover { background: var(--lf-surface-muted); }
+
+button.is-selected,
+button[aria-pressed="true"],
+button.lf-btn-accent {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+button.lf-btn-accent:hover {
+  background: var(--lf-accent-hover);
+  border-color: var(--lf-accent-hover);
+}
+
+button.lf-btn-quiet {
+  font-size: 12px;
+  padding: 3px 8px;
+  border-color: var(--lf-border);
+  color: var(--lf-text-secondary);
+}
+
+button.lf-btn-quiet.is-selected,
+button.lf-btn-quiet[aria-pressed="true"] {
+  background: var(--lf-accent);
+  border-color: var(--lf-accent);
+  color: var(--lf-accent-text);
+}
+
+[data-question] { margin: 14px 0; }
+
+[data-question] textarea, [data-question] input[type="text"] {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 4px;
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* Direct action confirmation & receipt */
+.lf-action-confirm,
+.lf-action-receipt,
+.lf-action-error {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  border-radius: 4px;
+}
+
+.lf-action-confirm,
+.lf-action-error {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lf-action-confirm {
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-surface-muted);
+}
+
+.lf-action-summary {
+  font-family: var(--lf-font-mono);
+  font-size: 12px;
+  color: var(--lf-text-secondary);
+}
+
+.lf-action-receipt {
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--lf-success-fill);
+  color: var(--lf-success-ink);
+  font-weight: 600;
+}
+
+.lf-action-error {
+  padding: 5px 10px;
+  background: var(--lf-failure-fill);
+  color: var(--lf-failure-ink);
+}
+
+/* Warm-underlined cross-element note highlights */
+.lf-hl {
+  background: var(--lf-highlight);
+  border-bottom: 2px solid var(--lf-highlight-line, var(--lf-accent));
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.lf-hl:hover { background: var(--lf-highlight-active, var(--lf-highlight)); }
+
+.lf-pulse-ring {
+  outline: 2px solid var(--lf-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+/* Notion-style floating selection bubble */
+.lf-float-pill {
+  position: fixed;
+  z-index: 960;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: var(--lf-bubble-bg, var(--lf-text));
+  color: var(--lf-bubble-text, var(--lf-bg));
+  border: 1px solid var(--lf-bubble-border, var(--lf-border-strong));
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.2));
+  font-size: 12px;
+}
+
+.lf-float-pill button {
+  background: transparent;
+  border: none;
+  color: var(--lf-bubble-text, var(--lf-bg));
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lf-float-pill button:hover { background: rgba(128, 128, 128, 0.24); }
+
+.lf-float-pill-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(128, 128, 128, 0.35);
+}
+
+/* Floating comment composer & hover cards */
+.lf-float-composer,
+.lf-hover-card {
+  position: fixed;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lf-float-composer {
+  z-index: 970;
+  width: min(320px, calc(100vw - 16px));
+  padding: 10px;
+  border-radius: 9px;
+}
+
+.lf-hover-card {
+  z-index: 950;
+  width: min(290px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.lf-anchor-quote {
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  border-left: 2px solid var(--lf-border-strong);
+  padding-left: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-card-body {
+  color: var(--lf-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lf-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.lf-float-composer textarea,
+.lf-sidebar-item textarea {
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 5px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13px;
+  resize: vertical;
+}
+
+.lf-sidebar-item textarea { background: var(--lf-surface); }
+
+/* Top-right Comments toggle + collapsible slide-over sidebar */
+.lf-comments-toggle {
+  position: fixed;
+  top: 12px;
+  right: 16px;
+  z-index: 920;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-surface);
+  color: var(--lf-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: var(--lf-shadow-sm, 0 3px 12px rgba(0, 0, 0, 0.08));
+}
+
+.lf-comments-toggle.has-notes { border-color: var(--lf-accent); }
+
+.lf-comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--lf-accent);
+  color: var(--lf-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lf-comments-count[hidden] { display: none; }
+
+.lf-sidebar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 92vw);
+  z-index: 940;
+  background: var(--lf-surface);
+  border-left: 1px solid var(--lf-border-strong);
+  box-shadow: var(--lf-shadow, 0 8px 26px rgba(0, 0, 0, 0.18));
+  display: flex;
+  flex-direction: column;
+  transform: translateX(104%);
+  transition: transform 0.18s ease;
+}
+
+.lf-sidebar.is-open { transform: translateX(0); }
+
+.lf-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--lf-border);
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.lf-sidebar-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-sidebar-empty {
+  font-size: 13px;
+  color: var(--lf-text-tertiary);
+  padding: 6px 2px;
+}
+
+.lf-sidebar-item {
+  padding: 9px 11px;
+  border: 1px solid var(--lf-border);
+  border-radius: 7px;
+  background: var(--lf-bg);
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lf-sidebar-item:hover { border-color: var(--lf-accent); }
+
+/* Fixed T3 Code-style attached-chip composer dock (hidden in Loopflow Desktop) */
+.lf-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: min(820px, calc(100vw - 24px));
+  padding: 9px 12px;
+  background: var(--lf-surface);
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 11px;
+  box-shadow: var(--lf-shadow, 0 8px 28px rgba(0, 0, 0, 0.16));
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lf-dock-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.lf-dock[hidden],
+.lf-dock-chips[hidden] { display: none; }
+
+.lf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--lf-border-strong);
+  background: var(--lf-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lf-chip:hover { border-color: var(--lf-accent); }
+
+.lf-chip-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--lf-surface-element);
+  color: var(--lf-text-secondary);
+  flex-shrink: 0;
+}
+
+.lf-chip-tag.tag-note { background: var(--lf-highlight); color: var(--lf-accent); }
+.lf-chip-tag.tag-lines { background: var(--lf-working-fill); color: var(--lf-working-ink); }
+.lf-chip-tag.tag-choice { background: var(--lf-success-fill); color: var(--lf-success-ink); }
+.lf-chip-tag.tag-answer { background: var(--lf-warning-fill); color: var(--lf-warning-ink); }
+.lf-chip-tag.tag-run { background: var(--lf-failure-fill); color: var(--lf-failure-ink); }
+
+.lf-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.lf-chip-x {
+  border: none;
+  background: transparent;
+  padding: 0 2px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--lf-text-tertiary);
+}
+
+.lf-chip-x:hover {
+  background: transparent;
+  color: var(--lf-failure-ink);
+}
+
+.lf-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lf-dock-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--lf-border-strong);
+  border-radius: 6px;
+  background: var(--lf-bg);
+  color: var(--lf-text);
+  font-family: var(--lf-font-sans);
+  font-size: 13.5px;
+}
+
+.lf-dock-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lf-dock-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.lf-dock-preview {
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--lf-bg);
+  border: 1px solid var(--lf-border);
+  font-family: var(--lf-font-mono);
+  font-size: 11.5px;
+  color: var(--lf-text-secondary);
+  word-break: break-word;
+  max-height: 84px;
+  overflow-y: auto;
+}
+
+.lf-dock-status {
+  font-size: 12.5px;
+  color: var(--lf-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-dock-status.is-error { color: var(--lf-failure-ink); }
+.lf-dock-status.is-ok { color: var(--lf-success-ink); }
+
+</style>
+</head>
+<body>
+<main class="lf-page">
+<h1>Ship review: Stop labelling Codex failures as a provider usage limit</h1>
+
+<p>
+  <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2120">#2120</a>
+  (<code>0c2da7f1d0</code> on <code>jack-heart/386115-stop-labelling-codex</code>, mergeable;
+  <code>architecture-check</code>, <code>migration-check</code>, <code>python-test</code>,
+  <code>website-test</code>, and <code>macos-inputs</code> green; Rust build/lint and e2e smoke
+  running in CI).
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  Inspecting the 2026-12-06 repro logs showed that the 15:24–15:48 UTC moves were real
+  <code>usageLimitExceeded</code> refusals whose reset time disappeared before reaching the
+  Graph log or <code>lf.log</code>, while code inspection turned up two real bugs alongside that
+  evidence gap: untyped Codex prose could fall into usage-limit matching, and Codex disconnects,
+  rate limits, and startup timeouts were never retried before failing or moving off Codex.
+</p>
+
+<ul>
+  <li>
+    <strong>Usage limits require Codex's own signal:</strong> Codex routes on
+    <code>AgentFailure::UsageLimit</code> only when <code>codexErrorInfo</code> names a usage or
+    spend limit, or when an untyped failed turn follows an observed
+    <code>account/rateLimits/updated</code> window at <code>100%</code>. Prose matching on
+    <code>codex_error</code> is gone; routine <code>&lt;100%</code> snapshots and successful turns
+    never fail.
+  </li>
+  <li>
+    <strong>Transient failures retry the same agent before moving on:</strong> Headless Claude and
+    Codex retry transient failures (<code>RateLimit</code>, <code>Capacity</code>,
+    <code>Unavailable</code>, <code>Transport</code>, plus Codex socket-open,
+    <code>initialize</code>, and <code>thread/start</code> or <code>thread/resume</code>
+    timeouts/EOF) after <strong>2, 5, 15, and 30 seconds</strong> (up to 52 s per agent), resuming
+    the admitted thread when one exists. Only after all four retries fail does the step move to the
+    next entry in <code>agents</code>, resetting the retry count to zero and writing
+    <strong>no</strong> refusal row. If the last agent exhausts retries, the step stops without
+    entering the 5–60 minute usage-limit wait schedule.
+  </li>
+  <li>
+    <strong>Every move and retry names what the provider said:</strong> Graph stderr and
+    <code>~/.lf/logs/lf.log</code> now carry the sanitized single-line provider error (reset time
+    included), the classification, the retry count, and the next agent.
+  </li>
+  <li>
+    <strong>Interrupted turns settle before failover:</strong> Caught during live QA and fixed in
+    <code>0c2da7f1d0</code>: when a headless Codex app-server disconnects mid-turn, the reader marks
+    the pending turn <code>interrupted</code> in <code>history.db</code> before emitting
+    <code>codex_disconnected</code>, so a move to Claude never leaves a Codex turn open.
+  </li>
+</ul>
+
+<p>Real output observed in live QA and Graph fixture runs:</p>
+
+<pre># Typed usage refusal moves immediately and keeps Codex's reset time
+codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
+
+# Persistent app-server disconnect retries 4x (2, 5, 15, 30 s) before moving to Claude
+codex:gpt-6.2-sol: provider transport after 4 retries (codex_disconnected: codex app-server disconnected); continuing on claude:sonnet
+
+# Same private home afterward: Codex is not marked refused
+$ lf machine logins --json
+{"state":"signed_in","refused":null}</pre>
+
+<p>Try the headless acceptance suite locally (about 12 s for the fast cases; full fixture tests cover the 4-retry Graph move and thread startup):</p>
+
+<pre>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test agent_tests -- codex_ &lt; /dev/null</pre>
+
+<p>
+  <strong>Scope boundary:</strong> Interactive TUI sessions do not run through
+  <code>drive::run</code> or <code>_run_with_retries</code>, so there is no automatic restart or
+  unsent-draft impact there; they still share <code>CodexDecoder</code> for cleaner typed errors in
+  recorded history.
+</p>
+
+<h2>How it works</h2>
+
+<h3>1. Canonical failure codes &amp; storage/interface contracts</h3>
+
+<p>
+  No SQLite tables, columns, migrations, or Swift/JSON DTO shapes change. Stored conversation
+  events and refusal rows use the seven canonical codes below; earlier rows with the retired
+  <code>provider_rate_limited:</code> prefix are untouched and remain readable as prose.
+  <code>loopflow_harness::sanitize_error_message</code> is newly exported (<code>pub</code>) so
+  <code>loopflow-execution</code> applies the same credential redactor to logs and stderr.
+</p>
+
+<table>
+  <thead>
+    <tr><th>Code</th><th><code>AgentFailure</code></th><th>Headless Graph behavior</th><th>Refusal row?</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>provider_usage_limit</code></td><td><code>UsageLimit</code></td><td>Move immediately; wait 5, 15, 30, 60 min if all agents spent</td><td>Yes</td></tr>
+    <tr><td><code>provider_model_unavailable</code></td><td><code>ModelUnavailable</code></td><td>Move to next <code>agents</code> entry immediately</td><td>Yes</td></tr>
+    <tr><td><code>provider_credential_invalidated</code></td><td><code>CredentialInvalidated</code></td><td>Skip remaining models on provider; move to next provider</td><td>Yes</td></tr>
+    <tr><td><code>provider_rate_limit</code></td><td><code>RateLimit</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>provider_capacity</code></td><td><code>Capacity</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>provider_unavailable</code></td><td><code>Unavailable</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>provider_transport</code> / <code>codex_disconnected</code></td><td><code>Transport</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>codex_typed_error</code></td><td><code>None</code></td><td>Stop with Codex's message (e.g. bad request, HTTP 401/403/404)</td><td>No</td></tr>
+    <tr><td><code>codex_error</code></td><td>Prose (never <code>UsageLimit</code>)</td><td>Classify credential/model/transient words; unrecognized prose stops</td><td>Only if model/credential</td></tr>
+  </tbody>
+</table>
+
+<h3>2. Codex error decoding (<code>codex_decode.rs</code>)</h3>
+
+<div class="lf-codeblock" data-path="rust/loopflow-harness/src/codex_decode.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-harness/src/codex_decode.rs:643-673</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -629,11 +633,45 @@ struct Notifications {</td></tr>
+<tr class="lf-add lf-code-row" data-line="643"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">643</td><td class="lf-sign">+</td><td>#[derive(Debug)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="644"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">644</td><td class="lf-sign">+</td><td>struct ErrorNotification {</td></tr>
+<tr class="lf-add lf-code-row" data-line="645"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">645</td><td class="lf-sign">+</td><td>    code: Option&lt;&amp;&#39;static str&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="646"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">646</td><td class="lf-sign">+</td><td>    message: String,</td></tr>
+<tr class="lf-add lf-code-row" data-line="647"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">647</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="648"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">648</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="636" data-line="649"><td class="lf-ln lf-ln-old">636</td><td class="lf-ln lf-ln-new">649</td><td class="lf-sign"> </td><td>impl Notifications {</td></tr>
+<tr class="lf-add lf-code-row" data-line="650"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">650</td><td class="lf-sign">+</td><td>    /// Use the account windows only when neither error names a cause.</td></tr>
+<tr class="lf-add lf-code-row" data-line="651"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">651</td><td class="lf-sign">+</td><td>    fn failed_turn_error(&amp;self, error: &amp;Value) -&gt; Option&lt;Decoded&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="652"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">652</td><td class="lf-sign">+</td><td>        let prior = self.error_notification.as_ref();</td></tr>
+<tr class="lf-add lf-code-row" data-line="653"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">653</td><td class="lf-sign">+</td><td>        let code = error_code(&amp;error[&quot;codexErrorInfo&quot;]).or_else(|| prior?.code);</td></tr>
+<tr class="lf-add lf-code-row" data-line="654"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">654</td><td class="lf-sign">+</td><td>        let message = error[&quot;message&quot;]</td></tr>
+<tr class="lf-add lf-code-row" data-line="655"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">655</td><td class="lf-sign">+</td><td>            .as_str()</td></tr>
+<tr class="lf-add lf-code-row" data-line="656"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">656</td><td class="lf-sign">+</td><td>            .or_else(|| prior.map(|prior| prior.message.as_str()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="657"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">657</td><td class="lf-sign">+</td><td>        let detail = message.unwrap_or(&quot;codex error&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="658"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">658</td><td class="lf-sign">+</td><td>        if let Some(code) = code {</td></tr>
+<tr class="lf-add lf-code-row" data-line="659"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">659</td><td class="lf-sign">+</td><td>            if prior.is_some_and(|prior| prior.code == Some(code) &amp;&amp; prior.message == detail) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="660"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">660</td><td class="lf-sign">+</td><td>                return None;</td></tr>
+<tr class="lf-add lf-code-row" data-line="661"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">661</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="662"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">662</td><td class="lf-sign">+</td><td>            return Some(error_event(code, detail.to_owned()));</td></tr>
+<tr class="lf-add lf-code-row" data-line="663"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">663</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="664"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">664</td><td class="lf-sign">+</td><td>        for (name, used) in [&quot;primary&quot;, &quot;secondary&quot;].into_iter().zip(self.used_percent) {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The <code>account/rateLimits/updated</code> 100% check runs only when neither the error
+    notification nor <code>turn/completed</code> carried a typed <code>codexErrorInfo</code>, and
+    keeps Codex's message whole while appending which window hit 100%.</td></tr>
+<tr class="lf-add lf-code-row" data-line="665"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">665</td><td class="lf-sign">+</td><td>            if let Some(used) = used.filter(|used| *used &gt;= 100.0) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="666"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">666</td><td class="lf-sign">+</td><td>                return Some(error_event(</td></tr>
+<tr class="lf-add lf-code-row" data-line="667"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">667</td><td class="lf-sign">+</td><td>                    &quot;provider_usage_limit&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="668"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">668</td><td class="lf-sign">+</td><td>                    format!(&quot;{detail} (Codex reported {name} usage window at {used}%)&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="669"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">669</td><td class="lf-sign">+</td><td>                ));</td></tr>
+<tr class="lf-add lf-code-row" data-line="670"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">670</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="671"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">671</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="672"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">672</td><td class="lf-sign">+</td><td>        message.map(|text| error_event(&quot;codex_error&quot;, text.to_owned()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="673"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">673</td><td class="lf-sign">+</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-harness/src/codex_decode.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-harness/src/codex_decode.rs:1017-1050</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -961,19 +1005,48 @@ fn retain_higher_context_pressure(latest: &amp;mut TurnUsage, previous: &amp;TurnUsage)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1017"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1017</td><td class="lf-sign">+</td><td>/// The cause Codex states in `TurnError.codexErrorInfo`, if it states one.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1018"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1018</td><td class="lf-sign">+</td><td>fn error_code(info: &amp;Value) -&gt; Option&lt;&amp;&#39;static str&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1019"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1019</td><td class="lf-sign">+</td><td>    let code = match info.as_str() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1020"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1020</td><td class="lf-sign">+</td><td>        Some(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1021"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1021</td><td class="lf-sign">+</td><td>            &quot;usageLimitExceeded&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1022"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1022</td><td class="lf-sign">+</td><td>            | &quot;apiKeySpendLimitExceeded&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1023"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1023</td><td class="lf-sign">+</td><td>            | &quot;projectSpendLimitExceeded&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1024"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1024</td><td class="lf-sign">+</td><td>            | &quot;organizationSpendLimitExceeded&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1025"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1025</td><td class="lf-sign">+</td><td>        ) =&gt; &quot;provider_usage_limit&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="972" data-line="1026"><td class="lf-ln lf-ln-old">972</td><td class="lf-ln lf-ln-new">1026</td><td class="lf-sign"> </td><td>        Some(&quot;modelNotFound&quot;) =&gt; &quot;provider_model_unavailable&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="973" data-line="1027"><td class="lf-ln lf-ln-old">973</td><td class="lf-ln lf-ln-new">1027</td><td class="lf-sign"> </td><td>        Some(&quot;unauthorized&quot;) =&gt; &quot;provider_credential_invalidated&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1028"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1028</td><td class="lf-sign">+</td><td>        Some(&quot;serverOverloaded&quot; | &quot;flexUnavailable&quot; | &quot;policyCapacityUnavailable&quot;) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1029"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1029</td><td class="lf-sign">+</td><td>            &quot;provider_capacity&quot;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1030"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1030</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1031"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1031</td><td class="lf-sign">+</td><td>        Some(&quot;rateLimitExceeded&quot;) =&gt; &quot;provider_rate_limit&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1032"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1032</td><td class="lf-sign">+</td><td>        Some(&quot;internalServerError&quot;) =&gt; &quot;provider_unavailable&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1033"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1033</td><td class="lf-sign">+</td><td>        Some(&quot;other&quot;) =&gt; return None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1034"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1034</td><td class="lf-sign">+</td><td>        _ if info.is_null() =&gt; return None,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1035"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1035</td><td class="lf-sign">+</td><td>        _ =&gt; [</td></tr>
+<tr class="lf-add lf-code-row" data-line="1036"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1036</td><td class="lf-sign">+</td><td>            &quot;httpConnectionFailed&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1037"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1037</td><td class="lf-sign">+</td><td>            &quot;responseStreamConnectionFailed&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1038"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1038</td><td class="lf-sign">+</td><td>            &quot;responseStreamDisconnected&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1039"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1039</td><td class="lf-sign">+</td><td>            &quot;responseTooManyFailedAttempts&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1040</td><td class="lf-sign">+</td><td>        ]</td></tr>
+<tr class="lf-add lf-code-row" data-line="1041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1041</td><td class="lf-sign">+</td><td>        .into_iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1042"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1042</td><td class="lf-sign">+</td><td>        .find_map(|kind| info.get(kind).filter(|detail| detail.is_object()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1043"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1043</td><td class="lf-sign">+</td><td>        .filter(|detail| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1044"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1044</td><td class="lf-sign">+</td><td>            let status = &amp;detail[&quot;httpStatusCode&quot;];</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Connection/stream object variants route to <code>provider_transport</code> only when
+    <code>httpStatusCode</code> is absent, 408, 429, or 5xx; client/auth codes like 401 fall into
+    <code>TYPED_ERROR</code> (<code>codex_typed_error</code>) so prose matching cannot retry them.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1045"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1045</td><td class="lf-sign">+</td><td>            status.is_null() || matches!(status.as_u64(), Some(408 | 429 | 500..=599))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1046"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1046</td><td class="lf-sign">+</td><td>        })</td></tr>
+<tr class="lf-add lf-code-row" data-line="1047"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1047</td><td class="lf-sign">+</td><td>        .map_or(TYPED_ERROR, |_| &quot;provider_transport&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1048"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1048</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1049"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1049</td><td class="lf-sign">+</td><td>    Some(code)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="977" data-line="1050"><td class="lf-ln lf-ln-old">977</td><td class="lf-ln lf-ln-new">1050</td><td class="lf-sign"> </td><td>}</td></tr>
+</tbody></table></div></div>
+
+<h3>3. Retry-then-fallback loop &amp; Codex classifier (<code>agent/mod.rs</code>)</h3>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/agent/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/agent/mod.rs:534-545</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -526,7 +533,10 @@ impl AgentFailure {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="527" data-line="534"><td class="lf-ln lf-ln-old">527</td><td class="lf-ln lf-ln-new">534</td><td class="lf-sign"> </td><td>    pub(crate) fn from_code(code: &amp;str) -&gt; Option&lt;Self&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="528" data-line="535"><td class="lf-ln lf-ln-old">528</td><td class="lf-ln lf-ln-new">535</td><td class="lf-sign"> </td><td>        match code {</td></tr>
+<tr class="lf-add lf-code-row" data-line="536"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">536</td><td class="lf-sign">+</td><td>            &quot;provider_usage_limit&quot; =&gt; Some(Self::UsageLimit),</td></tr>
+<tr class="lf-add lf-code-row" data-line="537"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">537</td><td class="lf-sign">+</td><td>            &quot;provider_rate_limit&quot; =&gt; Some(Self::RateLimit),</td></tr>
+<tr class="lf-add lf-code-row" data-line="538"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">538</td><td class="lf-sign">+</td><td>            &quot;provider_unavailable&quot; =&gt; Some(Self::Unavailable),</td></tr>
+<tr class="lf-add lf-code-row" data-line="539"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">539</td><td class="lf-sign">+</td><td>            &quot;provider_transport&quot; =&gt; Some(Self::Transport),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="530" data-line="540"><td class="lf-ln lf-ln-old">530</td><td class="lf-ln lf-ln-new">540</td><td class="lf-sign"> </td><td>            &quot;provider_model_unavailable&quot; =&gt; Some(Self::ModelUnavailable),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="531" data-line="541"><td class="lf-ln lf-ln-old">531</td><td class="lf-ln lf-ln-new">541</td><td class="lf-sign"> </td><td>            &quot;provider_credential_invalidated&quot; =&gt; Some(Self::CredentialInvalidated),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="532" data-line="542"><td class="lf-ln lf-ln-old">532</td><td class="lf-ln lf-ln-new">542</td><td class="lf-sign"> </td><td>            &quot;provider_capacity&quot; =&gt; Some(Self::Capacity),</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/agent/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/agent/mod.rs:767-813</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -737,85 +745,106 @@ fn _run_with_retries(</td></tr>
+<tr class="lf-add lf-code-row" data-line="767"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">767</td><td class="lf-sign">+</td><td>        let error = _single_line_evidence(&amp;result.stderr);</td></tr>
+<tr class="lf-add lf-code-row" data-line="768"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">768</td><td class="lf-sign">+</td><td>        let (prompt, refusal) = match failure {</td></tr>
+<tr class="lf-add lf-code-row" data-line="769"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">769</td><td class="lf-sign">+</td><td>            AgentFailure::UsageLimit =&gt; (LIMIT_FAILOVER_PROMPT, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="770"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">770</td><td class="lf-sign">+</td><td>            AgentFailure::CredentialInvalidated =&gt; (CREDENTIAL_FAILOVER_PROMPT, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="771"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">771</td><td class="lf-sign">+</td><td>            AgentFailure::ModelUnavailable =&gt; (MODEL_FAILOVER_PROMPT, true),</td></tr>
+<tr class="lf-add lf-code-row" data-line="772"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">772</td><td class="lf-sign">+</td><td>            _ =&gt; (RETRY_PROMPT, false),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="751" data-line="773"><td class="lf-ln lf-ln-old">751</td><td class="lf-ln lf-ln-new">773</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="774"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">774</td><td class="lf-sign">+</td><td>        // Without a native thread, retry the same input.</td></tr>
+<tr class="lf-add lf-code-row" data-line="775"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">775</td><td class="lf-sign">+</td><td>        if result.agent_session.is_some() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="776"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">776</td><td class="lf-sign">+</td><td>            attempt.resume_token.clone_from(&amp;result.agent_session);</td></tr>
+<tr class="lf-add lf-code-row" data-line="777"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">777</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="778"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">778</td><td class="lf-sign">+</td><td>        if attempt.resume_token.is_some() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="758" data-line="779"><td class="lf-ln lf-ln-old">758</td><td class="lf-ln lf-ln-new">779</td><td class="lf-sign"> </td><td>            attempt.task_prompt = prompt.to_owned();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="759" data-line="780"><td class="lf-ln lf-ln-old">759</td><td class="lf-ln lf-ln-new">780</td><td class="lf-sign"> </td><td>            attempt.skill_invocation = None;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="760" data-line="781"><td class="lf-ln lf-ln-old">760</td><td class="lf-ln lf-ln-new">781</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="767"><td class="lf-ln lf-ln-old">767</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                // A revoked login is every model of its provider; only</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="768"><td class="lf-ln lf-ln-old">768</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                // another provider in the order can go on.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="769"><td class="lf-ln lf-ln-old">769</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let revoked = failure == AgentFailure::CredentialInvalidated;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="770"><td class="lf-ln lf-ln-old">770</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let next = rungs</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="771"><td class="lf-ln lf-ln-old">771</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .iter()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="772"><td class="lf-ln lf-ln-old">772</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .enumerate()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="773"><td class="lf-ln lf-ln-old">773</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .skip(rung + 1)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="774"><td class="lf-ln lf-ln-old">774</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .find(|(_, next)| !revoked || next.harness.as_str() != provider);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="775"><td class="lf-ln lf-ln-old">775</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                if let Some((index, next)) = next {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="776"><td class="lf-ln lf-ln-old">776</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    rung = index;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="777"><td class="lf-ln lf-ln-old">777</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    _record_agent_move(&amp;attempt.agent, failure, &amp;reason, next);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="778"><td class="lf-ln lf-ln-old">778</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    attempt = _climb(&amp;attempt, next, process, launch);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="779"><td class="lf-ln lf-ln-old">779</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    Duration::ZERO</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="780"><td class="lf-ln lf-ln-old">780</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                } else if let (AgentFailure::UsageLimit, true, Some(&amp;delay)) = (</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="781"><td class="lf-ln lf-ln-old">781</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    failure,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="782"><td class="lf-ln lf-ln-old">782</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    process.wait_for_capacity,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="783"><td class="lf-ln lf-ln-old">783</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    USAGE_LIMIT_WAITS.get(usage_waits),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="784"><td class="lf-ln lf-ln-old">784</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                ) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="785"><td class="lf-ln lf-ln-old">785</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    // Each try after the wait starts the order again and reads</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="786"><td class="lf-ln lf-ln-old">786</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    // the native login afresh.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="787"><td class="lf-ln lf-ln-old">787</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    usage_waits += 1;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="788"><td class="lf-ln lf-ln-old">788</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    _record_limit_wait(provider, &amp;reason, delay);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="789"><td class="lf-ln lf-ln-old">789</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    if rung &gt; 0 {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="790"><td class="lf-ln lf-ln-old">790</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        rung = 0;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="791"><td class="lf-ln lf-ln-old">791</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        attempt = _climb(&amp;attempt, &amp;rungs[0], process, launch);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="792"><td class="lf-ln lf-ln-old">792</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="793"><td class="lf-ln lf-ln-old">793</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    delay</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="794"><td class="lf-ln lf-ln-old">794</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="795"><td class="lf-ln lf-ln-old">795</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    let advice = if revoked {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="796"><td class="lf-ln lf-ln-old">796</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        _sign_in_advice(attempt.agent.harness)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="797"><td class="lf-ln lf-ln-old">797</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="798"><td class="lf-ln lf-ln-old">798</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        _limit_stop_advice(provider, launch, &amp;rungs)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="799"><td class="lf-ln lf-ln-old">799</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="800"><td class="lf-ln lf-ln-old">800</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    _record_stop(provider, &amp;reason, &amp;advice);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="801"><td class="lf-ln lf-ln-old">801</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    result.stderr = if revoked {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="802"><td class="lf-ln lf-ln-old">802</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        format!(&quot;{}; {advice}&quot;, reason.trim_end_matches(&#39;.&#39;))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="803"><td class="lf-ln lf-ln-old">803</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="804"><td class="lf-ln lf-ln-old">804</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        format!(&quot;{reason}\n{advice}&quot;)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="805"><td class="lf-ln lf-ln-old">805</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="806"><td class="lf-ln lf-ln-old">806</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    return Ok(result);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="807"><td class="lf-ln lf-ln-old">807</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="808"><td class="lf-ln lf-ln-old">808</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="809"><td class="lf-ln lf-ln-old">809</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            _ =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="810"><td class="lf-ln lf-ln-old">810</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let Some(delay) = retry_delays.get(transient_failures).copied() else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="811"><td class="lf-ln lf-ln-old">811</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    return Ok(result);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="812"><td class="lf-ln lf-ln-old">812</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                };</td></tr>
+<tr class="lf-add lf-code-row" data-line="782"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">782</td><td class="lf-sign">+</td><td>        if !refusal {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Transient failures consume <code>TRANSIENT_RETRY_DELAYS</code> (2, 5, 15, 30 s) on the current
+    agent first, resuming its thread when admitted. Once exhausted, execution falls through to the
+    same <code>rungs</code> move path without writing an <code>agent_limit_recoveries</code> row,
+    and resets <code>transient_failures</code> to 0 for the next agent.</td></tr>
+<tr class="lf-add lf-code-row" data-line="783"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">783</td><td class="lf-sign">+</td><td>            if let Some(&amp;delay) = TRANSIENT_RETRY_DELAYS.get(transient_failures) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="813" data-line="784"><td class="lf-ln lf-ln-old">813</td><td class="lf-ln lf-ln-new">784</td><td class="lf-sign"> </td><td>                transient_failures += 1;</td></tr>
+<tr class="lf-add lf-code-row" data-line="785"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">785</td><td class="lf-sign">+</td><td>                tracing::warn!(%agent, %failure, %error, attempt = transient_failures, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), &quot;retrying the same agent&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="786"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">786</td><td class="lf-sign">+</td><td>                wait(delay);</td></tr>
+<tr class="lf-add lf-code-row" data-line="787"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">787</td><td class="lf-sign">+</td><td>                continue;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="815" data-line="788"><td class="lf-ln lf-ln-old">815</td><td class="lf-ln lf-ln-new">788</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="789"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">789</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="790"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">790</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="791"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">791</td><td class="lf-sign">+</td><td>        let label = failure.to_string();</td></tr>
+<tr class="lf-add lf-code-row" data-line="792"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">792</td><td class="lf-sign">+</td><td>        let reason = if error.is_empty() { &amp;label } else { &amp;error };</td></tr>
+<tr class="lf-add lf-code-row" data-line="793"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">793</td><td class="lf-sign">+</td><td>        // A revoked login is every model of its provider. Other failures</td></tr>
+<tr class="lf-add lf-code-row" data-line="794"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">794</td><td class="lf-sign">+</td><td>        // move to the next entry in order, even within the same provider.</td></tr>
+<tr class="lf-add lf-code-row" data-line="795"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">795</td><td class="lf-sign">+</td><td>        let revoked = failure == AgentFailure::CredentialInvalidated;</td></tr>
+<tr class="lf-add lf-code-row" data-line="796"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">796</td><td class="lf-sign">+</td><td>        let next = rungs</td></tr>
+<tr class="lf-add lf-code-row" data-line="797"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">797</td><td class="lf-sign">+</td><td>            .iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="798"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">798</td><td class="lf-sign">+</td><td>            .enumerate()</td></tr>
+<tr class="lf-add lf-code-row" data-line="799"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">799</td><td class="lf-sign">+</td><td>            .skip(rung + 1)</td></tr>
+<tr class="lf-add lf-code-row" data-line="800"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">800</td><td class="lf-sign">+</td><td>            .find(|(_, next)| !revoked || next.harness != agent.harness);</td></tr>
+<tr class="lf-add lf-code-row" data-line="801"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">801</td><td class="lf-sign">+</td><td>        if let Some((index, next)) = next {</td></tr>
+<tr class="lf-add lf-code-row" data-line="802"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">802</td><td class="lf-sign">+</td><td>            let retries = if refusal { 0 } else { transient_failures };</td></tr>
+<tr class="lf-add lf-code-row" data-line="803"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">803</td><td class="lf-sign">+</td><td>            tracing::warn!(%agent, %failure, %error, %next, retries, &quot;moving to the next agent&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="804"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">804</td><td class="lf-sign">+</td><td>            eprintln!(&quot;{}&quot;, _agent_move(agent, &amp;label, &amp;error, retries, next));</td></tr>
+<tr class="lf-add lf-code-row" data-line="805"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">805</td><td class="lf-sign">+</td><td>            if refusal {</td></tr>
+<tr class="lf-add lf-code-row" data-line="806"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">806</td><td class="lf-sign">+</td><td>                _record_limit_move(provider, reason, next);</td></tr>
+<tr class="lf-add lf-code-row" data-line="807"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">807</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="808"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">808</td><td class="lf-sign">+</td><td>            rung = index;</td></tr>
+<tr class="lf-add lf-code-row" data-line="809"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">809</td><td class="lf-sign">+</td><td>            attempt = _climb(&amp;attempt, next, process, launch);</td></tr>
+<tr class="lf-add lf-code-row" data-line="810"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">810</td><td class="lf-sign">+</td><td>            transient_failures = 0;</td></tr>
+<tr class="lf-add lf-code-row" data-line="811"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">811</td><td class="lf-sign">+</td><td>            continue;</td></tr>
+<tr class="lf-add lf-code-row" data-line="812"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">812</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="813"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">813</td><td class="lf-sign">+</td><td></td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/agent/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/agent/mod.rs:956-965</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -897,31 +926,44 @@ fn _history_import(process: &amp;ProcessConfig) -&gt; anyhow::Result&lt;Option&lt;String&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="956"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">956</td><td class="lf-sign">+</td><td>/// Codex&#39;s decoder is the only place that can say its usage limit was reached.</td></tr>
+<tr class="lf-add lf-code-row" data-line="957"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">957</td><td class="lf-sign">+</td><td>pub(crate) fn codex_failure(code: &amp;str, message: &amp;str) -&gt; Option&lt;AgentFailure&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="958"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">958</td><td class="lf-sign">+</td><td>    match code {</td></tr>
+<tr class="lf-add lf-code-row" data-line="959"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">959</td><td class="lf-sign">+</td><td>        &quot;codex_disconnected&quot; =&gt; Some(AgentFailure::Transport),</td></tr>
+<tr class="lf-add lf-code-row" data-line="960"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">960</td><td class="lf-sign">+</td><td>        loopflow_harness::codex_decode::TYPED_ERROR =&gt; None,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>codex_failure</code> passes <code>usage_limit = false</code> into
+    <code>_routing_words</code> and returns <code>None</code> for <code>TYPED_ERROR</code>, making
+    <code>codex_decode.rs</code> the single source of truth for Codex usage limits.</td></tr>
+<tr class="lf-add lf-code-row" data-line="961"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">961</td><td class="lf-sign">+</td><td>        _ =&gt; _failure(code, message, |line| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="962"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">962</td><td class="lf-sign">+</td><td>            _routing_words(line, false).or_else(|| _transient_failure(line))</td></tr>
+<tr class="lf-add lf-code-row" data-line="963"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">963</td><td class="lf-sign">+</td><td>        }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="964"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">964</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="965"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">965</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -957,13 +999,12 @@ fn _provider_words(line: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="957" data-line="999"><td class="lf-ln lf-ln-old">957</td><td class="lf-ln lf-ln-new">999</td><td class="lf-sign"> </td><td>        .replace([&#39;\u{2018}&#39;, &#39;\u{2019}&#39;], &quot;&#39;&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="958" data-line="1000"><td class="lf-ln lf-ln-old">958</td><td class="lf-ln lf-ln-new">1000</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="959" data-line="1001"><td class="lf-ln lf-ln-old">959</td><td class="lf-ln lf-ln-new">1001</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="960"><td class="lf-ln lf-ln-old">960</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>fn _model_unavailable(text: &amp;str) -&gt; Option&lt;()&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="961"><td class="lf-ln lf-ln-old">961</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let text = _provider_words(text);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="962" data-line="1003"><td class="lf-ln lf-ln-old">962</td><td class="lf-ln lf-ln-new">1003</td><td class="lf-sign"> </td><td>    let names_model = text.contains(&quot;model&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="963" data-line="1004"><td class="lf-ln lf-ln-old">963</td><td class="lf-ln lf-ln-new">1004</td><td class="lf-sign"> </td><td>        || crate::config::CLAUDE_MODEL_FAMILIES</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="964" data-line="1005"><td class="lf-ln lf-ln-old">964</td><td class="lf-ln lf-ln-new">1005</td><td class="lf-sign"> </td><td>            .iter()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="965" data-line="1006"><td class="lf-ln lf-ln-old">965</td><td class="lf-ln lf-ln-new">1006</td><td class="lf-sign"> </td><td>            .any(|model| text.contains(model));</td></tr>
+</tbody></table></div></div>
+
+<h3>4. Codex startup retries, RPC rejections &amp; disconnect settlement (<code>codex.rs</code>, <code>drive.rs</code>)</h3>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/codex.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/codex.rs:320-347</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -298,6 +317,35 @@ impl Driver {</td></tr>
+<tr class="lf-add lf-code-row" data-line="320"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">320</td><td class="lf-sign">+</td><td>    async fn await_startup_response&lt;T&gt;(</td></tr>
+<tr class="lf-add lf-code-row" data-line="321"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">321</td><td class="lf-sign">+</td><td>        &amp;mut self,</td></tr>
+<tr class="lf-add lf-code-row" data-line="322"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">322</td><td class="lf-sign">+</td><td>        method: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="323"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign">+</td><td>        deadline: Duration,</td></tr>
+<tr class="lf-add lf-code-row" data-line="324"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign">+</td><td>        response: oneshot::Receiver&lt;Result&lt;T&gt;&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="325"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign">+</td><td>        diagnostic: &amp;Mutex&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="326"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign">+</td><td>    ) -&gt; Result&lt;T&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="327"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">327</td><td class="lf-sign">+</td><td>        let message = match tokio::time::timeout(deadline, response).await {</td></tr>
+<tr class="lf-add lf-code-row" data-line="328"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">328</td><td class="lf-sign">+</td><td>            Ok(Ok(result)) =&gt; return result,</td></tr>
+<tr class="lf-add lf-code-row" data-line="329"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">329</td><td class="lf-sign">+</td><td>            Ok(Err(_)) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="330"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">330</td><td class="lf-sign">+</td><td>                // Stderr can trail socket EOF. Give the collector a bounded</td></tr>
+<tr class="lf-add lf-code-row" data-line="331"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">331</td><td class="lf-sign">+</td><td>                // chance to read it before stop() tears down the process.</td></tr>
+<tr class="lf-add lf-code-row" data-line="332"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">332</td><td class="lf-sign">+</td><td>                if let Some(mut task) = self.stderr_task.take() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="333"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign">+</td><td>                    if tokio::time::timeout(Duration::from_secs(1), &amp;mut task)</td></tr>
+<tr class="lf-add lf-code-row" data-line="334"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign">+</td><td>                        .await</td></tr>
+<tr class="lf-add lf-code-row" data-line="335"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign">+</td><td>                        .is_err()</td></tr>
+<tr class="lf-add lf-code-row" data-line="336"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">336</td><td class="lf-sign">+</td><td>                    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="337"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign">+</td><td>                        task.abort();</td></tr>
+<tr class="lf-add lf-code-row" data-line="338"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign">+</td><td>                        let _ = task.await;</td></tr>
+<tr class="lf-add lf-code-row" data-line="339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">339</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">340</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-add lf-code-row" data-line="341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">341</td><td class="lf-sign">+</td><td>                format!(&quot;codex app-server disconnected while waiting for {method} response&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="342"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">342</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">343</td><td class="lf-sign">+</td><td>            Err(_) =&gt; format!(&quot;timed out waiting for codex {method} response&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">344</td><td class="lf-sign">+</td><td>        };</td></tr>
+<tr class="lf-add lf-code-row" data-line="345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">345</td><td class="lf-sign">+</td><td>        Err(anyhow::Error::new(AgentFailure::Transport)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>initialize</code>, <code>thread/start</code>, and <code>thread/resume</code> all share
+    <code>await_startup_response</code>: timeouts and socket EOF attach <code>AgentFailure::Transport</code>
+    with sanitized stderr, while explicit JSON-RPC error replies settle immediately without retrying.</td></tr>
+<tr class="lf-add lf-code-row" data-line="346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">346</td><td class="lf-sign">+</td><td>            .context(format!(&quot;{message}{}&quot;, stderr_detail(diagnostic))))</td></tr>
+<tr class="lf-add lf-code-row" data-line="347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">347</td><td class="lf-sign">+</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/codex.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/codex.rs:1066-1088</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -996,23 +1051,42 @@ impl Driver {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1002" data-line="1066"><td class="lf-ln lf-ln-old">1002</td><td class="lf-ln lf-ln-new">1066</td><td class="lf-sign"> </td><td>            turn_in_progress.store(false, Ordering::Relaxed);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1003" data-line="1067"><td class="lf-ln lf-ln-old">1003</td><td class="lf-ln lf-ln-new">1067</td><td class="lf-sign"> </td><td>            if !shutdown_requested.load(Ordering::Relaxed) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1068"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1068</td><td class="lf-sign">+</td><td>                if mode == Mode::Headless {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1069"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1069</td><td class="lf-sign">+</td><td>                    let thread = agent_session</td></tr>
+<tr class="lf-add lf-code-row" data-line="1070"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1070</td><td class="lf-sign">+</td><td>                        .lock()</td></tr>
+<tr class="lf-add lf-code-row" data-line="1071"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1071</td><td class="lf-sign">+</td><td>                        .expect(&quot;codex provider session id lock poisoned&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1072"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1072</td><td class="lf-sign">+</td><td>                        .clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1073"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign">+</td><td>                    if let Some(thread) = thread {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1074"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign">+</td><td>                        // A fallback may never reopen this thread to settle the</td></tr>
+<tr class="lf-add lf-code-row" data-line="1075"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign">+</td><td>                        // interrupted turn. Record it before reporting the loss.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1076"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1076</td><td class="lf-sign">+</td><td>                        stream.lock().await.interrupt_pending(thread);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Added in live QA (<code>0c2da7f1d0</code>): headless disconnects mark the pending turn
+    <code>interrupted</code> in <code>history.db</code> before emitting
+    <code>codex_disconnected</code>, preventing dangling in-progress turns after cross-provider
+    failover.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1077"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1077</td><td class="lf-sign">+</td><td>                    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1078"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1078</td><td class="lf-sign">+</td><td>                }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1004" data-line="1079"><td class="lf-ln lf-ln-old">1004</td><td class="lf-ln lf-ln-new">1079</td><td class="lf-sign"> </td><td>                let _ = event_tx.send(ConversationEvent::Error {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1005" data-line="1080"><td class="lf-ln lf-ln-old">1005</td><td class="lf-ln lf-ln-new">1080</td><td class="lf-sign"> </td><td>                    code: &quot;codex_disconnected&quot;.to_string(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1081"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1081</td><td class="lf-sign">+</td><td>                    message: format!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1082"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1082</td><td class="lf-sign">+</td><td>                        &quot;codex app-server disconnected{}&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1083"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1083</td><td class="lf-sign">+</td><td>                        stderr_detail(&amp;reader_diagnostic)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1084"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1084</td><td class="lf-sign">+</td><td>                    ),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1007" data-line="1085"><td class="lf-ln lf-ln-old">1007</td><td class="lf-ln lf-ln-new">1085</td><td class="lf-sign"> </td><td>                    evidence: None,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1008" data-line="1086"><td class="lf-ln lf-ln-old">1008</td><td class="lf-ln lf-ln-new">1086</td><td class="lf-sign"> </td><td>                });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1009" data-line="1087"><td class="lf-ln lf-ln-old">1009</td><td class="lf-ln lf-ln-new">1087</td><td class="lf-sign"> </td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1010" data-line="1088"><td class="lf-ln lf-ln-old">1010</td><td class="lf-ln lf-ln-new">1088</td><td class="lf-sign"> </td><td>        });</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1070,44 +1129,37 @@ impl Driver {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1070" data-line="1129"><td class="lf-ln lf-ln-old">1070</td><td class="lf-ln lf-ln-new">1129</td><td class="lf-sign"> </td><td>        // Publish the request id before sending so the reader can match the</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1071" data-line="1130"><td class="lf-ln lf-ln-old">1071</td><td class="lf-ln lf-ln-new">1130</td><td class="lf-sign"> </td><td>        // response even if it races the send.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1072" data-line="1131"><td class="lf-ln lf-ln-old">1072</td><td class="lf-ln lf-ln-new">1131</td><td class="lf-sign"> </td><td>        let request_id = self.next_request_id;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1073"><td class="lf-ln lf-ln-old">1073</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        self.thread_start_request_id</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1074"><td class="lf-ln lf-ln-old">1074</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .store(request_id, Ordering::Relaxed);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1075" data-line="1133"><td class="lf-ln lf-ln-old">1075</td><td class="lf-ln lf-ln-new">1133</td><td class="lf-sign"> </td><td>        self.send_request(thread_method, Value::Object(thread_params))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1076" data-line="1134"><td class="lf-ln lf-ln-old">1076</td><td class="lf-ln lf-ln-new">1134</td><td class="lf-sign"> </td><td>            .await?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1077" data-line="1135"><td class="lf-ln lf-ln-old">1077</td><td class="lf-ln lf-ln-new">1135</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1078"><td class="lf-ln lf-ln-old">1078</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // The vendor thread id arrives either in the thread/start response or</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1079"><td class="lf-ln lf-ln-old">1079</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // a thread/started notification. Wait briefly so callers can persist</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1080"><td class="lf-ln lf-ln-old">1080</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // it before the first turn; a miss degrades to agent_session()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1081"><td class="lf-ln lf-ln-old">1081</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        // returning None rather than failing startup.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1082"><td class="lf-ln lf-ln-old">1082</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        match tokio::time::timeout(Duration::from_secs(10), thread_id_rx).await {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1083"><td class="lf-ln lf-ln-old">1083</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Ok(Ok(thread_id)) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1084"><td class="lf-ln lf-ln-old">1084</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                let Recording {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1085"><td class="lf-ln lf-ln-old">1085</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    store,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1086"><td class="lf-ln lf-ln-old">1086</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    session,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1087"><td class="lf-ln lf-ln-old">1087</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    attachment,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1088"><td class="lf-ln lf-ln-old">1088</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                } = &amp;owner;</td></tr>
+</tbody></table></div></div>
+
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/harness/drive.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-execution/src/harness/drive.rs:149-163</span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -135,18 +146,33 @@ pub fn run(launch: &amp;Launch&lt;&#39;_&gt;, process: &amp;ProcessConfig) -&gt; Result&lt;AgentProcessR</td></tr>
+<tr class="lf-add lf-code-row" data-line="149"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">149</td><td class="lf-sign">+</td><td>fn launch_failure(</td></tr>
+<tr class="lf-add lf-code-row" data-line="150"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">150</td><td class="lf-sign">+</td><td>    error: anyhow::Error,</td></tr>
+<tr class="lf-add lf-code-row" data-line="151"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign">+</td><td>    agent_session: Option&lt;AgentSessionId&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="152"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;AgentProcessResult, CoreError&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="153"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign">+</td><td>    match error.downcast_ref::&lt;AgentFailure&gt;().copied() {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>drive::run</code> downcasts startup errors for a typed <code>AgentFailure</code> so
+    transport failures enter <code>_run_with_retries</code> while untyped errors and
+    <code>process.timeout</code> remain hard <code>CoreError::ExecutionFailed</code> stops.</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>        Some(failure) =&gt; Ok(AgentProcessResult {</td></tr>
+<tr class="lf-add lf-code-row" data-line="155"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign">+</td><td>            exit_code: 1,</td></tr>
+<tr class="lf-add lf-code-row" data-line="156"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign">+</td><td>            stderr: format!(&quot;{error}\n&quot;),</td></tr>
+<tr class="lf-add lf-code-row" data-line="157"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">157</td><td class="lf-sign">+</td><td>            agent_session,</td></tr>
+<tr class="lf-add lf-code-row" data-line="158"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">158</td><td class="lf-sign">+</td><td>            failure: Some(failure),</td></tr>
+<tr class="lf-add lf-code-row" data-line="159"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">159</td><td class="lf-sign">+</td><td>            ..Default::default()</td></tr>
+<tr class="lf-add lf-code-row" data-line="160"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">160</td><td class="lf-sign">+</td><td>        }),</td></tr>
+<tr class="lf-add lf-code-row" data-line="161"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">161</td><td class="lf-sign">+</td><td>        None =&gt; Err(CoreError::ExecutionFailed(error.to_string())),</td></tr>
+<tr class="lf-add lf-code-row" data-line="162"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">162</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="163"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">163</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="149"><td class="lf-ln lf-ln-old">149</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .into_iter()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="150"><td class="lf-ln lf-ln-old">150</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .flatten()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .reduce(AgentFailure::graver);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="178"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>}</td></tr>
+</tbody></table></div></div>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Strict Codex usage limits can stop on unknown untyped errors:</strong> Dropping
+    <code>subscription_limit_text</code> for Codex means an untyped Codex failure with no
+    <code>100%</code> usage snapshot now stops the step instead of switching providers. Alternative
+    passed over: keep prose matching for Codex (the root risk behind false usage-limit moves).
+  </li>
+  <li>
+    <strong><code>provider_rate_limited</code> renamed to <code>provider_usage_limit</code>:</strong>
+    Eliminates the naming collision beside the new <code>provider_rate_limit</code> code. Earlier
+    stored rows keep their old prefix untouched; nothing parses it back as a code.
+  </li>
+  <li>
+    <strong>No <code>agent_limit_recoveries</code> row for transient moves:</strong> Keeps
+    <code>lf machine login codex --refused</code> accurate (a dropped socket is not a refusal).
+    Trade-off: <code>lf work status</code> stays silent about transient failovers; the Graph log
+    and <code>lf.log</code> carry them.
+  </li>
+  <li>
+    <strong>Walk <code>rungs</code> in order after up to 52 s of retries:</strong> Exhausted
+    transient retries move to the next entry in <code>agents</code> (even another model on the same
+    provider) rather than skipping the whole provider, and every move starts with a fresh 4-retry
+    budget.
+  </li>
+  <li>
+    <strong>Security &amp; redaction:</strong> Every logged or printed provider error passes through
+    <code>loopflow_harness::sanitize_error_message</code> (redacting bearer/auth headers and token
+    query parameters), strips control characters, collapses newlines, and truncates safely at 400
+    chars. Typed HTTP 4xx errors on connection variants (such as 401) stop immediately without
+    retrying. No credential forwarding, telemetry, mobile/Tailscale auth, or release/install paths
+    changed, so <code>lf security-review</code> is not needed.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>
+  The stale unit test noted during concept review (<code>f3</code>) was already cleaned up in
+  <code>220ad56f98</code>. Four non-blocking items remain outside this PR; none clears the bar to
+  auto-file in headless mode:
+</p>
+
+<div class="lf-decision" data-decision-id="f1">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Surface transient agent moves in lf work status</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>
+    Transient moves intentionally write no <code>agent_limit_recoveries</code> row so
+    <code>lf machine logins</code> never flags a disconnect as <code>refused</code>; the Graph log
+    and <code>~/.lf/logs/lf.log</code> already show the move and evidence. Showing transient moves
+    in <code>lf work status</code> would require a recovery-kind column, one SQLite migration, and
+    filtering <code>unanswered_refusal</code> to refusals only. Leave out unless someone misses it
+    in status output.
+  </p>
+  <p>
+    <button data-lf='{"kind":"task.create","directory":"/Users/jack/src/loopflow.386115-stop-labelling-codex","request_id":"__LF_REQUEST_ID__","title":"Surface transient agent failover moves in lf work status","request":"Transient agent moves intentionally skip agent_limit_recoveries so lf machine login --refused only sees refusals. Add a recovery kind column (with migration) and filter unanswered_refusal on refusals only so lf work status can also report transient moves.","wave":null,"parent":null,"graph":null,"session":null,"run":false}'>File follow-up Task</button>
+  </p>
+</div>
+  <div data-choice="f1" data-label="Surface transient agent moves in lf work status">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f2">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">HTTP 429 / 5xx on Codex connection object variants log as provider_transport</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>
+    In <code>rust/loopflow-harness/src/codex_decode.rs</code> (lines 1035–1048),
+    <code>httpConnectionFailed</code>, <code>responseStreamConnectionFailed</code>,
+    <code>responseStreamDisconnected</code>, and <code>responseTooManyFailedAttempts</code> with
+    <code>httpStatusCode</code> 429 or 5xx emit <code>provider_transport</code> rather than
+    <code>provider_rate_limit</code> / <code>provider_unavailable</code>. Runtime behavior is
+    identical (4 retries then fallback) and the cause is genuinely a connection/stream object.
+  </p>
+</div>
+  <div data-choice="f2" data-label="HTTP 429 / 5xx on Codex connection object variants log as provider_transport">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f3">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Untyped disconnect prose while a usage window is at 100%</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>
+    If an older Codex build emits an untyped <code>codexErrorInfo: null</code> disconnect while a
+    cached window is already at <code>100%</code>, <code>failed_turn_error</code> classifies it as
+    <code>provider_usage_limit</code>. Codex 0.174.0 types disconnects as
+    <code>responseStreamDisconnected</code>, which bypasses the snapshot check.
+  </p>
+</div>
+  <div data-choice="f3" data-label="Untyped disconnect prose while a usage window is at 100%">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="f4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">Local WebSocket handshake error in codex.rs stays untyped</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>
+    <code>connect_upstream(socket).await?</code> in
+    <code>rust/loopflow-execution/src/harness/codex.rs</code> (line 838) remains an untyped error.
+    Loopback WebSocket upgrade failures right after TCP connect succeeds are rare compared to
+    socket-open, <code>initialize</code>, and thread startup timeouts/disconnects.
+  </p>
+</div>
+  <div data-choice="f4" data-label="Local WebSocket handshake error in codex.rs stays untyped">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+</main>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"LOO-1282"},"directory":"/Users/jack/src/loopflow.386115-stop-labelling-codex","base":"878e273645ce25d750dad27005c11ea54cb72f2f","head":"0c2da7f1d0","path":".lf/scratch/ship-review.html","build_id":"9e0ce2e34641b319","protocol":{"revision":18,"min_revision":18}}</script>
+<script>
+(function () {
+  "use strict";
+
+  const stampEl = document.getElementById("lf-page");
+  if (!stampEl) return;
+  let stamp;
+  try {
+    stamp = JSON.parse(stampEl.textContent || "{}");
+  } catch (_) {
+    return;
+  }
+
+  const pagePath = String(stamp.path || ".lf/scratch/page.html");
+  const buildId = String(stamp.build_id || "0");
+  const work = stamp.work || { kind: "repository" };
+  const directory = String(stamp.directory || "");
+  const protocol =
+    stamp.protocol && typeof stamp.protocol === "object" ? stamp.protocol : null;
+  const protocolRevision = Number(protocol && protocol.revision);
+  const protocolMinRevision = Number(protocol && protocol.min_revision);
+  const storageKey = "lf-page:" + pagePath + ":" + buildId;
+  const mainEl =
+    document.querySelector("main.lf-page") || document.querySelector("main") || document.body;
+
+  const desktopHandler =
+    window.webkit &&
+    window.webkit.messageHandlers &&
+    window.webkit.messageHandlers.loopflow;
+
+  let hostMode = desktopHandler ? "desktop" : "clipboard";
+  let socket = null;
+  let nextReqId = 1;
+  const pending = new Map();
+  const cancelledAction = Symbol("cancelled action");
+  let serverDisconnected = false;
+  let sendingReply = false;
+
+  // Draft & receipt state.
+  // Notes (prose & diff/file lines), choices, multiselects, questions, offline actions,
+  // and optional browser overall direction enter the reply queue.
+  // Executed direct `data-lf` receipts stay separate and only ride as a suffix on ⌘↩.
+  function emptyState() {
+    return {
+      notes: [],
+      choices: {},
+      multiselects: {},
+      questions: {},
+      offlineActions: [],
+      overall: "",
+      receipts: [],
+    };
+  }
+
+  let state = emptyState();
+
+  function oneLine(text) {
+    return String(text || "")
+      .replace(/[\r\n\t\x00-\x1f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function buttonValue(btn) {
+    return btn.getAttribute("data-value") || oneLine(btn.textContent);
+  }
+
+  function resultTaskId(result) {
+    return result && ((result.task && result.task.identifier) || result.identifier);
+  }
+
+  function errorMessage(err) {
+    return String(err && err.message ? err.message : err);
+  }
+
+  function el(tag, opts, ...children) {
+    const node = document.createElement(tag);
+    if (typeof opts === "string") {
+      if (opts) node.className = opts;
+    } else if (opts) {
+      for (const [k, v] of Object.entries(opts)) {
+        if (v == null || v === false) continue;
+        if (k === "cls") node.className = v;
+        else if (k === "text") node.textContent = v;
+        else if (k === "on") {
+          for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+        } else if (k === "attrs") {
+          for (const [ak, av] of Object.entries(v)) node.setAttribute(ak, av);
+        } else {
+          node[k] = v;
+        }
+      }
+    }
+    for (const child of children) {
+      if (child != null && child !== false) node.append(child);
+    }
+    return node;
+  }
+
+  function makeButton(label, onClick, className) {
+    return el("button", { type: "button", cls: className || "", text: label, on: { click: onClick } });
+  }
+
+  function setPressed(btn, active) {
+    btn.classList.toggle("is-selected", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+
+  function focusEnd(ta) {
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+
+  function clearSelection() {
+    try {
+      window.getSelection().removeAllRanges();
+    } catch (_) {}
+  }
+
+  function randomId() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    return "lf-" + Math.random().toString(16).slice(2) + "-" + Date.now().toString(16);
+  }
+
+  function shortPath(path) {
+    const parts = String(path || "").split("/");
+    return parts[parts.length - 1] || path;
+  }
+
+  function truncate(text, max) {
+    const s = oneLine(text);
+    return s.length > max ? s.slice(0, max - 1) + "…" : s;
+  }
+
+  function nearestSection(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== document.body) {
+      let prev = cur.previousElementSibling;
+      while (prev) {
+        if (/^H[1-4]$/.test(prev.tagName)) return oneLine(prev.textContent);
+        prev = prev.previousElementSibling;
+      }
+      cur = cur.parentElement;
+    }
+    const h1 = document.querySelector("h1");
+    return h1 ? oneLine(h1.textContent) : "Top";
+  }
+
+  function formatLineSpan(note) {
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    const span = start === end ? String(start) : start + "–" + end;
+    return note.side === "old" ? "old:" + span : span;
+  }
+
+  function formatLineAnchor(note) {
+    return oneLine(note.path) + ":" + formatLineSpan(note);
+  }
+
+  function formatNoteAnchorLabel(note) {
+    if (note.kind === "line") return formatLineAnchor(note);
+    return "§ " + oneLine(note.section) + ' · "' + truncate(note.quote, 46) + '"';
+  }
+
+  function pulseElement(target) {
+    if (!target) return;
+    try {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    } catch (_) {}
+    target.classList.add("lf-pulse-ring");
+    setTimeout(() => target.classList.remove("lf-pulse-ring"), 950);
+  }
+
+  function rowsForLineNote(note) {
+    const matched = [];
+    const attr = note.side === "old" ? "data-old-line" : "data-line";
+    const start = Number(note.lineStart);
+    const end = Number(note.lineEnd || note.lineStart);
+    for (const block of mainEl.querySelectorAll(".lf-codeblock[data-path]")) {
+      if (block.getAttribute("data-path") !== note.path) continue;
+      block.querySelectorAll("tr.lf-code-row[" + attr + "]").forEach((tr) => {
+        const ln = Number(tr.getAttribute(attr));
+        if (ln >= start && ln <= end) matched.push(tr);
+      });
+    }
+    return matched;
+  }
+
+  function noteAnchorElement(note) {
+    if (note.kind === "line") return rowsForLineNote(note)[0] || null;
+    return mainEl.querySelector('.lf-hl[data-lf-note-id="' + CSS.escape(note.id) + '"]');
+  }
+
+  function notesInDocumentOrder() {
+    if (state.notes.length <= 1) return state.notes.slice();
+    return state.notes
+      .map((note, idx) => ({ note, idx, el: noteAnchorElement(note) }))
+      .sort((a, b) => {
+        if (a.el && b.el && a.el !== b.el) {
+          const pos = a.el.compareDocumentPosition(b.el);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+          if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+        }
+        if (a.el !== b.el) return a.el ? -1 : 1;
+        return a.idx - b.idx;
+      })
+      .map((entry) => entry.note);
+  }
+
+  function deleteNote(id) {
+    state.notes = state.notes.filter((n) => n.id !== id);
+    if (sidebarEditingId === id) sidebarEditingId = null;
+    hideHoverCard();
+    refresh(true);
+  }
+
+  function editNote(id, text) {
+    state.notes = state.notes.map((note) => note.id === id ? { ...note, text } : note);
+    sidebarEditingId = null;
+    refresh(true);
+  }
+
+  function queueEntries() {
+    const entries = [];
+    for (const note of notesInDocumentOrder()) {
+      const text = oneLine(note.text);
+      const jump = () => pulseElement(noteAnchorElement(note));
+      const remove = () => deleteNote(note.id);
+      if (note.kind === "line") {
+        const anchor = formatLineAnchor(note);
+        entries.push({
+          tag: "lines",
+          summary: shortPath(note.path) + ":" + formatLineSpan(note) + " — " + text,
+          title: anchor + " — " + text,
+          ref: "`" + pagePath + "` § " + anchor + " — " + text,
+          jump,
+          remove,
+        });
+      } else {
+        const section = oneLine(note.section);
+        const quote = oneLine(note.quote);
+        entries.push({
+          tag: "note",
+          summary: '"' + truncate(quote, 26) + '" — ' + text,
+          title: section + ' › "' + quote + '" — ' + text,
+          ref: "`" + pagePath + "` § " + section + ' › "' + quote + '" ' + text,
+          jump,
+          remove,
+        });
+      }
+    }
+
+    function pushControl(tag, attr, key, label, val, remove) {
+      const summary = label + ": " + val;
+      entries.push({
+        tag,
+        summary,
+        title: summary,
+        ref: "`" + pagePath + "` § " + summary,
+        jump: () => pulseElement(document.querySelector("[" + attr + '="' + CSS.escape(key) + '"]')),
+        remove: () => {
+          remove();
+          refresh(true);
+        },
+      });
+    }
+
+    for (const [group, entry] of Object.entries(state.choices)) {
+      if (!entry || !entry.value) continue;
+      pushControl(
+        "choice",
+        "data-choice",
+        group,
+        oneLine(entry.label || group),
+        oneLine(entry.value),
+        () => delete state.choices[group]
+      );
+    }
+    for (const [group, entry] of Object.entries(state.multiselects)) {
+      if (!entry || !Array.isArray(entry.values) || entry.values.length === 0) continue;
+      pushControl(
+        "choice",
+        "data-multiselect",
+        group,
+        oneLine(entry.label || group),
+        entry.values.map(oneLine).join(", "),
+        () => delete state.multiselects[group]
+      );
+    }
+    for (const [qid, entry] of Object.entries(state.questions)) {
+      const ans = entry && oneLine(entry.answer);
+      if (!ans) continue;
+      pushControl(
+        "answer",
+        "data-question",
+        qid,
+        oneLine(entry.label || qid),
+        ans,
+        () => delete state.questions[qid]
+      );
+    }
+    for (const act of state.offlineActions) {
+      const summary = oneLine(act.summary);
+      entries.push({
+        tag: "run",
+        summary,
+        title: "Run: " + summary,
+        ref: "`" + pagePath + "` Run: " + summary,
+        jump: () => {
+          const found = actions.find((a) => a.key === act.key);
+          if (found) pulseElement(found.slot);
+        },
+        remove: () => {
+          state.offlineActions = state.offlineActions.filter((a) => a.id !== act.id);
+          refresh(true);
+        },
+      });
+    }
+    return entries;
+  }
+
+  function queueItems(entries) {
+    const items = (entries || queueEntries()).map((e) => e.ref);
+    const overall = oneLine(state.overall);
+    if (!desktopHandler && overall) {
+      items.push("`" + pagePath + "` Overall: " + overall);
+    }
+    return items;
+  }
+
+  function formatReplyMessage(items) {
+    if (!items.length) return "";
+    let message = items.map((ref, idx) => "(" + (idx + 1) + ") " + oneLine(ref)).join(" ");
+    const unreported = state.receipts.filter((r) => !r.reported);
+    if (unreported.length > 0) {
+      const ran = unreported
+        .map((r) => oneLine(r.kind + (r.summary ? " → " + r.summary : "")))
+        .join("; ");
+      message += " [already ran: " + ran + "]";
+    }
+    return oneLine(message);
+  }
+
+  function saveState() {
+    if (desktopHandler) {
+      try {
+        desktopHandler.postMessage({
+          type: "sync",
+          build_id: buildId,
+          state,
+          items: queueItems(),
+        });
+      } catch (_) {}
+      return;
+    }
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(state));
+    } catch (_) {}
+  }
+
+  function loadBrowserState() {
+    if (desktopHandler) return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") applyState(parsed);
+    } catch (_) {}
+  }
+
+  // `persist` marks an edit: the last send's sentence no longer describes the queue.
+  function refresh(persist) {
+    if (persist) setStatus("", "");
+    syncControlsFromState();
+    renderHighlights();
+    renderSidebar();
+    if (persist) saveState();
+    renderDock();
+  }
+
+  function applyState(loaded) {
+    if (!loaded || typeof loaded !== "object") {
+      state = emptyState();
+    } else {
+      state = {
+        notes: Array.isArray(loaded.notes) ? loaded.notes : [],
+        choices: loaded.choices && typeof loaded.choices === "object" ? loaded.choices : {},
+        multiselects:
+          loaded.multiselects && typeof loaded.multiselects === "object" ? loaded.multiselects : {},
+        questions: loaded.questions && typeof loaded.questions === "object" ? loaded.questions : {},
+        offlineActions: Array.isArray(loaded.offlineActions) ? loaded.offlineActions : [],
+        overall: typeof loaded.overall === "string" ? loaded.overall : "",
+        receipts: Array.isArray(loaded.receipts) ? loaded.receipts : [],
+      };
+    }
+    refresh(false);
+  }
+
+  // Desktop calls this with `null` after `ReviewComments.insert(into:)` sends the page's items;
+  // Swift has already updated its stored page state, so don't echo a redundant `sync` back.
+  window.__lfDesktopApplyState = function (loaded) {
+    if (loaded) applyState(loaded);
+    else clearDrafts({ markReported: true, persist: false });
+  };
+
+  // --- Loopback WebSocket carrier ---
+
+  function loopbackWsUrl() {
+    if (window.location.protocol !== "http:" || window.location.hostname !== "127.0.0.1") return null;
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    if (parts.length < 3 || parts[1] !== "f" || !/^[A-Za-z0-9_-]{43}$/.test(parts[0])) return null;
+    return "ws://" + window.location.host + "/" + parts[0] + "/machine";
+  }
+
+  function markDisconnected(reason) {
+    hostMode = "clipboard";
+    serverDisconnected = true;
+    showBanner(reason || "Loopflow server disconnected — run lf page open " + pagePath);
+    renderDock();
+  }
+
+  function connectLoopback() {
+    if (desktopHandler) return;
+    const url = loopbackWsUrl();
+    if (!url) return;
+    if (!Number.isInteger(protocolRevision) || !Number.isInteger(protocolMinRevision)) {
+      markDisconnected("Review page is missing server protocol version — rebuild with lf page build");
+      return;
+    }
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch (_) {
+      markDisconnected("");
+      return;
+    }
+    let handshakeError = "";
+    let closingForUnload = false;
+    ws.addEventListener("open", () => {
+      ws.send(
+        JSON.stringify({
+          type: "hello",
+          revision: protocolRevision,
+          min_revision: protocolMinRevision,
+          client: { kind: "page", platform: "browser", name: "review-page", version: "1" },
+        })
+      );
+    });
+    ws.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch (_) {
+        return;
+      }
+      if (msg.type === "welcome") {
+        socket = ws;
+        hostMode = "loopback";
+        serverDisconnected = false;
+        hideBanner();
+        renderDock();
+        return;
+      }
+      if (msg.type === "error" && !msg.id) {
+        handshakeError = msg.message || msg.code || "Loopflow server rejected connection";
+        showBanner(handshakeError);
+        return;
+      }
+      if ((msg.type === "response" || msg.type === "error") && msg.id && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.type === "response") entry.resolve(msg.result);
+        else entry.reject(new Error(msg.message || msg.code || "Server error"));
+      }
+    });
+    ws.addEventListener("close", () => {
+      if (socket === ws) socket = null;
+      for (const [, entry] of pending) entry.reject(new Error("Connection closed"));
+      pending.clear();
+      if (!closingForUnload) markDisconnected(handshakeError);
+    });
+    window.addEventListener("pagehide", () => {
+      closingForUnload = true;
+      try {
+        ws.close();
+      } catch (_) {}
+    });
+  }
+
+  function sendOperation(operation, requestId) {
+    if (desktopHandler) {
+      try {
+        return Promise.resolve(
+          desktopHandler.postMessage({
+            type: "operation",
+            operation,
+            request_id: requestId || null,
+          })
+        ).then((result) => {
+          if (result && result.error) throw new Error(result.error);
+          if (result && result.cancelled) return cancelledAction;
+          return result && result.result !== undefined ? result.result : result;
+        });
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error("Loopflow server is not connected"));
+    }
+    return new Promise((resolve, reject) => {
+      const id = "req-" + nextReqId++;
+      pending.set(id, { resolve, reject });
+      try {
+        socket.send(JSON.stringify({
+          type: "request",
+          id,
+          operation,
+          select: null,
+          sender: null,
+          request_id: requestId || null,
+        }));
+      } catch (error) {
+        pending.delete(id);
+        reject(error);
+      }
+    });
+  }
+
+  // --- Banner ---
+
+  let bannerEl = null;
+  function showBanner(text) {
+    if (!bannerEl) {
+      bannerEl = el("div", "lf-banner");
+      mainEl.insertBefore(bannerEl, mainEl.firstChild);
+    }
+    bannerEl.textContent = text;
+    bannerEl.hidden = false;
+  }
+
+  function hideBanner() {
+    if (bannerEl) bannerEl.hidden = true;
+  }
+
+  // --- Controls & direct `data-lf` actions ---
+
+  // Each `data-lf` button and the element now standing in its place.
+  const actions = [];
+
+  function showInSlot(action, node) {
+    if (action.slot !== node) action.slot.replaceWith(node);
+    action.slot = node;
+  }
+
+  function wireControls() {
+    document.querySelectorAll("[data-notes-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const block = btn.closest(".lf-codeblock");
+        if (!block) return;
+        const hidden = block.classList.toggle("lf-notes-hidden");
+        btn.textContent = hidden ? "Show line notes" : "Hide line notes";
+      });
+    });
+
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-choice");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          if (state.choices[group] && state.choices[group].value === value) {
+            delete state.choices[group];
+          } else {
+            state.choices[group] = { label, value };
+          }
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const group = groupEl.getAttribute("data-multiselect");
+      const label = groupEl.getAttribute("data-label") || group;
+      groupEl.querySelectorAll("button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const value = buttonValue(btn);
+          const current = (state.multiselects[group] && state.multiselects[group].values) || [];
+          const next = current.includes(value)
+            ? current.filter((v) => v !== value)
+            : current.concat([value]);
+          if (next.length === 0) delete state.multiselects[group];
+          else state.multiselects[group] = { label, values: next };
+          refresh(true);
+        });
+      });
+    });
+
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      const qid = box.getAttribute("data-question");
+      const label = box.getAttribute("data-label") || qid;
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      input.addEventListener("input", () => {
+        const answer = input.value;
+        if (!oneLine(answer)) delete state.questions[qid];
+        else state.questions[qid] = { label, answer };
+        setStatus("", "");
+        saveState();
+        renderDock();
+      });
+    });
+
+    document.querySelectorAll("[data-lf]").forEach((btn, idx) => {
+      let template;
+      try {
+        template = JSON.parse(btn.getAttribute("data-lf") || "{}");
+      } catch (_) {
+        return;
+      }
+      const action = {
+        key: btn.getAttribute("data-lf-id") || "action-" + idx,
+        btn,
+        template,
+        slot: btn,
+      };
+      actions.push(action);
+      btn.addEventListener("click", (event) => {
+        if (event.isTrusted) openActionConfirm(action);
+      });
+    });
+  }
+
+  // Receipts and offline-queued actions outlive reloads; an action with neither shows its button.
+  function syncActionsFromState() {
+    for (const action of actions) {
+      const receipt = state.receipts.find((r) => r.key === action.key);
+      const offline = state.offlineActions.find((a) => a.key === action.key);
+      if (receipt) {
+        showInSlot(action, el("span", { cls: "lf-action-receipt", text: receipt.text || receipt.summary }));
+      } else if (offline) {
+        showInSlot(action, el("span", { cls: "lf-action-summary", text: "Offline — added to reply" }));
+      } else if (
+        action.slot.classList.contains("lf-action-receipt") ||
+        action.slot.classList.contains("lf-action-summary")
+      ) {
+        showInSlot(action, action.btn);
+      }
+    }
+  }
+
+  function syncControlsFromState() {
+    syncActionsFromState();
+    document.querySelectorAll("[data-choice]").forEach((groupEl) => {
+      const selected =
+        state.choices[groupEl.getAttribute("data-choice")] &&
+        state.choices[groupEl.getAttribute("data-choice")].value;
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, selected === buttonValue(btn)));
+    });
+    document.querySelectorAll("[data-multiselect]").forEach((groupEl) => {
+      const entry = state.multiselects[groupEl.getAttribute("data-multiselect")];
+      const values = (entry && entry.values) || [];
+      groupEl.querySelectorAll("button").forEach((btn) => setPressed(btn, values.includes(buttonValue(btn))));
+    });
+    document.querySelectorAll("[data-question]").forEach((box) => {
+      let input = box.querySelector("textarea, input");
+      if (!input) {
+        input = el("textarea", { rows: 2 });
+        box.append(input);
+      }
+      const entry = state.questions[box.getAttribute("data-question")];
+      const saved = entry ? entry.answer : "";
+      if (input.value !== saved) input.value = saved;
+    });
+  }
+
+  function summarizeOperation(op) {
+    const parts = [op.kind || "operation"];
+    for (const [k, v] of Object.entries(op)) {
+      if (k === "kind" || k === "directory" || k === "request_id" || v === null || v === false || v === "") {
+        continue;
+      }
+      if (Array.isArray(v) && v.length === 0) continue;
+      parts.push(k + "=" + (typeof v === "string" ? v : JSON.stringify(v)));
+    }
+    return parts.join(" ");
+  }
+
+  function materializeOperation(template, requestId) {
+    const copy = JSON.parse(JSON.stringify(template));
+    if (copy.request_id === "__LF_REQUEST_ID__") copy.request_id = requestId;
+    return copy;
+  }
+
+  function formatReceipt(kind, result) {
+    if (result && typeof result === "object") {
+      const taskId = resultTaskId(result);
+      if (kind === "task.create" && taskId) return "Filed " + taskId;
+      if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
+      if (taskId) return kind + " → " + taskId;
+      if (result.sentence) return result.sentence;
+    }
+    return "Ran " + kind;
+  }
+
+  function openActionConfirm(action) {
+    const template = action.template;
+    if (hostMode === "clipboard") {
+      state.offlineActions.push({ id: randomId(), key: action.key, summary: summarizeOperation(template) });
+      refresh(true);
+      return;
+    }
+
+    const requestId = randomId();
+    if (desktopHandler) execute();
+    else {
+      showInSlot(action, el(
+        "span",
+        "lf-action-confirm",
+        el("span", { cls: "lf-action-summary", text: summarizeOperation(template) }),
+        makeButton("Run", execute, "lf-btn-accent"),
+        makeButton("Cancel", () => showInSlot(action, action.btn))
+      ));
+    }
+
+    function execute(event) {
+      if (event && !event.isTrusted) return;
+      showInSlot(action, el("span", { cls: "lf-action-confirm", text: "Running…" }));
+      const op = materializeOperation(template, requestId);
+      sendOperation(op, requestId).then(
+        (result) => {
+          if (result === cancelledAction) {
+            showInSlot(action, action.btn);
+            return;
+          }
+          const text = formatReceipt(op.kind, result);
+          state.receipts.push({ key: action.key, kind: op.kind, summary: resultTaskId(result) || text, text });
+          refresh(true);
+        },
+        (err) => {
+          showInSlot(
+            action,
+            el("span", "lf-action-error", el("span", { text: errorMessage(err) }), makeButton("Retry", execute))
+          );
+        }
+      );
+    }
+  }
+
+  // --- Cross-element prose highlight anchoring ---
+
+  const EXCLUDED_TEXT_SELECTOR =
+    "button, textarea, input, script, style, .lf-gutter-plus, .lf-ln, .lf-sign, " +
+    ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, " +
+    ".lf-comments-toggle, .lf-banner, .lf-action-confirm, .lf-action-receipt, .lf-action-error";
+
+  const BLOCK_TAGS = new Set([
+    "P", "DIV", "LI", "TR", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6",
+    "PRE", "BLOCKQUOTE", "SECTION", "ARTICLE", "ASIDE", "HEADER", "FOOTER", "DT", "DD",
+  ]);
+
+  function nearestBlock(node) {
+    let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
+    while (cur && cur !== mainEl) {
+      if (BLOCK_TAGS.has(cur.tagName)) return cur;
+      cur = cur.parentElement;
+    }
+    return mainEl;
+  }
+
+  function isExcludedTextNode(node) {
+    const parent = node.parentElement;
+    return (
+      !parent ||
+      Boolean(parent.closest(EXCLUDED_TEXT_SELECTOR)) ||
+      Boolean(parent.closest("[hidden]")) ||
+      Boolean(parent.closest(".lf-notes-hidden .lf-line-note"))
+    );
+  }
+
+  function buildNormalizedIndex(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let flat = "";
+    const positions = [];
+    let lastWasSpace = true;
+    let lastBlock = null;
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || isExcludedTextNode(node)) continue;
+      const block = nearestBlock(node);
+      if (lastBlock && block !== lastBlock && !lastWasSpace) {
+        flat += " ";
+        positions.push(null);
+        lastWasSpace = true;
+      }
+      lastBlock = block;
+      const val = node.nodeValue;
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i];
+        if (/\s/.test(ch)) {
+          if (!lastWasSpace) {
+            flat += " ";
+            positions.push({ node, offset: i });
+            lastWasSpace = true;
+          }
+        } else {
+          flat += ch;
+          positions.push({ node, offset: i });
+          lastWasSpace = false;
+        }
+      }
+    }
+    if (flat.endsWith(" ")) {
+      flat = flat.slice(0, -1);
+      positions.pop();
+    }
+    return { flat, positions };
+  }
+
+  function findOccurrenceForRange(range, needle) {
+    if (!needle) return 0;
+    const index = buildNormalizedIndex(mainEl);
+    let rangeFlatPos = -1;
+    for (let i = 0; i < index.positions.length; i++) {
+      const p = index.positions[i];
+      if (!p) continue;
+      try {
+        if (range.comparePoint(p.node, p.offset) === 0) {
+          rangeFlatPos = i;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (rangeFlatPos < 0) return 0;
+    let count = 0;
+    let from = 0;
+    while (from < rangeFlatPos) {
+      const hit = index.flat.indexOf(needle, from);
+      if (hit < 0 || hit >= rangeFlatPos) break;
+      count++;
+      from = hit + 1;
+    }
+    return count;
+  }
+
+  function findNormalizedRange(needle, occurrence) {
+    if (!needle) return null;
+    const index = buildNormalizedIndex(mainEl);
+    let hit = -1;
+    let from = 0;
+    const targetOcc = Math.max(0, Number(occurrence) || 0);
+    for (let occ = 0; occ <= targetOcc; occ++) {
+      const next = index.flat.indexOf(needle, from);
+      if (next < 0) break;
+      hit = next;
+      from = next + 1;
+    }
+    if (hit < 0) return null;
+    let s = hit;
+    let e = hit + needle.length - 1;
+    while (s <= e && !index.positions[s]) s++;
+    while (e >= s && !index.positions[e]) e--;
+    if (s > e || !index.positions[s] || !index.positions[e]) return null;
+    try {
+      const range = document.createRange();
+      range.setStart(index.positions[s].node, index.positions[s].offset);
+      range.setEnd(index.positions[e].node, index.positions[e].offset + 1);
+      return range;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function wrapRange(range, noteId) {
+    const walker = document.createTreeWalker(mainEl, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    let node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || isExcludedTextNode(node)) continue;
+      try {
+        if (!range.intersectsNode(node)) continue;
+      } catch (_) {
+        continue;
+      }
+      const start = node === range.startContainer ? range.startOffset : 0;
+      const end = node === range.endContainer ? range.endOffset : node.nodeValue.length;
+      if (end > start && node.nodeValue.slice(start, end).trim()) {
+        hits.push({ node, start, end });
+      }
+    }
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const { node: tn, start, end } = hits[i];
+      const text = tn.nodeValue;
+      const frag = document.createDocumentFragment();
+      if (start > 0) frag.append(text.slice(0, start));
+      frag.append(el("span", { cls: "lf-hl", text: text.slice(start, end), attrs: { "data-lf-note-id": noteId } }));
+      if (end < text.length) frag.append(text.slice(end));
+      if (tn.parentNode) tn.parentNode.replaceChild(frag, tn);
+    }
+  }
+
+  function unwrapAllHighlights() {
+    const spans = Array.from(mainEl.querySelectorAll("span.lf-hl[data-lf-note-id]"));
+    const parents = new Set();
+    for (let i = spans.length - 1; i >= 0; i--) {
+      const span = spans[i];
+      const parent = span.parentNode;
+      if (!parent) continue;
+      parents.add(parent);
+      while (span.firstChild) parent.insertBefore(span.firstChild, span);
+      parent.removeChild(span);
+    }
+    for (const parent of parents) {
+      if (parent.isConnected) parent.normalize();
+    }
+  }
+
+  let lastHighlightSig = "";
+
+  function renderHighlights() {
+    const sig = JSON.stringify(
+      state.notes.map((n) =>
+        n.kind === "line"
+          ? [n.id, "line", n.path, n.side, n.lineStart, n.lineEnd]
+          : [n.id, "prose", n.match || n.quote, n.occurrence || 0]
+      )
+    );
+    if (sig === lastHighlightSig) return;
+    lastHighlightSig = sig;
+
+    unwrapAllHighlights();
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-has-note").forEach((tr) => {
+      tr.classList.remove("lf-row-has-note");
+      tr.removeAttribute("data-lf-line-note-ids");
+    });
+
+    for (const note of state.notes) {
+      if (note.kind === "line") {
+        for (const tr of rowsForLineNote(note)) {
+          tr.classList.add("lf-row-has-note");
+          const existing = tr.getAttribute("data-lf-line-note-ids");
+          const list = existing ? existing.split(",") : [];
+          if (!list.includes(note.id)) list.push(note.id);
+          tr.setAttribute("data-lf-line-note-ids", list.join(","));
+        }
+      } else {
+        const range = findNormalizedRange(oneLine(note.match || note.quote), note.occurrence || 0);
+        if (range) wrapRange(range, note.id);
+      }
+    }
+  }
+
+  // --- Floating selection pill, composer, and hover cards (1c) ---
+
+  let floatPill = null;
+  let floatComposer = null;
+  let pendingSelection = null; // { range, rect, section, quote, match }
+  let hoverCardEl = null;
+  let hoverHideTimer = null;
+
+  function dismissFloatPill() {
+    if (floatPill) {
+      floatPill.remove();
+      floatPill = null;
+    }
+  }
+
+  function clearPendingSelection() {
+    pendingSelection = null;
+    dismissFloatPill();
+  }
+
+  function dismissFloatComposer() {
+    if (floatComposer) {
+      floatComposer.remove();
+      floatComposer = null;
+    }
+    mainEl.querySelectorAll("tr.lf-code-row.lf-row-selecting").forEach((tr) => {
+      tr.classList.remove("lf-row-selecting");
+    });
+  }
+
+  function dismissFloats() {
+    dismissFloatPill();
+    dismissFloatComposer();
+  }
+
+  function hideHoverCard() {
+    clearTimeout(hoverHideTimer);
+    if (hoverCardEl) {
+      hoverCardEl.remove();
+      hoverCardEl = null;
+    }
+  }
+
+  function clampFixedBox(box, rect, preferAbove) {
+    const w = box.offsetWidth;
+    const h = box.offsetHeight;
+    const dockAllowance = desktopHandler ? 12 : 96;
+    let top;
+    if (preferAbove) {
+      top = rect.top - h - 8;
+      if (top < 8) top = Math.min(window.innerHeight - h - dockAllowance, rect.bottom + 8);
+    } else {
+      top = rect.bottom + 8;
+      if (top + h > window.innerHeight - dockAllowance) {
+        top = Math.max(8, rect.top - h - 8);
+      }
+    }
+    top = Math.max(8, Math.min(window.innerHeight - h - 8, top));
+    const centered = preferAbove ? rect.left + rect.width / 2 - w / 2 : rect.left;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, centered));
+    box.style.top = top + "px";
+    box.style.left = left + "px";
+  }
+
+  function buildNoteEditor({ initialText, placeholder, rows, onSave, onCancel, stopProp }) {
+    const ta = el("textarea", { rows: rows || 2, placeholder, value: initialText || "" });
+    const commit = () => {
+      const val = oneLine(ta.value);
+      if (val) onSave(val);
+    };
+    ta.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        commit();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }
+    });
+    const wrap = (fn) => (e) => {
+      if (stopProp) e.stopPropagation();
+      fn();
+    };
+    const actionsEl = el(
+      "div",
+      "lf-card-actions",
+      makeButton("Cancel", wrap(onCancel), "lf-btn-quiet"),
+      makeButton("Save ⌘↩", wrap(commit), "lf-btn-accent")
+    );
+    return { ta, actionsEl };
+  }
+
+  function showFloatPill(rect, buttons) {
+    dismissFloatPill();
+    floatPill = el("div", "lf-float-pill");
+    buttons.forEach((b, idx) => {
+      if (idx > 0) floatPill.append(el("span", "lf-float-pill-sep"));
+      floatPill.append(
+        el("button", {
+          type: "button",
+          text: b.label,
+          on: {
+            mousedown: (e) => e.preventDefault(),
+            click: () => {
+              dismissFloatPill();
+              b.onClick();
+            },
+          },
+        })
+      );
+    });
+    document.body.append(floatPill);
+    clampFixedBox(floatPill, rect, true);
+  }
+
+  function saveProseNote(selInfo, text) {
+    const needle = selInfo.match;
+    state.notes.push({
+      id: randomId(),
+      kind: "prose",
+      section: selInfo.section,
+      quote: selInfo.quote.slice(0, 140),
+      match: needle,
+      occurrence: findOccurrenceForRange(selInfo.range, needle),
+      text: oneLine(text),
+    });
+    pendingSelection = null;
+    clearSelection();
+    refresh(true);
+  }
+
+  function openProseComposer(selInfo) {
+    openFloatingComposer(selInfo.rect, {
+      anchorLabel: formatNoteAnchorLabel({ kind: "prose", section: selInfo.section, quote: selInfo.quote }),
+      onSave: (val) => saveProseNote(selInfo, val),
+    });
+  }
+
+  function openFloatingComposer(rect, opts) {
+    dismissFloats();
+    hideHoverCard();
+
+    if (opts.selectedRows) {
+      for (const tr of opts.selectedRows) tr.classList.add("lf-row-selecting");
+    }
+
+    const { ta, actionsEl } = buildNoteEditor({
+      initialText: opts.initialText,
+      placeholder: opts.placeholder || "Add comment… (⌘↩ to save)",
+      onSave: (val) => {
+        dismissFloatComposer();
+        opts.onSave(val);
+      },
+      onCancel: dismissFloatComposer,
+    });
+
+    floatComposer = el(
+      "div",
+      "lf-float-composer",
+      el("div", { cls: "lf-anchor-quote", text: opts.anchorLabel }),
+      ta,
+      actionsEl
+    );
+    document.body.append(floatComposer);
+    clampFixedBox(floatComposer, rect, false);
+    focusEnd(ta);
+  }
+
+  function showHoverCard(targetEl, note) {
+    if (floatComposer) return;
+    hideHoverCard();
+
+    const editBtn = makeButton("Edit", () => {
+      const r = targetEl.getBoundingClientRect();
+      hideHoverCard();
+      openFloatingComposer(r, {
+        anchorLabel: formatNoteAnchorLabel(note),
+        initialText: note.text,
+        onSave: (val) => editNote(note.id, val),
+      });
+    }, "lf-btn-quiet");
+
+    hoverCardEl = el(
+      "div",
+      {
+        cls: "lf-hover-card",
+        on: {
+          mouseenter: () => clearTimeout(hoverHideTimer),
+          mouseleave: () => {
+            hoverHideTimer = setTimeout(hideHoverCard, 200);
+          },
+        },
+      },
+      el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) }),
+      el("div", { cls: "lf-card-body", text: note.text }),
+      el("div", "lf-card-actions", editBtn, makeButton("Delete", () => deleteNote(note.id), "lf-btn-quiet"))
+    );
+    document.body.append(hoverCardEl);
+    clampFixedBox(hoverCardEl, targetEl.getBoundingClientRect(), false);
+  }
+
+  function wireSelectionNotes() {
+    document.addEventListener("mouseup", (event) => {
+      if (
+        event.target.closest(
+          ".lf-float-pill, .lf-float-composer, .lf-hover-card, .lf-sidebar, .lf-dock, .lf-comments-toggle, button, textarea, input, .lf-action-confirm, td.lf-ln"
+        )
+      ) {
+        return;
+      }
+
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return clearPendingSelection();
+      const quote = oneLine(sel.toString());
+      if (!quote) return clearPendingSelection();
+
+      const range = sel.getRangeAt(0).cloneRange();
+      const containerEl =
+        range.commonAncestorContainer.nodeType === 1
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      if (!containerEl || !mainEl.contains(containerEl)) return clearPendingSelection();
+
+      const selInfo = {
+        range,
+        rect: range.getBoundingClientRect(),
+        section: nearestSection(containerEl),
+        quote: quote.slice(0, 140),
+        match: quote.slice(0, 240),
+      };
+      pendingSelection = selInfo;
+
+      showFloatPill(selInfo.rect, [
+        { label: "Comment (c)", onClick: () => openProseComposer(selInfo) },
+        { label: "Flag", onClick: () => saveProseNote(selInfo, "Flagged for follow-up") },
+        {
+          label: "Copy",
+          onClick: () => {
+            copyText(quote).catch(() => {});
+            pendingSelection = null;
+            clearSelection();
+          },
+        },
+      ]);
+    });
+
+    document.addEventListener("mousedown", (event) => {
+      if (
+        floatComposer &&
+        !floatComposer.contains(event.target) &&
+        !event.target.closest(".lf-float-pill, .lf-gutter-plus, td.lf-ln")
+      ) {
+        dismissFloatComposer();
+      }
+    });
+
+    mainEl.addEventListener("mouseover", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (hl) {
+        const note = state.notes.find((n) => n.id === hl.getAttribute("data-lf-note-id"));
+        if (note) showHoverCard(hl, note);
+        return;
+      }
+      const lnCell = event.target.closest("tr.lf-code-row.lf-row-has-note td.lf-ln");
+      if (lnCell) {
+        const tr = lnCell.closest("tr.lf-code-row");
+        const firstId = (tr.getAttribute("data-lf-line-note-ids") || "").split(",")[0];
+        const note = firstId ? state.notes.find((n) => n.id === firstId) : null;
+        if (note) showHoverCard(lnCell, note);
+      }
+    });
+
+    mainEl.addEventListener("mouseout", (event) => {
+      if (event.target.closest(".lf-hl[data-lf-note-id], tr.lf-code-row.lf-row-has-note td.lf-ln")) {
+        hoverHideTimer = setTimeout(hideHoverCard, 220);
+      }
+    });
+
+    mainEl.addEventListener("click", (event) => {
+      const hl = event.target.closest(".lf-hl[data-lf-note-id]");
+      if (!hl) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return;
+      openSidebar(hl.getAttribute("data-lf-note-id"));
+    });
+  }
+
+  // --- Diff & file gutter `+` and Shift+click line ranges (2a) ---
+
+  let lastGutterAnchor = null; // { block, newLine, oldLine }
+
+  function rowLineInfo(tr) {
+    const n = tr.getAttribute("data-line");
+    const o = tr.getAttribute("data-old-line");
+    const newLine = n !== null && n !== "" ? Number(n) : null;
+    const oldLine = o !== null && o !== "" ? Number(o) : null;
+    return newLine !== null || oldLine !== null ? { newLine, oldLine } : null;
+  }
+
+  function wireCodeBlocks() {
+    mainEl.querySelectorAll(".lf-codeblock[data-path]").forEach((block) => {
+      const path = block.getAttribute("data-path") || "";
+      if (!path) return;
+
+      block.querySelectorAll("tr.lf-code-row").forEach((tr) => {
+        const info = rowLineInfo(tr);
+        if (!info) return;
+        const firstLn = tr.querySelector("td.lf-ln");
+        if (!firstLn || firstLn.querySelector(".lf-gutter-plus")) return;
+        const label = info.newLine !== null ? "line " + info.newLine : "old line " + info.oldLine;
+        firstLn.insertBefore(
+          el("button", {
+            type: "button",
+            cls: "lf-gutter-plus",
+            text: "+",
+            title: "Comment on " + label + " (Shift+click for range)",
+            attrs: { "aria-label": "Comment on " + path + " " + label },
+          }),
+          firstLn.firstChild
+        );
+      });
+
+      block.addEventListener("mousedown", (event) => {
+        if (event.shiftKey && event.target.closest("td.lf-ln")) event.preventDefault();
+      });
+
+      block.addEventListener("click", (event) => {
+        const trigger = event.target.closest(".lf-gutter-plus, td.lf-ln");
+        if (!trigger) return;
+        const tr = trigger.closest("tr.lf-code-row");
+        const info = tr && rowLineInfo(tr);
+        if (!info) return;
+        event.preventDefault();
+        dismissFloatPill();
+        hideHoverCard();
+
+        let rangeSide = info.newLine !== null ? "new" : "old";
+        let lineStart = info.newLine !== null ? info.newLine : info.oldLine;
+        let lineEnd = lineStart;
+
+        if (event.shiftKey && lastGutterAnchor && lastGutterAnchor.block === block) {
+          if (lastGutterAnchor.newLine !== null && info.newLine !== null) {
+            rangeSide = "new";
+            lineStart = Math.min(lastGutterAnchor.newLine, info.newLine);
+            lineEnd = Math.max(lastGutterAnchor.newLine, info.newLine);
+          } else if (lastGutterAnchor.oldLine !== null && info.oldLine !== null) {
+            rangeSide = "old";
+            lineStart = Math.min(lastGutterAnchor.oldLine, info.oldLine);
+            lineEnd = Math.max(lastGutterAnchor.oldLine, info.oldLine);
+          }
+        }
+        lastGutterAnchor = { block, newLine: info.newLine, oldLine: info.oldLine };
+
+        const previewNote = { kind: "line", path, side: rangeSide, lineStart, lineEnd };
+        const selectedRows = rowsForLineNote(previewNote);
+        // Span the whole range so a composer that flips above it never covers it.
+        const firstRect = (selectedRows[0] || tr).getBoundingClientRect();
+        const anchorRow = selectedRows[selectedRows.length - 1] || tr;
+        const rowRect = anchorRow.getBoundingClientRect();
+        const codeCell = anchorRow.lastElementChild;
+        const codeLeft = codeCell ? codeCell.getBoundingClientRect().left : rowRect.left + 110;
+        const composerRect = {
+          top: firstRect.top,
+          bottom: rowRect.bottom,
+          left: codeLeft + 12,
+          right: rowRect.right,
+          width: Math.max(0, rowRect.right - codeLeft - 12),
+        };
+
+        openFloatingComposer(composerRect, {
+          anchorLabel: formatLineAnchor(previewNote),
+          placeholder:
+            lineStart === lineEnd
+              ? "Add comment… (Shift+click another line for range, ⌘↩ to save)"
+              : "Add comment… (⌘↩ to save)",
+          selectedRows: selectedRows.length ? selectedRows : [tr],
+          onSave: (val) => {
+            state.notes.push({
+              id: randomId(),
+              kind: "line",
+              path,
+              side: rangeSide,
+              lineStart,
+              lineEnd,
+              text: val,
+            });
+            refresh(true);
+          },
+        });
+      });
+    });
+  }
+
+  // --- Collapsible slide-over Comments sidebar (1c) ---
+
+  let commentsToggleBtn = null;
+  let commentsCountEl = null;
+  let sidebarEl = null;
+  let sidebarTitleEl = null;
+  let sidebarListEl = null;
+  let sidebarOpen = false;
+  let sidebarEditingId = null;
+
+  function closeSidebar() {
+    sidebarOpen = false;
+    sidebarEditingId = null;
+    renderSidebar();
+  }
+
+  function ensureSidebar() {
+    if (sidebarEl) return;
+
+    commentsCountEl = el("span", { cls: "lf-comments-count", hidden: true });
+    commentsToggleBtn = el(
+      "button",
+      {
+        type: "button",
+        cls: "lf-comments-toggle",
+        on: {
+          click: () => {
+            sidebarOpen = !sidebarOpen;
+            renderSidebar();
+          },
+        },
+      },
+      el("span", { text: "Comments" }),
+      commentsCountEl
+    );
+
+    sidebarTitleEl = el("span");
+    sidebarListEl = el("div", "lf-sidebar-list");
+    sidebarEl = el(
+      "aside",
+      { cls: "lf-sidebar", attrs: { "aria-label": "Comments sidebar" } },
+      el("div", "lf-sidebar-head", sidebarTitleEl, makeButton("Close", closeSidebar, "lf-btn-quiet")),
+      sidebarListEl
+    );
+    document.body.append(commentsToggleBtn, sidebarEl);
+  }
+
+  function openSidebar(focusNoteId) {
+    ensureSidebar();
+    sidebarOpen = true;
+    renderSidebar();
+    if (focusNoteId && sidebarListEl) {
+      const card = sidebarListEl.querySelector('[data-lf-sidebar-note="' + CSS.escape(focusNoteId) + '"]');
+      if (card) pulseElement(card);
+    }
+  }
+
+  function renderSidebar() {
+    ensureSidebar();
+    const ordered = notesInDocumentOrder();
+    const count = ordered.length;
+
+    commentsCountEl.textContent = String(count);
+    commentsCountEl.hidden = count === 0;
+    commentsToggleBtn.classList.toggle("has-notes", count > 0);
+    commentsToggleBtn.setAttribute("aria-expanded", sidebarOpen ? "true" : "false");
+
+    sidebarEl.classList.toggle("is-open", sidebarOpen);
+    sidebarTitleEl.textContent = count > 0 ? "Comments (" + count + ")" : "Comments";
+
+    sidebarListEl.innerHTML = "";
+    if (!count) {
+      sidebarListEl.append(
+        el("div", {
+          cls: "lf-sidebar-empty",
+          text: "No comments yet. Drag across text or click + on a code line to leave one.",
+        })
+      );
+      return;
+    }
+
+    for (const note of ordered) {
+      const item = el(
+        "div",
+        {
+          cls: "lf-sidebar-item",
+          attrs: { "data-lf-sidebar-note": note.id },
+          on: {
+            click: (e) => {
+              if (!e.target.closest("button, textarea")) pulseElement(noteAnchorElement(note));
+            },
+          },
+        },
+        el("div", { cls: "lf-anchor-quote", text: formatNoteAnchorLabel(note) })
+      );
+
+      if (sidebarEditingId === note.id) {
+        const { ta, actionsEl } = buildNoteEditor({
+          initialText: note.text,
+          placeholder: "Edit comment… (⌘↩ to save)",
+          stopProp: true,
+          onSave: (val) => editNote(note.id, val),
+          onCancel: () => {
+            sidebarEditingId = null;
+            renderSidebar();
+          },
+        });
+        item.append(ta, actionsEl);
+        setTimeout(() => focusEnd(ta), 0);
+      } else {
+        item.append(
+          el("div", { cls: "lf-card-body", text: note.text }),
+          el(
+            "div",
+            "lf-card-actions",
+            makeButton(
+              "Edit",
+              (e) => {
+                e.stopPropagation();
+                sidebarEditingId = note.id;
+                renderSidebar();
+              },
+              "lf-btn-quiet"
+            ),
+            makeButton(
+              "Delete",
+              (e) => {
+                e.stopPropagation();
+                deleteNote(note.id);
+              },
+              "lf-btn-quiet"
+            )
+          )
+        );
+      }
+      sidebarListEl.append(item);
+    }
+  }
+
+  // --- Browser T3 Code attached-chip composer dock (3b; hidden in Desktop) ---
+
+  let dockEl = null;
+  let dockChipsEl = null;
+  let dockPreviewEl = null;
+  let dockStatusEl = null;
+  let dockOverallInput = null;
+  let dockPreviewBtn = null;
+  let dockClearBtn = null;
+  let dockSendBtn = null;
+  let dockPreviewOpen = false;
+  let statusText = "";
+  let statusKind = "";
+
+  function setStatus(text, kind) {
+    statusText = text;
+    statusKind = kind || "";
+  }
+
+  function steerTargetLabel() {
+    if (work.kind === "task" && work.issue) return work.issue;
+    if (work.kind === "wave" && work.wave) return "wave " + work.wave;
+    if (work.kind === "session" && work.session) return "session";
+    return "repository";
+  }
+
+  function buildSteerOperation(message) {
+    if (work.kind === "task" && work.issue) {
+      return { kind: "task.steer", directory, issue: work.issue, message };
+    }
+    return {
+      kind: "session.steer",
+      directory,
+      session: work.kind === "session" ? work.session || null : null,
+      wave: work.kind === "wave" ? work.wave || null : null,
+      task: null,
+      message,
+    };
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise((resolve, reject) => {
+      const ta = el("textarea", { value: text });
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.append(ta);
+      ta.select();
+      try {
+        if (document.execCommand("copy")) resolve();
+        else reject(new Error("Clipboard is unavailable"));
+      } catch (err) {
+        reject(err);
+      } finally {
+        ta.remove();
+      }
+    });
+  }
+
+  // Drop unsent drafts while keeping rendered receipts; mark receipts reported only after a reply is sent.
+  function clearDrafts(options) {
+    const markReported = Boolean(options && options.markReported);
+    const persist = !options || options.persist !== false;
+    const receipts = markReported
+      ? state.receipts.map((r) => Object.assign({}, r, { reported: true }))
+      : state.receipts.slice();
+    state = emptyState();
+    state.receipts = receipts;
+    sidebarEditingId = null;
+    hideHoverCard();
+    refresh(persist);
+  }
+
+  function submitReply() {
+    if (desktopHandler || sendingReply) return;
+    const items = queueItems();
+    if (!items.length) return;
+    const message = formatReplyMessage(items);
+
+    if (hostMode === "loopback") {
+      // Retain edits made after the send, including receipts from actions
+      // that finish while the steer is in flight.
+      const sent = {
+        notes: new Set(state.notes),
+        choices: { ...state.choices },
+        multiselects: { ...state.multiselects },
+        questions: { ...state.questions },
+        offlineActions: new Set(state.offlineActions),
+        overall: state.overall,
+        receipts: new Set(state.receipts),
+      };
+      sendingReply = true;
+      setStatus("Sending…", "");
+      renderDock();
+      const operation = buildSteerOperation(message);
+      sendOperation(operation, randomId()).then(
+        (result) => {
+          sendingReply = false;
+          state.notes = state.notes.filter((note) => !sent.notes.has(note));
+          state.offlineActions = state.offlineActions.filter((action) => !sent.offlineActions.has(action));
+          for (const group of ["choices", "multiselects", "questions"]) {
+            for (const [key, value] of Object.entries(sent[group])) {
+              if (state[group][key] === value) delete state[group][key];
+            }
+          }
+          if (state.overall === sent.overall) state.overall = "";
+          for (const receipt of state.receipts) {
+            if (sent.receipts.has(receipt)) receipt.reported = true;
+          }
+          setStatus(formatReceipt(operation.kind, result), "ok");
+          saveState();
+          refresh(false);
+        },
+        (err) => {
+          sendingReply = false;
+          setStatus(errorMessage(err), "error");
+          renderDock();
+        }
+      );
+      return;
+    }
+
+    copyText(message).then(
+      () => {
+        setStatus(serverDisconnected ? "Copied reply (server disconnected)" : "Copied reply", "ok");
+        renderDock();
+      },
+      (err) => {
+        setStatus("Copy failed: " + errorMessage(err), "error");
+        renderDock();
+      }
+    );
+  }
+
+  function ensureDock() {
+    if (desktopHandler || dockEl) return;
+
+    dockChipsEl = el("div", "lf-dock-chips");
+    dockPreviewEl = el("div", { cls: "lf-dock-preview", hidden: true });
+    dockStatusEl = el("div", { cls: "lf-dock-status", hidden: true });
+
+    dockOverallInput = el("input", {
+      type: "text",
+      cls: "lf-dock-input",
+      placeholder: "Overall direction (optional)…",
+      attrs: { "aria-label": "Overall direction" },
+      on: {
+        input: () => {
+          state.overall = dockOverallInput.value;
+          setStatus("", "");
+          saveState();
+          updateDockMeta();
+        },
+      },
+    });
+
+    dockPreviewBtn = makeButton("Preview", () => {
+      dockPreviewOpen = !dockPreviewOpen;
+      updateDockMeta();
+    }, "lf-btn-quiet");
+    dockClearBtn = makeButton("Clear", () => clearDrafts({ markReported: false }), "lf-btn-quiet");
+    dockSendBtn = makeButton("", submitReply, "lf-btn-accent");
+
+    dockEl = el(
+      "div",
+      "lf-dock",
+      dockChipsEl,
+      dockPreviewEl,
+      dockStatusEl,
+      el("div", "lf-dock-row", dockOverallInput, el("div", "lf-dock-actions", dockPreviewBtn, dockClearBtn, dockSendBtn))
+    );
+    document.body.append(dockEl);
+    // Reserve the dock's height below the page so the last control stays reachable.
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--lf-dock-room", dockEl.offsetHeight + 40 + "px");
+    }).observe(dockEl);
+  }
+
+  function updateDockMeta(entries) {
+    if (desktopHandler || !dockEl) return;
+    const items = queueItems(entries);
+    const hasItems = items.length > 0;
+
+    if (dockOverallInput.value !== state.overall) dockOverallInput.value = state.overall;
+
+    dockPreviewBtn.hidden = !hasItems;
+    setPressed(dockPreviewBtn, dockPreviewOpen && hasItems);
+    dockClearBtn.hidden = !hasItems;
+
+    dockSendBtn.disabled = !hasItems || sendingReply;
+    dockSendBtn.textContent =
+      hostMode === "loopback" ? "Steer " + steerTargetLabel() + " ⌘↩" : "Copy reply ⌘↩";
+
+    dockPreviewEl.hidden = !(dockPreviewOpen && hasItems);
+    if (dockPreviewOpen && hasItems) dockPreviewEl.textContent = formatReplyMessage(items);
+
+    dockStatusEl.hidden = !statusText;
+    if (statusText) {
+      dockStatusEl.textContent = statusText;
+      dockStatusEl.className =
+        "lf-dock-status" + (statusKind === "error" ? " is-error" : statusKind === "ok" ? " is-ok" : "");
+    }
+  }
+
+  function renderDock() {
+    if (desktopHandler) return;
+    ensureDock();
+
+    const entries = queueEntries();
+    dockChipsEl.innerHTML = "";
+    dockChipsEl.hidden = entries.length === 0;
+    for (const entry of entries) {
+      dockChipsEl.append(
+        el(
+          "span",
+          { cls: "lf-chip", title: entry.title, on: { click: () => entry.jump() } },
+          el("span", { cls: "lf-chip-tag tag-" + entry.tag, text: entry.tag[0].toUpperCase() + entry.tag.slice(1) }),
+          el("span", { cls: "lf-chip-text", text: entry.summary }),
+          el("button", {
+            type: "button",
+            cls: "lf-chip-x",
+            text: "×",
+            title: "Remove",
+            attrs: { "aria-label": "Remove " + entry.tag },
+            on: {
+              click: (e) => {
+                e.stopPropagation();
+                entry.remove();
+              },
+            },
+          })
+        )
+      );
+    }
+
+    updateDockMeta(entries);
+  }
+
+  // --- Global keyboard shortcuts ---
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+      if (floatComposer && floatComposer.contains(document.activeElement)) return;
+      if (sidebarEl && sidebarEl.contains(document.activeElement) && document.activeElement.tagName === "TEXTAREA") {
+        return;
+      }
+      if (!desktopHandler && queueItems().length > 0) {
+        event.preventDefault();
+        submitReply();
+      }
+      return;
+    }
+
+    if (event.key === "Escape") {
+      if (floatComposer || floatPill || hoverCardEl) {
+        dismissFloats();
+        hideHoverCard();
+      } else if (sidebarOpen) {
+        closeSidebar();
+      }
+      return;
+    }
+
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "c" &&
+      pendingSelection &&
+      !(document.activeElement && document.activeElement.closest("input, textarea"))
+    ) {
+      event.preventDefault();
+      const selInfo = pendingSelection;
+      dismissFloatPill();
+      openProseComposer(selInfo);
+    }
+  });
+
+  wireControls();
+  wireCodeBlocks();
+  wireSelectionNotes();
+  renderSidebar();
+
+  if (desktopHandler) {
+    try {
+      const reply = desktopHandler.postMessage({
+        type: "ready",
+        build_id: buildId,
+      });
+      if (reply && typeof reply.then === "function") {
+        reply.then((loaded) => applyState(loaded), () => {});
+      }
+    } catch (_) {}
+  } else {
+    renderDock();
+    loadBrowserState();
+    connectLoopback();
+  }
+})();
+
+</script>
+</body>
+</html>

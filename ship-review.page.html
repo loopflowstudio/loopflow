@@ -1,0 +1,257 @@
+<h1>Ship review: Stop labelling Codex failures as a provider usage limit</h1>
+
+<p>
+  <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2120">#2120</a>
+  (<code>0c2da7f1d0</code> on <code>jack-heart/386115-stop-labelling-codex</code>, mergeable;
+  <code>architecture-check</code>, <code>migration-check</code>, <code>python-test</code>,
+  <code>website-test</code>, and <code>macos-inputs</code> green; Rust build/lint and e2e smoke
+  running in CI).
+</p>
+
+<h2>What changes for the person</h2>
+
+<p>
+  Inspecting the 2026-12-06 repro logs showed that the 15:24–15:48 UTC moves were real
+  <code>usageLimitExceeded</code> refusals whose reset time disappeared before reaching the
+  Graph log or <code>lf.log</code>, while code inspection turned up two real bugs alongside that
+  evidence gap: untyped Codex prose could fall into usage-limit matching, and Codex disconnects,
+  rate limits, and startup timeouts were never retried before failing or moving off Codex.
+</p>
+
+<ul>
+  <li>
+    <strong>Usage limits require Codex's own signal:</strong> Codex routes on
+    <code>AgentFailure::UsageLimit</code> only when <code>codexErrorInfo</code> names a usage or
+    spend limit, or when an untyped failed turn follows an observed
+    <code>account/rateLimits/updated</code> window at <code>100%</code>. Prose matching on
+    <code>codex_error</code> is gone; routine <code>&lt;100%</code> snapshots and successful turns
+    never fail.
+  </li>
+  <li>
+    <strong>Transient failures retry the same agent before moving on:</strong> Headless Claude and
+    Codex retry transient failures (<code>RateLimit</code>, <code>Capacity</code>,
+    <code>Unavailable</code>, <code>Transport</code>, plus Codex socket-open,
+    <code>initialize</code>, and <code>thread/start</code> or <code>thread/resume</code>
+    timeouts/EOF) after <strong>2, 5, 15, and 30 seconds</strong> (up to 52 s per agent), resuming
+    the admitted thread when one exists. Only after all four retries fail does the step move to the
+    next entry in <code>agents</code>, resetting the retry count to zero and writing
+    <strong>no</strong> refusal row. If the last agent exhausts retries, the step stops without
+    entering the 5–60 minute usage-limit wait schedule.
+  </li>
+  <li>
+    <strong>Every move and retry names what the provider said:</strong> Graph stderr and
+    <code>~/.lf/logs/lf.log</code> now carry the sanitized single-line provider error (reset time
+    included), the classification, the retry count, and the next agent.
+  </li>
+  <li>
+    <strong>Interrupted turns settle before failover:</strong> Caught during live QA and fixed in
+    <code>0c2da7f1d0</code>: when a headless Codex app-server disconnects mid-turn, the reader marks
+    the pending turn <code>interrupted</code> in <code>history.db</code> before emitting
+    <code>codex_disconnected</code>, so a move to Claude never leaves a Codex turn open.
+  </li>
+</ul>
+
+<p>Real output observed in live QA and Graph fixture runs:</p>
+
+<pre># Typed usage refusal moves immediately and keeps Codex's reset time
+codex:gpt-6.2-astra: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
+
+# Persistent app-server disconnect retries 4x (2, 5, 15, 30 s) before moving to Claude
+codex:gpt-6.2-sol: provider transport after 4 retries (codex_disconnected: codex app-server disconnected); continuing on claude:sonnet
+
+# Same private home afterward: Codex is not marked refused
+$ lf machine logins --json
+{"state":"signed_in","refused":null}</pre>
+
+<p>Try the headless acceptance suite locally (about 12 s for the fast cases; full fixture tests cover the 4-retry Graph move and thread startup):</p>
+
+<pre>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow --test agent_tests -- codex_ &lt; /dev/null</pre>
+
+<p>
+  <strong>Scope boundary:</strong> Interactive TUI sessions do not run through
+  <code>drive::run</code> or <code>_run_with_retries</code>, so there is no automatic restart or
+  unsent-draft impact there; they still share <code>CodexDecoder</code> for cleaner typed errors in
+  recorded history.
+</p>
+
+<h2>How it works</h2>
+
+<h3>1. Canonical failure codes &amp; storage/interface contracts</h3>
+
+<p>
+  No SQLite tables, columns, migrations, or Swift/JSON DTO shapes change. Stored conversation
+  events and refusal rows use the seven canonical codes below; earlier rows with the retired
+  <code>provider_rate_limited:</code> prefix are untouched and remain readable as prose.
+  <code>loopflow_harness::sanitize_error_message</code> is newly exported (<code>pub</code>) so
+  <code>loopflow-execution</code> applies the same credential redactor to logs and stderr.
+</p>
+
+<table>
+  <thead>
+    <tr><th>Code</th><th><code>AgentFailure</code></th><th>Headless Graph behavior</th><th>Refusal row?</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>provider_usage_limit</code></td><td><code>UsageLimit</code></td><td>Move immediately; wait 5, 15, 30, 60 min if all agents spent</td><td>Yes</td></tr>
+    <tr><td><code>provider_model_unavailable</code></td><td><code>ModelUnavailable</code></td><td>Move to next <code>agents</code> entry immediately</td><td>Yes</td></tr>
+    <tr><td><code>provider_credential_invalidated</code></td><td><code>CredentialInvalidated</code></td><td>Skip remaining models on provider; move to next provider</td><td>Yes</td></tr>
+    <tr><td><code>provider_rate_limit</code></td><td><code>RateLimit</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>provider_capacity</code></td><td><code>Capacity</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>provider_unavailable</code></td><td><code>Unavailable</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>provider_transport</code> / <code>codex_disconnected</code></td><td><code>Transport</code></td><td>Retry same agent (2, 5, 15, 30 s), then move on</td><td>No</td></tr>
+    <tr><td><code>codex_typed_error</code></td><td><code>None</code></td><td>Stop with Codex's message (e.g. bad request, HTTP 401/403/404)</td><td>No</td></tr>
+    <tr><td><code>codex_error</code></td><td>Prose (never <code>UsageLimit</code>)</td><td>Classify credential/model/transient words; unrecognized prose stops</td><td>Only if model/credential</td></tr>
+  </tbody>
+</table>
+
+<h3>2. Codex error decoding (<code>codex_decode.rs</code>)</h3>
+
+<lf-diff path="rust/loopflow-harness/src/codex_decode.rs" lines="643-673">
+  <lf-note line="664">
+    The <code>account/rateLimits/updated</code> 100% check runs only when neither the error
+    notification nor <code>turn/completed</code> carried a typed <code>codexErrorInfo</code>, and
+    keeps Codex's message whole while appending which window hit 100%.
+  </lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-harness/src/codex_decode.rs" lines="1017-1050">
+  <lf-note line="1044">
+    Connection/stream object variants route to <code>provider_transport</code> only when
+    <code>httpStatusCode</code> is absent, 408, 429, or 5xx; client/auth codes like 401 fall into
+    <code>TYPED_ERROR</code> (<code>codex_typed_error</code>) so prose matching cannot retry them.
+  </lf-note>
+</lf-diff>
+
+<h3>3. Retry-then-fallback loop &amp; Codex classifier (<code>agent/mod.rs</code>)</h3>
+
+<lf-diff path="rust/loopflow-execution/src/agent/mod.rs" lines="534-545"></lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/agent/mod.rs" lines="767-813">
+  <lf-note line="782">
+    Transient failures consume <code>TRANSIENT_RETRY_DELAYS</code> (2, 5, 15, 30 s) on the current
+    agent first, resuming its thread when admitted. Once exhausted, execution falls through to the
+    same <code>rungs</code> move path without writing an <code>agent_limit_recoveries</code> row,
+    and resets <code>transient_failures</code> to 0 for the next agent.
+  </lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/agent/mod.rs" lines="956-965">
+  <lf-note line="960">
+    <code>codex_failure</code> passes <code>usage_limit = false</code> into
+    <code>_routing_words</code> and returns <code>None</code> for <code>TYPED_ERROR</code>, making
+    <code>codex_decode.rs</code> the single source of truth for Codex usage limits.
+  </lf-note>
+</lf-diff>
+
+<h3>4. Codex startup retries, RPC rejections &amp; disconnect settlement (<code>codex.rs</code>, <code>drive.rs</code>)</h3>
+
+<lf-diff path="rust/loopflow-execution/src/harness/codex.rs" lines="320-347">
+  <lf-note line="345">
+    <code>initialize</code>, <code>thread/start</code>, and <code>thread/resume</code> all share
+    <code>await_startup_response</code>: timeouts and socket EOF attach <code>AgentFailure::Transport</code>
+    with sanitized stderr, while explicit JSON-RPC error replies settle immediately without retrying.
+  </lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/harness/codex.rs" lines="1066-1088">
+  <lf-note line="1076">
+    Added in live QA (<code>0c2da7f1d0</code>): headless disconnects mark the pending turn
+    <code>interrupted</code> in <code>history.db</code> before emitting
+    <code>codex_disconnected</code>, preventing dangling in-progress turns after cross-provider
+    failover.
+  </lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/harness/drive.rs" lines="149-163">
+  <lf-note line="153">
+    <code>drive::run</code> downcasts startup errors for a typed <code>AgentFailure</code> so
+    transport failures enter <code>_run_with_retries</code> while untyped errors and
+    <code>process.timeout</code> remain hard <code>CoreError::ExecutionFailed</code> stops.
+  </lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Strict Codex usage limits can stop on unknown untyped errors:</strong> Dropping
+    <code>subscription_limit_text</code> for Codex means an untyped Codex failure with no
+    <code>100%</code> usage snapshot now stops the step instead of switching providers. Alternative
+    passed over: keep prose matching for Codex (the root risk behind false usage-limit moves).
+  </li>
+  <li>
+    <strong><code>provider_rate_limited</code> renamed to <code>provider_usage_limit</code>:</strong>
+    Eliminates the naming collision beside the new <code>provider_rate_limit</code> code. Earlier
+    stored rows keep their old prefix untouched; nothing parses it back as a code.
+  </li>
+  <li>
+    <strong>No <code>agent_limit_recoveries</code> row for transient moves:</strong> Keeps
+    <code>lf machine login codex --refused</code> accurate (a dropped socket is not a refusal).
+    Trade-off: <code>lf work status</code> stays silent about transient failovers; the Graph log
+    and <code>lf.log</code> carry them.
+  </li>
+  <li>
+    <strong>Walk <code>rungs</code> in order after up to 52 s of retries:</strong> Exhausted
+    transient retries move to the next entry in <code>agents</code> (even another model on the same
+    provider) rather than skipping the whole provider, and every move starts with a fresh 4-retry
+    budget.
+  </li>
+  <li>
+    <strong>Security &amp; redaction:</strong> Every logged or printed provider error passes through
+    <code>loopflow_harness::sanitize_error_message</code> (redacting bearer/auth headers and token
+    query parameters), strips control characters, collapses newlines, and truncates safely at 400
+    chars. Typed HTTP 4xx errors on connection variants (such as 401) stop immediately without
+    retrying. No credential forwarding, telemetry, mobile/Tailscale auth, or release/install paths
+    changed, so <code>lf security-review</code> is not needed.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<p>
+  The stale unit test noted during concept review (<code>f3</code>) was already cleaned up in
+  <code>220ad56f98</code>. Four non-blocking items remain outside this PR; none clears the bar to
+  auto-file in headless mode:
+</p>
+
+<lf-component name="decision" id="f1" title="Surface transient agent moves in lf work status" recommendation="Drop">
+  <p>
+    Transient moves intentionally write no <code>agent_limit_recoveries</code> row so
+    <code>lf machine logins</code> never flags a disconnect as <code>refused</code>; the Graph log
+    and <code>~/.lf/logs/lf.log</code> already show the move and evidence. Showing transient moves
+    in <code>lf work status</code> would require a recovery-kind column, one SQLite migration, and
+    filtering <code>unanswered_refusal</code> to refusals only. Leave out unless someone misses it
+    in status output.
+  </p>
+  <p>
+    <button data-lf='{"kind":"task.create","title":"Surface transient agent failover moves in lf work status","request":"Transient agent moves intentionally skip agent_limit_recoveries so lf machine login --refused only sees refusals. Add a recovery kind column (with migration) and filter unanswered_refusal on refusals only so lf work status can also report transient moves."}'>File follow-up Task</button>
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="HTTP 429 / 5xx on Codex connection object variants log as provider_transport" recommendation="Drop">
+  <p>
+    In <code>rust/loopflow-harness/src/codex_decode.rs</code> (lines 1035–1048),
+    <code>httpConnectionFailed</code>, <code>responseStreamConnectionFailed</code>,
+    <code>responseStreamDisconnected</code>, and <code>responseTooManyFailedAttempts</code> with
+    <code>httpStatusCode</code> 429 or 5xx emit <code>provider_transport</code> rather than
+    <code>provider_rate_limit</code> / <code>provider_unavailable</code>. Runtime behavior is
+    identical (4 retries then fallback) and the cause is genuinely a connection/stream object.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Untyped disconnect prose while a usage window is at 100%" recommendation="Drop">
+  <p>
+    If an older Codex build emits an untyped <code>codexErrorInfo: null</code> disconnect while a
+    cached window is already at <code>100%</code>, <code>failed_turn_error</code> classifies it as
+    <code>provider_usage_limit</code>. Codex 0.174.0 types disconnects as
+    <code>responseStreamDisconnected</code>, which bypasses the snapshot check.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="Local WebSocket handshake error in codex.rs stays untyped" recommendation="Drop">
+  <p>
+    <code>connect_upstream(socket).await?</code> in
+    <code>rust/loopflow-execution/src/harness/codex.rs</code> (line 838) remains an untyped error.
+    Loopback WebSocket upgrade failures right after TCP connect succeeds are rare compared to
+    socket-open, <code>initialize</code>, and thread startup timeouts/disconnects.
+  </p>
+</lf-component>

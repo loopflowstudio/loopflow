@@ -646,20 +646,12 @@ fn decrypt_token_row(
         encrypted,
     ) = row;
     let access_token = token_crypto::decrypt_if_needed(&access_token, encrypted, token_key)
-        .map_err(|error| {
-            StoreError::InvalidData(format!(
-                "failed to decrypt access token for provider '{provider}': {error}"
-            ))
-        })?;
+        .map_err(StoreError::ProviderTokenRead)?;
     let refresh_token = refresh_token
         .as_deref()
         .map(|token| token_crypto::decrypt_if_needed(token, encrypted, token_key))
         .transpose()
-        .map_err(|error| {
-            StoreError::InvalidData(format!(
-                "failed to decrypt refresh token for provider '{provider}': {error}"
-            ))
-        })?;
+        .map_err(StoreError::ProviderTokenRead)?;
     Ok(super::ProviderToken {
         provider,
         access_token,

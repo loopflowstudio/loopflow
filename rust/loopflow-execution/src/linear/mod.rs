@@ -471,6 +471,10 @@ static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
 
 impl LinearClient {
     pub fn new(token: String, team_id: Option<String>) -> Self {
+        #[cfg(feature = "test-support")]
+        if let Ok(url) = std::env::var("LF_TEST_MACHINE_LINEAR_URL") {
+            return Self::with_base_url(token, team_id, url);
+        }
         Self {
             token,
             team_id,

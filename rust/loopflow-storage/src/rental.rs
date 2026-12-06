@@ -498,12 +498,7 @@ pub struct Ownership {
         deserialize_with = "time::serde::rfc3339::option::deserialize"
     )]
     pub expires_at: Option<OffsetDateTime>,
-    #[serde(default = "default_slots")]
     pub slots: u32,
-}
-
-fn default_slots() -> u32 {
-    1
 }
 
 /// Only the commitments someone chose to change when adding or resizing a Machine.

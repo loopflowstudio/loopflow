@@ -287,13 +287,19 @@ fn a_pool_refuses_when_off_empty_or_busy_and_names_why() {
 
 #[test]
 fn pool_machine_ownership_wire_includes_slots() {
-    let wire: serde_json::Value = serde_json::from_str(include_str!(
+    let mut wire: serde_json::Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/dto/pool_machine_ownership.json"
     ))
     .unwrap();
     let ownership: Ownership = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(ownership.slots, 2);
     assert_eq!(serde_json::to_value(ownership).unwrap(), wire);
+    wire.as_object_mut().unwrap().remove("slots").unwrap();
+    let error = serde_json::from_value::<Ownership>(wire).unwrap_err();
+    assert!(
+        error.to_string().contains("missing field `slots`"),
+        "{error}"
+    );
 }
 
 fn rented(by_hand: bool) -> Rental {

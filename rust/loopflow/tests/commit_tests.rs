@@ -482,6 +482,8 @@ fn new_loopflow_worktrees_keep_scratch_out_of_raw_git_commits() {
     repo.push();
     let persistent = repo.create_persistent_worktree("repo");
     let checkout = &persistent;
+    // Placement installs this exclude when it creates a checkout.
+    loopflow_execution::git::scratch::exclude(checkout).unwrap();
     assert_eq!(
         std::fs::read_to_string(checkout.join(".gitignore")).unwrap(),
         "/generated/\n"

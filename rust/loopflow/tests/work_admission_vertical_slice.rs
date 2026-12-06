@@ -43,6 +43,7 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         request_id: id.to_owned(),
         work: work.to_owned(),
         graph: Some("proof".into()),
+        flow: None,
         from: from.map(str::to_owned),
         agent: None,
         approve: false,

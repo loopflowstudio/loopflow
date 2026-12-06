@@ -18,7 +18,7 @@ struct WorkAdmissionVerticalSliceTests {
         let work = try #require(task["id"] as? String)
         let directory = fixture.repo.path
         let request = RunAdmitRequest(directory: directory, requestId: "req-1", work: work,
-                                      graph: "proof", from: "review", agent: nil, approve: false)
+                                      graph: "proof", flow: nil, from: "review", agent: nil, approve: false)
         func sql(_ query: String) async throws -> String {
             try await fixture.run(["-readonly", fixture.root.appending(path: "loopflow.db").path, query],
                                   executable: "/usr/bin/sqlite3").trimmingCharacters(in: .newlines)
@@ -76,7 +76,7 @@ struct WorkAdmissionVerticalSliceTests {
 
             for (id, from) in [("req-1", nil), ("fresh-request", "review")] as [(String, String?)] {
                 let conflicting = RunAdmitRequest(directory: directory, requestId: id, work: work,
-                                                  graph: "proof", from: from, agent: nil, approve: false)
+                                                  graph: "proof", flow: nil, from: from, agent: nil, approve: false)
                 do {
                     _ = try await desktop.admitRun(conflicting)
                     Issue.record("\(id) should have conflicted")

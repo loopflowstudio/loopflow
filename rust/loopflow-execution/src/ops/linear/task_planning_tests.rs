@@ -32,6 +32,7 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
         request_id: "import-run".into(),
         work: "FIX-2".into(),
         graph: Some("proof".into()),
+        flow: None,
         from: None,
         agent: None,
         approve: false,

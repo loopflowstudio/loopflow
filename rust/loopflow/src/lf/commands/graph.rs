@@ -443,6 +443,7 @@ pub fn admit_task_run(
     directory: &Path,
     issue: &str,
     graph: Option<&str>,
+    flow: Option<&str>,
     from: Option<&str>,
     request_id: &str,
     json: bool,
@@ -453,6 +454,7 @@ pub fn admit_task_run(
         request_id: request_id.to_owned(),
         work: issue.to_owned(),
         graph: graph.map(str::to_owned),
+        flow: flow.map(str::to_owned),
         from: from.map(str::to_owned),
         agent: cli.agent.clone(),
         approve: cli.batch,
@@ -1633,6 +1635,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             graph: CapturedGraph {
                 name: self.graph.to_owned(),
                 steps: self.steps.to_vec(),
+                ephemeral: false,
             },
             cursor: cursor.clone(),
             message: self.message.map(str::to_owned),

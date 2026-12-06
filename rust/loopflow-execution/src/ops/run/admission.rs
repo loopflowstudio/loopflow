@@ -67,6 +67,7 @@ pub(in crate::ops) async fn admit(
         request_id,
         work,
         graph,
+        flow,
         from,
         agent,
         approve,
@@ -103,7 +104,7 @@ pub(in crate::ops) async fn admit(
     let identity = creation::identity(
         KIND,
         request_id,
-        &(repo, &task.id, graph, from, agent, approve),
+        &(repo, &task.id, graph, flow, from, agent, approve),
         true,
     )?;
 
@@ -156,12 +157,18 @@ pub(in crate::ops) async fn admit(
             .as_deref()
             .filter(|path| path.join(".git").is_file())
             .unwrap_or(repo);
+        let flow = flow
+            .as_deref()
+            .map(|yaml| crate::task_graph::CapturedGraph::compile_inline(yaml, checkout))
+            .transpose()
+            .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
         let selection = task::select_task_run_at(
             store,
             &task,
             checkout,
             &TaskProcessOptions {
                 graph: graph.clone(),
+                flow,
                 from: from.clone(),
                 ..opts.clone()
             },

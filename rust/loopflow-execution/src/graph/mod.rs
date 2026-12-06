@@ -431,6 +431,15 @@ pub(crate) fn repo_graph_names(repo: &Path) -> Result<Vec<String>, LoadError> {
     Ok(graph_sources_in(repo)?.into_keys().collect())
 }
 
+/// The name an ephemeral Flow's Run shows; it is never looked up.
+pub const EPHEMERAL_FLOW: &str = "ephemeral";
+
+/// Parse Graph YAML written inline, resolving its skills in `repo`.
+pub fn parse_inline_graph(content: &str, repo: &Path) -> Result<GraphDefinition, LoadError> {
+    let catalog = SkillCatalog::discover(Some(repo))?;
+    DefinitionLoader::new(Some(repo), &catalog).parse_inline_graph(content)
+}
+
 /// Load an authored graph without adapting a skill into a graph.
 pub fn load_authored_graph(name: &str, repo: &Path) -> Result<GraphDefinition, LoadError> {
     let catalog = SkillCatalog::discover(Some(repo))?;
@@ -534,7 +543,27 @@ impl<'a> DefinitionLoader<'a> {
                 )
             }
         };
-        let value: Value = serde_yaml_ng::from_str(&content)
+        self.parse_graph(name, &content, source, source_path)
+    }
+
+    /// An ephemeral Flow: Graph YAML written inline rather than found by name.
+    pub fn parse_inline_graph(&mut self, content: &str) -> Result<GraphDefinition, LoadError> {
+        self.parse_graph(
+            EPHEMERAL_FLOW.to_owned(),
+            content,
+            crate::config::ConfigSource::CommandLine,
+            None,
+        )
+    }
+
+    fn parse_graph(
+        &mut self,
+        name: String,
+        content: &str,
+        source: crate::config::ConfigSource,
+        source_path: Option<PathBuf>,
+    ) -> Result<GraphDefinition, LoadError> {
+        let value: Value = serde_yaml_ng::from_str(content)
             .map_err(|err| LoadError::InvalidGraph(err.to_string()))?;
         let description = graph_description(&value)
             .map_err(|error| LoadError::InvalidGraph(format!("{name}: {error}")))?;
@@ -1866,6 +1895,7 @@ mod tests {
         let captured = crate::task_graph::CapturedGraph {
             name: "duplicate".into(),
             steps,
+            ephemeral: false,
         };
         assert_eq!(
             captured

@@ -101,6 +101,7 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
             request_id: "req-2".into(),
             work: work.clone(),
             graph: Some("proof".into()),
+            flow: None,
             from: None,
             agent: None,
             approve: false,
@@ -352,6 +353,78 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     );
     assert_eq!(open(false), None);
     assert!(!state().open, "closing is the same one fact");
+}
+
+/// Demo step 1's hands-off half: an ephemeral Flow with no checkpoint, admitted
+/// through `run.admit`, freezes into its Run and runs straight to `ended`.
+#[test]
+fn a_checkpoint_free_ephemeral_flow_runs_to_ended() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(".lf/graphs/proof.yaml", "- cmd: graph show proof\n");
+    repo.stage_all();
+    repo.commit("A Graph an ephemeral Flow's command can show");
+    repo.push();
+    let path = repo.path();
+    let created = json_cli(path, &home, &["work", "create", "Flow proof", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap().to_owned();
+    let _server = Server::start(path, &home);
+    let mut connection = Connection::open().unwrap();
+    let admit = |graph: Option<&str>, flow: &str| {
+        Operation::Write(Write::RunAdmit(RunAdmitRequest {
+            directory: path.to_owned(),
+            request_id: "flow-1".into(),
+            work: work.clone(),
+            graph: graph.map(str::to_owned),
+            flow: Some(flow.into()),
+            from: None,
+            agent: None,
+            approve: false,
+        }))
+    };
+    let both = connection
+        .request(admit(Some("proof"), "- cmd: graph show proof\n"))
+        .unwrap_err();
+    assert_eq!(
+        both.downcast_ref::<Error>().expect("typed refusal").code,
+        ErrorCode::Invalid
+    );
+    let admitted: loopflow_model::contract::RunAdmitResult = serde_json::from_value(
+        connection
+            .request(admit(None, "- cmd: graph show proof\n"))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let run = wait_for(|| {
+        let run: Run = serde_json::from_value(
+            connection
+                .request(Operation::Read(Read::RunGet {
+                    run_id: admitted.run_id.clone(),
+                }))
+                .unwrap()
+                .result,
+        )
+        .unwrap();
+        (run.position.state == RunState::Ended).then_some(run)
+    });
+    let FlowSource::Ephemeral { compiled } = &run.flow else {
+        panic!("the Run shows its frozen ephemeral Flow: {:?}", run.flow);
+    };
+    assert_eq!(compiled["name"], "ephemeral");
+    assert_eq!(
+        run.steps
+            .iter()
+            .map(|step| (step.state, step.stop.is_some()))
+            .collect::<Vec<_>>(),
+        [(RunStepState::Succeeded, false)],
+        "one command step and no checkpoint: {:?}",
+        run.steps
+    );
 }
 
 /// Demo step 2's routing: a closed child's checkpoint is its open parent's

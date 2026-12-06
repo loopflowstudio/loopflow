@@ -19,6 +19,10 @@ pub use loopflow_storage::sqlite::task_work::{END, START};
 pub struct CapturedGraph {
     pub name: String,
     pub steps: Vec<ConcreteStep>,
+    /// Written inline for one Run rather than found by name; captures from
+    /// before ephemeral Flows existed are all named.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ephemeral: bool,
 }
 
 /// A place in the captured steps: the top level, or inside XOR paths.
@@ -128,7 +132,24 @@ impl CapturedGraph {
         Ok(Some(Self {
             name: graph.name,
             steps,
+            ephemeral: false,
         }))
+    }
+
+    /// Compile an ephemeral Flow from inline Graph YAML.
+    pub fn compile_inline(content: &str, repo: &Path) -> Result<Self, LoadError> {
+        let graph = crate::graph::parse_inline_graph(content, repo)?;
+        if graph.items.is_empty() {
+            return Err(LoadError::InvalidGraph(
+                "an ephemeral Flow has no steps".into(),
+            ));
+        }
+        let steps = compile_graph(&graph, repo)?;
+        Ok(Self {
+            name: graph.name,
+            steps,
+            ephemeral: true,
+        })
     }
 
     /// The first step answering to `name`; `start` is the first step.

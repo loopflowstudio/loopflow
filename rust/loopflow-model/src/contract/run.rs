@@ -15,6 +15,10 @@ pub struct RunAdmitRequest {
     pub work: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub graph: Option<String>,
+    /// An ephemeral Flow: Graph YAML frozen into this Run alone. Admission
+    /// refuses it beside `graph`.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub flow: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]

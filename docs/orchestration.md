@@ -367,11 +367,18 @@ checkout leaves the Task at its saved position.
 ### Ephemeral Flows and primary Runs
 
 A Run can freeze either a named repository/builtin Graph (`flow.kind = "named"`)
-or an ephemeral Flow authored inline or in `.lf/scratch/flow.yaml`
-(`flow.kind = "ephemeral"`). Ephemeral Flows enforce the same recursion and
-step-count bounds as repository Graphs and freeze their compiled definition onto
-the Run at admission, so crash recovery and cross-Machine moves never re-read
-`.lf/scratch/flow.yaml`.
+or an ephemeral Flow written inline for that Run alone (`flow.kind = "ephemeral"`):
+
+```bash
+lf work admit LOO-12 --request-id flow-1 --flow "$(cat .lf/scratch/flow.yaml)"
+```
+
+`run.admit` takes the same YAML in its `flow` field and refuses it beside
+`graph`. The Flow is parsed and compiled like a repository Graph, its skills
+resolved in the Workspace checkout, and the compiled definition is frozen onto
+the Run at admission, so recovery and moves never re-read the file. `run.get`
+shows it as `{"kind": "ephemeral", "compiled": …}`. A Flow with no checkpoint
+runs straight to `ended`.
 
 At most one live primary Run holds a Workspace at a time—including while waiting
 at a checkpoint or recovering after a carrier exit—until it ends, fails, or is

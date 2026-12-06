@@ -104,6 +104,8 @@ pub struct TaskProcessOptions {
     pub reason: Option<String>,
     pub name: Option<String>,
     pub graph: Option<String>,
+    /// An ephemeral Flow taken up in place of any saved or named Graph.
+    pub flow: Option<crate::task_graph::CapturedGraph>,
     /// The step `lf work run --from` starts the Task's Graph at.
     pub from: Option<String>,
     pub at_arrival: Option<loopflow_model::id::LfProcessId>,
@@ -1077,8 +1079,13 @@ pub(super) fn select_task_run_at(
             )));
         }
     }
-    let row = current.filter(|row| requested.is_none_or(|name| row.graph.name == name));
+    let row = current.filter(|row| {
+        options.flow.is_none() && requested.is_none_or(|name| row.graph.name == name)
+    });
     let selected = match (row, requested) {
+        _ if options.flow.is_some() => {
+            SelectedGraph::TakeUp(options.flow.clone().expect("checked above"))
+        }
         (Some(row), _) => SelectedGraph::Continue(Box::new(row)),
         (None, Some(name)) => SelectedGraph::TakeUp(load_graph(name, "", checkout)?),
         (None, None) => {

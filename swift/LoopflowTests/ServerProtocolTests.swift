@@ -331,7 +331,7 @@ struct ServerProtocolTests {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
             .workGet(directory: "/repo", work: "record-run")), select: nil, requestID: nil)
         let request = RunAdmitRequest(directory: "/repo", requestId: "req-1", work: "LOO-12",
-                                      graph: nil, from: nil, agent: nil, approve: false)
+                                      graph: nil, flow: nil, from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 select: nil, requestID: nil)
         #expect(try encoded(read) == value("work_get"))
@@ -375,7 +375,7 @@ struct ServerProtocolTests {
                 #expect(try encoded(.request(id: id, operation: .command(write), select: nil, requestID: requestID)) == value(name), "\(name)")
             } catch { Issue.record("\(name): \(error)") }
         }
-        #expect(ServedWrite.taskRun(directory: "/repo", issue: "LOO-1", graph: nil, from: nil, agent: nil, approve: true, atArrival: nil, decision: nil, reason: nil).argv
+        #expect(ServedWrite.taskRun(directory: "/repo", issue: "LOO-1", graph: nil, flow: nil, from: nil, agent: nil, approve: true, atArrival: nil, decision: nil, reason: nil).argv
             == ["--batch", "task", "run", "LOO-1", "--json"])
         guard case .response(_, _, .object(let running)) = try answer("task_running") else {
             Issue.record("Missing task.run result"); return

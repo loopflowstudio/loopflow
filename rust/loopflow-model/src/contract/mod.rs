@@ -13,7 +13,7 @@ mod workspace;
 pub use machine_state::{MachineState, WorkState};
 pub use ready::{ReadyItem, ReadyItemKind, ReadyList};
 pub use run::{
-    Checkpoint, CheckpointParty, CheckpointAnswer, CheckpointOption, CheckpointReplyRequest,
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
     CheckpointReplyResult, FlowSource, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStatus,
     RunStep, RunStepState,
 };

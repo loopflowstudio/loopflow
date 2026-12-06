@@ -2350,6 +2350,9 @@ pub enum TaskCommand {
         #[arg(value_name = "WORK")]
         issue: String,
         graph: Option<String>,
+        /// Run an ephemeral Flow: Graph YAML frozen into this Run alone.
+        #[arg(long, conflicts_with = "graph")]
+        flow: Option<String>,
         #[arg(long)]
         from: Option<String>,
         #[arg(long)]

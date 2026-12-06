@@ -73,6 +73,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
                 sources: Vec::new(),
             },
         )],
+        ephemeral: false,
     };
     crate::store::task_work::take_up_task_graph(&store, &task, &definition).unwrap();
     let before = crate::store::task_work::task_graph(&store, &task)
@@ -174,6 +175,7 @@ fn reaching_end_without_remaining_steps_requests_completion_once() {
         &crate::task_graph::CapturedGraph {
             name: "review".into(),
             steps: Vec::new(),
+            ephemeral: false,
         },
     )
     .unwrap();
@@ -208,6 +210,7 @@ fn reaching_end_leaves_a_task_with_open_children_open() {
         &crate::task_graph::CapturedGraph {
             name: "review".into(),
             steps: Vec::new(),
+            ephemeral: false,
         },
     )
     .unwrap();

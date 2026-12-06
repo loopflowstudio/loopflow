@@ -21896,6 +21896,7 @@
               "agent": null,
               "approve": false,
               "directory": "/repo",
+              "flow": null,
               "from": null,
               "graph": null,
               "kind": "run.admit",
@@ -21915,6 +21916,13 @@
             },
             "directory": {
               "type": "string"
+            },
+            "flow": {
+              "description": "An ephemeral Flow: Graph YAML frozen into this Run alone. Admission\nrefuses it beside `graph`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "from": {
               "type": [
@@ -21945,6 +21953,7 @@
             "request_id",
             "work",
             "graph",
+            "flow",
             "from",
             "agent",
             "approve"

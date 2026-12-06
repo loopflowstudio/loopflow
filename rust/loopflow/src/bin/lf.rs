@@ -1082,6 +1082,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Admit {
             issue,
             graph,
+            flow,
             from,
             request_id,
             json,
@@ -1090,6 +1091,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             repo,
             issue,
             graph.as_deref(),
+            flow.as_deref(),
             from.as_deref(),
             request_id,
             *json,
@@ -2133,6 +2135,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                 reason: reason.clone(),
                 name: name.clone(),
                 graph: graph.clone(),
+                flow: None,
                 from: from.clone(),
                 at_arrival: at_arrival.clone(),
                 decision: *decision,
@@ -2816,6 +2819,7 @@ fn dispatch_here(
                 reason: reason.clone(),
                 name: name.clone(),
                 graph: graph.clone(),
+                flow: None,
                 from: from.clone(),
                 at_arrival: at_arrival.clone(),
                 decision: *decision,
@@ -2854,6 +2858,7 @@ fn dispatch_here(
             loopflow_execution::ops::task::TaskProcessOptions {
                 wave: cli.wave.clone(),
                 graph: graph.clone(),
+                flow: None,
                 reason: reason.clone(),
                 auto_on: true,
                 ..Default::default()

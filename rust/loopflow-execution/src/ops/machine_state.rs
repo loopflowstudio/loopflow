@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use loopflow_model::contract::{
-    CheckpointParty, FlowSource, MachineState, ReadyItem, ReadyItemKind, ReadyList, Run,
-    RunState, RunStatus, RunStep, RunStepState, SessionStatus, WorkState,
+    CheckpointParty, FlowSource, MachineState, ReadyItem, ReadyItemKind, ReadyList, Run, RunState,
+    RunStatus, RunStep, RunStepState, SessionStatus, WorkState,
 };
 use loopflow_model::durable::{MachineRef, TaskId};
 use loopflow_model::id::{RunId, WorkId};
@@ -272,8 +272,14 @@ pub fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>
             .transpose()?,
         workspace_id: record.workspace_id,
         is_primary: record.is_primary,
-        flow: FlowSource::Named {
-            name: captured.name,
+        flow: if captured.ephemeral {
+            FlowSource::Ephemeral {
+                compiled: serde_json::from_str(&record.graph)?,
+            }
+        } else {
+            FlowSource::Named {
+                name: captured.name,
+            }
         },
         steps,
         sentence,

@@ -4,20 +4,23 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
     public let requestId: String
     public let work: String
     public let graph: String?
+    /// An ephemeral Flow: Graph YAML frozen into this Run alone.
+    public let flow: String?
     public let from: String?
     public let agent: String?
     public let approve: Bool
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case directory, work, graph, from, agent, approve
+        case directory, work, graph, flow, from, agent, approve
         case requestId = "request_id"
     }
 
-    public init(directory: String, requestId: String, work: String, graph: String?, from: String?, agent: String?, approve: Bool) {
+    public init(directory: String, requestId: String, work: String, graph: String?, flow: String?, from: String?, agent: String?, approve: Bool) {
         self.directory = directory
         self.requestId = requestId
         self.work = work
         self.graph = graph
+        self.flow = flow
         self.from = from
         self.agent = agent
         self.approve = approve
@@ -29,6 +32,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         requestId = try fields.decode(String.self, forKey: .requestId)
         work = try fields.decode(String.self, forKey: .work)
         graph = try fields.decode(String?.self, forKey: .graph)
+        flow = try fields.decode(String?.self, forKey: .flow)
         from = try fields.decode(String?.self, forKey: .from)
         agent = try fields.decode(String?.self, forKey: .agent)
         approve = try fields.decode(Bool.self, forKey: .approve)
@@ -40,6 +44,7 @@ public struct RunAdmitRequest: Codable, Equatable, Sendable {
         try fields.encode(requestId, forKey: .requestId)
         try fields.encode(work, forKey: .work)
         try fields.encode(graph, forKey: .graph)
+        try fields.encode(flow, forKey: .flow)
         try fields.encode(from, forKey: .from)
         try fields.encode(agent, forKey: .agent)
         try fields.encode(approve, forKey: .approve)

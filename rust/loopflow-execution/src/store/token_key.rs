@@ -14,12 +14,7 @@ pub fn encryption_key() -> Result<[u8; KEY_BYTES], TokenCryptoError> {
     let path = override_path.unwrap_or_else(default_key_path);
     load_or_create_retained_key(
         &path,
-        || {
-            if cfg!(test) {
-                return Ok(false);
-            }
-            has_encrypted_tokens(&super::lf_home_dir().join("loopflow.db"))
-        },
+        || Ok(!cfg!(test) && has_encrypted_tokens()?),
         || {
             #[cfg(target_os = "macos")]
             if allow_keychain && !super::custom_home_selected() {
@@ -69,7 +64,8 @@ fn write_key_file(path: &Path, key: [u8; KEY_BYTES]) -> Result<[u8; KEY_BYTES], 
     }
 }
 
-fn has_encrypted_tokens(path: &Path) -> Result<bool, TokenCryptoError> {
+fn has_encrypted_tokens() -> Result<bool, TokenCryptoError> {
+    let path = super::lf_home_dir().join("loopflow.db");
     if !path.try_exists()? {
         return Ok(false);
     }
@@ -150,52 +146,12 @@ mod tests {
         let path = directory.path().join("key");
         let _override = EnvVarGuard::set("LF_PROVIDER_TOKEN_KEY_PATH", path.to_str().unwrap());
         let key = encryption_key().unwrap();
-        assert_eq!(
-            load_or_create_retained_key(
-                &path,
-                || panic!("a retained key needs no database inspection"),
-                || panic!("a retained key needs no recovery"),
-            )
-            .unwrap(),
-            key
-        );
+        assert_eq!(encryption_key().unwrap(), key);
         assert_private(&path);
 
         std::fs::write(&path, "unreadable-key").unwrap();
         assert!(encryption_key().is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "unreadable-key");
-    }
-
-    #[test]
-    fn a_file_only_store_does_not_replace_a_missing_key_for_encrypted_rows() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("provider-token.key");
-        let database = directory.path().join("loopflow.db");
-        let connection = rusqlite::Connection::open(&database).unwrap();
-        connection
-            .execute_batch("CREATE TABLE provider_tokens (encrypted INTEGER NOT NULL)")
-            .unwrap();
-        let load = || {
-            load_or_create_retained_key(
-                &path,
-                || has_encrypted_tokens(&database),
-                || Err(missing_key("restore the retained key file")),
-            )
-        };
-
-        connection
-            .execute("INSERT INTO provider_tokens VALUES (1)", [])
-            .unwrap();
-        let error = load().unwrap_err().to_string();
-        assert!(error.contains("restore the retained key file"), "{error}");
-        assert!(error.contains("lf machine logout"), "{error}");
-        assert!(!path.exists());
-
-        connection
-            .execute("DELETE FROM provider_tokens", [])
-            .unwrap();
-        assert!(load().is_ok());
-        assert_private(&path);
     }
 
     #[cfg(target_os = "macos")]

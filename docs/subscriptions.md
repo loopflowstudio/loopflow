@@ -230,18 +230,16 @@ Machine signs it in here first if needed, then installs it there over SSH: a
 GitHub token, a Linear access token refreshed here, or a fresh OpenCode device
 login. A destination already signed in to a different account keeps its own.
 
-Stored service tokens (such as Linear and Asana) live encrypted in
-`$LF_HOME/loopflow.db` with an owner-only (`0600`) key file at
-`$LF_HOME/provider-token.key` on both macOS and Linux. Once retained, the key
-works from SSH and in background sync without an unlocked macOS login Keychain.
-If `lf machine logins` shows `unknown` with `stored login unreadable` in the
-account column, restore the original key with mode `0600` and retry. On a
-default-home Mac upgraded from `v0.16.1` with a missing key file, unlocking the
-login Keychain once lets the next `lf machine logins` retain the key.
+SSH sessions and background sync read the same service credentials. If
+`lf machine logins` shows `unknown` with `stored login unreadable`, restore the
+original `$LF_HOME/provider-token.key` (or your `LF_PROVIDER_TOKEN_KEY_PATH`
+override) with mode `0600`. On a Mac upgraded from `v0.16.1` that uses the
+default home and no explicit key path, unlock the login Keychain once and run
+`lf machine logins` to recover a missing key.
 
-If the key is missing and can't be recovered, sign out every service marked
-`stored login unreadable` on that Machine before signing back in. For example,
-when only Linear is unreadable:
+If the key is lost, sign out every service marked `stored login unreadable` on
+that Machine before signing back in. For a Machine named `mini` with only
+Linear affected, run
 
 ```bash
 lf machine logout linear mini

@@ -31,8 +31,7 @@ pub fn encrypt_token(
     key_source: TokenKeySource,
 ) -> Result<String, TokenCryptoError> {
     let key = key_source()?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| TokenCryptoError::KeyRetrieval("invalid AES key length".to_string()))?;
+    let cipher = Aes256Gcm::new((&key).into());
     let mut nonce = [0u8; NONCE_BYTES];
     OsRng.fill_bytes(&mut nonce);
     let ciphertext = cipher
@@ -58,8 +57,7 @@ pub fn decrypt_token(
     }
     let (nonce, ciphertext) = payload.split_at(NONCE_BYTES);
     let key = key_source()?;
-    let cipher = Aes256Gcm::new_from_slice(&key)
-        .map_err(|_| TokenCryptoError::KeyRetrieval("invalid AES key length".to_string()))?;
+    let cipher = Aes256Gcm::new((&key).into());
     let plaintext = cipher
         .decrypt(Nonce::from_slice(nonce), ciphertext)
         .map_err(|_| TokenCryptoError::Decrypt)?;
@@ -91,15 +89,9 @@ pub fn parse_key(encoded: &str) -> Result<[u8; KEY_BYTES], TokenCryptoError> {
     let bytes = BASE64_STANDARD_NO_PAD
         .decode(encoded.trim())
         .map_err(|_| TokenCryptoError::InvalidKey("expected base64".into()))?;
-    if bytes.len() != KEY_BYTES {
-        return Err(TokenCryptoError::InvalidKey(format!(
-            "expected {KEY_BYTES} bytes, got {}",
-            bytes.len()
-        )));
-    }
-    let mut key = [0u8; KEY_BYTES];
-    key.copy_from_slice(&bytes);
-    Ok(key)
+    bytes.try_into().map_err(|bytes: Vec<u8>| {
+        TokenCryptoError::InvalidKey(format!("expected {KEY_BYTES} bytes, got {}", bytes.len()))
+    })
 }
 
 #[cfg(test)]

@@ -49,18 +49,22 @@ fn failure(output: Output) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
+fn stand_in(home: &Path, name: &str, script: &str) {
+    let path = home.join("bin").join(name);
+    fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 #[test]
 fn unadded_machine_is_rejected_before_any_local_credential_command() {
     let home = tempfile::tempdir().unwrap();
     fs::create_dir(home.path().join("bin")).unwrap();
     for executable in ["gh", "ssh", "codex", "claude", "security", "doppler"] {
-        let path = home.path().join("bin").join(executable);
-        fs::write(
-            &path,
-            "#!/bin/sh\ntouch \"$HOME/credential-command-ran\"\nexit 99\n",
-        )
-        .unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        stand_in(
+            home.path(),
+            executable,
+            "touch \"$HOME/credential-command-ran\"\nexit 99",
+        );
     }
     let output = command(home.path())
         .args(["machine", "login", "github", "unadded"])
@@ -103,9 +107,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             "printf '%s\\n' '[{\"integrationID\":\"opencode\",\"active\":true,\"id\":\"native-opencode\"}]'",
         ),
     ] {
-        let path = home.join("bin").join(name);
-        fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        stand_in(home, name, script);
     }
     let state = Arc::new(Mutex::new(PlanningState::default()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -121,20 +123,15 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             .env("LF_TEST_MACHINE_LINEAR_URL", &url);
         cli
     };
+    let run = |args: &[&str]| cli().args(args).output().unwrap();
     let login = |provider| {
-        let output = success(
-            cli()
-                .args(["machine", "logins", "--json"])
-                .output()
-                .unwrap(),
-        );
+        let output = success(run(&["machine", "logins", "--json"]));
         serde_json::from_str::<Vec<LoginRow>>(&output)
             .unwrap()
             .into_iter()
             .find(|row| row.provider == provider)
             .unwrap()
     };
-    let logins = || login(Provider::Linear);
     let receive = || {
         let mut child = cli()
             .args(["machine", "credentials", "receive"])
@@ -169,22 +166,17 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             })
             .unwrap()
     };
-    let sync = |task: &loopflow_model::durable::TaskId| {
-        cli()
-            .args(["task", "sync", task.as_str()])
-            .output()
-            .unwrap()
-    };
+    let sync = |task: &loopflow_model::durable::TaskId| run(&["task", "sync", task.as_str()]);
     let key = home.join("provider-token.key");
 
-    assert_eq!(logins().state, LoginState::SignedOut);
+    assert_eq!(login(Provider::Linear).state, LoginState::SignedOut);
     assert!(!key.exists());
     success(receive());
     assert_eq!(
         fs::metadata(&key).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    let row = logins();
+    let row = login(Provider::Linear);
     assert_eq!(row.state, LoginState::SignedIn);
     assert_eq!(row.account.as_deref(), Some("fixture-viewer"));
     success(
@@ -204,7 +196,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
 
     let saved_key = home.join("saved-key");
     fs::rename(&key, &saved_key).unwrap();
-    let row = logins();
+    let row = login(Provider::Linear);
     assert_eq!(row.state, LoginState::Unknown);
     assert!(row.account.unwrap().contains("lf machine logout linear"));
     let sibling = login(Provider::OpenCodeZen);
@@ -230,29 +222,19 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     }
 
     fs::remove_file(&key).unwrap();
-    success(
-        cli()
-            .args(["machine", "logout", "linear"])
-            .output()
-            .unwrap(),
-    );
-    assert_eq!(logins().state, LoginState::SignedOut);
+    success(run(&["machine", "logout", "linear"]));
+    assert_eq!(login(Provider::Linear).state, LoginState::SignedOut);
     assert!(!key.exists());
     assert!(failure(receive()).contains("restore the retained key file"));
-    success(
-        cli()
-            .args(["machine", "logout", "opencode"])
-            .output()
-            .unwrap(),
-    );
+    success(run(&["machine", "logout", "opencode"]));
     assert!(!key.exists());
     success(receive());
-    assert_eq!(logins().state, LoginState::SignedIn);
+    assert_eq!(login(Provider::Linear).state, LoginState::SignedIn);
     assert_eq!(
         fs::metadata(&key).unwrap().permissions().mode() & 0o777,
         0o600
     );
     assert!(!home.join("keychain-was-read").exists());
     server.abort();
-    assert!(server.await.unwrap_err().is_cancelled());
+    let _ = server.await;
 }

@@ -61,6 +61,7 @@ struct GhosttyTerminalView: View {
     let env: [String: String]
     let terminal: TerminalIdentity
     let surfacePool: GhosttySurfacePool?
+    let startsSurface: Bool
     let isFocused: Bool
     let onSurfaceCreated: () -> Void
     let onSurfaceFailed: (String) -> Void
@@ -75,6 +76,7 @@ struct GhosttyTerminalView: View {
         env: [String: String] = [:],
         terminal: TerminalIdentity,
         surfacePool: GhosttySurfacePool? = nil,
+        startsSurface: Bool = true,
         isFocused: Bool = false,
         onSurfaceCreated: @escaping () -> Void = {},
         onSurfaceFailed: @escaping (String) -> Void = { _ in },
@@ -88,6 +90,7 @@ struct GhosttyTerminalView: View {
         self.env = env
         self.terminal = terminal
         self.surfacePool = surfacePool
+        self.startsSurface = startsSurface
         self.isFocused = isFocused
         self.onSurfaceCreated = onSurfaceCreated
         self.onSurfaceFailed = onSurfaceFailed
@@ -104,6 +107,7 @@ struct GhosttyTerminalView: View {
                 command: shellCommand,
                 terminal: terminal,
                 surfacePool: surfacePool,
+                startsSurface: startsSurface,
                 isFocused: isFocused,
                 onSurfaceCreated: onSurfaceCreated,
                 onSurfaceFailed: onSurfaceFailed,
@@ -130,6 +134,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
     let command: String?
     let terminal: TerminalIdentity
     let surfacePool: GhosttySurfacePool?
+    let startsSurface: Bool
     let isFocused: Bool
     let onSurfaceCreated: () -> Void
     let onSurfaceFailed: (String) -> Void
@@ -168,7 +173,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
             let searchHeight = nsView.searchBar.isHidden ? 0 : TerminalSearchBar.height
             nsView.sizeDidChange(CGSize(width: size.width, height: max(0, size.height - searchHeight)))
 
-            if case .ready = manager.state, nsView.surface == nil, !nsView.childExited,
+            if startsSurface, case .ready = manager.state, nsView.surface == nil, !nsView.childExited,
                size.width > 0, size.height > 0 {
                 nsView.createSurface(manager: manager)
             }
@@ -2001,6 +2006,7 @@ struct GhosttyTerminalView: View {
         env: [String: String] = [:],
         terminal: TerminalIdentity,
         surfacePool: GhosttySurfacePool? = nil,
+        startsSurface: Bool = true,
         isFocused: Bool = false,
         onSurfaceCreated: @escaping () -> Void = {},
         onSurfaceFailed: @escaping (String) -> Void = { _ in },

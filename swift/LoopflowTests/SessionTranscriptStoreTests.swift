@@ -18,7 +18,8 @@ struct SessionTranscriptStoreTests {
             }, unreadable: { nil })
         })
         let store = makeStore(query)
-        store.activate()
+        let host = UUID()
+        store.activate(host)
         defer {
             store.deactivate()
             frames.finish()
@@ -31,6 +32,12 @@ struct SessionTranscriptStoreTests {
                                         input: nil, output: nil, duration: nil))
         store.model.toggleExpanded(pending.key)
         store.model.draft = "Keep this unsent"
+
+        // A new pane can mount before the old one disappears. The remaining
+        // host keeps this same subscription, not just the last-good rows.
+        store.activate(UUID())
+        store.deactivate(host)
+        #expect(cancellations.withLock { $0 } == 0)
 
         frames.yield(try frame(page(items: [tool("completed"), message(2, "Done")])))
         try await eventually { store.model.reading.value?.turns.first?.items.count == 2 }
@@ -83,7 +90,7 @@ struct SessionTranscriptStoreTests {
             }
         })
         let store = makeStore(query)
-        store.activate()
+        store.activate(UUID())
         defer { store.deactivate() }
         try await eventually { store.model.reading.current != nil }
         let tailItem = try #require(store.model.reading.current?.turns.first?.items.first)
@@ -150,7 +157,7 @@ struct SessionTranscriptStoreTests {
             }
         })
         let store = makeStore(query)
-        store.activate()
+        store.activate(UUID())
         defer { store.deactivate() }
         try await eventually { store.model.reading.current != nil }
         if chunk { await store.loadMore(key(2)) } else { await store.loadEarlier() }
@@ -192,7 +199,7 @@ struct SessionTranscriptStoreTests {
             }
             return RawJSON(answer)
         }
-        store.activate()
+        store.activate(UUID())
         defer {
             store.deactivate()
             frames.finish()
@@ -228,7 +235,7 @@ struct SessionTranscriptStoreTests {
         let store = makeStore(query) { _, _ in
             throw ServerError(code: "busy", message: "The Machine is busy", data: .null)
         }
-        store.activate()
+        store.activate(UUID())
         defer { store.deactivate() }
         try await eventually { store.model.reading.current?.source == .noConversation }
 

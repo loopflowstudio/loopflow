@@ -7,6 +7,15 @@ struct SessionTranscriptKey: Hashable {
     let sessionId: String
 }
 
+extension SessionTranscriptKey {
+    @MainActor
+    init?(pane: PaneState, workspace: SessionsWorkspace) {
+        guard let sessionId = pane.sessionId else { return nil }
+        self.init(machineId: pane.content.location?.machineId ?? workspace.location?.machineId
+                  ?? workspace.localMachineId ?? "", sessionId: sessionId)
+    }
+}
+
 enum SessionPaneMode: String, CaseIterable {
     case chat = "Chat"
     case tui = "TUI"
@@ -72,7 +81,9 @@ final class SessionTranscriptStore {
     private let operate: SessionSteerTransport
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
-    @ObservationIgnored private var visible = false
+    // SwiftUI can mount a replacement before dismantling the previous host
+    // of the same Session, for example when zooming a pane.
+    @ObservationIgnored private var hosts: Set<UUID> = []
     @ObservationIgnored private var visibility = 0
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
@@ -89,15 +100,20 @@ final class SessionTranscriptStore {
         self.operate = operate
     }
 
-    func activate() {
-        guard !visible else { return }
-        visible = true
+    private var visible: Bool { !hosts.isEmpty }
+
+    func activate(_ host: UUID) {
+        let wasVisible = visible
+        hosts.insert(host)
+        guard !wasVisible else { return }
         follow()
     }
 
-    func deactivate() {
+    func deactivate(_ host: UUID? = nil) {
         guard visible else { return }
-        visible = false
+        if let host { hosts.remove(host) }
+        else { hosts.removeAll() }
+        guard !visible else { return }
         visibility += 1
         paging = false
         readingTask?.cancel()

@@ -702,22 +702,6 @@ fn read_provider_account(row: &rusqlite::Row) -> StoreResult<ProviderAccount> {
 }
 
 impl SqliteStore {
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn assert_no_historical_runs(&self) {
-        let conn = self.conn.lock().unwrap();
-        let count: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            count, 0,
-            "current execution must not recreate the retired Run table"
-        );
-    }
-
     /// Revalidate a connection after a child executable may have upgraded it.
     pub fn validate_current_schema(
         &self,

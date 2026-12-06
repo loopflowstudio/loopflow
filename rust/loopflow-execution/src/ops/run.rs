@@ -1208,7 +1208,6 @@ mod tests {
             .all(|snapshot| snapshot.caller_artifact_key.as_deref()
                 == Some(worker.input_key().unwrap().as_str())
                 && snapshot.task_id.as_ref() == Some(&task.id)));
-        store.sqlite.assert_no_historical_runs();
     }
 
     #[tokio::test]

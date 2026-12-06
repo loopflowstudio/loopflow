@@ -1,0 +1,208 @@
+<h1>Ship review: Reach Linear from a Machine driven over SSH</h1>
+
+<p>
+  PR <a href="https://github.com/loopflowstudio/loopflow/pull/2119">#2119</a>
+  (Task <code>8cfc3f</code>, head <code>cbdaf1ddae</code>). Reverses <code>#2081</code>
+  (<code>03907e4313</code>) so macOS and Linux share one owner-only key file
+  (<code>$LF_HOME/provider-token.key</code>, mode <code>0600</code>) for SQLite service credentials,
+  with a one-time macOS login Keychain read for <code>v0.16.1</code> upgrades, honest
+  <code>unknown</code> reporting in <code>lf machine logins</code>, and actionable key-recovery
+  diagnostics in <code>lf task sync</code>.
+</p>
+
+<h2>What changes for the person</h2>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong><code>v0.16.1</code> over SSH on macOS</strong></p>
+    <p>
+      <code>security find-generic-password</code> exits <code>36</code> (locked login Keychain) and
+      <code>~/.lf/provider-token.key</code> is deleted on sight. <code>lf machine logins</code> reads
+      unencrypted metadata and reports <code>signed in</code>; <code>lf task create</code> and
+      <code>lf task sync</code> fail with <code>Could not read the credential</code>;
+      <code>lf machine login linear mini</code> fails to install credentials.
+    </p>
+  </div>
+  <div slot="after">
+    <p><strong>This branch over SSH on macOS &amp; Linux</strong></p>
+    <p>
+      Every <code>lf</code> process reads <code>$LF_HOME/provider-token.key</code> (<code>0600</code>).
+      On a Mac upgraded from <code>v0.16.1</code>, the first process with an unlocked login Keychain
+      (such as the Machine server's 15-second tracker pass) retains the key to disk once; SSH sessions
+      and headless commands read it directly thereafter.
+    </p>
+  </div>
+</lf-component>
+
+<p>
+  When a stored credential cannot be decrypted (key file missing and Keychain locked),
+  <code>lf machine logins</code> now surfaces the recovery command instead of reporting
+  <code>signed in</code>:
+</p>
+
+<pre><code>$ lf machine logins
+linear       unknown      stored login unreadable. Restore the key or sign out unreadable services (`lf machine logout linear`) on this Machine before signing in again</code></pre>
+
+<p>
+  <strong>Release verification on <code>mini-heart</code></strong> (not run here; agents never
+  install on a live Machine). After installing the build and restarting the Machine server (and any
+  still-running <code>v0.16.1</code> processes, which delete <code>provider-token.key</code>):
+</p>
+
+<pre><code>laptop$ ssh mini-heart
+mini$ ls -l ~/.lf/provider-token.key          # -rw------- after one tracker pass or unlocked `lf machine logins`
+mini$ lf machine logins | grep linear         # linear       signed in    &lt;account&gt;
+mini$ lf task create --wave coverage --no-run 'ssh publication check' &amp;&amp; lf task sync &lt;id&gt;</code></pre>
+
+<p>
+  If the login Keychain is locked and the key has not been retained yet, unlock it once to keep
+  existing logins, or sign out every unreadable row before signing in again:
+</p>
+
+<pre><code>ssh -t mini 'security unlock-keychain "$HOME/Library/Keychains/login.keychain-db" &amp;&amp; lf machine logins'
+# or, starting fresh without unlocking Keychain:
+lf machine logout linear mini &amp;&amp; lf machine login linear mini</code></pre>
+
+<h2>How it works</h2>
+
+<h3>Storage, types &amp; wire formats</h3>
+<table>
+  <tr><th>Surface</th><th>Shape / contract</th><th>Change</th></tr>
+  <tr>
+    <td><code>$LF_HOME/provider-token.key</code></td>
+    <td>32-byte AES-256-GCM key, unpadded base64, mode <code>0600</code>, written via <code>NamedTempFile</code> + <code>sync_all</code> + <code>persist_noclobber</code>. Overridden by <code>LF_PROVIDER_TOKEN_KEY_PATH</code>.</td>
+    <td>Canonical on both macOS and Linux. Process cache (<code>CACHED_KEY</code>) and Linux <code>secret-tool</code> fallback deleted.</td>
+  </tr>
+  <tr>
+    <td><code>provider_tokens</code> (SQLite)</td>
+    <td><code>encrypted = 1</code> AES-256-GCM ciphertext for Linear, Asana, and stored provider tokens.</td>
+    <td>No schema migration. <code>ProviderToken::is_usable_at(now)</code> shared by <code>machine/login.rs</code> and <code>ops/linear.rs</code>.</td>
+  </tr>
+  <tr>
+    <td><code>StoreError::ProviderTokenRead</code></td>
+    <td>Wraps <code>TokenCryptoError</code>; <code>TokenCryptoError::Base64</code> removed so decode failures never quote input bytes.</td>
+    <td>New variant separating safe key/crypto diagnostics from raw SQLite errors.</td>
+  </tr>
+  <tr>
+    <td><code>LoginRow</code> / <code>LoginState</code> (<code>lf machine logins --json</code>)</td>
+    <td><code>provider</code>, <code>state</code> (<code>signed_in</code> | <code>signed_out</code> | <code>forwarded</code> | <code>unknown</code>), <code>account</code>, <code>refused</code>.</td>
+    <td>Wire shape unchanged (no Swift mirror). Unreadable stored tokens emit <code>unknown</code> with recovery text in <code>account</code>.</td>
+  </tr>
+</table>
+
+<h3>Key acquisition &amp; one-time macOS Keychain migration</h3>
+<lf-file path="rust/loopflow-execution/src/store/token_key.rs" lines="10-65">
+  <lf-note line="13">Custom <code>LF_HOME</code> stores, explicit <code>LF_PROVIDER_TOKEN_KEY_PATH</code> overrides, and <code>cfg!(test)</code> never consult the host Keychain, so tests and private installs cannot pull the real key into isolated homes.</lf-note>
+  <lf-note line="33">No in-process cache: every read checks the 43-byte file directly so the Machine server re-retains it on the next 15-second pass if a lingering <code>v0.16.1</code> process deletes it.</lf-note>
+  <lf-note line="39">Fail closed when encrypted rows already exist: never generate a mismatched replacement key.</lf-note>
+  <lf-note line="58">Atomic create with <code>persist_noclobber</code>; concurrent creators converge on the winning file.</lf-note>
+</lf-file>
+
+<lf-file path="rust/loopflow-execution/src/store/token_key.rs" lines="93-112">
+  <lf-note line="94">Migration-only read for <code>v0.16.1</code> upgrades. Leaves the Keychain item intact while old builds may still run; scheduled for deletion in Task <code>2df7be</code> about 30 days after release.</lf-note>
+</lf-file>
+
+<h3>Honest login reporting &amp; safe error propagation</h3>
+<lf-diff path="rust/loopflow-execution/src/machine/login.rs" lines="340-374">
+  <lf-note line="346">Decrypts the stored row before checking native GitHub/OpenCode logins so an unreadable SQLite row cannot hide behind a healthy native login and block future sign-ins under the shared key.</lf-note>
+  <lf-note line="360">Uses existing <code>LoginState::Unknown</code> with fixed guidance; never exposes raw error or token bytes.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/ops/linear.rs" lines="375-390">
+  <lf-note line="383">Preserves the typed key-retrieval recovery message through <code>lf task sync</code> (both Linear and Asana share <code>resolve_planning_token_from_store</code>).</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/token_crypto.rs" lines="45-64">
+  <lf-note line="50">Eliminates <code>base64::DecodeError</code> propagation so malformed ciphertext or key input never leaks a byte into diagnostics.</lf-note>
+</lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li>
+    <strong>Reversing <code>#2081</code> three days after <code>v0.16.1</code>:</strong>
+    Under <code>#2081</code>, macOS wrote the Keychain item with <code>-T /usr/bin/security</code>,
+    so any same-user GUI process could already read it without a prompt while every SSH session
+    broke. Retaining <code>~/.lf/provider-token.key</code> (<code>0600</code>) means any process
+    running as the OS user—including over SSH—can decrypt SQLite service tokens, matching Linux,
+    <code>gh --insecure-storage</code>, Codex, OpenCode, and Loopflow's OS-user boundary in
+    <code>docs/security.md</code> while keeping raw database dumps encrypted.
+  </li>
+  <li>
+    <strong>Alternatives passed over:</strong>
+    <em>Per-launch <code>forward.env</code></em> does not cover raw SSH sessions,
+    <code>lf task sync</code>, background <code>watch_trackers</code>, or rotating OAuth refresh
+    tokens. <em>Routing only tracker sync through the Machine server</em> leaves
+    <code>lf machine credentials receive</code>, agent-launch <code>provider_env_vars</code>, and
+    <code>lf machine logins</code> broken over SSH; serving the raw key over
+    <code>~/.lf/server.sock</code> has the same OS-user trust boundary as a <code>0600</code> file.
+  </li>
+  <li>
+    <strong>Intentional behavior changes:</strong>
+    Deleted <code>CACHED_KEY</code> (re-reads the 43-byte file on each call), deleted the pre-2026-10-08
+    Linux <code>secret-tool</code> fallback, and gated <code>LF_TEST_MACHINE_LINEAR_URL</code> behind
+    the <code>test-support</code> feature (excluded from shipped binaries).
+  </li>
+  <li>
+    <strong>Security review recommended:</strong>
+    This branch changes macOS credential-key storage at rest (reversing <code>#2081</code>) and
+    surfaces key-retrieval diagnostics through CLI errors. Run <code>lf security-review</code> if you
+    want a dedicated pass before merge. Unchanged boundaries: Modal/Daytona credential forwarding,
+    telemetry/outbound data, mobile/Tailscale server auth, and install/release publishing.
+  </li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Remove the v0.16.1 macOS Keychain migration read after 30 days" recommendation="File Task">
+  <p>
+    <strong>Filed in <code>runtime</code> as Task <code>2df7be</code></strong> (unstarted).
+    Wait about 30 days after the release containing PR #2119, then delete
+    <code>load_key_from_macos_keychain</code>, its Keychain-specific recovery text, and the
+    <code>loopflow.provider-token-key</code> Keychain item itself. Also closes the stale-Keychain edge
+    case (where losing <code>provider-token.key</code> after a no-unlock logout/login recovery could
+    refill the file with the older Keychain key until signed out and in again).
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Route CLI tracker sync through the Machine server and clear stale tracker_actions.error" recommendation="File Task">
+  <p>
+    <strong>Bundled and filed in <code>runtime</code> as Task <code>c86dfb</code></strong> (unstarted).
+    Docs state the hub is the one Machine talking to the tracker, yet <code>ops/task.rs::task_sync</code>
+    and <code>sync_admitted</code> run in-process tracker I/O alongside
+    <code>server/plan_sync.rs::watch_trackers</code> (coordinated by <code>planning_refresh_lock</code>).
+    Additionally, 4,266 <code>confirmed</code> rows in <code>tracker_actions</code> on
+    <code>mini-heart</code> retained <code>Could not read the credential</code> after the server
+    confirmed them. Both belong to hub tracker-sync hygiene: move CLI sync onto the Machine server and
+    clear <code>tracker_actions.error</code> whenever an action advances.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. One logout per unreadable service when key is unrecoverable" recommendation="Drop">
+  <p>
+    <strong>Dropped.</strong> Because the key is shared, every unreadable service must be signed out
+    before signing back in. <code>lf machine logins</code> prints the exact
+    <code>lf machine logout &lt;provider&gt;</code> command per row, and at most two stored services
+    exist per Machine. Adding a bulk-wipe command adds surface area for a rare recovery path.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. LoginRow.account carries recovery text" recommendation="Drop">
+  <p>
+    <strong>Dropped.</strong> The column already carried
+    <code>CLAUDE_CODE_OAUTH_TOKEN has no value here</code> before this change. Adding or renaming a
+    field breaks the <code>lf machine logins --json</code> wire shape for no behavioral gain.
+  </p>
+</lf-component>
+
+<h3>Open question for a person</h3>
+<div data-choice="q1" data-label="1. Reverse #2081">
+  <p>
+    <strong>1. Keep the file-backed key (reversing <code>#2081</code>)?</strong>
+    <code>#2081</code> announced Keychain-only storage in <code>v0.16.1</code> three days ago; this
+    branch restores the <code>0600</code> key file as allowed by the Task brief. Change is isolated to
+    <code>token_key.rs</code> and one release note.
+  </p>
+  <button data-value="a">1a. Keep file-backed key on macOS and Linux (as built). All SSH commands work directly; same OS-user trust boundary as Linux, gh, Codex, and OpenCode.</button>
+  <button data-value="b">1b. Keep macOS Keychain-only and proxy credential install, logins, launch env, and tracker sync through the Machine server (headless Macs without a console login cannot hold tracker logins).</button>
+</div>

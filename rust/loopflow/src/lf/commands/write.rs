@@ -16,6 +16,7 @@ use loopflow_execution::engine::steer::{
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult};
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -32,9 +33,9 @@ pub(crate) enum TaskMoveResult {
 macro_rules! writes {
     (run($this:ident, $directory:ident, $task_repo:ident, $remote:ident, $environment:ident, $origin:ident, $steering:ident); $(
         $(#[$meta:meta])*
-        $name:ident { $($(#[$field_meta:meta])* $field:ident: $input:ty),* $(,)? }
+        $name:ident $fields:tt
         => $output:ty;
-        { $($binding:tt)* } => $run:expr
+        $binding:tt => $run:expr
     ),* $(,)?) => {
         /// A typed mutation with the same defaults and effects as its CLI spelling.
         /// On the wire each write is a resource-named `kind` (`task.complete`);
@@ -46,7 +47,7 @@ macro_rules! writes {
             $(
                 $(#[$meta])*
                 #[schemars(extend("x-result" = generator.subschema_for::<$output>()))]
-                $name { $($(#[$field_meta])* $field: $input),* },
+                $name $fields,
             )*
         }
 
@@ -66,6 +67,7 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::TaskSave { issue, .. }
+                | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
                 {
@@ -81,7 +83,7 @@ macro_rules! writes {
                 let $directory = $this.directory();
                 let $task_repo = |issue: &str| loopflow_execution::ops::task::task_repository($directory, Some(issue));
                 match $this {
-                    $(Self::$name { $($binding)* } => {
+                    $(Self::$name $binding => {
                         let result: $output = $run;
                         Ok(WriteResult::$name(Box::new(result)))
                     },)*
@@ -229,6 +231,14 @@ writes! {
             issue,
             loopflow_execution::ops::task_ownership::OwnershipChange::Unassign,
         )?,
+    },
+
+    /// Reserve a Workspace and start a new Run, or recover this request's Run.
+    #[serde(rename = "run.admit")]
+    RunAdmit(RunAdmitRequest) => RunAdmitResult;
+    (request) => match remote {
+        Some(remote) => remote.call()?,
+        None => task::admit(request, environment)?,
     },
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
@@ -963,6 +973,7 @@ macro_rules! directory_of {
             | Write::TaskClaim { directory, .. }
             | Write::TaskUnassign { directory, .. }
             | Write::TaskRun { directory, .. }
+            | Write::RunAdmit(RunAdmitRequest { directory, .. })
             | Write::TaskAutoOn { directory, .. }
             | Write::TaskAutoOff { directory, .. }
             | Write::TaskSync { directory, .. }
@@ -1013,6 +1024,11 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    pub(crate) fn remembers_answer(&self) -> bool {
+        // Run admission recovers its IDs from a receipt and reads the Run live.
+        !matches!(self, Self::RunAdmit(_))
+    }
+
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(SteerDeliveryContext::Offline, Remote::request)
     }
@@ -1047,6 +1063,21 @@ impl Write {
         };
         let (route, launching) = match self {
             Self::SessionResume { .. } | Self::SessionNew { .. } => return self.remote_session(),
+            Self::RunAdmit(RunAdmitRequest {
+                work,
+                directory,
+                request_id,
+                ..
+            }) => {
+                // A local receipt identifies this Machine even if the Work
+                // has since moved; never reserve a second Run on its new owner.
+                if let Some(store) = loopflow_execution::store::read_existing_registry()? {
+                    if store.sqlite.creation_receipt(request_id)?.is_some() {
+                        return Ok(None);
+                    }
+                }
+                (remote_task(work, Some(directory))?, true)
+            }
             Self::TaskRun { issue, .. } | Self::TaskAutoOn { issue, .. } => {
                 (remote_task(issue, None)?, true)
             }
@@ -1079,6 +1110,7 @@ impl Write {
         };
         let mut write = self.clone();
         if let Self::TaskRun { issue, .. }
+        | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
         | Self::TaskSave { issue, .. }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }

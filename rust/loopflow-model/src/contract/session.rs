@@ -8,8 +8,8 @@ use crate::session::{SessionAvailability, SessionDelivery, SessionState};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SessionSnapshot {
-    pub presence: SessionPresence,
+pub struct Session {
+    pub presence: SessionStatus,
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -24,13 +24,13 @@ pub struct SessionSnapshot {
     #[serde(deserialize_with = "Option::deserialize")]
     pub fallback_reason: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub viewers: Option<ViewerRegistrySummary>,
-    pub usage: SessionUsageSummary,
+    pub viewers: Option<Viewers>,
+    pub usage: Usage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SessionPresence {
+pub struct SessionStatus {
     pub id: LfSessionId,
     pub title: String,
     pub state: SessionState,
@@ -40,7 +40,7 @@ pub struct SessionPresence {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ViewerRegistrySummary {
+pub struct Viewers {
     pub terminal_id: TerminalId,
     pub viewer_count: u32,
     /// The view currently allowed to set the terminal size, if any.
@@ -50,7 +50,7 @@ pub struct ViewerRegistrySummary {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SessionUsageSummary {
+pub struct Usage {
     #[serde(deserialize_with = "Option::deserialize")]
     pub input_tokens: Option<u64>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -61,7 +61,7 @@ pub struct SessionUsageSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SteerRecord {
+pub struct Steer {
     pub id: SteerId,
     pub origin_id: SteerOriginId,
     pub target: SteerTarget,

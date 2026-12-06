@@ -2,26 +2,55 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::Workspace;
 use crate::durable::MachineId;
 use crate::id::{LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 
+/// Start a new primary Run. Repeating the exact request recovers its IDs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunAdmitRequest {
+    pub directory: std::path::PathBuf,
+    pub request_id: String,
+    pub work: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub from: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub agent: Option<String>,
+    pub approve: bool,
+}
+
+/// Admission identity with the current reading of its Run, not a replayed snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RunAdmitResult {
+    pub request_id: String,
+    pub work_id: WorkId,
+    pub workspace: Workspace,
+    pub run_id: RunId,
+    pub state: RunState,
+    pub sentence: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RunRecord {
-    pub position: RunPosition,
+pub struct Run {
+    pub position: RunStatus,
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub workspace_id: Option<WorkspaceId>,
     pub is_primary: bool,
     pub flow: FlowSource,
-    pub steps: Vec<RunStepRecord>,
+    pub steps: Vec<RunStep>,
     pub sentence: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RunPosition {
+pub struct RunStatus {
     pub id: RunId,
     pub state: RunState,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -49,7 +78,7 @@ pub enum FlowSource {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RunStepRecord {
+pub struct RunStep {
     pub id: RunStepId,
     pub execution_ordinal: u64,
     pub name: String,
@@ -57,7 +86,7 @@ pub struct RunStepRecord {
     #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<LfSessionId>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub stop: Option<HumanStopPayload>,
+    pub stop: Option<Checkpoint>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -73,12 +102,12 @@ pub enum RunStepState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct HumanStopPayload {
+pub struct Checkpoint {
     pub stop_id: StopId,
     pub run_step_id: RunStepId,
     pub generation: u64,
     pub question: String,
-    pub options: Vec<HumanStopOption>,
+    pub options: Vec<CheckpointOption>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub page_path: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -91,7 +120,7 @@ pub struct HumanStopPayload {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct HumanStopOption {
+pub struct CheckpointOption {
     pub value: String,
     pub label: String,
 }
@@ -99,7 +128,7 @@ pub struct HumanStopOption {
 /// Answer and advance only if this exact step and generation still wait.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RunAnswerRequest {
+pub struct CheckpointReplyRequest {
     pub run_step_id: RunStepId,
     pub generation: u64,
     pub value: String,
@@ -108,15 +137,15 @@ pub struct RunAnswerRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
-pub enum RunAnswerResponse {
-    Accepted { answer: RunAnswer },
-    AlreadyAnswered { answer: RunAnswer },
+pub enum CheckpointReplyResult {
+    Accepted { answer: CheckpointAnswer },
+    AlreadyAnswered { answer: CheckpointAnswer },
 }
 
 /// The winning answer, also returned to a second device that lost the race.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct RunAnswer {
+pub struct CheckpointAnswer {
     pub run_step_id: RunStepId,
     pub generation: u64,
     pub answered_at: i64,

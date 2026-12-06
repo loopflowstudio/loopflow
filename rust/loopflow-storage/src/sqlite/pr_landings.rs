@@ -80,6 +80,23 @@ const LANDING_COLUMNS: &str = "
     supervisor_process_id, supervisor_heartbeat_at,
     blocked_reason, created_at, updated_at";
 
+pub(super) fn task_landing_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    number: u32,
+) -> StoreResult<Option<PrLanding>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {LANDING_COLUMNS} FROM pr_landings
+                  WHERE task_id=?1 AND pr_number=?2 ORDER BY updated_at DESC, id DESC LIMIT 1"
+            ),
+            params![task.as_str(), number],
+            map_landing,
+        )
+        .optional()?)
+}
+
 impl super::SqliteStore {
     pub fn release_pr_landing(&self, landing: &PrLanding) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");

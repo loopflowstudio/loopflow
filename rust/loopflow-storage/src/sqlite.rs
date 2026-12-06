@@ -36,6 +36,7 @@ mod planning_sync;
 pub mod planning_write;
 mod pr_landings;
 mod processes;
+pub mod work_detail;
 mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
@@ -48,6 +49,7 @@ mod rentals;
 pub mod repositories;
 pub mod retention;
 mod revisions;
+pub mod run_admission;
 pub mod scope_defaults;
 pub mod selections;
 mod session_events;
@@ -476,10 +478,14 @@ pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
 pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktreeOwnership>> {
     let mut conn = open_unmigrated(path)?;
     let conn = conn.savepoint()?;
+    task_worktree_ownership_in(&conn)
+}
+
+fn task_worktree_ownership_in(conn: &Connection) -> StoreResult<Vec<TaskWorktreeOwnership>> {
     let query = format!(
-        "SELECT t.id,c.worktree,t.abandoned_at IS NULL AND t.planning_state IS 'completed',({open}) \
+        "SELECT t.id,c.worktree,t.abandoned_at IS NULL AND NOT ({open}),({open}) \
          FROM task_checkouts c JOIN tasks t ON t.id=c.task_id",
-        open = unmigrated_task_open(&conn)?,
+        open = unmigrated_task_open(conn)?,
     );
     let mut statement = conn.prepare(&query)?;
     let rows = statement.query_map([], |row| {
@@ -491,6 +497,30 @@ pub fn read_task_worktree_ownership(path: &Path) -> StoreResult<Vec<TaskWorktree
         })
     })?;
     rows.map(|row| row.map_err(StoreError::from)).collect()
+}
+
+impl SqliteStore {
+    /// Checkout labels and whether their Work is unfinished, on either schema.
+    pub fn prune_checkouts(&self) -> StoreResult<Vec<(TaskCheckout, bool)>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        task_worktree_ownership_in(&snapshot)?
+            .into_iter()
+            .map(|owner| {
+                let task_id = TaskId::from_raw(owner.task);
+                let issue_identifier =
+                    children::short_task_id(&snapshot, &task_id)?.ok_or(StoreError::NotFound)?;
+                Ok((
+                    TaskCheckout {
+                        task_id,
+                        issue_identifier,
+                        worktree: owner.path,
+                    },
+                    owner.unfinished,
+                ))
+            })
+            .collect()
+    }
 }
 
 fn unmigrated_task_open(conn: &Connection) -> StoreResult<String> {

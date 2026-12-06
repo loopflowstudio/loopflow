@@ -1073,10 +1073,29 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
                 )
             }
         }
+        TaskCommand::Admit {
+            issue,
+            graph,
+            from,
+            request_id,
+            json,
+        } => loopflow::lf::commands::graph::admit_task_run(
+            cli,
+            repo,
+            issue,
+            graph.as_deref(),
+            from.as_deref(),
+            request_id,
+            *json,
+        ),
         TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
+        TaskCommand::Get { issue, .. } => loopflow::lf::commands::screens::print(Read::WorkGet {
+            directory: repo.to_owned(),
+            work: issue.clone(),
+        }),
         TaskCommand::Detail { issue, .. } => {
             loopflow::lf::commands::screens::print(Read::TaskDetail {
                 directory: repo.to_owned(),
@@ -1890,6 +1909,16 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
+    // Read the saved plan before ordinary Work commands reconcile locators or
+    // open a ledger. Those paths can initialize a missing history database.
+    if !cli.context && !cli.explain {
+        if let Some(Commands::Task {
+            cmd: command @ TaskCommand::Get { .. },
+        }) = &cli.command
+        {
+            return run_task_command(&cli, &std::env::current_dir()?, command);
+        }
+    }
     let reads_work = cli.may_launch_agent()
         || cli.task.is_some()
         || cli.wave.is_some()
@@ -2489,7 +2518,9 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. } | TaskCommand::Unpause { run: true, .. }
+                cmd: TaskCommand::Run { .. }
+                    | TaskCommand::Admit { .. }
+                    | TaskCommand::Unpause { run: true, .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
             }) | Some(Commands::Skill {
@@ -2856,7 +2887,16 @@ fn dispatch_here(
         }
         Ok(None)
     })();
-    journal::admit_process(&std::env::current_dir()?, args);
+    // Prune reads ownership from the registry's existing schema. Even
+    // read-only Process admission can migrate a private registry first.
+    if !matches!(
+        cli.command,
+        Some(Commands::Wt {
+            cmd: loopflow::lf::WtCommand::Prune { .. }
+        })
+    ) {
+        journal::admit_process(&std::env::current_dir()?, args);
+    }
     let mut direct_binding = placement?;
     let explicit_wave = cli
         .wave

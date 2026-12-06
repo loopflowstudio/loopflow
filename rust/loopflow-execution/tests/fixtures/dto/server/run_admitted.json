@@ -1,0 +1,48 @@
+{
+  "type": "response",
+  "id": "run-1",
+  "result": {
+    "request_id": "req-1",
+    "work_id": "00000000-0000-4000-8000-000000000004",
+    "workspace": {
+      "id": "ws_00000000000000000000000000000001",
+      "work_id": "00000000-0000-4000-8000-000000000004",
+      "repository_id": "repo_00000000000000000000000000000002",
+      "path": "/checkout/studio-record-run",
+      "branch": "record-run",
+      "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+      "stack_parent_branch": "delivery",
+      "pull_request": {
+        "id": "pr_00000000000000000000000000000001",
+        "phase": "open",
+        "number": 42,
+        "url": "https://example.com/studio/pull/42",
+        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "landing": {
+        "id": "landing_00000000000000000000000000000001",
+        "generation": 3,
+        "state": "blocked",
+        "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sentence": "Required checks did not pass."
+      },
+      "ci_incident": {
+        "identity": "checks-42",
+        "landing_id": "landing_00000000000000000000000000000001",
+        "landing_generation": 3,
+        "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "failing_checks": [
+          "contract fixtures"
+        ]
+      },
+      "primary_run_id": "run_00000000000000000000000000000001",
+      "ended_at": null
+    },
+    "run_id": "run_00000000000000000000000000000001",
+    "state": "waiting",
+    "sentence": "Waiting for review."
+  },
+  "revisions": null,
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b"
+}

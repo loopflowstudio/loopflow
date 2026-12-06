@@ -15,6 +15,9 @@ use rusqlite::OptionalExtension;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
+#[path = "work_shadow_preflight.rs"]
+mod work_shadow_preflight;
+
 /// Saved identity at the migration frontier, before canonicalization.
 #[derive(Debug)]
 pub struct MigrationProcess {
@@ -310,6 +313,7 @@ fn apply_sqlite_transaction(
         before_migration(conn)?;
         apply_set_with_purpose(build, conn, MIGRATIONS, guards, purpose, observers)?;
         validate_foreign_keys(conn)?;
+        validate_quick_check(conn)?;
         validate_persisted_json(conn)
     })
 }
@@ -708,6 +712,20 @@ fn validate_foreign_keys(conn: &rusqlite::Connection) -> StoreResult<()> {
     Ok(())
 }
 
+fn validate_quick_check(conn: &rusqlite::Connection) -> StoreResult<()> {
+    let mut statement = conn.prepare("PRAGMA quick_check")?;
+    let results = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if results != ["ok"] {
+        return Err(StoreError::InvalidData(format!(
+            "migration failed SQLite quick_check: {}",
+            results.join(", ")
+        )));
+    }
+    Ok(())
+}
+
 /// Apply every migration in `set` the database has not seen, in id order, exactly
 /// once. Taking the set as an argument is what lets the fixtures below drive
 /// synthetic release histories without a test-only seam in the store.
@@ -757,17 +775,31 @@ fn apply_set_with_purpose(
     adopt_permuted_history(build, conn, set)?;
 
     let applied = applied_versions(conn)?;
+    let mut repaired_hubs = Vec::new();
     for (offset, migration) in pending_migrations(build, conn, &applied, set)?
         .iter()
         .enumerate()
     {
         let parent_history = migration_prefix_fingerprint(&set[..applied.len() + offset]);
         migration_preflight(conn, migration, guards, purpose, observers)?;
-        conn.execute_batch(migration.sql)?;
+        let sql = if migration_contains(migration, "unify_work_tree") {
+            // A released batch can carry other cuts before unification.
+            let (before, unify) = migration
+                .sql
+                .split_once("-- draft: unify_work_tree\n")
+                .unwrap_or(("", migration.sql));
+            conn.execute_batch(before)?;
+            repaired_hubs = work_shadow_preflight::preflight(conn)?;
+            unify
+        } else {
+            migration.sql
+        };
+        conn.execute_batch(sql)?;
         convert_released_data(conn, migration.sql)?;
         backfill_known_checksums(conn, set)?;
         insert_applied_migration(build, conn, migration, &parent_history)?;
     }
+    work_shadow_preflight::gate_uploads(conn, repaired_hubs)?;
 
     validate_applied_checksums(conn, set)?;
     validate_applied_schema(build, conn, set, &applied_versions(conn)?)
@@ -1668,6 +1700,59 @@ mod tests {
 
     fn open() -> rusqlite::Connection {
         rusqlite::Connection::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn run_admission_backfills_ids_and_mints_for_released_writers() {
+        use loopflow_model::id::{RunId, WorkspaceId};
+
+        let conn = open();
+        let slug = "workspace_run_admission";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',1);
+        "#).unwrap();
+        let insert = |task: &str, path: &str| {
+            conn.execute(
+                "INSERT INTO task_checkouts(task_id,worktree,branch,base_commit)
+                 VALUES (?1,?2,'proof','abc') ON CONFLICT(task_id) DO UPDATE SET worktree=excluded.worktree",
+                rusqlite::params![task, path],
+            ).unwrap();
+            conn.execute(
+                r#"INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES (?1,'{"name":"proof","steps":[]}','review',2)"#,
+                [task],
+            ).unwrap();
+        };
+        let old = "task_11111111111111111111111111111111";
+        let new = "task_22222222222222222222222222222222";
+        insert(old, "/repo.old");
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let ids = |task| -> (WorkspaceId, RunId) {
+            let (workspace, run): (String, String) = conn.query_row(
+                "SELECT c.workspace_id,g.run_id FROM task_checkouts c JOIN task_graphs g USING (task_id)
+                 WHERE c.task_id=?1",
+                [task], |row| Ok((row.get(0)?, row.get(1)?)),
+            ).unwrap();
+            (
+                WorkspaceId::parse(&workspace).unwrap(),
+                RunId::parse(&run).unwrap(),
+            )
+        };
+        let backfilled = ids(old);
+        insert(new, "/repo.new");
+        let minted = ids(new);
+        assert_ne!(backfilled.0, minted.0);
+        assert_ne!(backfilled.1, minted.1);
+        conn.execute("UPDATE task_graphs SET step='next' WHERE task_id=?1", [old])
+            .unwrap();
+        assert_eq!(ids(old), backfilled);
+        insert(old, "/repo.moved");
+        let replaced = ids(old);
+        assert_eq!(replaced.0, backfilled.0);
+        assert_ne!(replaced.1, backfilled.1);
     }
 
     #[test]

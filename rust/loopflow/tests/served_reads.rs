@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::time::Duration;
 
-use isolated_lf::{isolated_lf, isolated_read as read};
+use isolated_lf::{isolated_lf, isolated_read as read, Server};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 use support::{register_task_with_pr, EnvGuard};
@@ -1384,6 +1384,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::ViewSelect { .. }
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
+        | Read::WorkGet { .. }
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
         | Read::PlanBoard { .. }
@@ -1429,6 +1430,10 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
+                Read::WorkGet {
+                    directory: repo.path().to_owned(),
+                    work: "INF-123".into(),
+                },
                 Read::TaskStatus {
                     directory: repo.path().to_owned(),
                     issue: "INF-123".into(),
@@ -1782,6 +1787,8 @@ fn server_operations_match_their_lf_commands() {
         // Starting a run or a ship starts Processes; task_run_waits_at_an_interactive_step
         // compares the run, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
+        // The same body ID is compared across adapters in work_admission_vertical_slice.
+        | Write::RunAdmit(_)
         | Write::TaskAutoOn { .. }
         | Write::TaskSteer { .. }
         | Write::TaskReport { .. }
@@ -2487,60 +2494,6 @@ fn without_clock(mut value: Value) -> Value {
     value
 }
 
-struct Server {
-    child: std::process::Child,
-    socket: std::path::PathBuf,
-}
-
-impl Server {
-    fn start(repo: &Path, home: &Path) -> Self {
-        use std::io::{ErrorKind, Write};
-        use std::os::unix::net::UnixStream;
-
-        let mut server = Self {
-            socket: loopflow::server::socket_path().unwrap(),
-            child: isolated_lf(repo, home, &["server", "run"]),
-        };
-        let path = &server.socket;
-        let mut socket = loop {
-            match UnixStream::connect(path) {
-                Ok(socket) => break socket,
-                Err(error)
-                    if matches!(
-                        error.kind(),
-                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                    ) =>
-                {
-                    assert!(
-                        server.child.try_wait().unwrap().is_none(),
-                        "server exited before listening on {}",
-                        path.display()
-                    );
-                    std::thread::sleep(Duration::from_millis(20));
-                }
-                Err(error) => panic!("connect to {}: {error}", path.display()),
-            }
-        };
-        // The listener binds before the server hashes its executable. Wait for the
-        // answer on this connection, including on a cold debug build.
-        socket.write_all(b"{\"type\":\"status\"}\n").unwrap();
-        let mut line = String::new();
-        BufReader::new(socket).read_line(&mut line).unwrap();
-        let answer: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(answer["type"], "status", "{answer}");
-        server
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        // The next server's readiness probe must see a newly bound socket.
-        let _ = fs::remove_file(&self.socket);
-    }
-}
-
 fn server_read(query: loopflow::lf::commands::read::Read) -> Value {
     let kind = serde_json::to_value(&query).unwrap()["kind"].clone();
     let result = loopflow_execution::machine::client::Connection::open()
@@ -2702,6 +2655,28 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             (path(directory), spelled)
         }
         Write::TaskSync { directory, issue } => (path(directory), words(&["task", "sync", issue])),
+        Write::RunAdmit(request) => {
+            let mut spelled = Vec::new();
+            if request.approve {
+                spelled.push("--batch".to_owned());
+            }
+            if let Some(agent) = &request.agent {
+                spelled.extend(words(&["--agent", agent]));
+            }
+            spelled.extend(words(&[
+                "work",
+                "admit",
+                "--json",
+                "--request-id",
+                &request.request_id,
+            ]));
+            if let Some(from) = &request.from {
+                spelled.extend(words(&["--from", from]));
+            }
+            spelled.extend(words(&["--", &request.work]));
+            spelled.extend(request.graph.iter().cloned());
+            (path(&request.directory), spelled)
+        }
         Write::TaskRun {
             directory,
             issue,

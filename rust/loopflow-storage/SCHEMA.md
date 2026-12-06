@@ -8,11 +8,11 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Graph
 
 - `graph_process_steps`: seq, graph_lf_process_id, lf_process_id, node, iterations, started_at, ended_at, pid, os_started_at, exit_code, error
-- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id
+- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id
 
 ## Task graph
 
-- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at
+- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id
 
 ## Wave
 
@@ -33,7 +33,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `relocated_task_processes` — **leaving → LOO-965, process_rows_on_owners**: task_id, process_id
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
-- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug
+- `task_checkouts`: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
 - `task_completion_requests`: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id
@@ -74,7 +74,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Shared plan
 
-- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, ~~scope~~ (leaving → LOO-1187, work_plan_carrier), bootstrapped, tracker_reading, tracker_read_at, tracker_read_error
+- `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, ~~scope~~ (leaving → LOO-1187, work_plan_carrier), bootstrapped, tracker_reading, tracker_read_at, tracker_read_error, replay_before_upload
 - `plan_changes`: seq, repo, owner_table, owner_id
 - `plan_outgoing`: repository_id, hub_id, seq, page
 - `plan_received`: repository_id, sender_machine, seq, not_taken

@@ -115,6 +115,43 @@ pub fn run(
     )
 }
 
+/// Start the request's own carrier. Its report is sent after the Graph
+/// registers, or after the admission reaches a stop without launching.
+pub fn admit(
+    request: &loopflow_model::contract::RunAdmitRequest,
+    environment: &[(String, String)],
+) -> Result<loopflow_model::contract::RunAdmitResult> {
+    let loopflow_model::contract::RunAdmitRequest {
+        directory,
+        request_id,
+        work,
+        graph,
+        from,
+        agent,
+        approve,
+    } = request;
+    super::creation::validate_id(request_id)?;
+    let mut args = Vec::new();
+    if *approve {
+        args.push("-b".into());
+    }
+    if let Some(agent) = agent {
+        args.extend(["-a".into(), agent.clone()]);
+    }
+    args.extend([
+        "work".into(),
+        "admit".into(),
+        "--json".into(),
+        format!("--request-id={request_id}"),
+    ]);
+    if let Some(from) = from {
+        args.push(format!("--from={from}"));
+    }
+    args.extend(["--".into(), work.clone()]);
+    args.extend(graph.iter().cloned());
+    launch::start_with(directory, &args, environment)
+}
+
 /// `task.auto.on`: turn auto on and start the Task's run detached, as
 /// `lf task auto on <issue>` does: it returns what `task.run` returns, and the
 /// run stands in at each interactive step until the PR lands. It is the one

@@ -11,15 +11,15 @@ use crate::id::WorkId;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
-pub enum MachineReading<T> {
-    Connected {
+pub enum Remote<T> {
+    Live {
         value: T,
     },
-    AsOf {
+    Cached {
         at: i64,
         value: T,
     },
-    Unknown {
+    Unreachable {
         #[serde(deserialize_with = "MachineWire::deserialize")]
         machine: MachineRef,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -30,7 +30,7 @@ pub enum MachineReading<T> {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ConfigExplainResponse {
+pub struct ConfigExplain {
     pub key: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub value: Option<Value>,
@@ -43,7 +43,7 @@ pub struct ConfigExplainResponse {
 #[serde(deny_unknown_fields)]
 pub struct ConfigLayer {
     pub source: ConfigLayerSource,
-    pub reading: ConfigLayerValue,
+    pub value: ConfigValue,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -60,7 +60,7 @@ pub enum ConfigLayerSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
-pub enum ConfigLayerValue {
+pub enum ConfigValue {
     Inherited,
     Cleared,
     Set { value: Value },
@@ -68,7 +68,7 @@ pub enum ConfigLayerValue {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SyncStatusResponse {
+pub struct SyncStatus {
     pub channels: Vec<SyncChannelStatus>,
 }
 

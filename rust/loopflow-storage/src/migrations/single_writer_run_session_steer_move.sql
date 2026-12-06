@@ -820,3 +820,17 @@ BEGIN SELECT RAISE(ABORT,'Captured event belongs to another Session'); END;
 -- Copies of another Machine's inputs keep their own key space.
 UPDATE machine_records SET key='input:'||key
 WHERE kind='session_event' AND json_extract(row,'$.kind')='captured';
+
+-- A steer is retracted only before any Session claimed it, and an after-turn
+-- steer waits for its reader's turn to end instead of a mid-turn hook.
+ALTER TABLE steers ADD COLUMN retracted_at INTEGER;
+ALTER TABLE steers ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'immediate'
+    CHECK(delivery_mode IN ('immediate','after_turn'));
+CREATE TRIGGER steer_retracted_before_claim BEFORE UPDATE OF retracted_at ON steers
+WHEN NEW.retracted_at IS NOT OLD.retracted_at
+    AND (OLD.retracted_at IS NOT NULL
+         OR EXISTS(SELECT 1 FROM steer_delivered WHERE steer_id=NEW.id))
+BEGIN SELECT RAISE(ABORT,'Steer was already claimed or retracted'); END;
+CREATE TRIGGER steer_claim_after_retraction BEFORE INSERT ON steer_delivered
+WHEN EXISTS(SELECT 1 FROM steers WHERE id=NEW.steer_id AND retracted_at IS NOT NULL)
+BEGIN SELECT RAISE(ABORT,'Steer was retracted'); END;

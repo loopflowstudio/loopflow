@@ -144,6 +144,7 @@ fn claude_startup_preserves_large_combined_seed_and_correlated_answer() {
             &loopflow_execution::repository::discover(repo.path()).unwrap(),
             "Fixture author",
             &format!("STARTUP_DIRECTION {}", "界<&>".repeat(20_000)),
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
         )
         .unwrap();
     fs::write(home.path().join("expect-steer"), "").unwrap();
@@ -553,7 +554,12 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
         hook.wait_with_output().unwrap()
     };
     let direction = store
-        .save_session_steer(session, "Fixture author", "HANDOFF_DIRECTION")
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "HANDOFF_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let payload = serde_json::json!({"session_id":"handoff-native", "hook_event_name":"PostToolUse", "tool_use_id":"handoff-tool", "turn_id":"native-turn"});
     let received = hook(payload.clone());
@@ -573,7 +579,12 @@ while not (home / 'finish').exists() and time.monotonic() < deadline:
     assert!(next.status.success());
     assert!(!String::from_utf8_lossy(&next.stdout).contains("HANDOFF_DIRECTION"));
     let pending = store
-        .save_session_steer(session, "Fixture author", "NEXT_DIRECTION")
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "NEXT_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let mut nested = payload.clone();
     nested["agent_id"] = serde_json::json!("child");
@@ -659,7 +670,12 @@ clearInterval(alive);
         .delivered_at
         .is_some());
     store
-        .save_session_steer(session, "Fixture author", "FAILED_TOOL_DIRECTION")
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "FAILED_TOOL_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let failed = hook(serde_json::json!({"session_id":"handoff-native",
         "hook_event_name":"PostToolUseFailure","tool_use_id":"failed-tool"}));
@@ -671,7 +687,12 @@ clearInterval(alive);
     assert!(String::from_utf8_lossy(&failed.stdout).contains("FAILED_TOOL_DIRECTION"));
     // `/clear` starts another native conversation in the same provider process.
     store
-        .save_session_steer(session, "Fixture author", "CLEARED_DIRECTION")
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "CLEARED_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let cleared = hook(serde_json::json!({"session_id":"cleared-native",
         "hook_event_name":"SessionStart","source":"clear"}));
@@ -688,7 +709,12 @@ clearInterval(alive);
     assert!(old_conversation.status.success());
     assert!(!String::from_utf8_lossy(&old_conversation.stdout).contains("_DIRECTION"));
     store
-        .save_session_steer(session, "Fixture author", "AFTER_CLEAR_DIRECTION")
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "AFTER_CLEAR_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let after_clear = hook(serde_json::json!({"session_id":"cleared-native",
         "hook_event_name":"PostToolUse","tool_use_id":"cleared-tool"}));
@@ -702,7 +728,12 @@ clearInterval(alive);
     // and the conversation keeps one recording gap until the server answers.
     drop(server.take());
     store
-        .save_session_steer(session, "Fixture author", "WAITED_DIRECTION")
+        .save_session_steer(
+            session,
+            "Fixture author",
+            "WAITED_DIRECTION",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let unanswered = serde_json::json!({"session_id":"cleared-native",
         "hook_event_name":"PostToolUse","tool_use_id":"unanswered-tool"});

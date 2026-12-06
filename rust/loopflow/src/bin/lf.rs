@@ -2859,11 +2859,22 @@ fn dispatch_here(
     if let Some(Commands::Steer {
         target,
         message,
+        after_turn,
         json,
     }) = &cli.command
     {
         journal::admit_process(&std::env::current_dir()?, args);
-        return loopflow::lf::commands::session::steer(&cli, target.as_deref(), message, *json);
+        let delivery = match after_turn {
+            true => loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+            false => loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        };
+        return loopflow::lf::commands::session::steer(
+            &cli,
+            target.as_deref(),
+            message,
+            delivery,
+            *json,
+        );
     }
     if let Some(Commands::Config { cmd }) = &cli.command {
         if cmd.is_declaration() {

@@ -88,6 +88,7 @@ pub fn steer(
     cli: &crate::lf::Cli,
     target: Option<&str>,
     message: &str,
+    delivery: loopflow_storage::steer::SteerDeliveryMode,
     json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::engine::session::SteerScope;
@@ -121,6 +122,10 @@ pub fn steer(
     let scope = match (&session, target, cli.wave.as_deref()) {
         (Some(session), _, _) => SteerScope::Session(&session.id),
         (None, Some(issue), wave) => {
+            anyhow::ensure!(
+                delivery == loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                "--after-turn steers a Session, a Wave or a repository; a Task's steer is its comment"
+            );
             let unknown = || format!("{issue} names no Session and no Task");
             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
                 .with_context(unknown)?;
@@ -144,6 +149,7 @@ pub fn steer(
             &directory,
             scope,
             message,
+            delivery,
             super::write::steer_delivery,
         ))?;
     match json {

@@ -26,6 +26,37 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
+/// When a steer reaches a running conversation: at its next hook, or only
+/// once its turn has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SteerDeliveryMode {
+    Immediate,
+    AfterTurn,
+}
+
+impl SteerDeliveryMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Immediate => "immediate",
+            Self::AfterTurn => "after_turn",
+        }
+    }
+}
+
+/// What asking to retract a steer did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SteerRetraction {
+    /// No Session had claimed it; none will.
+    Retracted { at: i64 },
+    /// It was retracted earlier, at `at`.
+    AlreadyRetracted { at: i64 },
+    /// A Session already claimed or read it.
+    Claimed,
+}
+
 /// The endpoints a conversation recorded.
 #[derive(Debug)]
 pub struct Endpoints {

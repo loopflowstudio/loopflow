@@ -10,7 +10,8 @@ use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
     ConversationCandidate, Endpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
-    Steer, SteerAdapter, SteerRecipient, SteerRecipients, SteerTask, SteerWake,
+    Steer, SteerAdapter, SteerDeliveryMode, SteerRecipient, SteerRecipients, SteerRetraction,
+    SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -440,6 +441,7 @@ pub(super) fn save_in(
     revision: &str,
     author: &loopflow_model::durable::Author,
     text: &str,
+    delivery: SteerDeliveryMode,
 ) -> StoreResult<Steer> {
     if text.trim().is_empty() {
         return Err(invalid("Steer text cannot be empty"));
@@ -453,8 +455,8 @@ pub(super) fn save_in(
     };
     conn.execute(
         &format!(
-            "INSERT INTO steers(id,{column},source,revision,author,text,created_at)
-        VALUES(?1,?2,?3,?4,?5,?6,unixepoch()) ON CONFLICT(source,revision) DO NOTHING"
+            "INSERT INTO steers(id,{column},source,revision,author,text,created_at,delivery_mode)
+        VALUES(?1,?2,?3,?4,?5,?6,unixepoch(),?7) ON CONFLICT(source,revision) DO NOTHING"
         ),
         params![
             uuid::Uuid::new_v4().to_string(),
@@ -462,7 +464,8 @@ pub(super) fn save_in(
             source,
             revision,
             serde_json::to_string(author)?,
-            text
+            text,
+            delivery.as_str()
         ],
     )?;
     // This transaction holds the write lock, so a hook that checks after this
@@ -486,8 +489,8 @@ pub(super) fn save_in(
         read_steer,
     )?;
     let same_owner: bool = conn.query_row(
-        &format!("SELECT {column} IS ?2 FROM steers WHERE id=?1"),
-        params![result.id, owner.1],
+        &format!("SELECT {column} IS ?2 AND delivery_mode=?3 FROM steers WHERE id=?1"),
+        params![result.id, owner.1, delivery.as_str()],
         |row| row.get(0),
     )?;
     if !same_owner || result.text != text || result.author != *author {
@@ -517,7 +520,7 @@ fn scopes(filter: &str) -> String {
         UNION SELECT t.parent_task_id FROM work_ancestors a CROSS JOIN tasks t ON t.id=a.id
               WHERE t.parent_task_id IS NOT NULL
         ), applicable(id) AS (
-        SELECT p.id FROM steers p WHERE {filter}
+        SELECT p.id FROM steers p WHERE {filter} p.retracted_at IS NULL AND
         -- A notice (`notice:<Task>:<key>`) is owned by the Task it is about
         -- and read by the conversations that conduct it, never by its own.
         (p.session_id=?1 OR (p.task_id IN member_tasks AND p.source NOT LIKE 'notice:%')
@@ -686,8 +689,9 @@ impl SqliteStore {
         wave: &loopflow_model::id::WaveId,
         author: &str,
         text: &str,
+        delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
-        self.save_scope_steer(("wave", wave.as_str()), author, text)
+        self.save_scope_steer(("wave", wave.as_str()), author, text, delivery)
     }
 
     pub fn save_repository_steer(
@@ -695,8 +699,9 @@ impl SqliteStore {
         repo: &crate::address::CanonicalRepo,
         author: &str,
         text: &str,
+        delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
-        self.save_scope_steer(("repository", &repo.to_string()), author, text)
+        self.save_scope_steer(("repository", &repo.to_string()), author, text, delivery)
     }
 
     pub fn save_session_steer(
@@ -704,8 +709,38 @@ impl SqliteStore {
         session: &str,
         author: &str,
         text: &str,
+        delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
-        self.save_scope_steer(("session", session), author, text)
+        self.save_scope_steer(("session", session), author, text, delivery)
+    }
+
+    /// Withdraw a steer no Session has claimed, so none ever reads it.
+    /// `None` when no such steer exists here.
+    pub fn retract_steer(&self, steer: &SteerId) -> StoreResult<Option<SteerRetraction>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let found: Option<(Option<i64>, bool)> = tx
+            .query_row(
+                "SELECT retracted_at, EXISTS(SELECT 1 FROM steer_delivered WHERE steer_id=?1)
+                 FROM steers WHERE id=?1",
+                [steer],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let retraction = match found {
+            None => return Ok(None),
+            Some((Some(at), _)) => SteerRetraction::AlreadyRetracted { at },
+            Some((None, true)) => SteerRetraction::Claimed,
+            Some((None, false)) => SteerRetraction::Retracted {
+                at: tx.query_row(
+                    "UPDATE steers SET retracted_at=unixepoch() WHERE id=?1 RETURNING retracted_at",
+                    [steer],
+                    |row| row.get(0),
+                )?,
+            },
+        };
+        tx.commit()?;
+        Ok(Some(retraction))
     }
 
     /// The steer `source` at `revision` derived, whichever scope owns it.
@@ -725,6 +760,7 @@ impl SqliteStore {
         owner: (&str, &str),
         author: &str,
         text: &str,
+        delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -735,6 +771,7 @@ impl SqliteStore {
             "1",
             &loopflow_model::durable::Author::Named(author.into()),
             text,
+            delivery,
         )?;
         // Reads and callbacks reconcile their own Session, including steers
         // saved before it existed. Publishing need not scan unrelated Sessions.
@@ -973,6 +1010,7 @@ impl SqliteStore {
                 "1",
                 &loopflow_model::durable::Author::Named("Loopflow".into()),
                 text,
+                SteerDeliveryMode::Immediate,
             )?;
         }
         tx.commit()?;
@@ -1005,7 +1043,8 @@ impl SqliteStore {
     }
 
     /// Claim up to eight of the Session's unread steers for the caller to
-    /// print, oldest first, with how many more wait behind them. A second hook
+    /// print, oldest first, with how many more wait behind them. A hook fires
+    /// mid-turn, so after-turn steers wait for the idle wake. A second hook
     /// at the same moment finds them claimed. The caller stamps them with
     /// [`Self::deliver_session_steers`] once printed; an unstamped claim
     /// lapses.
@@ -1014,7 +1053,8 @@ impl SqliteStore {
         adapter: &SteerAdapter,
         provider_thread: &str,
     ) -> StoreResult<(Vec<Steer>, usize)> {
-        self.claim_steers(adapter, Some(provider_thread), false, unread())
+        let pending = format!("{} AND p.delivery_mode='immediate'", unread());
+        self.claim_steers(adapter, Some(provider_thread), false, pending)
             .map(|(steers, remaining, _)| (steers, remaining))
     }
 
@@ -1143,6 +1183,7 @@ impl SqliteStore {
             "1",
             &loopflow_model::durable::Author::Named(author.into()),
             text,
+            SteerDeliveryMode::Immediate,
         )?;
         let steers = take_unread_in(&tx, session)?;
         tx.commit()?;

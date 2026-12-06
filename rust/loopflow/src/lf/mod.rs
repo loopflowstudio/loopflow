@@ -607,6 +607,10 @@ pub enum Commands {
         /// Session ID or Work selector. Omit it with `--work` or `--repo`.
         target: Option<String>,
         message: String,
+        /// Hold the steer until the reader's current turn ends instead of
+        /// handing it over at the next tool call
+        #[arg(long)]
+        after_turn: bool,
         /// Print the saved steer or the Task delivery receipt
         #[arg(long = "json", id = "steer_json")]
         json: bool,

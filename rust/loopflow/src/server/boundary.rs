@@ -672,7 +672,12 @@ mod tests {
     fn a_turn_end_records_the_yield_and_the_hooks_gap_then_leaves_work_for_after() {
         let (_home, store, adapter, delivery) = fixture();
         store
-            .save_session_steer("session", "Fixture author", "NEXT_TURN")
+            .save_session_steer(
+                "session",
+                "Fixture author",
+                "NEXT_TURN",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let prompt = boundary(
             BoundaryMoment::Tool,
@@ -881,7 +886,12 @@ mod tests {
             )
             .unwrap();
         store
-            .save_session_steer("session", "Fixture author", "TRACED")
+            .save_session_steer(
+                "session",
+                "Fixture author",
+                "TRACED",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let traced = loopflow_storage::query_plans::assert_no_empty_writes(&store, || {
             loopflow_storage::query_plans::statements(&store, || {

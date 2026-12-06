@@ -382,6 +382,7 @@ writes! {
         loopflow_execution::runtime::block_on(async {
             let store = super::session::open_shared_store().await?;
             anyhow::Ok(loopflow_execution::engine::session::steer(&store, directory, scope, message,
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
                 |store, steer| Ok(steering.read(store, steer)?)).await?)
         })?
     },

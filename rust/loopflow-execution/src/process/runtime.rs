@@ -670,7 +670,12 @@ mod tests {
             .release_session_attachment("resume", &attached)
             .unwrap();
         store
-            .save_session_steer("resume", "Test author", "Keep this direction")
+            .save_session_steer(
+                "resume",
+                "Test author",
+                "Keep this direction",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let pending =
             serde_json::to_value(store.session_steers("resume", 0, 100).unwrap()).unwrap();

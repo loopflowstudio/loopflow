@@ -532,7 +532,12 @@ mod tests {
             )
             .unwrap();
         let steer = store
-            .save_session_steer("viewed", "person", "Look here")
+            .save_session_steer(
+                "viewed",
+                "person",
+                "Look here",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
@@ -685,7 +690,12 @@ mod tests {
     fn a_steer_read_does_not_wait_for_another_write() {
         let (home, store, _task, _viewer) = fixture();
         let steer = store
-            .save_session_steer("viewed", "person", "Look here")
+            .save_session_steer(
+                "viewed",
+                "person",
+                "Look here",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         store
             .conn

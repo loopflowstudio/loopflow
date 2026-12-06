@@ -455,6 +455,7 @@ fn arrive_in(
             carrier.as_str(),
             &loopflow_model::durable::Author::Named("Loopflow".into()),
             review,
+            crate::steer::SteerDeliveryMode::Immediate,
         )?;
     }
     let ended = arrived && step == END;

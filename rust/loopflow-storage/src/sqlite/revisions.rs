@@ -221,7 +221,12 @@ mod tests {
         session(&store, "conversation");
         let before = store.revisions().unwrap();
         store
-            .save_session_steer("conversation", "Fixture author", "Keep the public name")
+            .save_session_steer(
+                "conversation",
+                "Fixture author",
+                "Keep the public name",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let after = store.revisions().unwrap();
         assert_eq!(after.planning, before.planning + 1);

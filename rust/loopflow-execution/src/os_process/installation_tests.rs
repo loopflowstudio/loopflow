@@ -33,7 +33,12 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
         &crate::session_record::new_artifact_key(),
     );
     let steer = store
-        .save_session_steer(&session.id, "Fixture", "Keep this pending")
+        .save_session_steer(
+            &session.id,
+            "Fixture",
+            "Keep this pending",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let history = store.session_history(&session.id, 0, 100).unwrap();
     let files = tempfile::tempdir().unwrap();

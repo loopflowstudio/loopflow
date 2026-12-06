@@ -215,8 +215,15 @@ impl SqliteStore {
         source: &str,
         revision: &str,
     ) -> StoreResult<Steer> {
-        let steer =
-            super::steers::save_in(tx, ("task", task.as_str()), source, revision, author, text)?;
+        let steer = super::steers::save_in(
+            tx,
+            ("task", task.as_str()),
+            source,
+            revision,
+            author,
+            text,
+            crate::steer::SteerDeliveryMode::Immediate,
+        )?;
         super::children::insert_task_event_in(
             tx,
             task,

@@ -663,7 +663,12 @@ mod tests {
             .unwrap();
         }
         let steer = store
-            .save_session_steer("worker", "Author", "Check the title")
+            .save_session_steer(
+                "worker",
+                "Author",
+                "Check the title",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let readers = SteerDeliveryContext::Offline
             .read(&store, &steer.id)

@@ -800,7 +800,12 @@ mod tests {
             .unwrap();
         assert!(store.record_first_boundary(&adapter).unwrap());
         store
-            .save_session_steer("session", "Fixture author", "WAITING")
+            .save_session_steer(
+                "session",
+                "Fixture author",
+                "WAITING",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let delivery = ContextDelivery {
             identity: None,
@@ -818,7 +823,12 @@ mod tests {
         let opening_prompt = read_news(&delivery, &adapter, "native", &start, false, true).unwrap();
         assert!(opening_prompt.steers.unwrap().1.text.contains("WAITING"));
         store
-            .save_session_steer("session", "Fixture author", "FOR_CHAT")
+            .save_session_steer(
+                "session",
+                "Fixture author",
+                "FOR_CHAT",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let chat = read_news(&delivery, &adapter, "native", &start, true, false).unwrap();
         assert!(chat.steers.unwrap().1.text.contains("FOR_CHAT"));
@@ -849,7 +859,12 @@ mod tests {
             .unwrap();
         let adapter = store.reserve_steer_adapter(session, &claim).unwrap();
         let steer = store
-            .save_session_steer(session, "Fixture", "Open with this")
+            .save_session_steer(
+                session,
+                "Fixture",
+                "Open with this",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let (_, _, claimed_at) = store.claim_launch_steers(&adapter, false).unwrap();
         let ids = [steer.id];

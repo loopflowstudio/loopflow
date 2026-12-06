@@ -832,6 +832,7 @@ fn notify_superseded_in(
         "local",
         &loopflow_model::durable::Author::Named("Loopflow".into()),
         &text,
+        crate::steer::SteerDeliveryMode::Immediate,
     )?;
     super::children::insert_task_event_in(
         conn,

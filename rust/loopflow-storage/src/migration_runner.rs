@@ -1841,6 +1841,46 @@ mod tests {
     }
 
     #[test]
+    fn session_threads_backfill_to_earliest_session_and_refuse_a_second_owner() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at,provider,provider_thread) VALUES
+                ('late','t','generated',0,'/',20,'claude','shared'),('early','t','generated',0,'/',10,'claude','shared'),('solo','t','generated',0,'/',30,'codex','own');",
+        ).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let owner = |thread: &str| -> String {
+            conn.query_row(
+                "SELECT session_id FROM session_threads WHERE provider_thread=?1",
+                [thread],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            (owner("shared"), owner("own")),
+            ("early".into(), "solo".into())
+        );
+        let stolen = conn.execute(
+            "UPDATE agent_sessions SET provider='codex',provider_thread='own' WHERE id='early'",
+            [],
+        );
+        assert!(stolen.unwrap_err().to_string().contains("another Session"));
+        conn.execute(
+            "UPDATE agent_sessions SET provider_thread='next' WHERE id='early'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET provider_thread='shared' WHERE id='early'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(owner("next"), "early");
+    }
+
+    #[test]
     fn run_admission_backfills_ids_and_mints_for_released_writers() {
         use loopflow_model::id::{RunId, WorkspaceId};
 

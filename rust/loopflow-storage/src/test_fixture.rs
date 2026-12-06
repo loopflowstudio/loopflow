@@ -258,6 +258,14 @@ pub fn steer() -> (tempfile::TempDir, SqliteStore, SteerAdapter) {
     (home, store, adapter)
 }
 
+/// A provider thread belongs to one Session, so only the default fixture Session owns "native".
+fn native_thread(session: &str) -> String {
+    match session {
+        "session" => "native".into(),
+        other => format!("native-{other}"),
+    }
+}
+
 /// Attach a fixture Session and select its native thread for tool callbacks.
 pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store.test_session(session, &crate::session_record::new_artifact_key());
@@ -290,7 +298,7 @@ pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store
         .with_provider_context(
             &adapter,
-            "native",
+            &native_thread(session),
             crate::steer::NativeBoundary::Activate { source: "startup" },
             || Ok(()),
         )

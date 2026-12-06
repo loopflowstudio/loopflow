@@ -401,3 +401,43 @@ WHEN EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=OLD.lf_process_id)
 BEGIN
     UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates';
 END;
+
+-- A provider thread belongs to exactly one Session; one Session may move across
+-- many threads over time. The first Session to record a thread owns it.
+CREATE TABLE session_threads (
+    provider TEXT NOT NULL,
+    provider_thread TEXT NOT NULL,
+    session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+    started_at INTEGER NOT NULL,
+    PRIMARY KEY (provider, provider_thread)
+) WITHOUT ROWID;
+CREATE INDEX session_threads_by_session ON session_threads(session_id, started_at);
+CREATE TRIGGER session_threads_never_reassigned BEFORE UPDATE ON session_threads
+BEGIN SELECT RAISE(ABORT,'session thread ownership is permanent'); END;
+
+INSERT OR IGNORE INTO session_threads(provider,provider_thread,session_id,started_at)
+SELECT COALESCE(provider,''),provider_thread,id,COALESCE(opened_at,created_at)
+FROM agent_sessions WHERE provider_thread IS NOT NULL ORDER BY COALESCE(opened_at,created_at),id;
+
+CREATE TRIGGER session_thread_claim_insert BEFORE INSERT ON agent_sessions
+WHEN NEW.provider_thread IS NOT NULL AND EXISTS(
+    SELECT 1 FROM session_threads WHERE provider=COALESCE(NEW.provider,'')
+      AND provider_thread=NEW.provider_thread AND session_id<>NEW.id)
+BEGIN SELECT RAISE(ABORT,'provider thread belongs to another Session'); END;
+CREATE TRIGGER session_thread_claim_update BEFORE UPDATE OF provider_thread,provider ON agent_sessions
+WHEN NEW.provider_thread IS NOT NULL AND EXISTS(
+    SELECT 1 FROM session_threads WHERE provider=COALESCE(NEW.provider,'')
+      AND provider_thread=NEW.provider_thread AND session_id<>NEW.id)
+BEGIN SELECT RAISE(ABORT,'provider thread belongs to another Session'); END;
+CREATE TRIGGER session_thread_register_insert AFTER INSERT ON agent_sessions
+WHEN NEW.provider_thread IS NOT NULL
+BEGIN
+    INSERT OR IGNORE INTO session_threads(provider,provider_thread,session_id,started_at)
+    VALUES(COALESCE(NEW.provider,''),NEW.provider_thread,NEW.id,COALESCE(NEW.opened_at,NEW.created_at));
+END;
+CREATE TRIGGER session_thread_register_update AFTER UPDATE OF provider_thread,provider ON agent_sessions
+WHEN NEW.provider_thread IS NOT NULL
+BEGIN
+    INSERT OR IGNORE INTO session_threads(provider,provider_thread,session_id,started_at)
+    VALUES(COALESCE(NEW.provider,''),NEW.provider_thread,NEW.id,COALESCE(NEW.opened_at,NEW.created_at));
+END;

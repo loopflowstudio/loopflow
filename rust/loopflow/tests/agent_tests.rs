@@ -314,7 +314,36 @@ while read -r line; do :; done
 }
 
 #[test]
-fn codex_retries_startup_transport_failures_but_not_rpc_rejections() {
+fn codex_startup_retries_disconnected_initialize() {
+    check_codex_startup("initialize", "disconnect");
+}
+
+#[test]
+fn codex_startup_retries_disconnected_thread_start() {
+    check_codex_startup("thread/start", "disconnect");
+}
+
+#[test]
+fn codex_startup_retries_disconnected_thread_resume() {
+    check_codex_startup("thread/resume", "disconnect");
+}
+
+#[test]
+fn codex_startup_stops_after_initialize_rejection() {
+    check_codex_startup("initialize", "reject");
+}
+
+#[test]
+fn codex_startup_stops_after_thread_start_rejection() {
+    check_codex_startup("thread/start", "reject");
+}
+
+#[test]
+fn codex_startup_stops_after_thread_resume_rejection() {
+    check_codex_startup("thread/resume", "reject");
+}
+
+fn check_codex_startup(method: &str, failure: &str) {
     const THREAD: &str = "0197f00d-aaaa-7000-8000-000000000001";
     let codex = support::codex_socket_script(
         &r#"#!/bin/sh
@@ -367,65 +396,55 @@ while read -r line; do :; done
         .replace("__THREAD__", THREAD),
     );
     let claude = claude_script("text = 'unexpected fallback'");
-    for (method, failure) in [
-        ("initialize", "disconnect"),
-        ("initialize", "reject"),
-        ("thread/start", "disconnect"),
-        ("thread/resume", "disconnect"),
-        ("thread/start", "timeout"),
-        ("thread/start", "reject"),
-        ("thread/resume", "reject"),
-    ] {
-        let home = TempDir::new().unwrap();
-        let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
-        let _directory = support::InDirectory::enter(home.path());
-        let launch = AgentConfig {
-            agent: loopflow_execution::config::Agent::parse("codex").unwrap(),
-            fallback_agents: vec![loopflow_execution::config::Agent::parse("claude").unwrap()],
-            cwd: Some(home.path().to_path_buf()),
-            env: BTreeMap::from([
-                ("LF_TEST_RPC".into(), method.into()),
-                ("LF_TEST_FAILURE".into(), failure.into()),
-            ]),
-            ..base_launch()
-        };
-        let result = run_agent(&launch, &base_process(), HEADLESS);
-        let mut expected_requests = match method {
-            "initialize" => vec!["initialize"],
-            "thread/start" => vec!["initialize", "thread/start"],
-            "thread/resume" => vec!["initialize", "thread/start", "initialize", "thread/resume"],
-            _ => unreachable!(),
-        };
-        if failure == "reject" {
-            let expected = format!(
-                "codex {method} rejected: stream disconnected after invalid arguments, token=[redacted]"
-            );
-            assert!(
-                matches!(&result, Err(CoreError::ExecutionFailed(message)) if message == &expected),
-                "{method} {failure}: {result:?}"
-            );
-        } else {
-            let result = result.unwrap_or_else(|error| panic!("{method} {failure}: {error}"));
-            assert_eq!(result.exit_code, 0, "{method} {failure}: {}", result.stderr);
-            assert_eq!(result.stdout, "finished on Codex");
-            expected_requests.extend([
-                "initialize",
-                if method == "thread/resume" {
-                    method
-                } else {
-                    "thread/start"
-                },
-            ]);
-        }
-        assert_eq!(
-            fs::read_to_string(home.path().join("startup-requests"))
-                .unwrap()
-                .lines()
-                .collect::<Vec<_>>(),
-            expected_requests,
-            "{method} {failure}"
+    let home = TempDir::new().unwrap();
+    let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
+    let _directory = support::InDirectory::enter(home.path());
+    let launch = AgentConfig {
+        agent: loopflow_execution::config::Agent::parse("codex").unwrap(),
+        fallback_agents: vec![loopflow_execution::config::Agent::parse("claude").unwrap()],
+        cwd: Some(home.path().to_path_buf()),
+        env: BTreeMap::from([
+            ("LF_TEST_RPC".into(), method.into()),
+            ("LF_TEST_FAILURE".into(), failure.into()),
+        ]),
+        ..base_launch()
+    };
+    let result = run_agent(&launch, &base_process(), HEADLESS);
+    let mut expected_requests = match method {
+        "initialize" => vec!["initialize"],
+        "thread/start" => vec!["initialize", "thread/start"],
+        "thread/resume" => vec!["initialize", "thread/start", "initialize", "thread/resume"],
+        _ => unreachable!(),
+    };
+    if failure == "reject" {
+        let expected = format!(
+            "codex {method} rejected: stream disconnected after invalid arguments, token=[redacted]"
         );
+        assert!(
+            matches!(&result, Err(CoreError::ExecutionFailed(message)) if message == &expected),
+            "{method} {failure}: {result:?}"
+        );
+    } else {
+        let result = result.unwrap_or_else(|error| panic!("{method} {failure}: {error}"));
+        assert_eq!(result.exit_code, 0, "{method} {failure}: {}", result.stderr);
+        assert_eq!(result.stdout, "finished on Codex");
+        expected_requests.extend([
+            "initialize",
+            if method == "thread/resume" {
+                method
+            } else {
+                "thread/start"
+            },
+        ]);
     }
+    assert_eq!(
+        fs::read_to_string(home.path().join("startup-requests"))
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        expected_requests,
+        "{method} {failure}"
+    );
 }
 
 #[test]

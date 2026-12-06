@@ -1410,6 +1410,40 @@ mod tests {
 
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn codex_startup_timeout_is_a_transport_failure() {
+        let home = tempfile::tempdir().unwrap();
+        let (events, _events) = mpsc::unbounded_channel();
+        let mut harness = Driver::new(
+            &crate::harness::launch_for_test(
+                loopflow_harness::HarnessKind::Codex,
+                &AgentConfig::default(),
+                &crate::harness::admit_for_test(home.path()),
+            ),
+            events,
+            Mode::Headless,
+        );
+        // Keep the sender open so this is a deadline, not a disconnected server.
+        let (_server, response) = oneshot::channel::<Result<()>>();
+        let error = harness
+            .await_startup_response(
+                "thread/start",
+                Duration::from_secs(10),
+                response,
+                &Mutex::default(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<AgentFailure>(),
+            Some(&AgentFailure::Transport)
+        );
+        assert_eq!(
+            error.to_string(),
+            "timed out waiting for codex thread/start response"
+        );
+    }
+
     #[tokio::test]
     async fn native_skill_precedes_request_and_clipboard_without_continuation_replay() {
         use crate::skills::catalog::SkillCatalog;

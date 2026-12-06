@@ -387,6 +387,26 @@ pub struct ServerFence {
     pub was_running: bool,
 }
 
+/// The planning epoch this candidate would move an initialized store to.
+pub fn pending_planning_epoch(store: &Path) -> Result<Option<u32>> {
+    use crate::store::migrations::{catalog_planning_epoch, store_planning_epoch};
+    use rusqlite::OpenFlags;
+
+    match fs::metadata(store) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).context("inspect the Machine planning epoch"),
+    }
+    let connection = rusqlite::Connection::open_with_flags(
+        store,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    let target = catalog_planning_epoch();
+    Ok(store_planning_epoch(&connection)?
+        .filter(|&epoch| epoch < target)
+        .map(|_| target))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SwitchReceipt {
     pub schema_version: u32,
@@ -1054,7 +1074,17 @@ fn server_start_refusal_at(
         return Ok(None);
     };
     if !crate::store::same_database_file(store, &receipt.target.store)?
-        || (receipt.target_store_advanced && receipt.candidate.sha256 == executable_sha256)
+        || (receipt.target_store_advanced
+            && (receipt.candidate.sha256 == executable_sha256
+                || receipt
+                    .target
+                    .artifact_set
+                    .artifacts
+                    .iter()
+                    .any(|artifact| {
+                        matches!(&artifact.role, ArtifactRole::AppHelper(name) if name == "lf")
+                            && artifact.sha256 == executable_sha256
+                    })))
     {
         return Ok(None);
     }
@@ -1151,9 +1181,20 @@ pub fn clear_switch(root: &Path, switch_id: &str) -> Result<()> {
             switch_id
         ));
     }
-    if receipt.target_store_advance_started {
+    // A failed advance can leave the started marker without changing SQLite.
+    // Read the ledger, not just the later receipt write, before allowing rollback.
+    let unadvanced = !receipt.target_store_advance_started
+        || match &receipt.server_fence {
+            Some(fence)
+                if !receipt.target_store_advanced && !receipt.active_selection_committed =>
+            {
+                pending_planning_epoch(&receipt.target.store)? == Some(fence.target_planning_epoch)
+            }
+            _ => false,
+        };
+    if !unadvanced {
         return Err(anyhow!(
-            "install switch {} handed recovery to the candidate and cannot be cleared",
+            "install switch {} cannot be cleared without evidence its store did not advance",
             receipt.id
         ));
     }

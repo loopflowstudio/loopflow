@@ -242,12 +242,12 @@ server, prevents supervisor restarts, and holds the Machine install and server
 locks until the new build is active and selected. Compatible holders and Graphs
 keep running throughout. If the migration fails before committing, the switch
 clears its receipt and resumes the prior server if it was running. Once the
-store advances, the prior server is never revived; promotion commits the
-candidate selection, starts the candidate server, and succeeds only after it
-answers ready at the candidate build and passes a live store read (exiting
-non-zero and pointing to `lf install server` and `lf server status` if startup
-fails). Additive upgrades within the same planning epoch skip the pre-commit
-fence.
+store advances, promotion commits the candidate selection without reviving the
+prior server. If the server was running before the upgrade, promotion starts
+its replacement and waits for it to answer at the candidate build and pass a
+live store read. If startup fails, promotion exits non-zero and points to
+`lf install server` and `lf server status`. Additive upgrades within the same
+planning epoch skip the pre-commit fence.
 
 Installation schedules `lf install` daily with launchd or cron, keeping any
 existing cadence. On Linux without crontab, installation reports that updates

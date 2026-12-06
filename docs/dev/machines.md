@@ -15,3 +15,4 @@
 - macOS uses `.Loopflow.app.noindex` to prevent Spotlight duplicate display names.
 - Promotion refuses candidates whose migrations lag `~/.lf/loopflow.db`; `open_sqlite` tolerates additive supersets.
 - When pending migrations cross a planning epoch, promotion fences the prior server before the store advances (`server_fence` in `switch.json`, holding `machine.install-lock` and `machine.lock`), commits the candidate selection before starting the replacement server, and never revives the prior server once the store has crossed.
+- If a promotion from v0.16.1 stops after the migration commits but before selection commits, run `lf install` to recover before starting the server. That prior release cannot read the fence in the receipt, so the receipt alone cannot block it from starting.

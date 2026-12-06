@@ -99,8 +99,9 @@ and restart it afterward. When an update crosses a planning-epoch migration,
 `lf install` stops the prior server and prevents supervisor restarts before
 committing the store migration so an older server build never serves the
 migrated store. Compatible held conversations and running Graphs stay alive
-across the cutover; Desktop shows **Reconnecting…** briefly until the new
-server answers ready at the updated build and passes a live store read.
+across the cutover. If the server was running before the update, Desktop shows
+**Reconnecting…** until the new server answers ready at the updated build and
+passes a live store read. An inactive server stays off until needed.
 
 - If the migration fails before committing, the prior build remains selected
   and its server resumes if it was running before.

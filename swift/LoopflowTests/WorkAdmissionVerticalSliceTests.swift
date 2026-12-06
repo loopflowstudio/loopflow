@@ -32,7 +32,8 @@ struct WorkAdmissionVerticalSliceTests {
         let priorWorkspace = try await sql("SELECT id FROM workspaces WHERE work_id='\(work)' AND ended_at IS NULL")
         let priorWorktrees = try await worktreeList()
         #expect(priorWorkspace.isEmpty == !existingWorkspace)
-        #expect(try await sql("SELECT count(*) FROM task_graphs WHERE task_id='\(work)'") == "0")
+        let primaryRuns = "SELECT run_id FROM runs WHERE task_id='\(work)' AND is_primary=1"
+        #expect(try await sql(primaryRuns).isEmpty)
 
         let server = LocalServerFixture(fixture.lf)
         do {
@@ -90,7 +91,7 @@ struct WorkAdmissionVerticalSliceTests {
             }
             #expect(try await desktop.admitRun(request) == recovered)
             #expect(try await sql("SELECT count(*) FROM workspaces WHERE work_id='\(work)'") == "1")
-            #expect(try await sql("SELECT count(*) FROM task_graphs WHERE task_id='\(work)'") == "1")
+            #expect(try await sql(primaryRuns) == recovered.runId.rawValue)
             #expect(try await worktreeList() == worktrees)
 
             let detail = try await desktop.workDetail(directory: directory, work: work)

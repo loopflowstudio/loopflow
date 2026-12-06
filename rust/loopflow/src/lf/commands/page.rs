@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use loopflow_execution::machine::client::Connection;
 use loopflow_execution::terminal_host::desktop_environment;
 
 use crate::lf::commands::open::{session_placement, OpenHost};
@@ -129,32 +128,13 @@ fn resolve_existing_file(path: &Path) -> Result<PathBuf> {
 }
 
 fn mint_loopback_url(path: &Path) -> Result<String> {
-    let mut connection = match Connection::open() {
-        Ok(connection) => connection,
-        Err(error) if service_is_stopped(&error) => {
-            loopflow_execution::installation::server::ensure()?;
-            Connection::open()?
-        }
-        Err(error) => return Err(error),
-    };
+    let mut connection = super::server::connect_or_start()?;
     let answer = connection.request(Operation::Server(ServerOperation::PageUrl {
         path: path.to_path_buf(),
     }))?;
     let reply: PageUrl = serde_json::from_value(answer.result)
         .context("Update the Loopflow server to mint review page URLs")?;
     Ok(reply.url)
-}
-
-fn service_is_stopped(error: &anyhow::Error) -> bool {
-    error
-        .root_cause()
-        .downcast_ref::<std::io::Error>()
-        .is_some_and(|io| {
-            matches!(
-                io.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-            )
-        })
 }
 
 #[cfg(test)]

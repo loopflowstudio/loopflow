@@ -8,15 +8,16 @@ import Testing
 struct RegistryQueryTests {
     @Test func sessionTranscriptUsesTypedReadsAndSubscribesOnlyToTheTail() async throws {
         let id = "session_00000000000000000000000000000001"
+        let task = "task_00000000000000000000000000000001"
         let fixture = try loadFixture("session_transcript.json")
         let pageData = try JSONSerialization.data(withJSONObject: #require((fixture["pages"] as? [Any])?[1]))
         let chunkData = try JSONSerialization.data(withJSONObject: #require((fixture["chunks"] as? [Any])?.last))
-        let tail = ServedRead.sessionTranscript(id: id, before: nil)
-        let earlier = ServedRead.sessionTranscript(id: id, before: "v1:older")
-        let more = ServedRead.sessionTranscriptChunk(id: id, more: "v1:next")
-        #expect(tail.argv == ["session", "transcript", id, "--json"])
-        #expect(earlier.argv == ["session", "transcript", id, "--json", "--before", "v1:older"])
-        #expect(more.argv == ["session", "transcript", id, "--json", "--more", "v1:next"])
+        let tail = ServedRead.sessionTranscript(id: id, task: task, before: nil)
+        let earlier = ServedRead.sessionTranscript(id: id, task: task, before: "v1:older")
+        let more = ServedRead.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
+        #expect(tail.argv == ["--work", task, "session", "transcript", id, "--json"])
+        #expect(earlier.argv == ["--work", task, "session", "transcript", id, "--json", "--before", "v1:older"])
+        #expect(more.argv == ["--work", task, "session", "transcript", id, "--json", "--more", "v1:next"])
         let query = RegistryQuery(serve: { read in
             if read == earlier { return ReadOutput(RawJSON(pageData)) }
             if read == more { return ReadOutput(RawJSON(chunkData)) }
@@ -31,13 +32,13 @@ struct RegistryQueryTests {
             }
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
-        let page = try await query.sessionTranscript(id: id, before: "v1:older")
+        let page = try await query.sessionTranscript(id: id, task: task, before: "v1:older")
         #expect(page.agentSessionId?.rawValue == "0199a213")
-        let chunk = try await query.sessionTranscriptChunk(id: id, more: "v1:next")
+        let chunk = try await query.sessionTranscriptChunk(id: id, task: task, more: "v1:next")
         #expect(chunk.text == "🦊")
         #expect(chunk.more == nil)
 
-        let subscription = try query.subscribeSessionTranscript(id: id)
+        let subscription = try query.subscribeSessionTranscript(id: id, task: task)
         var lines = subscription.lines.makeAsyncIterator()
         let live = try JSONDecoder().decode(SubscriptionFrame<SessionTranscriptPage>.self, from: #require(await lines.next()))
         #expect(live.body == page)
@@ -79,25 +80,27 @@ struct RegistryQueryTests {
         let receipt = RawJSON(try loadFixtureData("task_steer_receipt.json"))
         let readers = RawJSON(try loadFixtureData("steer_readers.json"))
         let revisions = Revisions(["planning": 12])
-        let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, message: "Check")
+        let task = "MTG-419"
+        let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, task: task, message: "Check")
         let query = RegistryQuery(change: { change, requestID in
             #expect(change == write)
             #expect(requestID == "request-1")
             return ServerAnswer(result: receipt, revisions: revisions)
         }, operate: { operation in
-            guard case .steerDelivery(let steer) = operation else { throw RegistryQueryError("Unexpected operation") }
+            guard case .steerDelivery(let steer, let routedTask) = operation else { throw RegistryQueryError("Unexpected operation") }
             #expect(steer == "11111111-1111-4111-8111-111111111111")
+            #expect(routedTask == task)
             return readers
         }) { _, _ in
             Issue.record("Steering should never fall back to the CLI")
             throw RegistryQueryError("Unexpected CLI invocation")
         }
 
-        let saved = try await query.steerSession(directory: "/repo", session: "session_1", message: "Check", requestID: "request-1")
+        let saved = try await query.steerSession(directory: "/repo", session: "session_1", task: task, message: "Check", requestID: "request-1")
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
         #expect(try await query.change(write, requestID: "request-1") == revisions)
-        #expect(try await query.steerReaders(steerID: saved.steerID).summary == "Session read the steer")
+        #expect(try await query.steerReaders(steerID: saved.steerID, task: task).summary == "Session read the steer")
     }
 
     @Test func steerDoesNotChooseAnotherRouteWithoutAServer() async {
@@ -106,9 +109,9 @@ struct RegistryQueryTests {
             return ""
         }
         await #expect(throws: RegistryQueryError.self) {
-            try await cli.steerSession(directory: "/repo", session: "session_1", message: "Check", requestID: "request-1")
+            try await cli.steerSession(directory: "/repo", session: "session_1", task: nil, message: "Check", requestID: "request-1")
         }
-        await #expect(throws: RegistryQueryError.self) { try await cli.steerReaders(steerID: "steer-1") }
+        await #expect(throws: RegistryQueryError.self) { try await cli.steerReaders(steerID: "steer-1", task: nil) }
     }
 
     @Test("Settings inspection retains skill and authored occurrence selectors")

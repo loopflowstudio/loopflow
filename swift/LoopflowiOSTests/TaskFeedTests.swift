@@ -18,6 +18,7 @@ actor HeldServer: ServerCarrier {
     private(set) var sessionSteers: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
     private(set) var subscriptions: [String] = []
+    private(set) var transcriptSubscriptions: [JSONValue] = []
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
     private var refusal: String?
@@ -80,6 +81,8 @@ actor HeldServer: ServerCarrier {
                 expression = operation?["expression"] as? String
                 deliver(reading(id, answers: nil))
             case "session.transcript":
+                let request = try JSONDecoder().decode(JSONValue.self, from: message)
+                transcriptSubscriptions.append(request["operation"])
                 answer(id, result: NSNull())
                 let page = try transcript.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
                 deliver(["type": "reading", "id": id as Any, "checkpoint": "transcript",

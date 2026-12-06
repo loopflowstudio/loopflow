@@ -45,7 +45,12 @@ struct Idle {
 }
 
 impl PeerPool {
-    pub fn query(&self, machine: &Machine, sender: Sender, read: &Read) -> Result<Response> {
+    pub fn query(
+        &self,
+        machine: &Machine,
+        sender: Sender,
+        read: &impl serde::Serialize,
+    ) -> Result<Response> {
         self.request(
             machine,
             Some(sender),

@@ -41,12 +41,12 @@ def peer(conn):
         for line in stream:
             message = json.loads(line)
             kind = message['type']
-            build = dict(instance='fixture', executable_sha256=sha, revision=17, min_revision=17)
+            build = dict(instance='fixture', executable_sha256=sha, revision=__REVISION__, min_revision=__MIN_REVISION__)
             if kind == 'status':
                 reply(type='status', clients=[], **build)
                 return
             if kind == 'hello':
-                reply(type='welcome', client_id='fixture', server_revision=17, build='fixture',
+                reply(type='welcome', client_id='fixture', server_revision=__REVISION__, build='fixture',
                       machine=None, limits=dict(max_message=65536, max_connections=8,
                                                 max_open=8, max_retained_bytes=65536), **build)
                 continue
@@ -152,7 +152,16 @@ impl Rehearsal {
         )
         .unwrap();
         let socket = socket_path_at(&path).unwrap();
-        fs::write(path.join("server"), SERVER).unwrap();
+        let server = SERVER
+            .replace(
+                "__REVISION__",
+                &loopflow_execution::machine::wire::REVISION.to_string(),
+            )
+            .replace(
+                "__MIN_REVISION__",
+                &loopflow_execution::machine::wire::MIN_REVISION.to_string(),
+            );
+        fs::write(path.join("server"), server).unwrap();
         fs::write(path.join("socket"), socket.as_os_str().as_encoded_bytes()).unwrap();
         Self {
             home,

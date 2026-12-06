@@ -14,9 +14,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 17;
-/// Revision 17 shares the same Work planning fields across status and lists.
-pub const MIN_REVISION: u32 = 17;
+pub const REVISION: u32 = 18;
+/// Revision 18 requires a nullable Task on transcript and Session steer operations.
+pub const MIN_REVISION: u32 = 18;
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;
@@ -310,7 +310,12 @@ pub enum ServerOperation {
     /// How the Sessions that could read this saved steer are receiving it.
     #[serde(rename = "steer.delivery")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::engine::steer::SteerReaders>()))]
-    SteerDelivery { steer: loopflow_model::id::SteerId },
+    SteerDelivery {
+        steer: loopflow_model::id::SteerId,
+        /// The Session's Task: the server reads delivery wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+    },
     /// A page of the steers a Session can read or has read, with why any are waiting.
     #[serde(rename = "session.steers")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]

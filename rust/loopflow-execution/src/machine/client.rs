@@ -100,6 +100,18 @@ pub fn status_at(path: &Path) -> Result<Status> {
     Ok(status)
 }
 
+pub fn service_is_stopped(error: &anyhow::Error) -> bool {
+    error
+        .root_cause()
+        .downcast_ref::<io::Error>()
+        .is_some_and(|io| {
+            matches!(
+                io.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            )
+        })
+}
+
 fn resets(error: &anyhow::Error) -> bool {
     error
         .root_cause()

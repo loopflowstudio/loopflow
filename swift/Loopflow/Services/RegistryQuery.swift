@@ -30,8 +30,8 @@ public typealias RegistryRunner = @Sendable (_ lfArgs: [String], _ cwd: String?)
 /// Server reads sent by Desktop or iOS, encoded as Rust's `Read`.
 public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
-    case sessionTranscript(id: String, before: String?)
-    case sessionTranscriptChunk(id: String, more: String)
+    case sessionTranscript(id: String, task: String?, before: String?)
+    case sessionTranscriptChunk(id: String, task: String?, more: String)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
@@ -81,10 +81,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     public var argv: [String]? {
         switch self {
         case .sessionHistoryGet(let id): return ["session", "history", "show", id]
-        case .sessionTranscript(let id, let before):
-            return ["session", "transcript", id, "--json"] + argument("--before", before)
-        case .sessionTranscriptChunk(let id, let more):
-            return ["session", "transcript", id, "--json", "--more", more]
+        case .sessionTranscript(let id, let task, let before):
+            return argument("--work", task) + ["session", "transcript", id, "--json"] + argument("--before", before)
+        case .sessionTranscriptChunk(let id, let task, let more):
+            return argument("--work", task) + ["session", "transcript", id, "--json", "--more", more]
         case .creationGet(let requestID, let task):
             return ["server", "receipt", requestID] + (task.map { ["--task", $0] } ?? []) + ["--json"]
         case .desktopViewList:
@@ -196,8 +196,10 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     private var tagged: TaggedFields {
         switch self {
         case .sessionHistoryGet(let id): TaggedFields("session.history.get", ["id": id])
-        case .sessionTranscript(let id, let before): TaggedFields("session.transcript", ["id": id, "before": before])
-        case .sessionTranscriptChunk(let id, let more): TaggedFields("session.transcript.chunk", ["id": id, "more": more])
+        case .sessionTranscript(let id, let task, let before):
+            TaggedFields("session.transcript", ["id": id, "task": task, "before": before])
+        case .sessionTranscriptChunk(let id, let task, let more):
+            TaggedFields("session.transcript.chunk", ["id": id, "task": task, "more": more])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "task": task])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
@@ -307,7 +309,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
     case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
     case sessionRename(directory: String, id: String, name: String)
-    case sessionSteer(directory: String, session: String?, wave: String?, message: String)
+    case sessionSteer(directory: String, session: String?, wave: String?, task: String?, message: String)
     /// One Program Status reading from the terminal showing a Session. `stream`
     /// names the observer and `sequence` counts its readings from 1.
     case sessionStatus(directory: String, id: String, terminal: String, agentProcess: String?, stream: String,
@@ -508,8 +510,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                        "revision": revision, "content": content])
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
-        case .sessionSteer(let directory, let session, let wave, let message):
-            TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave, "message": message])
+        case .sessionSteer(let directory, let session, let wave, let task, let message):
+            TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave,
+                                           "task": task, "message": message])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["directory": directory, "id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,
@@ -888,18 +891,18 @@ public struct RegistryQuery: Sendable {
     }
 
     /// The live tail, or the earlier page named by an opaque window cursor.
-    public func sessionTranscript(id: String, before: String? = nil) async throws -> SessionTranscriptPage {
-        try await serve(.sessionTranscript(id: id, before: before)).decode(SessionTranscriptPage.self)
+    public func sessionTranscript(id: String, task: String?, before: String? = nil) async throws -> SessionTranscriptPage {
+        try await serve(.sessionTranscript(id: id, task: task, before: before)).decode(SessionTranscriptPage.self)
     }
 
     /// Continue a preview using its opaque more token.
-    public func sessionTranscriptChunk(id: String, more: String) async throws -> TranscriptItemChunk {
-        try await serve(.sessionTranscriptChunk(id: id, more: more)).decode(TranscriptItemChunk.self)
+    public func sessionTranscriptChunk(id: String, task: String?, more: String) async throws -> TranscriptItemChunk {
+        try await serve(.sessionTranscriptChunk(id: id, task: task, more: more)).decode(TranscriptItemChunk.self)
     }
 
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.
-    public func subscribeSessionTranscript(id: String) throws -> LineSubscription {
-        try subscribe(.sessionTranscript(id: id, before: nil))
+    public func subscribeSessionTranscript(id: String, task: String?) throws -> LineSubscription {
+        try subscribe(.sessionTranscript(id: id, task: task, before: nil))
     }
 
     /// One store-driven reading keeps position, readiness and run history
@@ -964,13 +967,13 @@ public struct RegistryQuery: Sendable {
         try await self.change(change, requestID).revisions
     }
 
-    public func steerSession(directory: String, session: String, message: String, requestID: String) async throws -> SteerReceipt {
-        try await change(.sessionSteer(directory: directory, session: session, wave: nil, message: message), requestID)
+    public func steerSession(directory: String, session: String, task: String?, message: String, requestID: String) async throws -> SteerReceipt {
+        try await change(.sessionSteer(directory: directory, session: session, wave: nil, task: task, message: message), requestID)
             .result.decode()
     }
 
-    public func steerReaders(steerID: String) async throws -> SteerReaders {
-        try await operate(.steerDelivery(steer: steerID)).decode()
+    public func steerReaders(steerID: String, task: String?) async throws -> SteerReaders {
+        try await operate(.steerDelivery(steer: steerID, task: task)).decode()
     }
 
     /// Your registered Machines. This Machine appears only when a default names it.

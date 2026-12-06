@@ -11,7 +11,7 @@ Read the Task, scratch notes, prior direction, and enough of the codebase to mak
 
 - **Differ by mechanism, not presentation.** Each vision is a distinct architecture or promised experience; any suggested approach is one candidate, not the default.
 - **Include one radical-success vision:** what this looks like if it works far beyond the brief.
-- **Make each vision pickable:** short title, one-line thesis, concrete demo for its first end-to-end slice, and explicit cost/risk beside appeal. (If there is only one real design, say so and focus on its open question.)
+- **Make each vision pickable:** short title, one-line thesis, concrete demo for its first end-to-end slice, explicit cost/risk beside appeal, and when you'd pick it over the others. (If there is only one real design, say so and focus on its open question.)
 
 ## Show it & Follow Their Lead
 

@@ -92,6 +92,8 @@ use time::format_description::well_known::Rfc3339;
 )]
 #[serde(rename_all = "snake_case")]
 pub enum TaskWaitUntil {
+    /// It waits at a breakpoint, its Graph reached `end`, or it finished first.
+    Breakpoint,
     /// Its PR is open, or it finished first.
     #[serde(rename = "submitted")]
     Open,
@@ -107,6 +109,8 @@ pub struct TaskProcessOptions {
     pub graph: Option<String>,
     /// The step `lf work run --from` starts the Task's Graph at.
     pub from: Option<String>,
+    pub at_arrival: Option<loopflow_model::id::LfProcessId>,
+    pub decision: Option<crate::graph::transitions::GraphDecision>,
     pub stack_on: Option<String>,
     pub directive: Option<String>,
     /// An existing branch the Task takes as its own, with the checkout that has it.
@@ -114,8 +118,7 @@ pub struct TaskProcessOptions {
     /// Place a new branch from the refs the last fetch left, without the
     /// network: the caller exchanges planning and the assignee afterwards.
     pub from_last_fetch: bool,
-    /// `lf task auto on`: the run turns auto on, lifting an off, and stands in at
-    /// the interactive step the Task waits at.
+    /// `lf task auto on`: the run turns auto on and takes the default at breakpoints.
     pub auto_on: bool,
 }
 
@@ -711,16 +714,14 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
-    /// `lf --task ISSUE graph run`. With `merges`, the run can reach a merging
-    /// step before stopping, and nobody turned auto off.
-    /// With `stands_in`, a person asked for auto and the run sets out at that
-    /// interactive step.
+    /// `lf --task ISSUE graph run`. With `merges`, the run may merge the PR:
+    /// Auto is on, or no breakpoint lies ahead, and nobody turned auto off.
     Run {
         step: String,
-        interrupt_cursor: i64,
         merges: bool,
-        stands_in: Option<String>,
+        interrupt_cursor: i64,
     },
+    Waiting(String),
     /// A person asked for auto while the Task's run was live: auto is on, and
     /// that run carries on.
     Live {
@@ -728,8 +729,6 @@ pub enum TaskRunStart {
         merges: bool,
         graph_process: loopflow_model::id::LfProcessId,
     },
-    /// The Task now waits at this interactive step; nothing runs.
-    Waiting(String),
     /// Nothing remained: the Task reached `end`.
     Ended,
 }
@@ -771,47 +770,6 @@ pub fn task_place(
     mode: TaskRunMode,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<(Task, TaskRunStart)> {
-    place_task_run(repo, issue, options, mode, merges, |store, task| {
-        pause::admit_launch(&store.sqlite, &task.id)
-    })
-}
-
-/// Lift the hold and claim the saved cursor under the same admission lock.
-pub fn unpause_task_run(
-    repo: &Path,
-    issue: &str,
-    mode: TaskRunMode,
-    merges: fn(&[String]) -> bool,
-) -> OpsResult<Option<(Task, TaskRunStart)>> {
-    let Some((id, admission)) = pause::release(issue, true, merges)? else {
-        return Ok(None);
-    };
-    place_task_run(
-        repo,
-        id.as_str(),
-        TaskProcessOptions::default(),
-        mode,
-        merges,
-        |_, _| Ok(admission),
-    )
-    .map(Some)
-    .map_err(|error| {
-        crate::engine::Error::new(
-            crate::engine::ErrorCode::OutcomeUnknown,
-            format!("{issue} unpaused; {error}"),
-        )
-        .into()
-    })
-}
-
-fn place_task_run(
-    repo: &Path,
-    issue: &str,
-    options: TaskProcessOptions,
-    mode: TaskRunMode,
-    merges: fn(&[String]) -> bool,
-    admit: impl FnOnce(&SharedStore, &Task) -> OpsResult<std::fs::File>,
-) -> OpsResult<(Task, TaskRunStart)> {
     options.validate_directive(None)?;
     let source = remote::source_for_task(issue)?;
     block_on_task(async {
@@ -821,7 +779,14 @@ fn place_task_run(
         }
         let main = crate::git::worktrees::main_repo_root(repo)?;
         let (task, fetched) = resolve_task_preparation(&store, &main, issue).await?;
-        let _admission = admit(&store, &task)?;
+        let _admission = if std::env::var_os(crate::ops::graph_process::TASK_RECOVERY_RUN_ENV)
+            .as_deref()
+            == Some(std::ffi::OsStr::new(task.id.as_str()))
+        {
+            pause::admit_launch(&store.sqlite, &task.id)?
+        } else {
+            pause::admit_run(&store.sqlite, &task)?
+        };
         validate_task_target(&store, &main, &task, &options, fetched).await?;
         let had_checkout = task
             .worktree
@@ -832,7 +797,7 @@ fn place_task_run(
         } else {
             None
         };
-        let (mut task, start) = super::run::continue_run(
+        let (mut task, start, arrival) = super::run::continue_run(
             &store,
             &main,
             task,
@@ -874,7 +839,11 @@ fn place_task_run(
             .map(str::trim)
             .filter(|reason| !reason.is_empty())
         {
-            append_task_comment(&store, &task, reason, true)?;
+            if let Some(arrival) = arrival {
+                append_breakpoint_reply_comment(&store, &task, reason, &arrival)?;
+            } else {
+                append_task_comment(&store, &task, reason, true)?;
+            }
         }
         if start == TaskRunStart::Ended {
             settle_pending_completion(&store, &mut task).await?;
@@ -883,40 +852,62 @@ fn place_task_run(
     })
 }
 
-/// How a Task run meets its interactive steps.
+/// Whether a Task run stops at breakpoints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskRunMode {
-    /// Stop before the next one; the Task waits there in its conversation.
+    /// Present the finished work in the Task conversation.
     Stop,
-    /// Run each with a person in this terminal (`-i`).
-    InPlace,
-    /// Run each headless, standing in for the person (`-b`).
+    /// Continue through each review with the worker’s decision (`-b`).
     Headless,
 }
 
 impl TaskRunMode {
-    pub fn runs_through(self) -> bool {
-        self != Self::Stop
+    pub(super) fn runs_through(self) -> bool {
+        self == Self::Headless
+    }
+
+    fn next_stop<'a>(
+        self,
+        graph: &'a crate::task_graph::CapturedGraph,
+        place: &crate::task_graph::Place,
+    ) -> Option<&'a str> {
+        match self {
+            Self::Headless => None,
+            Self::Stop => graph.next_breakpoint(place),
+        }
     }
 }
 
 /// Where `lf work run` begins, chosen the same way for launch and
 /// explanation without writing anything.
 #[derive(Debug)]
-pub struct TaskRunSelection {
-    pub graph: crate::task_graph::CapturedGraph,
-    /// Whether the Task takes `graph` up first: it has none, or named another.
-    pub take_up: bool,
+pub(super) struct TaskRunSelection {
+    pub(super) graph: SelectedGraph,
     /// Where the run begins; `None` when nothing remains before `end`.
-    pub start: Option<RunStart>,
+    pub(super) start: Option<RunStart>,
+}
+
+#[derive(Debug)]
+pub(super) enum SelectedGraph {
+    TakeUp(crate::task_graph::CapturedGraph),
+    Continue(Box<crate::store::task_work::TaskGraphRow>),
+}
+
+impl SelectedGraph {
+    pub(super) fn graph(&self) -> &crate::task_graph::CapturedGraph {
+        match self {
+            Self::TakeUp(graph) => graph,
+            Self::Continue(row) => &row.graph,
+        }
+    }
 }
 
 /// Where a Task run sets out: the step, and the cursor the Graph starts from.
 /// A stopped run's cursor keeps its loop passes, verdicts and routes.
-#[derive(Debug, Clone)]
-pub struct RunStart {
-    pub place: crate::task_graph::Place,
-    pub cursor: crate::graph::runner::ExecutionCursor,
+#[derive(Debug)]
+pub(super) struct RunStart {
+    pub(super) place: crate::task_graph::Place,
+    pub(super) cursor: crate::graph::runner::ExecutionCursor,
 }
 
 impl From<crate::task_graph::Place> for RunStart {
@@ -1029,20 +1020,16 @@ pub fn load_graph(
 /// The graph a Task takes up when nothing else selects one.
 pub const DEFAULT_TASK_GRAPH: &str = "code";
 
-pub fn select_task_run(
+pub(super) fn select_task_run(
     store: &SharedStore,
     task: &Task,
     checkout: &Path,
-    requested: Option<&str>,
-    from: Option<&str>,
-    stands_in: bool,
+    options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskRunSelection> {
     let saved =
         crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
-    select_task_run_at(
-        store, task, checkout, requested, from, stands_in, merges, saved,
-    )
+    select_task_run_at(store, task, checkout, options, merges, saved)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1050,14 +1037,14 @@ pub(super) fn select_task_run_at(
     store: &SharedStore,
     task: &Task,
     checkout: &Path,
-    requested: Option<&str>,
-    from: Option<&str>,
-    stands_in: bool,
+    options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
     current: Option<crate::store::task_work::TaskGraphRow>,
 ) -> OpsResult<TaskRunSelection> {
     use crate::task_graph::{END, START};
     let issue = &task.identifier;
+    let requested = options.graph.as_deref();
+    let from = options.from.as_deref();
     if let Some(row) = current.as_ref() {
         if row
             .run
@@ -1065,25 +1052,44 @@ pub(super) fn select_task_run_at(
             .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
         {
             return Err(task_error(format!(
-                "Task {issue} is running graph {} from {}; read `lf task status {issue}`, or `lf task interrupt {issue}` to stop it",
-                row.graph.name, row.step,
+                "Task {issue} is running graph {} from {}; read `lf work status {issue}`, or `lf work interrupt {issue}` to stop it",
+                row.graph.name, row.step
             )));
         }
     }
-    let (graph, row) = match (current, requested) {
-        (Some(row), None) => (row.graph.clone(), Some(row)),
-        (Some(row), Some(name)) if name == row.graph.name => (row.graph.clone(), Some(row)),
-        (_, Some(name)) => (load_graph(name, "", checkout)?, None),
+    let row = current.filter(|row| requested.is_none_or(|name| row.graph.name == name));
+    let selected = match (row, requested) {
+        (Some(row), _) => SelectedGraph::Continue(Box::new(row)),
+        (None, Some(name)) => SelectedGraph::TakeUp(load_graph(name, "", checkout)?),
         (None, None) => {
             let (name, source) = task_graph_default(store, task)?;
             let repo = repository_for_task(store, task)?;
-            (
-                load_graph(&name, &format!("{} default ", source.as_str()), &repo)?,
-                None,
-            )
+            SelectedGraph::TakeUp(load_graph(
+                &name,
+                &format!("{} default ", source.as_str()),
+                &repo,
+            )?)
         }
     };
-    let take_up = row.is_none();
+    let (graph, row) = match &selected {
+        SelectedGraph::Continue(row) => (&row.graph, Some(row.as_ref())),
+        SelectedGraph::TakeUp(graph) => (graph, None),
+    };
+    let step = row.map_or(START, |row| row.step.as_str());
+    let parked = row.and_then(|row| row.breakpoint.as_ref());
+    if let Some(expected) = &options.at_arrival {
+        if parked.is_none_or(|arrival| arrival.id != *expected) {
+            return Err(task_error(format!(
+                "Task {issue} is now at {step} in {}; that review has ended",
+                graph.name
+            )));
+        }
+    }
+    if options.decision.is_some() && (parked.is_none() || from.is_some()) {
+        return Err(task_error(
+            "choose a loop decision at the current breakpoint",
+        ));
+    }
     // A Graph that was running in the checkout before the Task adopted it.
     if let Some(execution) =
         crate::ops::task_execution::open_graph_execution(&store.sqlite, &task.id)
@@ -1091,60 +1097,81 @@ pub(super) fn select_task_run_at(
     {
         return Err(task_error(execution.reason));
     }
-    let step = row.as_ref().map_or(START, |row| row.step.as_str());
-    let start = match (from, row.as_ref().and_then(|row| row.run.as_ref())) {
-        (Some(name), _) => Some(
-            graph
-                .find(name)
-                .ok_or_else(|| {
-                    task_error(format!(
-                        "graph {} has no step {name:?}. Steps: {}",
-                        graph.name,
-                        graph.describe_steps()
-                    ))
-                })?
-                .into(),
-        ),
+    let reason = options
+        .reason
+        .as_deref()
+        .filter(|text| !text.trim().is_empty());
+    let start = match (from, row.and_then(|row| row.run.as_ref()), parked) {
+        (Some(name), _, _) => {
+            let place = graph.find(name).ok_or_else(|| task_error(format!(
+                "graph {} has no step {name:?}. Steps: {}",
+                graph.name, graph.describe_steps()
+            )))?;
+            let mut start = RunStart::from(place);
+            if parked.is_some() && !options.auto_on {
+                start.cursor.leaf_mut().progress.handoff = reason.map(str::to_owned);
+            }
+            Some(start)
+        }
         // A run that stopped starts again at the step it stopped at, with the
         // passes and routes it had: the steps before it are done.
-        (None, Some((cursor, _))) => graph.place_of(cursor).map(|place| RunStart {
-            place,
-            cursor: cursor.clone(),
-        }),
-        (None, None) if step == START => graph.find(START).map(RunStart::from),
-        (None, None) if step == END => {
+        (None, Some((cursor, _)), _) => {
+            let mut cursor = cursor.clone();
+            // Released checkpoints may stand at the end of a selected XOR body.
+            if cursor.child.is_some() && graph.place_of(&cursor).is_none() {
+                cursor = cursor.after_step(&graph.steps).map_err(task_error)?;
+            }
+            match graph.place_of(&cursor) {
+                Some(place) => Some(RunStart { place, cursor }),
+                None if cursor.index == graph.steps.len() && cursor.child.is_none() => None,
+                None => return Err(task_error("saved cursor is outside its captured graph")),
+            }
+        }
+        (None, None, Some(arrival)) => continue_from_breakpoint(graph, arrival, options, reason)?,
+        (None, None, None) if step == START => graph.find(START).map(RunStart::from),
+        (None, None, None) if step == END && options.auto_on => None,
+        (None, None, None) if step == END => {
             return Err(task_error(format!(
                 "Task {issue} is at the end of graph {}; `lf work run {issue} --from <step>` runs part of it again, `lf work run {issue} <graph>` takes up another. Steps: {}",
                 graph.name,
                 graph.describe_steps()
             )))
         }
-        // Waiting at a step that merges, the Task starts at it again.
-        (None, None) => match graph.landing_step(step, merges) {
-            Some(landing) => Some(landing.into()),
-            None => {
-                let place = graph.interactive_step(step).ok_or_else(|| {
-                    task_error(format!(
-                        "Task {issue} is at {step:?}, which graph {} no longer names; `lf work run {issue} --from <step>` chooses where to go on. Steps: {}",
-                        graph.name,
-                        graph.describe_steps()
-                    ))
-                })?;
-                // A bare run means the person finished this step; a run asked
-                // for auto stands in at it.
-                if stands_in {
-                    Some(place.into())
-                } else {
-                    graph.after(&place).map(RunStart::from)
-                }
-            }
-        },
+        (None, None, None) => {
+            let pending = row.and_then(|row| row.released_wait.as_ref());
+            let place = pending.and_then(|cursor| graph.place_of(cursor))
+                .or_else(|| graph.landing_step(step, merges)).ok_or_else(|| task_error(format!(
+                    "Task {issue} is at {step:?}, which graph {} no longer names; `lf task run {issue} --from <step>` chooses where to go on. Steps: {}",
+                    graph.name, graph.describe_steps()
+                )))?;
+            Some(place.into())
+        }
     };
     Ok(TaskRunSelection {
-        graph,
-        take_up,
+        graph: selected,
         start,
     })
+}
+
+fn continue_from_breakpoint(
+    graph: &crate::task_graph::CapturedGraph,
+    arrival: &crate::store::task_work::BreakpointArrival,
+    options: &TaskProcessOptions,
+    reason: Option<&str>,
+) -> OpsResult<Option<RunStart>> {
+    let cursor = arrival
+        .cursor
+        .clone()
+        .continue_from_breakpoint(
+            &graph.steps,
+            options.decision,
+            // Auto records its reason as a Task steer and takes the saved verdict.
+            reason.filter(|_| !options.auto_on),
+        )
+        .map_err(task_error)?;
+    Ok(graph
+        .place_of(&cursor)
+        .map(|place| RunStart { place, cursor }))
 }
 
 /// The run this process carried ended; settle a completion its arrival at
@@ -3297,6 +3324,27 @@ pub fn append_task_comment(
     })
 }
 
+enum CommentKind<'a> {
+    Progress,
+    Steer,
+    Breakpoint(&'a loopflow_model::id::LfProcessId),
+}
+
+fn append_breakpoint_reply_comment(
+    store: &Store,
+    task: &Task,
+    message: &str,
+    arrival: &loopflow_model::id::LfProcessId,
+) -> OpsResult<String> {
+    append_task_comment_inner(
+        store,
+        task,
+        message,
+        CommentKind::Breakpoint(arrival),
+        || crate::config::participant_name().map_err(task_error),
+    )
+}
+
 pub(crate) fn append_task_comment_as(
     store: &Store,
     task: &Task,
@@ -3304,12 +3352,31 @@ pub(crate) fn append_task_comment_as(
     steer: bool,
     participant: impl FnOnce() -> OpsResult<Option<String>>,
 ) -> OpsResult<String> {
+    let kind = if steer {
+        CommentKind::Steer
+    } else {
+        CommentKind::Progress
+    };
+    append_task_comment_inner(store, task, message, kind, participant)
+}
+
+fn append_task_comment_inner(
+    store: &Store,
+    task: &Task,
+    message: &str,
+    kind: CommentKind<'_>,
+    participant: impl FnOnce() -> OpsResult<Option<String>>,
+) -> OpsResult<String> {
     validate_task_comment_input(message)?;
     let id = uuid::Uuid::new_v4().to_string();
-    let capture = crate::session_record::inherited_capture_key().map_err(task_error)?;
-    let provenance =
-        capture.or_else(|| crate::journal::agent_caller().map(|caller| caller.session_id.into()));
-    let (body, author) = if let Some(provenance) = provenance.filter(|_| !steer) {
+    let provenance = if matches!(kind, CommentKind::Progress) {
+        crate::session_record::inherited_capture_key()
+            .map_err(task_error)?
+            .or_else(|| crate::journal::agent_caller().map(|caller| caller.session_id.into()))
+    } else {
+        None
+    };
+    let (body, author) = if let Some(provenance) = provenance {
         (
             format!(
                 "{}\n\n<!-- loopflow-progress:{provenance}:{id} -->",
@@ -3349,11 +3416,12 @@ pub(crate) fn append_task_comment_as(
             },
             None => loopflow_model::comment::TaskCommentAuthor::Person { name },
         };
+        let suffix = match kind {
+            CommentKind::Breakpoint(arrival) => format!("<!-- loopflow-breakpoint:{arrival} -->"),
+            CommentKind::Progress | CommentKind::Steer => format!("<!-- loopflow-steer:{id} -->"),
+        };
         (
-            format!(
-                "{}{requester}{marker}\n\n<!-- loopflow-steer:{id} -->",
-                message.trim()
-            ),
+            format!("{}{requester}{marker}\n\n{suffix}", message.trim()),
             author,
         )
     };
@@ -3423,7 +3491,7 @@ fn live_execution(store: &SqliteStore, task: &Task) -> OpsResult<Option<String>>
         let execution = crate::ops::task_execution::task_execution(
             store,
             task,
-            store.task_state(&task.id).map_err(task_error)?,
+            store.is_task_held(&task.id).map_err(task_error)?,
             Some(&graph),
         )
         .map_err(task_error)?;
@@ -3521,6 +3589,17 @@ async fn task_wait_condition(
         WorkStatus::Done | WorkStatus::Abandoned
     );
     let reached = match until {
+        TaskWaitUntil::Breakpoint => {
+            finished
+                || store
+                    .sqlite
+                    .task_graph_row(&task.id)
+                    .map_err(task_error)?
+                    .is_some_and(|row| {
+                        row.breakpoint.is_some()
+                            || (row.run.is_none() && row.step == crate::task_graph::END)
+                    })
+        }
         TaskWaitUntil::Open => {
             finished
                 || store

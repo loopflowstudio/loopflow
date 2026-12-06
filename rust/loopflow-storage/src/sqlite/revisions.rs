@@ -107,6 +107,8 @@ mod tests {
         "planning_peer_imports",
         "planning_peer_observed",
         "planning_peer_routes",
+        // Migration-owned protocol metadata used only by Plan Sync.
+        "plan_epoch",
         // Hub replay bookkeeping. Work reads the records and their delivery status.
         "plan_outgoing",
         "plan_received",

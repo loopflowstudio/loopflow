@@ -8,11 +8,11 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Graph
 
 - `graph_process_steps`: seq, graph_lf_process_id, lf_process_id, node, iterations, started_at, ended_at, pid, os_started_at, exit_code, error
-- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id
+- `graph_processes`: lf_process_id, graph, compiled, task_id, started_at, ended_at, pid, os_started_at, exit_code, error, repo, cwd, held_terminal_id, caller_session_id, task_carrier_id, parked, continued_by
 
 ## Task graph
 
-- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id
+- `task_graphs`: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id, breakpoint, continuing_from
 
 ## Wave
 
@@ -77,6 +77,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 - `plan_carriers`: repo, carrier, peer, ~~sent_seq~~ (leaving → LOO-1187, work_plan_carrier), seen_seq, error, failing_since, not_taken, not_taken_reason, ~~scope~~ (leaving → LOO-1187, work_plan_carrier), bootstrapped, tracker_reading, tracker_read_at, tracker_read_error, replay_before_upload
 - `plan_changes`: seq, repo, owner_table, owner_id
+- `plan_epoch`: singleton, protocol_version
 - `plan_outgoing`: repository_id, hub_id, seq, page
 - `plan_received`: repository_id, sender_machine, seq, not_taken
 - `plan_refs` — **leaving → LOO-1187, work_plan_carrier**: repo, machine_id, tip

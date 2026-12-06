@@ -62,8 +62,8 @@ fn now_unix() -> i64 {
 }
 
 /// Where a Task stands, for terminal titles: `Available` when its
-/// conversation is, then the interactive step where its Graph waits, such as
-/// `Available · Design`. Both come from their shared readers; nothing new is judged.
+/// conversation is, then the breakpoint where its Graph waits, such as
+/// `Available · After-explore`. Both come from their shared readers.
 /// Also returns the earliest Unix timestamp when `Available` can turn true with no write.
 fn standing(
     store: &SqliteStore,
@@ -74,10 +74,7 @@ fn standing(
         session_projection::session_summary_with_deadline(store, conversation, now_unix())?;
     let available = summary.is_some_and(|summary| summary.available);
     let graph = crate::store::task_work::task_graph(store, task)?;
-    let node = graph
-        .as_ref()
-        .and_then(|graph| graph.waiting_step())
-        .map(|step| step.name.as_str());
+    let node = graph.as_ref().and_then(|graph| graph.waiting_step());
     let mut parts = Vec::new();
     if available {
         parts.push("Available".to_string());
@@ -1116,7 +1113,7 @@ mod tests {
     }
 
     struct TitleFixture {
-        _home: tempfile::TempDir,
+        home: tempfile::TempDir,
         path: std::path::PathBuf,
         store: crate::store::sqlite::SqliteStore,
         task_id: loopflow_model::durable::TaskId,
@@ -1177,7 +1174,7 @@ mod tests {
                 .bind_session_terminal(&session.id, &attachment, &terminal)
                 .unwrap();
             Self {
-                _home: home,
+                home,
                 path,
                 store,
                 task_id: task.id,
@@ -1214,25 +1211,29 @@ mod tests {
                 .unwrap();
         }
 
-        fn put_at_design_step(&self) {
-            let graph = crate::task_graph::CapturedGraph {
-                name: "code".into(),
-                steps: vec![crate::graph::ConcreteStep::Skill(
-                    crate::graph::ConcreteSkill {
-                        skill: crate::graph::Skill::named("design"),
-                        id: None,
-                        interactive: true,
-                        interactive_name: None,
-                        returns: None,
-                        sources: Vec::new(),
-                    },
-                )],
+        fn park_after_explore(&self) {
+            let graph = crate::task_graph::CapturedGraph::load("feature", self.home.path())
+                .unwrap()
+                .unwrap();
+            let step = "after-explore";
+            let arrival = crate::store::task_work::BreakpointArrival {
+                graph_process: None,
+                position: None,
+                id: loopflow_model::id::LfProcessId::new(),
+                cursor: graph.find(step).unwrap().cursor(),
             };
-            crate::store::task_work::take_up_task_graph(&self.store, &self.task_id, &graph)
-                .unwrap();
-            self.store
-                .set_task_graph_step(&self.task_id, "design")
-                .unwrap();
+            crate::store::task_work::place_moved_task_graph(
+                &self.store,
+                &self.task_id,
+                &crate::store::task_work::TaskGraphRecord {
+                    graph,
+                    step: step.into(),
+                    breakpoint: Some(arrival),
+                    run_start: None,
+                },
+                None,
+            )
+            .unwrap();
         }
 
         fn start_reader(&self) -> TestReader {
@@ -1338,21 +1339,21 @@ mod tests {
         let renamed = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(renamed, format!("{} Fresh title", fixture.task_identifier));
 
-        // Put the Task at interactive step `design`: receives `· Design`.
-        fixture.put_at_design_step();
+        // Parking the Graph adds its breakpoint to the title.
+        fixture.park_after_explore();
         let stepped = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(
             stepped,
-            format!("{} Fresh title · Design", fixture.task_identifier)
+            format!("{} Fresh title · After-explore", fixture.task_identifier)
         );
 
-        // Record a yield: receives `· Available · Design`.
+        // The yield and breakpoint appear together.
         fixture.record_activity(now_unix(), true);
         let yielded = reader.recv(Duration::from_secs(3)).unwrap();
         assert_eq!(
             yielded,
             format!(
-                "{} Fresh title · Available · Design",
+                "{} Fresh title · Available · After-explore",
                 fixture.task_identifier
             )
         );

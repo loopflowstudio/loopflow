@@ -3,25 +3,16 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::graph::transitions::{
-    finish_step, GraphProgress as TransitionProgress, GraphTransition, GraphVerdict,
+    finish_step, GraphDecision, GraphProgress as TransitionProgress, GraphTransition, GraphVerdict,
 };
 use crate::graph::{ConcreteCommand, ConcreteSkill, ConcreteStep, ConcreteXor};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StepProgress {
-    pub index: usize,
-    pub total: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExecutionContext {
-    pub progress: Option<StepProgress>,
-    pub direction: Option<String>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ExecutionCursor {
     pub index: usize,
+    /// The last successful step process, including a corrected provider turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub producer: Option<loopflow_model::id::LfProcessId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub child: Option<Box<NestedCursor>>,
     #[serde(default)]
@@ -49,7 +40,6 @@ pub enum SkillOutcome {
     Interrupted,
     Decided(GraphVerdict),
     Routed(String),
-    Blocked(String),
     /// The Graph stops before this step, at this name: a person takes part
     /// there, or it merges and someone turned auto off.
     StopsAt(String),
@@ -73,14 +63,24 @@ pub trait SkillExecutor: Send + Sync {
         Ok(())
     }
 
-    async fn run_skill(&self, skill: &ConcreteSkill, ctx: ExecutionContext)
-        -> Result<SkillOutcome>;
+    /// Whether the run may apply the default move at this marker.
+    fn continue_at_breakpoint(
+        &self,
+        stop: &crate::graph::Breakpoint,
+        cursor: &ExecutionCursor,
+    ) -> Result<bool>;
+
+    async fn run_skill(
+        &self,
+        skill: &ConcreteSkill,
+        cursor: &ExecutionCursor,
+    ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)>;
 
     async fn run_command(
         &self,
         ops: &ConcreteCommand,
-        ctx: ExecutionContext,
-    ) -> Result<SkillOutcome>;
+        cursor: &ExecutionCursor,
+    ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)>;
 }
 
 #[derive(Debug, Clone)]
@@ -118,7 +118,7 @@ impl<E: SkillExecutor> GraphRunner<E> {
         Ok(GraphOutcome::Completed)
     }
 
-    pub async fn tick(
+    async fn tick(
         &self,
         items: &[ConcreteStep],
         cursor: &mut ExecutionCursor,
@@ -127,40 +127,49 @@ impl<E: SkillExecutor> GraphRunner<E> {
         let Some(item) = body.get(leaf.index) else {
             // Older saved interactive settlements can leave a completed child
             // waiting to return to its parent.
-            return settle_step(items, cursor);
+            return Ok(settle_step(items, cursor));
         };
-        if leaf.progress.verdict.is_some() || leaf.route.is_some() {
-            return settle_step(items, cursor);
+        if !matches!(item, ConcreteStep::Breakpoint(_))
+            && (leaf.progress.verdict.is_some() || leaf.route.is_some())
+        {
+            return Ok(settle_step(items, cursor));
         }
-        let ctx = ExecutionContext {
-            progress: cursor.child.is_none().then_some(StepProgress {
-                index: cursor.index,
-                total: items.len(),
-            }),
-            direction: leaf.progress.direction.clone(),
-        };
-        let outcome = match item {
-            ConcreteStep::Skill(skill) => self.executor.run_skill(skill, ctx).await?,
-            ConcreteStep::Xor(branch) => {
-                self.executor.run_skill(&branch.router_skill(), ctx).await?
+        let (outcome, process) = match item {
+            ConcreteStep::Breakpoint(stop) => {
+                return Ok(if self.executor.continue_at_breakpoint(stop, cursor)? {
+                    settle_step(items, cursor)
+                } else {
+                    Some(GraphOutcome::StoppedAt(stop.name.clone()))
+                });
             }
-            ConcreteStep::Command(op) => self.executor.run_command(op, ctx).await?,
+            ConcreteStep::Skill(skill) => self.executor.run_skill(skill, cursor).await?,
+            ConcreteStep::Xor(branch) => {
+                self.executor
+                    .run_skill(&branch.router_skill(), cursor)
+                    .await?
+            }
+            ConcreteStep::Command(op) => self.executor.run_command(op, cursor).await?,
         };
-        match outcome {
+        if matches!(
+            outcome,
+            SkillOutcome::Completed | SkillOutcome::Decided(_) | SkillOutcome::Routed(_)
+        ) {
+            cursor.producer = process;
+        }
+        Ok(match outcome {
             SkillOutcome::Completed => settle_step(items, cursor),
-            SkillOutcome::Waiting => Ok(Some(GraphOutcome::Waiting)),
-            SkillOutcome::Interrupted => Ok(Some(GraphOutcome::Interrupted)),
-            SkillOutcome::Blocked(reason) => Ok(Some(GraphOutcome::Blocked(reason))),
-            SkillOutcome::StopsAt(step) => Ok(Some(GraphOutcome::StoppedAt(step))),
+            SkillOutcome::Waiting => Some(GraphOutcome::Waiting),
+            SkillOutcome::Interrupted => Some(GraphOutcome::Interrupted),
+            SkillOutcome::StopsAt(step) => Some(GraphOutcome::StoppedAt(step)),
             SkillOutcome::Decided(verdict) => {
                 cursor.leaf_mut().progress.verdict = Some(verdict);
-                Ok(None)
+                None
             }
             SkillOutcome::Routed(path) => {
                 cursor.leaf_mut().route = Some(path);
-                Ok(None)
+                None
             }
-        }
+        })
     }
 }
 
@@ -178,6 +187,51 @@ impl ConcreteXor {
 }
 
 impl ExecutionCursor {
+    /// Resolve a parked review and carry the reply to the next worker or pass.
+    pub fn continue_from_breakpoint(
+        mut self,
+        steps: &[ConcreteStep],
+        decision: Option<GraphDecision>,
+        reply: Option<&str>,
+    ) -> Result<Self> {
+        let (body, leaf) = self.current_body(steps);
+        if !matches!(body.get(leaf.index), Some(ConcreteStep::Breakpoint(_))) {
+            return Err(anyhow!("saved cursor is outside its breakpoint"));
+        }
+        if decision.is_some() && crate::graph::return_target(body, leaf.index).is_none() {
+            return Err(anyhow!("this breakpoint has no loop decision"));
+        }
+        let verdict = &mut self.leaf_mut().progress.verdict;
+        if let Some(decision) = decision {
+            let summary = reply.or_else(|| verdict.as_ref().map(|saved| saved.summary.as_str()));
+            if decision == GraphDecision::Iterate && summary.is_none() {
+                return Err(anyhow!(
+                    "iterating at this breakpoint requires `--reason <direction>`"
+                ));
+            }
+            *verdict = Some(GraphVerdict {
+                decision,
+                summary: summary.unwrap_or("continue").to_owned(),
+            });
+        }
+        // An iteration carries the reply through the whole pass. A reply
+        // accompanying advance goes to the first step, even across an XOR exit.
+        let mut handoff = reply;
+        if let Some(iteration) = verdict
+            .as_mut()
+            .filter(|verdict| verdict.decision == GraphDecision::Iterate)
+        {
+            if let Some(reply) = handoff.take() {
+                iteration.summary = reply.to_owned();
+            }
+        }
+        let mut next = self.after_step(steps)?;
+        if let Some(reply) = handoff {
+            next.leaf_mut().progress.handoff = Some(reply.to_owned());
+        }
+        Ok(next)
+    }
+
     pub fn leaf(&self) -> &Self {
         match self.child.as_deref() {
             Some(NestedCursor::Xor { cursor, .. }) => cursor.leaf(),
@@ -207,6 +261,11 @@ impl ExecutionCursor {
         }
     }
 
+    pub fn current_step<'a>(&self, steps: &'a [ConcreteStep]) -> Option<&'a ConcreteStep> {
+        let (body, leaf) = self.current_body(steps);
+        body.get(leaf.index)
+    }
+
     pub fn boundary_key(&self) -> String {
         let here = format!("{}:{}", self.index, self.iteration);
         match self.child.as_deref() {
@@ -217,14 +276,13 @@ impl ExecutionCursor {
         }
     }
 
-    /// Settle one successful boundary, including a selected route or completed review.
-    /// An error leaves the entire cursor unchanged.
-    pub fn finish(&mut self, steps: &[ConcreteStep]) -> Result<bool> {
-        let mut next = self.clone();
-        next.finish_inner(steps)?;
-        let finished = next.index == steps.len();
-        *self = next;
-        Ok(finished)
+    /// The position after a worker, route selection or breakpoint.
+    pub fn after_step(mut self, steps: &[ConcreteStep]) -> Result<Self> {
+        if matches!(self.current_step(steps), Some(ConcreteStep::Breakpoint(_))) {
+            self.producer = None;
+        }
+        self.finish_inner(steps)?;
+        Ok(self)
     }
 
     fn finish_inner(&mut self, steps: &[ConcreteStep]) -> Result<()> {
@@ -263,6 +321,7 @@ impl ExecutionCursor {
                 .paths
                 .get(&selected)
                 .ok_or_else(|| anyhow!("unknown XOR path {selected:?}"))?;
+            self.progress.handoff = None;
             if !path.steps.is_empty() {
                 let prefix = format!("xor:{}:{selected}/", self.index);
                 let repeats = self
@@ -279,6 +338,7 @@ impl ExecutionCursor {
                     cursor: Self {
                         progress: TransitionProgress {
                             direction: self.progress.direction.clone(),
+                            handoff: None,
                             repeats,
                             verdict: None,
                         },
@@ -287,6 +347,16 @@ impl ExecutionCursor {
                 }));
                 return Ok(());
             }
+        }
+        if crate::graph::decision_edge(steps, self.index) == Some(self.index + 1) {
+            anyhow::ensure!(
+                self.progress.verdict.is_some(),
+                "loop at step {} requires a decision",
+                self.index
+            );
+            self.progress.handoff = None;
+            self.index += 1;
+            return Ok(());
         }
         match finish_step(steps, self.index, &mut self.progress)? {
             GraphTransition::Next(index) => self.index = index,
@@ -321,21 +391,21 @@ fn selected_body<'a>(
         .ok_or_else(|| anyhow!("XOR child cursor has no captured path {selected:?}"))
 }
 
-fn settle_step(
-    items: &[ConcreteStep],
-    cursor: &mut ExecutionCursor,
-) -> Result<Option<GraphOutcome>> {
-    match cursor.finish(items) {
-        Ok(_) => Ok(None),
-        Err(error) => Ok(Some(GraphOutcome::Blocked(error.to_string()))),
+fn settle_step(items: &[ConcreteStep], cursor: &mut ExecutionCursor) -> Option<GraphOutcome> {
+    // A blocked transition keeps the whole checkpoint, including its selected XOR path.
+    match cursor.clone().after_step(items) {
+        Ok(next) => {
+            *cursor = next;
+            None
+        }
+        Err(error) => Some(GraphOutcome::Blocked(error.to_string())),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::graph::runner::{
-        ExecutionContext, ExecutionCursor, GraphOutcome, GraphRunner, NestedCursor, SkillExecutor,
-        SkillOutcome,
+        ExecutionCursor, GraphOutcome, GraphRunner, NestedCursor, SkillExecutor, SkillOutcome,
     };
     use crate::graph::transitions::{GraphDecision, GraphVerdict};
     use crate::graph::{
@@ -344,51 +414,40 @@ mod tests {
     use anyhow::{anyhow, Result};
     use async_trait::async_trait;
     use std::collections::{BTreeMap, HashMap, VecDeque};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
     use tempfile::tempdir;
 
     fn current_skill(items: &[ConcreteStep], cursor: &ExecutionCursor) -> Option<ConcreteSkill> {
-        let (items, cursor) = cursor.current_body(items);
-        match items.get(cursor.index) {
+        match cursor.current_step(items) {
             Some(ConcreteStep::Skill(skill)) => Some(skill.clone()),
             Some(ConcreteStep::Xor(branch)) => Some(branch.router_skill()),
             _ => None,
         }
     }
 
-    #[derive(Debug, Clone)]
+    type RecordedStep = (String, Option<String>);
+
+    #[derive(Debug, Clone, Default)]
     struct RecordingExecutor {
-        calls: Arc<Mutex<Vec<String>>>,
-        verdicts: Arc<Mutex<Vec<String>>>,
-        wait_on: Option<String>,
+        breakpoint: Option<String>,
         outcomes: Arc<Mutex<HashMap<String, VecDeque<SkillOutcome>>>>,
-        contexts: Arc<Mutex<Vec<(String, ExecutionContext)>>>,
+        steps: Arc<Mutex<Vec<RecordedStep>>>,
         checkpoints: Arc<Mutex<Vec<ExecutionCursor>>>,
         stop_after_checkpoint: Option<usize>,
     }
 
     impl RecordingExecutor {
-        fn new(_repo_root: PathBuf) -> Self {
-            Self {
-                calls: Arc::new(Mutex::new(Vec::new())),
-                verdicts: Arc::new(Mutex::new(Vec::new())),
-                wait_on: None,
-                outcomes: Arc::new(Mutex::new(HashMap::new())),
-                contexts: Arc::new(Mutex::new(Vec::new())),
-                checkpoints: Arc::new(Mutex::new(Vec::new())),
-                stop_after_checkpoint: None,
-            }
+        fn with_routes(self, paths: &[&str]) -> Self {
+            let routes = paths
+                .iter()
+                .map(|path| SkillOutcome::Routed((*path).to_owned()))
+                .collect();
+            self.with_outcomes("xor-route", routes)
         }
 
-        fn with_verdicts(self, verdicts: &[&str]) -> Self {
-            *self.verdicts.lock().expect("verdict mutex") =
-                verdicts.iter().map(|value| value.to_string()).collect();
-            self
-        }
-
-        fn with_wait(mut self, skill: &str) -> Self {
-            self.wait_on = Some(skill.to_string());
+        fn stop_at(mut self, breakpoint: &str) -> Self {
+            self.breakpoint = Some(breakpoint.to_owned());
             self
         }
 
@@ -410,13 +469,30 @@ mod tests {
             serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap()
         }
 
+        fn directions(&self) -> Vec<RecordedStep> {
+            self.steps.lock().unwrap().clone()
+        }
+
         fn calls(&self) -> Vec<String> {
-            self.calls.lock().expect("call mutex").clone()
+            self.steps
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect()
         }
     }
 
     #[async_trait]
     impl SkillExecutor for RecordingExecutor {
+        fn continue_at_breakpoint(
+            &self,
+            stop: &crate::graph::Breakpoint,
+            _: &ExecutionCursor,
+        ) -> Result<bool> {
+            Ok(self.breakpoint.as_deref() != Some(&stop.name))
+        }
+
         async fn checkpoint(&self, cursor: &ExecutionCursor) -> Result<()> {
             let mut checkpoints = self.checkpoints.lock().unwrap();
             checkpoints.push(cursor.clone());
@@ -429,16 +505,12 @@ mod tests {
         async fn run_skill(
             &self,
             skill: &ConcreteSkill,
-            ctx: ExecutionContext,
-        ) -> Result<SkillOutcome> {
-            self.calls
-                .lock()
-                .expect("call mutex")
-                .push(skill.skill.name.clone());
-            self.contexts
-                .lock()
-                .unwrap()
-                .push((skill.skill.name.clone(), ctx));
+            cursor: &ExecutionCursor,
+        ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
+            self.steps.lock().unwrap().push((
+                skill.skill.name.clone(),
+                cursor.leaf().progress.step_direction(),
+            ));
             if let Some(outcome) = self
                 .outcomes
                 .lock()
@@ -446,33 +518,22 @@ mod tests {
                 .get_mut(&skill.skill.name)
                 .and_then(VecDeque::pop_front)
             {
-                return Ok(outcome);
+                return Ok((outcome, None));
             }
-            if skill.skill.name == "xor-route" {
-                let mut routes = self.verdicts.lock().unwrap();
-                return Ok(routes
-                    .first()
-                    .cloned()
-                    .map_or(SkillOutcome::Blocked("missing route".into()), |_| {
-                        SkillOutcome::Routed(routes.remove(0))
-                    }));
-            }
-            if self.wait_on.as_deref() == Some(skill.skill.name.as_str()) {
-                Ok(SkillOutcome::Waiting)
-            } else {
-                Ok(SkillOutcome::Completed)
-            }
+            Ok((SkillOutcome::Completed, None))
         }
 
         async fn run_command(
             &self,
             ops: &ConcreteCommand,
-            ctx: ExecutionContext,
-        ) -> Result<SkillOutcome> {
+            cursor: &ExecutionCursor,
+        ) -> Result<(SkillOutcome, Option<loopflow_model::id::LfProcessId>)> {
             let name = format!("op:{}", ops.item.display_name());
-            self.contexts.lock().unwrap().push((name.clone(), ctx));
-            self.calls.lock().unwrap().push(name);
-            Ok(SkillOutcome::Completed)
+            self.steps
+                .lock()
+                .unwrap()
+                .push((name, cursor.leaf().progress.step_direction()));
+            Ok((SkillOutcome::Completed, None))
         }
     }
 
@@ -540,8 +601,67 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn runner_runs_independent_loops_and_carries_direction_through_the_body() {
+    async fn a_breakpoint_keeps_the_selected_path_and_its_pending_verdict() {
         let repo = fixture_repo().unwrap();
+        let graphs = repo.path().join(".lf/graphs");
+        std::fs::create_dir_all(&graphs).unwrap();
+        std::fs::write(graphs.join("choices.yaml"), "- xor:\n    paths:\n      selected:\n        description: Compare\n        steps:\n          - loop: [work, breakpoint]\n      other:\n        description: Skip\n        steps: [work, breakpoint]\n- breakpoint: finished\n").unwrap();
+        let graph = crate::task_graph::CapturedGraph::load("choices", repo.path())
+            .unwrap()
+            .unwrap();
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected"])
+            .with_outcomes(
+                "work",
+                vec![decision(GraphDecision::Blocked, "Which layout?")],
+            )
+            .stop_at("after-work#2");
+        let runner = GraphRunner::new(executor.clone());
+        let mut cursor = ExecutionCursor::default();
+        let parked = runner
+            .run_with_cursor(&graph.steps, &mut cursor)
+            .await
+            .unwrap();
+        assert_eq!(parked, GraphOutcome::StoppedAt("after-work#2".into()));
+        let mut resumed = executor.saved_cursor();
+        assert_eq!(
+            super::settle_step(&graph.steps, &mut resumed),
+            Some(GraphOutcome::Blocked("Which layout?".into()))
+        );
+        assert_eq!(resumed, cursor);
+        let reply = Some("Use the compact layout");
+        resumed = resumed
+            .continue_from_breakpoint(&graph.steps, Some(GraphDecision::Iterate), reply)
+            .unwrap();
+        assert_eq!(resumed.leaf().progress.repeats["1"], 1);
+        let bypass = RecordingExecutor::default().with_outcomes(
+            "work",
+            vec![decision(GraphDecision::Advance, "Comparison complete")],
+        );
+        assert_eq!(
+            GraphRunner::new(bypass.clone())
+                .run_with_cursor(&graph.steps, &mut resumed)
+                .await
+                .unwrap(),
+            GraphOutcome::Completed
+        );
+        assert_eq!(bypass.calls(), ["work"]);
+        assert_eq!(
+            bypass.directions()[0].1.as_deref(),
+            Some("Use the compact layout")
+        );
+        assert_eq!(executor.calls(), ["xor-route", "work"]);
+        let jump = graph
+            .find("after-work#2")
+            .unwrap()
+            .cursor()
+            .after_step(&graph.steps)
+            .unwrap();
+        assert_eq!(graph.step_name_of(&jump).as_deref(), Some("finished"));
+    }
+
+    #[tokio::test]
+    async fn runner_runs_independent_loops_and_carries_direction_through_the_body() {
         let items = vec![
             step("init", None),
             step("a", None),
@@ -552,7 +672,7 @@ mod tests {
             step("rb", Some(1)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes(
                 "ra",
                 vec![
@@ -582,15 +702,15 @@ mod tests {
                 "rb", "final"
             ]
         );
-        let contexts = executor.contexts.lock().unwrap();
+        let contexts = executor.directions();
         for index in [4, 5, 6] {
-            assert_eq!(contexts[index].1.direction.as_deref(), Some("repair a"));
+            assert_eq!(contexts[index].1.as_deref(), Some("repair a"));
         }
         for index in [10, 11] {
-            assert_eq!(contexts[index].1.direction.as_deref(), Some("repair b"));
+            assert_eq!(contexts[index].1.as_deref(), Some("repair b"));
         }
         for index in [0, 7, 8, 12] {
-            assert_eq!(contexts[index].1.direction, None);
+            assert_eq!(contexts[index].1, None);
         }
         assert_eq!(
             cursor.progress.repeats,
@@ -603,24 +723,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_step_that_stops_leaves_everything_before_it_done() {
-        let repo = fixture_repo().unwrap();
-        let mut design = skill("design");
-        design.interactive = true;
         let items = vec![
             step("plan", None),
-            ConcreteStep::Skill(design),
+            step("design", None),
             step("build", None),
         ];
-        // `lf graph`: the interactive step runs like any other.
-        let executor = RecordingExecutor::new(repo.path().to_owned());
+        let executor = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor.clone())
             .run(&items, 0)
             .await
             .unwrap();
         assert_eq!(outcome, GraphOutcome::Completed);
         assert_eq!(executor.calls(), ["plan", "design", "build"]);
-        // A Task run whose step stops there: the cursor stays on it.
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        // A step that stops the run (e.g. landing with auto off) leaves the cursor on it.
+        let executor = RecordingExecutor::default()
             .with_outcomes("design", vec![SkillOutcome::StopsAt("design".into())]);
         let mut cursor = ExecutionCursor::default();
         let outcome = GraphRunner::new(executor.clone())
@@ -633,7 +749,6 @@ mod tests {
 
     #[tokio::test]
     async fn runner_keeps_iterating_until_advance() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("work", None),
             step("decide", Some(1)),
@@ -643,8 +758,7 @@ mod tests {
             .map(|_| decision(GraphDecision::Iterate, "useful work remains"))
             .chain([decision(GraphDecision::Advance, "work demonstrated")])
             .collect();
-        let executor =
-            RecordingExecutor::new(repo.path().to_owned()).with_outcomes("decide", outcomes);
+        let executor = RecordingExecutor::default().with_outcomes("decide", outcomes);
         let mut cursor = ExecutionCursor::default();
         assert_eq!(
             GraphRunner::new(executor.clone())
@@ -675,7 +789,6 @@ mod tests {
 
     #[tokio::test]
     async fn overlapping_loops_revisit_work_until_their_decisions_advance() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("start", None),
             step("middle", None),
@@ -683,7 +796,7 @@ mod tests {
             step("outer", Some(2)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes(
                 "inner",
                 vec![
@@ -726,7 +839,6 @@ mod tests {
 
     #[tokio::test]
     async fn missing_empty_and_blocked_decisions_never_run_final_steps() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("work", None),
             step("decide", Some(1)),
@@ -734,11 +846,10 @@ mod tests {
         ];
         for outcome in [
             SkillOutcome::Completed,
-            SkillOutcome::Blocked("need a policy".to_owned()),
+            decision(GraphDecision::Blocked, "need a policy"),
             decision(GraphDecision::Advance, " "),
         ] {
-            let executor = RecordingExecutor::new(repo.path().to_owned())
-                .with_outcomes("decide", vec![outcome]);
+            let executor = RecordingExecutor::default().with_outcomes("decide", vec![outcome]);
             let mut cursor = ExecutionCursor::default();
             assert!(matches!(
                 GraphRunner::new(executor.clone())
@@ -757,13 +868,12 @@ mod tests {
 
     #[tokio::test]
     async fn saved_decision_recovers_once_without_rerunning_the_deciding_skill() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             step("work", None),
             step("decide", Some(1)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
+        let executor = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Iterate, "repair")])
             .stop_after(2);
         assert!(GraphRunner::new(executor.clone())
@@ -775,7 +885,7 @@ mod tests {
         let mut cursor = executor.saved_cursor();
         assert_eq!(cursor.index, 1);
         assert!(cursor.progress.verdict.is_some());
-        let resumed = RecordingExecutor::new(repo.path().to_owned())
+        let resumed = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Advance, "proven")]);
         assert_eq!(
             GraphRunner::new(resumed.clone())
@@ -816,8 +926,8 @@ mod tests {
             xor("outer", repo.path()),
             step("suffix", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["selected", "selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected", "selected"])
             .with_outcomes(
                 "decide",
                 vec![decision(GraphDecision::Iterate, "repair nested")],
@@ -866,7 +976,7 @@ mod tests {
         std::fs::remove_dir_all(repo.path().join(".lf")).unwrap();
         let items = captured;
         assert_eq!(current_skill(&items, &cursor).unwrap().skill.name, "decide");
-        let resumed = RecordingExecutor::new(repo.path().to_owned())
+        let resumed = RecordingExecutor::default()
             .with_outcomes("decide", vec![decision(GraphDecision::Advance, "proven")]);
         assert_eq!(
             GraphRunner::new(resumed.clone())
@@ -876,10 +986,10 @@ mod tests {
             GraphOutcome::Completed
         );
         assert_eq!(resumed.calls(), ["work", "decide", "suffix"]);
-        let contexts = resumed.contexts.lock().unwrap();
-        assert_eq!(contexts[0].1.direction.as_deref(), Some("repair nested"));
-        assert_eq!(contexts[1].1.direction.as_deref(), Some("repair nested"));
-        assert_eq!(contexts[2].1.direction, None);
+        let contexts = resumed.directions();
+        assert_eq!(contexts[0].1.as_deref(), Some("repair nested"));
+        assert_eq!(contexts[1].1.as_deref(), Some("repair nested"));
+        assert_eq!(contexts[2].1, None);
         assert_eq!(cursor.index, 3);
         assert!(cursor.child.is_none());
     }
@@ -906,8 +1016,8 @@ mod tests {
             step("decide", Some(3)),
             step("final", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["selected", "selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected", "selected"])
             .with_outcomes(
                 "decide",
                 vec![
@@ -940,16 +1050,15 @@ mod tests {
                 "final"
             ]
         );
-        let contexts = executor.contexts.lock().unwrap();
-        for index in 6..12 {
-            assert_eq!(contexts[index].1.direction.as_deref(), Some("revise all"));
+        let contexts = executor.directions();
+        for (_, direction) in &contexts[6..12] {
+            assert_eq!(direction.as_deref(), Some("revise all"));
         }
-        assert_eq!(contexts[12].1.direction, None);
+        assert_eq!(contexts[12].1, None);
     }
 
     #[tokio::test]
     async fn empty_xor_path_is_checkpointed_before_the_suffix_runs() {
-        let repo = fixture_repo().unwrap();
         let items = vec![
             ConcreteStep::Xor(ConcreteXor {
                 router: Skill::named("xor-route"),
@@ -964,8 +1073,8 @@ mod tests {
             }),
             step("suffix", None),
         ];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["silence"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["silence"])
             .stop_after(1);
         assert!(GraphRunner::new(executor.clone())
             .run(&items, 0)
@@ -975,7 +1084,7 @@ mod tests {
         let mut cursor = executor.saved_cursor();
         assert_eq!(cursor.route.as_deref(), Some("silence"));
         assert!(cursor.child.is_none());
-        let resumed = RecordingExecutor::new(repo.path().to_owned());
+        let resumed = RecordingExecutor::default();
         assert_eq!(
             GraphRunner::new(resumed.clone())
                 .run_with_cursor(&items, &mut cursor)
@@ -992,15 +1101,15 @@ mod tests {
         std::fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
         std::fs::write(
             repo.path().join(".lf/graphs/branch.yaml"),
-            "- blocked-work\n",
+            "- loop: [work, blocked-work]\n",
         )
         .unwrap();
         let items = vec![xor("branch", repo.path()), step("suffix", None)];
-        let executor = RecordingExecutor::new(repo.path().to_owned())
-            .with_verdicts(&["selected"])
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected"])
             .with_outcomes(
                 "blocked-work",
-                vec![SkillOutcome::Blocked("missing policy".to_owned())],
+                vec![decision(GraphDecision::Blocked, "missing policy")],
             );
         let mut cursor = ExecutionCursor::default();
         assert_eq!(
@@ -1010,7 +1119,7 @@ mod tests {
                 .unwrap(),
             GraphOutcome::Blocked("missing policy".to_owned())
         );
-        assert_eq!(executor.calls(), ["xor-route", "blocked-work"]);
+        assert_eq!(executor.calls(), ["xor-route", "work", "blocked-work"]);
         assert_eq!(cursor.index, 0);
         assert_eq!(
             current_skill(&items, &cursor).unwrap().skill.name,
@@ -1029,23 +1138,9 @@ mod tests {
         )
         .expect("write graph");
 
-        let executor = RecordingExecutor::new(repo.path().to_path_buf()).with_verdicts(&["ship"]);
+        let executor = RecordingExecutor::default().with_routes(&["selected"]);
         let runner = GraphRunner::new(executor.clone());
-        let items = vec![ConcreteStep::Xor(ConcreteXor {
-            router: Skill::named("xor-route"),
-            paths: BTreeMap::from([(
-                "ship".to_string(),
-                ConcretePath {
-                    steps: crate::graph::compile_graph(
-                        &crate::graph::load_graph("branch", repo.path()).unwrap(),
-                        repo.path(),
-                    )
-                    .unwrap(),
-                    description: "ship it".to_string(),
-                },
-            )]),
-            sources: vec!["test".to_string()],
-        })];
+        let items = vec![xor("branch", repo.path())];
 
         let outcome = runner.run(&items, 0).await.expect("runner run");
         assert_eq!(outcome, GraphOutcome::Completed);
@@ -1061,8 +1156,8 @@ mod tests {
 
     #[tokio::test]
     async fn runner_stops_when_executor_waits() {
-        let repo = fixture_repo().expect("tempdir");
-        let executor = RecordingExecutor::new(repo.path().to_path_buf()).with_wait("design");
+        let executor =
+            RecordingExecutor::default().with_outcomes("design", vec![SkillOutcome::Waiting]);
         let runner = GraphRunner::new(executor.clone());
         let items = vec![
             ConcreteStep::Skill(skill("design")),
@@ -1084,26 +1179,12 @@ mod tests {
         )
         .expect("write graph");
 
-        let items = vec![ConcreteStep::Xor(ConcreteXor {
-            router: Skill::named("xor-route"),
-            paths: BTreeMap::from([(
-                "ship".to_string(),
-                ConcretePath {
-                    steps: crate::graph::compile_graph(
-                        &crate::graph::load_graph("branch", repo.path()).unwrap(),
-                        repo.path(),
-                    )
-                    .unwrap(),
-                    description: "ship it".to_string(),
-                },
-            )]),
-            sources: vec!["test".to_string()],
-        })];
+        let items = vec![xor("branch", repo.path())];
 
         let mut cursor = ExecutionCursor::default();
-        let executor = RecordingExecutor::new(repo.path().to_path_buf())
-            .with_verdicts(&["ship"])
-            .with_wait("design");
+        let executor = RecordingExecutor::default()
+            .with_routes(&["selected"])
+            .with_outcomes("design", vec![SkillOutcome::Waiting]);
         let outcome = GraphRunner::new(executor.clone())
             .run_with_cursor(&items, &mut cursor)
             .await
@@ -1114,13 +1195,15 @@ mod tests {
             vec!["xor-route".to_string(), "design".to_string()]
         );
 
-        cursor = executor.saved_cursor();
         std::fs::remove_file(repo.path().join(".lf/graphs/branch.yaml")).unwrap();
-        cursor.finish(&items).expect("advance cursor");
+        cursor = executor
+            .saved_cursor()
+            .after_step(&items)
+            .expect("advance cursor");
         let resumed = current_skill(&items, &cursor).expect("skill should remain");
         assert_eq!(resumed.skill.name, "implement");
 
-        let executor = RecordingExecutor::new(repo.path().to_path_buf()).with_verdicts(&["ship"]);
+        let executor = RecordingExecutor::default();
         let outcome = GraphRunner::new(executor.clone())
             .run_with_cursor(&items, &mut cursor)
             .await
@@ -1157,7 +1240,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        let executor = RecordingExecutor::new(PathBuf::new());
+        let executor = RecordingExecutor::default();
         assert_eq!(
             GraphRunner::new(executor.clone())
                 .run_with_cursor(&items, &mut cursor)
@@ -1201,12 +1284,13 @@ mod tests {
         ] {
             let mut cursor = saved.clone();
             assert!(current_skill(&items, &cursor).is_none());
-            assert!(cursor
-                .finish(&items)
+            assert!(saved
+                .clone()
+                .after_step(&items)
                 .unwrap_err()
                 .to_string()
                 .contains("captured"));
-            let executor = RecordingExecutor::new(PathBuf::new());
+            let executor = RecordingExecutor::default();
             assert!(matches!(
                 GraphRunner::new(executor.clone())
                     .run_with_cursor(&items, &mut cursor)
@@ -1220,20 +1304,17 @@ mod tests {
         let items = vec![branch("saved", vec![step("captured-work", None)])];
         let mut cursor = saved;
         cursor.leaf_mut().index = 2;
-        let before = cursor.clone();
         assert!(current_skill(&items, &cursor).is_none());
-        assert!(cursor
-            .finish(&items)
-            .unwrap_err()
-            .to_string()
-            .contains("exceeds"));
+        let before = cursor.clone();
+        assert!(
+            matches!(super::settle_step(&items, &mut cursor), Some(GraphOutcome::Blocked(reason)) if reason.contains("exceeds"))
+        );
         assert_eq!(cursor, before);
     }
 
     #[tokio::test]
     async fn runner_runs_ops_items() {
-        let repo = fixture_repo().expect("tempdir");
-        let executor = RecordingExecutor::new(repo.path().to_path_buf());
+        let executor = RecordingExecutor::default();
         let runner = GraphRunner::new(executor.clone());
         let items = vec![ConcreteStep::Command(ConcreteCommand {
             item: Command {
@@ -1246,5 +1327,99 @@ mod tests {
         let outcome = runner.run(&items, 0).await.expect("runner run");
         assert_eq!(outcome, GraphOutcome::Completed);
         assert_eq!(executor.calls(), vec!["op:sync --fast".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn breakpoint_handoff_reaches_immediate_next_step_only_while_iterate_carries_loop() {
+        let items = vec![
+            ConcreteStep::Breakpoint(crate::graph::Breakpoint {
+                name: "after-explore".into(),
+                returns: None,
+                sources: vec![],
+            }),
+            step("kickoff", None),
+            step("write-docs", None),
+            step("implement", None),
+            step("ship-review", None),
+            ConcreteStep::Breakpoint(crate::graph::Breakpoint {
+                name: "after-ship-review".into(),
+                returns: Some(2),
+                sources: vec![],
+            }),
+            step("deliver", None),
+            step("verify", None),
+        ];
+
+        // A reply at the opening review goes to kickoff.
+        let executor = RecordingExecutor::default()
+            .stop_at("after-ship-review")
+            .with_outcomes(
+                "ship-review",
+                vec![decision(GraphDecision::Advance, "looks good")],
+            );
+        let layout = Some("1b — compact layout");
+        let mut cursor = ExecutionCursor::default()
+            .continue_from_breakpoint(&items, None, layout)
+            .unwrap();
+        let outcome = GraphRunner::new(executor.clone())
+            .run_with_cursor(&items, &mut cursor)
+            .await
+            .unwrap();
+        assert_eq!(outcome, GraphOutcome::StoppedAt("after-ship-review".into()));
+        assert_eq!(
+            executor.directions(),
+            vec![
+                ("kickoff".into(), Some("1b — compact layout".into())),
+                ("write-docs".into(), None),
+                ("implement".into(), None),
+                ("ship-review".into(), None),
+            ]
+        );
+
+        // An iteration carries the direction through the repeated steps.
+        let repair = Some("Fix the failing edge test");
+        cursor = cursor
+            .continue_from_breakpoint(&items, Some(GraphDecision::Iterate), repair)
+            .unwrap();
+        let executor2 = RecordingExecutor::default()
+            .stop_at("after-ship-review")
+            .with_outcomes(
+                "ship-review",
+                vec![decision(GraphDecision::Advance, "fixed")],
+            );
+        let outcome = GraphRunner::new(executor2.clone())
+            .run_with_cursor(&items, &mut cursor)
+            .await
+            .unwrap();
+        assert_eq!(outcome, GraphOutcome::StoppedAt("after-ship-review".into()));
+        assert_eq!(
+            executor2.directions(),
+            vec![
+                ("implement".into(), Some("Fix the failing edge test".into())),
+                (
+                    "ship-review".into(),
+                    Some("Fix the failing edge test".into())
+                ),
+            ]
+        );
+
+        // Advance with a one-step reply: clears loop direction, reaches deliver once, not verify.
+        let follow_up = Some("Note the follow-up in PR");
+        cursor = cursor
+            .continue_from_breakpoint(&items, None, follow_up)
+            .unwrap();
+        let executor3 = RecordingExecutor::default();
+        let outcome = GraphRunner::new(executor3.clone())
+            .run_with_cursor(&items, &mut cursor)
+            .await
+            .unwrap();
+        assert_eq!(outcome, GraphOutcome::Completed);
+        assert_eq!(
+            executor3.directions(),
+            vec![
+                ("deliver".into(), Some("Note the follow-up in PR".into())),
+                ("verify".into(), None),
+            ]
+        );
     }
 }

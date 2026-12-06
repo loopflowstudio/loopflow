@@ -43,7 +43,8 @@ If opening fails, the Graph keeps running: fix the host issue and run
 
 Task conversations stay alive while the Graph runs and come back automatically
 after a kill, crash, or reboot ([Sessions](sessions.md#auto-recovery-after-a-kill-crash-or-reboot)).
-A conversation you explicitly quit stays quit until you `lf resume --work LOO-12`.
+If you quit the conversation while work runs, the next breakpoint reopens it
+in a held terminal when the Task is unpaused. Attach with `lf resume --task LOO-12`.
 
 To investigate a failure, run `lf incident` inside any Task checkout (even
 after the Task is done) to run an independent investigation with that Task's
@@ -53,11 +54,11 @@ context without changing its Graph position or completion state.
 
 ```bash
 lf steer LOO-12 "keep the retry budget at 3"   # delivered at the next step or turn
-lf work status LOO-12 --json                   # thread: your steers, teammates' comments, agent reports
-lf work interrupt LOO-12                       # stop its running Graph; stay in Working
-lf work pause LOO-12                           # hold the Graph and keep the conversation open
-lf work unpause LOO-12 --run                   # lift pause and continue from the interrupted step
-lf work unassign LOO-12                        # release ownership; stops CI repair
+lf task status LOO-12 --json                   # thread: your steers, teammates' comments, agent reports
+lf task interrupt LOO-12                       # stop its running Graph; stay in Working
+lf task pause LOO-12                           # pause the Graph and keep the conversation open
+lf task run LOO-12                           # continue from the saved step
+lf task unassign LOO-12                        # release ownership; stops CI repair
 ```
 
 `lf steer` names the running Graph step or batch first.
@@ -76,11 +77,8 @@ $ lf steer LOO-12 "keep the retry budget at 3"
 Saved 0199a2f4 · the code Graph's next step reads it when it starts · Task conversation "LOO-12 retry budget" will read it after a tool call or on its next turn
 ```
 
-A running interactive step appears first, followed by the forecast for the
-next worker and the Task conversation.
-
-If the Graph has stopped or is waiting at an interactive step, run the Task
-to start the next step. A paused Task says `when LOO-12 is unpaused and runs`.
+If the Graph has stopped or reached a breakpoint, `lf task run` starts the
+next worker.
 
 ```console
 $ lf steer LOO-12 "keep the retry budget at 3"
@@ -116,35 +114,34 @@ Pause an open, started Task to keep its checkout, claim, and Graph step for late
 $ lf work pause LOO-12
 LOO-12 paused
 
-$ lf work status LOO-12
-LOO-12  paused
-  Graph code: Paused in build at implement. `lf work unpause --run` resumes it.
+$ lf task status LOO-12
+LOO-12  idle
+  Graph code: Paused in build at implement. `lf task run` continues it.
 ```
 
 The worker and any subprocesses in its OS session stop. Other Tasks keep running.
 Codex tool shells can create their own OS sessions, and processes in those
 sessions can survive pause. A Graph command already in progress, such as `lf land`,
 finishes at its current step. The pause receipt names the finishing run.
-If cleanup was interrupted, repeat `lf work pause LOO-12` before unpausing.
+If cleanup was interrupted, repeat `lf task pause LOO-12` to finish it.
 
 The primary conversation stays open. You can talk to it, send steers, or
-attach with `lf resume --work LOO-12`. The Task keeps its branch, dirty files,
-PR, and auto setting. New Graph runs, Auto-Ship, and worker retries wait for
-unpause, including after a Machine restart.
+attach with `lf resume --task LOO-12`. If a run reaches a breakpoint while
+paused, its review waits for your next turn in the primary conversation.
+The Task keeps its branch, dirty files,
+PR, and auto setting. Worker retries stay quiet across Machine restarts.
+Paused Tasks appear as **Idle** in **Working** and stay out of Now.
+`lf task list --json` marks them with `run_control.held`.
 
-An owned Task stays in **Working**, under **Paused** on Mac and iPhone.
-The Working rows in `lf work list --json` carry `working_group`.
-Find held Tasks with `lf work list --state paused`. Plain `lf work unpause LOO-12`
-lifts the hold. An interrupted step stays idle and ready for Run. If a step
-failed before pause, its failure stays in the execution history and shows
-in the Task’s condition again on unpause.
-Use `lf work unpause LOO-12 --run` to resume interrupted work or start a Graph that has yet to run.
-At a human step, at a landing step with auto off, or at the end, the command lifts
-the hold and leaves the Task there. Unpause on Mac and iPhone follows the same
-rule. Turn on Auto to continue from the landing stop.
+Once cleanup settles, `lf task run LOO-12` or ▶ continues from the saved
+position. At a breakpoint it accepts the saved decision, or applies the
+decision and reason you supply. A step that failed before the pause keeps
+its history. `lf task auto on LOO-12` resumes the Task and turns on Auto.
+At a landing stop with Auto off, turn on Auto to land. At the end, use
+`lf task complete LOO-12`.
 
-Unassign clears the hold once cleanup settles. Complete, abandon, and reopen
-also clear it. A move carries the hold to the destination, including a pause
+Unassign clears the pause once cleanup settles. Complete, abandon, and reopen
+also clear it. A move carries the pause to the destination, including a pause
 issued while the source is pushing the checkout. A pause issued after the
 payload was sent can need a retry when the checkout arrives.
 
@@ -169,34 +166,22 @@ lf work list --closed --work platform --since 7d  # closed in the last week
 lf work list --subscribe --json                # stream a JSON line on every change
 ```
 
-`lf work status` says where the Task stands on its Graph in one sentence, also
-available in Desktop’s workflow tooltip:
+An unpaused Task at a breakpoint is **Active**. It appears in **Now** and at
+the top of active work when the sidebar sorts by status. Open it to read the
+finished step's result and respond. You can leave the conversation and come
+back to the same choice.
 
-```text
-LOO-12  moving
-  Graph code: build is running implement. You are next needed at ship-review.
-```
-
-Create, status, and list JSON use the same planning fields under `task`.
-`status` is the saved planning status, and `ended_at` is a Unix timestamp in
-seconds or `null`. A title-only filing has `description: null`. Status and list
-put execution facts such as `lifecycle` and `runtime` alongside `task`.
+`lf work status` and Desktop's workflow bar show the same sentence about
+the current step and the next stop. For scripts, `--json` includes the steps,
+the current step index, `graph.control` for the action and position label,
+and `graph.sentence`. Before a Task starts, Desktop gets its workflow from
+[the Graph catalog](orchestration.md#describe-a-graph).
 
 Subtree spend rolls up across your Machines (laptop, hub, and drained rentals)
 over the Personal sync channel, keeping token totals and completeness
 (`complete`, `partial`, or `unavailable`) beside provider cost. When no turn
 under a Task or its descendants recorded a cost, cost stays omitted (`null` in
 JSON), never `$0.00`.
-
-With auto on, the second clause names auto: "Auto stands in next at
-ship-review." A stopped Graph reads "Stopped in build at implement. `lf work run` starts it
-again." During cleanup the Task reads "Pausing at …". A paused run reads
-"Paused in build at implement. `lf work unpause --run` resumes it." At an interactive step,
-it reads "Paused at ship-review. `lf work unpause` lifts the hold." `--json` carries the parts: `graph.steps` (each top-level step's
-`name` and `interactive`, true when a person takes part anywhere inside the
-step), `graph.current_step` (its index, null before the start and at the end)
-and `graph.sentence`. Both apps use `graph.control` for the button’s label and action. Before a Task starts, Desktop draws the same steps from
-[`lf graph list --json`](orchestration.md#describe-a-graph).
 
 Every read queries this machine's local store, so it answers instantly and
 works offline.
@@ -276,7 +261,7 @@ LOO-12  idle
   PR: #1972 merged
   Merged · 3 children open
   child: LOO-14  Retry budget per host  moving
-  child: LOO-15  Log each retry         idle at ship-review · #1981 open
+  child: LOO-15  Log each retry         active after ship-review · #1981 open
   child: LOO-16  Document the budget    unstarted
 ```
 
@@ -300,14 +285,14 @@ work, a stack says which branch it starts from, and neither sets the other: add
 `--stack-on LOO-12` when a child needs LOO-12's unmerged code.
 
 LOO-12's conversation conducts its children. It is told, and woken if idle,
-when a child stops at an interactive step, a child's run fails or stops, a
+when a child reaches a breakpoint, a child's run fails or stops, a
 child's PR merges, or a child is completed or abandoned. Steps passing inside
 a child's run tell it nothing. A steer goes only to the Task it names:
 `lf steer LOO-14 "…"` reaches LOO-14's agents, not LOO-12's conversation.
 
 ```text
 loopflow: LOO-15 "Log each retry", which this conversation conducts, stopped
-at ship-review. lf work status LOO-15
+after ship-review. lf task status LOO-15
 ```
 
 A merge is news once Loopflow has seen it: `lf land` and auto mode see their
@@ -344,7 +329,7 @@ $ lf work complete LOO-12
 Error: LOO-12 has 3 open children; say what happens to them:
   LOO-14    Retry budget per host  #1980 merged
     LOO-17  Retry metrics          unstarted
-  LOO-15    Log each retry         #1981 open, at ship-review
+  LOO-15    Log each retry         #1981 open, after ship-review
   LOO-16    Document the budget    unstarted
   lf work complete LOO-12 --children rehome    # direct children move up to LOO-10 and stay open
   lf work complete LOO-12 --children abandon   # merged descendants done, the rest abandoned
@@ -372,14 +357,14 @@ $ lf work complete LOO-12 --children abandon
 LOO-12 done
   LOO-14 done: #1980 merged
     LOO-17 abandoned: no merged PR
-  LOO-15 abandoned: #1981 open, at ship-review
+  LOO-15 abandoned: #1981 open, after ship-review
   LOO-16 abandoned: no merged PR
 ```
 
 If any descendant that `--children abandon` would abandon has live work — a
 running Graph, headless run, or active turn — the command refuses without
-writing, names each blocker, and suggests `lf work interrupt <child>` or
-`--children rehome`. Idle Task conversations waiting at an interactive step are closed
+writing, names each blocker, and suggests `lf task interrupt <child>` or
+`--children rehome`. Idle Task conversations waiting at a breakpoint are closed
 cleanly and do not block.
 
 In Loopflow Desktop and on iOS, completing a parent with open children opens a
@@ -430,7 +415,8 @@ If the checkouts have different IDs, run `lf config repo` in the checkout
 holding the Tasks and `lf config repo --bind <id>` in the empty checkout.
 When both already hold Tasks, reconcile the IDs before binding. Earlier Tasks
 in a rebound checkout keep their old ID and disappear from `lf work list`
-and the Desktop dashboard.
+and the Desktop dashboard. Rebinding a checkout to another repository ID starts
+its hub exchange over from the beginning for the new repository.
 For a repository without an origin, read the ID with `lf config repo` on the
 laptop and run `lf config repo --bind <id>` in the hub's checkout.
 
@@ -555,11 +541,24 @@ plan records.
   repository ID, `lf repo tracker` shows the error on the hub line with the
   `lf config repo --bind <id>` command to run in the hub's clone, and only that
   repository backs off.
-- **Protocol version mismatch:** if a Machine and its hub speak different plan
-  protocol versions, the exchange fails with no partial writes and names which
-  side to upgrade (`upgrade the hub` or `upgrade this Machine`).
-  Before upgrading to the Work exchange, let `lf repo tracker` reach zero
-  unsent edits, then upgrade the hub and its spokes.
+- **Protocol version mismatch.** Plan Sync stops if a Machine and its hub
+  speak different plan protocols or if the local build and store disagree.
+  Local reads still work. `lf repo tracker` names the side that needs attention.
+
+  ```text
+  $ lf repo tracker
+  Hub mini.
+    this store's plan is at protocol v3; this lf speaks v2; upgrade this Machine
+  ```
+
+  Before a planned upgrade, let `lf repo tracker` reach zero unsent edits,
+  then upgrade the hub and its spokes. Exchange resumes automatically once the
+  versions match.
+- **Malformed record.** Plan Sync refuses the whole page and keeps its cursor.
+  `lf repo tracker` identifies the record, for example `Work task_… carries a
+  field of another kind`. Sync can retry once the peer corrects the record.
+  Conflicts such as an unknown parent or a name collision still appear as
+  `not taken` for the affected record.
 
 A `tracker: { git: … }` key from earlier versions is read as no tracker.
 
@@ -882,9 +881,10 @@ carries its flat segment in `task.short_name`. Status also includes
 `children`, tracker `links`, and recorded `spend_usd`.
 
 **Graph selection.** A Task keeps the graph it took up. Before its first run:
-the one named on `lf work run LOO-12 GRAPH`, then inherited Work and repository defaults, then builtin `code`. `lf work run LOO-12 --from
-demo` starts at any step; starting from an interactive step only puts the Task
-there. See [Orchestration](orchestration.md#where-a-person-takes-part).
+the one named on `lf task run LOO-12 GRAPH`, then its Wave's default, then
+`graph:` in `.lf/config.yaml`, then builtin `code`. `lf task run LOO-12 --from
+demo` runs the `demo` Skill again. Starting from a named breakpoint
+puts the Task at that marker. See [Orchestration](orchestration.md#where-a-person-takes-part).
 
 **Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) lives
 under its parent Task, inheriting its parent's settings, memory, and

@@ -437,7 +437,14 @@ fn canonical_task_fields_survive_restart_and_reach_another_machine_through_the_h
         .get_wave(saved.wave_id.as_ref().unwrap())
         .unwrap()
         .unwrap();
-    let page = store.plan_records_since(wave.repo(), 0, 1 << 20).unwrap();
+    let page = store
+        .plan_records_since(
+            wave.repo(),
+            &store.plan_scope(wave.repo()).unwrap().unwrap(),
+            0,
+            1 << 20,
+        )
+        .unwrap();
     assert!(!page.more);
     let target_path = peer.home_dir().unwrap().canonicalize().unwrap();
     let target_repo = target_path.to_str().unwrap();

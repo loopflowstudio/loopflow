@@ -505,7 +505,7 @@ mod tests {
                 store.idle_conversation_candidates(None).unwrap();
                 store.open_conversation_candidates().unwrap();
                 store.idle_conversation_candidates(Some("viewed")).unwrap();
-                assert!(store.has_undelivered_named_steers("viewed").unwrap());
+                assert!(store.has_steers_to_wake("viewed", true).unwrap());
                 store.session_steers("viewed", 0, 10).unwrap();
                 assert!(store.session_steer_waiter("viewed").unwrap().named());
                 assert_eq!(store.steer_recipients(&steer.id).unwrap().readers.len(), 1);

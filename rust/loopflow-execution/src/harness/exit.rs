@@ -258,10 +258,18 @@ mod tests {
         };
         let start = ExecutionStart::reserved(1);
         store
-            .record_graph(&graph, &compiled, None, &start, None, None, None)
+            .record_graph(&graph, &compiled, None, &start, None, None, None, None)
             .unwrap();
         store
-            .record_graph_step(&graph, launcher, 0, &[vec![]], &start)
+            .record_graph_step(
+                &graph,
+                launcher,
+                &loopflow_storage::graph::GraphPosition {
+                    key: 0,
+                    iterations: vec![vec![]],
+                },
+                &start,
+            )
             .unwrap();
     }
 

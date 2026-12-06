@@ -437,7 +437,8 @@ fn _validate_executable_steps(steps: &[loopflow_execution::graph::ConcreteStep])
             loopflow_execution::graph::ConcreteStep::Skill(skill) => {
                 _validate_executable_skill(&skill.skill)?;
             }
-            loopflow_execution::graph::ConcreteStep::Command(_) => {}
+            loopflow_execution::graph::ConcreteStep::Breakpoint(_)
+            | loopflow_execution::graph::ConcreteStep::Command(_) => {}
             loopflow_execution::graph::ConcreteStep::Xor(branch) => {
                 _validate_executable_skill(&branch.router)?;
                 for path in branch.paths.values() {
@@ -2368,11 +2369,11 @@ fn advance_fenced_store(
     root: &Path,
     receipt: &mut SwitchReceipt,
     mut fence: EpochFence,
-    validate: impl FnOnce(&SwitchReceipt) -> Result<Verdict>,
+    revalidate: impl FnOnce(&SwitchReceipt) -> Result<Verdict>,
 ) -> Result<EpochFence> {
     // The prior server could change Work after the initial preview.
     let result = fence.stop_server().and_then(|()| {
-        let verdict = validate(receipt)?;
+        let verdict = revalidate(receipt)?;
         advance_switch_store(root, receipt, &verdict)
     });
     match result {

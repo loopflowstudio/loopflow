@@ -332,7 +332,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -396,7 +397,8 @@
           "status": "unstarted",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -443,7 +445,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": null
+          "unavailable": null,
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -507,7 +510,8 @@
           "status": null,
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -554,7 +558,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -608,7 +613,8 @@
           "status": "canceled",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -655,7 +661,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -717,7 +724,8 @@
           "status": "completed",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -1056,7 +1064,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1120,7 +1129,8 @@
           "status": null,
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1186,7 +1196,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1251,7 +1262,8 @@
           "status": "unstarted",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1298,7 +1310,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1352,7 +1365,8 @@
           "status": "canceled",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1399,7 +1413,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1461,7 +1476,8 @@
           "status": "completed",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -1809,7 +1825,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -1873,7 +1890,8 @@
           "status": null,
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -1939,7 +1957,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2004,7 +2023,8 @@
           "status": "unstarted",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2051,7 +2071,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2105,7 +2126,8 @@
           "status": "canceled",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2152,7 +2174,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2214,7 +2237,8 @@
           "status": "completed",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -2562,7 +2586,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2626,7 +2651,8 @@
           "status": null,
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2692,7 +2718,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2748,7 +2775,8 @@
           "status": "unstarted",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2795,7 +2823,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2849,7 +2878,8 @@
           "status": "canceled",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -2896,7 +2926,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -2958,7 +2989,8 @@
           "status": "completed",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   },
@@ -3317,7 +3349,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-2 worktree /repo/fix-2 is missing; restore that exact path on branch \"fix-2\" before `lf task run FIX-2`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3384,7 +3417,8 @@
           "status": "unstarted",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -3439,7 +3473,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged"
+          "unavailable": "Task FIX-1 worktree /repo/fix-1 is missing; restore that exact path on branch \"\" before `lf task run FIX-1`; Task identity and PR history are unchanged",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3503,7 +3538,8 @@
           "status": null,
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -3550,7 +3586,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Linear Task is canceled"
+          "unavailable": "Linear Task is canceled",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3604,7 +3641,8 @@
           "status": "canceled",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       },
       {
         "actions": {
@@ -3651,7 +3689,8 @@
         },
         "run_control": {
           "pausing": false,
-          "unavailable": "Task is complete"
+          "unavailable": "Task is complete",
+          "held": false
         },
         "runs_on": null,
         "runtime": {
@@ -3713,7 +3752,8 @@
           "status": "completed",
           "ended_at": null,
           "end_reason": null
-        }
+        },
+        "breakpoint_arrival": null
       }
     ]
   }

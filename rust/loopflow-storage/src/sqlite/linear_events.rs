@@ -1125,7 +1125,12 @@ mod tests {
         super::accept_linear_inventory_in(&laptop, &project.wave_id, &inventory, 1).unwrap();
 
         let mut records = laptop
-            .plan_records_since(repo, 0, usize::MAX)
+            .plan_records_since(
+                repo,
+                &laptop.plan_scope(repo).unwrap().unwrap(),
+                0,
+                usize::MAX,
+            )
             .unwrap()
             .records;
         assert!(records
@@ -1191,7 +1196,13 @@ mod tests {
             assert!(laptop.unconfirmed_tracker_actions(repo).unwrap().is_empty());
             let held = laptop.plan_carrier(repo).unwrap().unwrap();
             let (page, _) = laptop
-                .stage_plan_upload(repo, &held.peer, None, usize::MAX)
+                .stage_plan_upload(
+                    repo,
+                    &laptop.plan_scope(repo).unwrap().unwrap(),
+                    &held.peer,
+                    None,
+                    usize::MAX,
+                )
                 .unwrap()
                 .unwrap();
             receive(&page);

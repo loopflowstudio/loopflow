@@ -8,7 +8,7 @@ use std::time::Duration;
 use loopflow_model::contract::{MachineSpend, Remote, SpendCompleteness, WorkSpend};
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::WorkId;
-use loopflow_model::plan::UsageRollupState;
+use loopflow_model::plan::{portable_usage_dimension, RollupKey, UsageRollupState};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior};
 use time::Date;
 
@@ -19,76 +19,6 @@ use crate::work::ancestry::spend_subtree;
 use crate::{StoreError, StoreResult};
 
 pub(super) const TABLE: &str = "usage_daily_rollups";
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(super) struct RollupKey {
-    pub machine: MachineId,
-    day: String,
-    work: String,
-    skill: String,
-    agent: String,
-}
-
-impl RollupKey {
-    fn parts(&self) -> [&str; 5] {
-        [
-            self.machine.as_str(),
-            &self.day,
-            &self.work,
-            &self.skill,
-            &self.agent,
-        ]
-    }
-
-    fn record_id(&self) -> StoreResult<String> {
-        Ok(serde_json::to_string(&self.parts())?)
-    }
-
-    pub(super) fn parse(id: &str) -> StoreResult<Self> {
-        let [machine, day, work, skill, agent]: [String; 5] = serde_json::from_str(id)?;
-        let machine = MachineId::parse(&machine)
-            .map_err(|_| StoreError::InvalidData("invalid usage Machine ID".into()))?;
-        let key = Self {
-            machine,
-            day,
-            work,
-            skill,
-            agent,
-        };
-        key.validate()?;
-        if key.record_id()? != id {
-            return Err(StoreError::InvalidData(
-                "noncanonical usage rollup ID".into(),
-            ));
-        }
-        Ok(key)
-    }
-
-    fn validate(&self) -> StoreResult<()> {
-        if Date::parse(
-            &self.day,
-            &time::format_description::well_known::Iso8601::DATE,
-        )
-        .is_err()
-            || (!self.work.is_empty()
-                && !WorkId::parse(&self.work).is_ok_and(|id| id.as_str() == self.work))
-            || !portable_dimension(&self.skill)
-            || !portable_dimension(&self.agent)
-        {
-            return Err(StoreError::InvalidData(
-                "invalid usage rollup dimensions".into(),
-            ));
-        }
-        Ok(())
-    }
-}
-
-// Skill/model names may be namespaced, but never carry a local path or URL.
-fn portable_dimension(value: &str) -> bool {
-    !value.split(':').any(|part| part.starts_with(['/', '~']))
-        && !value.split('/').any(|part| matches!(part, "." | ".."))
-        && !value.chars().any(|c| c.is_control() || matches!(c, '\\'))
-}
 
 const COUNTS: &str = "turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
     cache_write_tokens,output_tokens,reasoning_tokens,cost_usd";
@@ -227,13 +157,14 @@ fn derive(
         // Old or unbound history may have a nonportable label. Count those
         // turns under unknown rather than serializing a path as a dimension.
         key.work = WorkId::parse(&key.work).map_or_else(|_| String::new(), |id| id.to_string());
-        if !portable_dimension(&key.skill) {
+        if !portable_usage_dimension(&key.skill) {
             key.skill.clear();
         }
-        if !portable_dimension(&key.agent) {
+        if !portable_usage_dimension(&key.agent) {
             key.agent.clear();
         }
-        key.validate()?;
+        key.validate()
+            .map_err(|error| StoreError::InvalidData(error.to_string()))?;
         add(result.entry(key).or_default(), &state);
     }
     Ok(result)
@@ -594,10 +525,20 @@ mod tests {
 
     fn bootstrap(spoke: &SqliteStore, hub: &SqliteStore) {
         let hub_id = hub.saved_local_machine().unwrap().id;
-        spoke.select_carrier(CH, hub_id.as_str()).unwrap();
-        let page = hub.plan_records_since(CH, 0, usize::MAX).unwrap();
+        spoke
+            .select_carrier(CH, &SyncScope::personal_root(), hub_id.as_str())
+            .unwrap();
+        let page = hub
+            .plan_records_since(CH, &SyncScope::personal_root(), 0, usize::MAX)
+            .unwrap();
         assert!(spoke
-            .apply_replica_page(CH, &page, &MachineNames::new(), hub_id.as_str())
+            .apply_replica_page(
+                CH,
+                &SyncScope::personal_root(),
+                &page,
+                &MachineNames::new(),
+                hub_id.as_str()
+            )
             .unwrap()
             .is_empty());
     }
@@ -615,7 +556,7 @@ mod tests {
         assert_no_empty_writes(&spoke, || spoke.refresh_local_usage_rollups().unwrap());
         bootstrap(&spoke, &hub);
         let (original, next) = spoke
-            .stage_plan_upload(CH, hub_id.as_str(), None, 1)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), hub_id.as_str(), None, 1)
             .unwrap()
             .unwrap();
         assert!(next.is_some(), "multiple buckets must obey the byte budget");
@@ -648,7 +589,7 @@ mod tests {
             .unwrap();
         spoke.refresh_local_usage_rollups().unwrap();
         let (replay, _) = spoke
-            .stage_plan_upload(CH, hub_id.as_str(), None, 1)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), hub_id.as_str(), None, 1)
             .unwrap()
             .unwrap();
         assert_eq!(replay, original);
@@ -665,7 +606,7 @@ mod tests {
             )
             .unwrap();
         let (corrected, _) = spoke
-            .stage_plan_upload(CH, hub_id.as_str(), None, 4096)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), hub_id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
         assert!(hub
@@ -701,7 +642,7 @@ mod tests {
             .unwrap();
         spoke.refresh_local_usage_rollups().unwrap();
         let (moved, _) = spoke
-            .stage_plan_upload(CH, hub_id.as_str(), None, 4096)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), hub_id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
         assert_eq!(moved.records.len(), 2);
@@ -725,7 +666,7 @@ mod tests {
         spoke.refresh_local_usage_rollups().unwrap();
         bootstrap(&spoke, &previous_hub);
         let (mut upload, _) = spoke
-            .stage_plan_upload(CH, old_id.as_str(), None, 4096)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), old_id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
         let sender = upload.sender_machine.clone();
@@ -760,7 +701,7 @@ mod tests {
         spoke.refresh_local_usage_rollups().unwrap();
         bootstrap(&spoke, &new_hub);
         let (offered, _) = spoke
-            .stage_plan_upload(CH, new_id.as_str(), None, 4096)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), new_id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
         let [row] = offered.records.as_slice() else {
@@ -781,7 +722,7 @@ mod tests {
         bootstrap(&spoke, &next);
         let id = next.saved_local_machine().unwrap().id;
         let (offered, _) = spoke
-            .stage_plan_upload(CH, id.as_str(), None, 4096)
+            .stage_plan_upload(CH, &SyncScope::personal_root(), id.as_str(), None, 4096)
             .unwrap()
             .unwrap();
         assert_eq!(offered.records.len(), 1);

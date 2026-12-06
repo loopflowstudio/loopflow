@@ -312,19 +312,16 @@ fn wake(
     let IdleConversation {
         adapter,
         thread,
-        cwd,
         reach,
+        cwd,
         pid,
         chat,
     } = conversation;
     let session = &adapter.session;
-    let pending = if *chat {
-        store.has_undelivered_named_steers(session)?
-    } else {
+    if !chat {
         loopflow_execution::harness::task_updates::write(store, session)?;
-        store.has_undelivered_steers(session)?
-    };
-    if !pending {
+    }
+    if !store.has_steers_to_wake(session, *chat)? {
         return Ok(());
     }
 
@@ -357,7 +354,7 @@ fn wake(
     let steers = if *chat {
         steer::claim_chat_wake(store, cwd, adapter, Some(thread))?
     } else {
-        steer::claim(store, cwd, adapter, thread, steer::NativeBoundary::Turn)?
+        steer::claim_work_session_wake(store, adapter, thread)?
     };
     let Some(steers) = steers else { return Ok(()) };
     match reach {
@@ -490,7 +487,7 @@ mod tests {
     }
     use loopflow_execution::context_block::ContextDelivery;
     use loopflow_execution::harness::step_lines;
-    use loopflow_execution::steer::{Inbox, NativeBoundary, SteerAdapter};
+    use loopflow_execution::steer::{self, Inbox, NativeBoundary, SteerAdapter};
     use loopflow_storage::sqlite::SqliteStore;
     use std::io::Read;
     use std::os::unix::net::UnixListener;
@@ -853,12 +850,13 @@ mod tests {
             }
         }
 
-        fn comment(&self, store: &SqliteStore, id: &str, body: &str) {
+        fn comment(&self, store: &SqliteStore, number: u128, body: &str) {
             store
                 .append_task_comment(
                     &self.task,
                     &loopflow_model::comment::TaskComment {
-                        id: id.into(),
+                        id: uuid::Uuid::from_u128(0x00000000_0000_4000_8000_000000000000 + number)
+                            .to_string(),
                         body: body.into(),
                         author: loopflow_model::comment::TaskCommentAuthor::Person {
                             name: Some("jack".into()),
@@ -961,7 +959,7 @@ mod tests {
             let socket = fixture.home.path().join("s");
             let messages = extension(&socket, "started\n", 2);
             fixture.settle(provider, &socket);
-            fixture.comment(&fixture.store, "c-1", "use the staging bucket");
+            fixture.comment(&fixture.store, 1, "use the staging bucket");
             after_turn(&fixture.store, &session, None);
             let message = messages.try_recv().expect(provider);
             assert_eq!(message["thread"], thread);
@@ -976,7 +974,7 @@ mod tests {
                 0
             );
             // Woken, it is in a turn: nothing more goes out until that ends.
-            fixture.comment(&fixture.store, "c-2", "and the eu region");
+            fixture.comment(&fixture.store, 2, "and the eu region");
             wake_idle(&fixture.store, None, None);
             assert!(messages.try_recv().is_err(), "{provider} woken mid-turn");
             fixture.settle(provider, &socket);
@@ -1352,7 +1350,7 @@ mod tests {
             let socket = fixture.home.path().join("s");
             let _messages = refused.then(|| extension(&socket, "", 1));
             fixture.settle("opencode", &socket);
-            fixture.comment(&fixture.store, "c-1", "use the staging bucket");
+            fixture.comment(&fixture.store, 1, "use the staging bucket");
             after_turn(&fixture.store, &session, None);
             assert_eq!(
                 loopflow_execution::steer::idle_conversations(&fixture.store, Some(&session))
@@ -1375,8 +1373,8 @@ mod tests {
     fn an_idle_claude_conversation_takes_direction_and_updates_in_its_inbox_once() {
         let fixture = fixture("wake-claude");
         let (listener, inbox) = fixture.idle_claude();
-        fixture.comment(&fixture.store, "c-1", "use the staging bucket");
-        fixture.comment(&fixture.store, "c-2", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "use the staging bucket");
+        fixture.comment(&fixture.store, 2, "PR: https://example.test/pr/1");
         after_turn(&fixture.store, "wake-claude", None);
         let frames = received(&listener);
         assert_eq!(
@@ -1402,7 +1400,7 @@ mod tests {
             0
         );
         // Woken, it is in a turn: nothing more goes out until its Stop.
-        fixture.comment(&fixture.store, "c-3", "and the eu region");
+        fixture.comment(&fixture.store, 3, "and the eu region");
         wake_idle(&fixture.store, None, None);
         fixture.stop(&fixture.store, &inbox);
         after_turn(&fixture.store, "wake-claude", None);
@@ -1449,7 +1447,7 @@ mod tests {
                 "superseded",
             )
             .unwrap();
-        fixture.comment(store, "c-1", "Review the staged changes");
+        fixture.comment(store, 1, "Review the staged changes");
         loopflow_execution::harness::task_updates::write(store, session).unwrap();
         after_turn(store, session, None);
         let frames = received(&listener);
@@ -1465,14 +1463,14 @@ mod tests {
         let (listener, inbox) = fixture.idle_claude();
         // News lands while no server runs; a new server process carries over
         // nothing but the store, and its first reading delivers it.
-        fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "PR: https://example.test/pr/1");
         let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
         fixture.watcher().read(&restarted, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("pr/1"));
         // News after the restart wakes it too.
         fixture.stop(&restarted, &inbox);
-        fixture.comment(&restarted, "c-2", "PR: https://example.test/pr/2");
+        fixture.comment(&restarted, 2, "PR: https://example.test/pr/2");
         wake_idle(&restarted, None, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("pr/2") && !content.contains("pr/1"));
@@ -1813,7 +1811,7 @@ mod tests {
             .unwrap();
         let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
-        fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "PR: https://example.test/pr/1");
         loopflow_execution::harness::task_updates::write(&fixture.store, "wake-bare").unwrap();
         let page = fixture.store.session_steers("wake-bare", 0, 8).unwrap();
         let steer = page
@@ -1843,7 +1841,7 @@ mod tests {
             std::io::ErrorKind::WouldBlock,
             "never woken"
         );
-        fixture.comment(&fixture.store, "c-2", "use the other table");
+        fixture.comment(&fixture.store, 2, "use the other table");
         after_turn(&fixture.store, "wake-bare", None);
         let records = received(&listener);
         let text = records[1]["message"]["content"].as_str().unwrap();
@@ -1866,8 +1864,8 @@ mod tests {
         let fixture = fixture("wake-gone");
         let inbox = fixture.claude(&fixture.home.path().join("gone.sock"));
         fixture.stop(&fixture.store, &inbox);
-        fixture.comment(&fixture.store, "c-1", "use the staging bucket");
-        fixture.comment(&fixture.store, "c-2", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "use the staging bucket");
+        fixture.comment(&fixture.store, 2, "PR: https://example.test/pr/1");
         after_turn(&fixture.store, "wake-gone", None);
         assert_eq!(
             loopflow_execution::steer::idle_conversations(&fixture.store, Some("wake-gone"))
@@ -2054,5 +2052,216 @@ mod tests {
         let line = listed();
         assert!(!line.contains("could not start"), "{line}");
         registry.close();
+    }
+
+    fn park_breakpoint(
+        fixture: &Fixture,
+        step: &str,
+        text: &str,
+    ) -> loopflow_model::id::LfProcessId {
+        let store = &fixture.store;
+        store
+            .take_up_task_graph(&fixture.task, r#"{"name":"feature","steps":[]}"#)
+            .unwrap();
+        let carrier = loopflow_model::id::LfProcessId::new();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,'fixture',1)",
+                [&carrier],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE task_graphs SET breakpoint=NULL,lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                rusqlite::params![fixture.task.as_str(), carrier.as_str()],
+            )
+            .unwrap();
+        }
+        let record =
+            serde_json::json!({"id": carrier.as_str(), "cursor": {"index": 1}}).to_string();
+        store
+            .arrive_task_graph(&fixture.task, &carrier, step, Some((&record, text)))
+            .unwrap();
+        carrier
+    }
+
+    #[test]
+    fn a_held_task_review_waits_for_its_primarys_next_turn() {
+        let held = fixture("held-review");
+        held.check_out();
+        let store = &held.store;
+        store
+            .choose_task_primary(&held.task, "held-review")
+            .unwrap();
+        let (listener, _) = held.idle_claude();
+        listener.set_nonblocking(true).unwrap();
+        store
+            .begin_task_pause(
+                &held.task,
+                &loopflow_storage::process::Starter::Person { name: None },
+                vec![],
+            )
+            .unwrap();
+        store.settle_task_pause(&held.task, true).unwrap();
+        park_breakpoint(&held, "after-explore", "Read scratch/explore.html");
+
+        wake_idle(store, None, None);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(store.session_steers("held-review", 0, 10).unwrap().pending > 0);
+
+        let review = steer::claim(
+            store,
+            held.home.path(),
+            &held.adapter,
+            "native",
+            steer::NativeBoundary::Turn,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(review.text.contains("Read scratch/explore.html"));
+        steer::delivered(store, "held-review", &review);
+        assert!(store.is_task_held(&held.task).unwrap());
+        assert_eq!(
+            store.session_steers("held-review", 0, 10).unwrap().pending,
+            0
+        );
+    }
+
+    /// Breakpoint delivery through provider inboxes and at an Antigravity turn
+    /// boundary, including a busy primary and a failed held start after restart.
+    #[test]
+    fn breakpoint_delivery_covers_five_harnesses_busy_restart_and_failed_start() {
+        // 1. Open-idle Claude + busy turn delivery.
+        let claude = fixture("brk-claude");
+        claude
+            .store
+            .choose_task_primary(&claude.task, "brk-claude")
+            .unwrap();
+        let (listener, inbox) = claude.idle_claude();
+        listener.set_nonblocking(true).unwrap();
+        // Busy turn: watcher does not wake until the turn ends.
+        claude
+            .store
+            .record_native_turn(&claude.adapter, "native", false, None)
+            .unwrap();
+        park_breakpoint(&claude, "after-explore", "Compare scratch/explore.html");
+        wake_idle(&claude.store, None, None);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "busy primary is not woken mid-turn"
+        );
+        claude.stop(&claude.store, &inbox);
+        after_turn(&claude.store, "brk-claude", None);
+        listener.set_nonblocking(false).unwrap();
+        let content = received(&listener)[1]["message"]["content"].to_string();
+        assert!(content.contains("Breakpoint review "), "{content}");
+        assert!(
+            content.contains("Compare scratch/explore.html"),
+            "{content}"
+        );
+
+        // 2. Open-idle Codex.
+        let codex = fixture("brk-codex");
+        codex
+            .store
+            .choose_task_primary(&codex.task, "brk-codex")
+            .unwrap();
+        let endpoint = codex.home.path().join("codex.sock");
+        {
+            let conn = codex.store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE agent_sessions SET provider='codex',agent_endpoint=?2 WHERE id=?1",
+                rusqlite::params!["brk-codex", endpoint.to_string_lossy()],
+            )
+            .unwrap();
+        }
+        codex
+            .store
+            .record_native_turn(&codex.adapter, "native", true, Some(0))
+            .unwrap();
+        park_breakpoint(&codex, "after-explore", "Codex review artifact");
+        let server = codex_app_server(&endpoint);
+        wake_idle(&codex.store, Some("brk-codex"), None);
+        let start = server.join().unwrap();
+        let output = start["params"]["toolOutput"]["output"].to_string();
+        assert!(output.contains("Codex review artifact"), "{output}");
+
+        // 3. Open-idle OpenCode and Pi.
+        for provider in ["opencode", "pi"] {
+            let session = format!("brk-{provider}");
+            let fx = fixture(&session);
+            fx.store.choose_task_primary(&fx.task, &session).unwrap();
+            let socket = fx.home.path().join("ext.sock");
+            let messages = extension(&socket, "started\n", 1);
+            fx.settle(provider, &socket);
+            park_breakpoint(&fx, "after-explore", &format!("{provider} review"));
+            wake_idle(&fx.store, Some(&session), None);
+            let text = messages.try_recv().expect(provider)["text"].to_string();
+            assert!(text.contains(&format!("{provider} review")), "{text}");
+        }
+
+        // 4. Antigravity: next-turn claim while open, then held-start after quit
+        //    with server restart before delivery and a failed start first.
+        let agy = fixture("brk-agy");
+        agy.store.choose_task_primary(&agy.task, "brk-agy").unwrap();
+        {
+            let conn = agy.store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE agent_sessions SET provider='antigravity' WHERE id='brk-agy'",
+                [],
+            )
+            .unwrap();
+        }
+        park_breakpoint(&agy, "after-explore", "Agy next-turn review");
+        let claimed = loopflow_execution::steer::claim(
+            &agy.store,
+            agy.home.path(),
+            &agy.adapter,
+            "native",
+            loopflow_execution::steer::NativeBoundary::Turn,
+        )
+        .unwrap()
+        .expect("next-turn hook receives breakpoint");
+        assert!(
+            claimed.text.contains("Agy next-turn review"),
+            "{}",
+            claimed.text
+        );
+        loopflow_execution::steer::delivered(&agy.store, "brk-agy", &claimed);
+
+        // Quit during work, then a second breakpoint arrives while server is down.
+        {
+            let conn = agy.store.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE agent_sessions SET agent_ended_at=unixepoch(),agent_pid=NULL,agent_os_started_at=NULL WHERE id='brk-agy'",
+                [],
+            )
+            .unwrap();
+        }
+        let second = park_breakpoint(&agy, "after-ship-review", "Agy held-start review");
+        let restarted = loopflow_execution::store::open_sqlite(&agy.store_path()).unwrap();
+        let mut starts = Vec::new();
+        start_stopped(
+            &restarted,
+            |_| Ok(Some("antigravity unavailable".into())),
+            |session, request| {
+                starts.push((session.to_string(), request));
+                Ok(())
+            },
+        );
+        assert!(starts.is_empty(), "failed readiness spawns nothing");
+        assert_eq!(
+            restarted.session_steers("brk-agy", 0, 8).unwrap().pending,
+            1,
+            "failed start leaves the breakpoint steer unread"
+        );
+        let manual = restarted.take_steers_to_start("brk-agy").unwrap();
+        assert_eq!(manual.len(), 1);
+        assert_eq!(manual[0].revision, second.as_str());
+        assert!(manual[0].text.contains("Agy held-start review"));
     }
 }

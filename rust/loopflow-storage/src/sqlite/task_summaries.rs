@@ -61,10 +61,13 @@ fn loop_passes(graphs: &[GraphExecution]) -> BTreeMap<String, u32> {
             let (step, next) = (&pair[0], &pair[1]);
             let decides = graph
                 .compiled
-                .node_at(step.key)
+                .node_at(step.position.key)
                 .is_some_and(|node| node.returns_to.is_some());
-            if decides && next.key <= step.key && next.iterations != step.iterations {
-                *passes.entry(graph.label(step)).or_default() += 1;
+            if decides
+                && next.position.key <= step.position.key
+                && next.position.iterations != step.position.iterations
+            {
+                *passes.entry(step.label(&graph.compiled)).or_default() += 1;
             }
         }
     }
@@ -180,18 +183,34 @@ mod tests {
                 id: None,
                 label: "review".into(),
                 kind: crate::graph::GraphNodeKind::Skill,
-                interactive: false,
                 returns_to: Some(0),
                 sources: Vec::new(),
                 paths: Vec::new(),
             }],
         };
         store
-            .record_graph(&graph, &compiled, Some(&task), &start, None, None, None)
+            .record_graph(
+                &graph,
+                &compiled,
+                Some(&task),
+                &start,
+                None,
+                None,
+                None,
+                None,
+            )
             .unwrap();
         for pass in 0..=2 {
             store
-                .record_graph_step(&graph, &LfProcessId::new(), 0, &[vec![pass]], &start)
+                .record_graph_step(
+                    &graph,
+                    &LfProcessId::new(),
+                    &crate::graph::GraphPosition {
+                        key: 0,
+                        iterations: vec![vec![pass]],
+                    },
+                    &start,
+                )
                 .unwrap();
         }
         store

@@ -1,5 +1,5 @@
 //! Saved Graph execution records.
-use crate::graph::CompiledGraph;
+use crate::graph::{CompiledGraph, GraphPosition};
 use loopflow_model::id::LfProcessId;
 
 /// One lf run, as the run and its spawner recorded it: a Graph run or one of
@@ -110,10 +110,46 @@ pub struct TaskCarrier {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GraphStep {
     pub run: Execution,
-    /// The step's node in the compiled Graph, counted in preorder.
-    pub key: u32,
-    /// Returns taken on each loop edge, per nesting level, outermost first.
-    pub iterations: Vec<Vec<u32>>,
+    pub position: GraphPosition,
+}
+
+impl GraphStep {
+    /// The graph label of a recorded step.
+    pub fn label(&self, graph: &CompiledGraph) -> String {
+        graph
+            .node_at(self.position.key)
+            .map(|node| node.label.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn detail(&self, graph: &CompiledGraph) -> crate::execution::GraphStepProcess {
+        crate::execution::GraphStepProcess {
+            lf_process_id: self.run.id.clone(),
+            label: self.label(graph),
+            key: self.position.key,
+            iterations: self.position.iterations.clone(),
+            started_at: self.run.started_at,
+            completed_at: self.run.ended_at,
+            outcome: self.run.result().outcome().map(str::to_owned),
+            exit_code: self.run.exit_code,
+            error: self.run.error.clone(),
+        }
+    }
+}
+
+/// The saved checkpoint and continuation receipt of a standalone Graph run.
+#[derive(Debug)]
+pub struct ParkedGraphRun {
+    pub cwd: std::path::PathBuf,
+    pub checkpoint: String,
+    pub continued_by: Option<LfProcessId>,
+}
+
+/// How a new Graph run takes up a previously parked Graph.
+#[derive(Debug, Clone, Copy)]
+pub enum GraphContinuation<'a> {
+    Standalone(&'a LfProcessId),
+    TaskCarrier(&'a LfProcessId),
 }
 
 /// One Graph run as it recorded itself.
@@ -128,6 +164,10 @@ pub struct GraphExecution {
     pub caller_session: Option<loopflow_model::id::LfSessionId>,
     pub name: String,
     pub compiled: CompiledGraph,
+    pub parked: bool,
+    pub waiting_at_breakpoint: bool,
+    pub breakpoint_position: Option<GraphPosition>,
+    pub continued_by: Option<LfProcessId>,
     /// Steps in launch order. A repeated or corrected step is another entry.
     pub steps: Vec<GraphStep>,
 }
@@ -141,55 +181,32 @@ impl GraphExecution {
         self.steps.last()
     }
 
-    /// The graph label of a recorded step.
-    pub fn label(&self, step: &GraphStep) -> String {
-        self.compiled
-            .node_at(step.key)
-            .map(|node| node.label.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn step_detail(&self, step: &GraphStep) -> crate::execution::GraphStepProcess {
-        crate::execution::GraphStepProcess {
-            lf_process_id: step.run.id.clone(),
-            label: self.label(step),
-            key: step.key,
-            iterations: step.iterations.clone(),
-            started_at: step.run.started_at,
-            completed_at: step.run.ended_at,
-            outcome: step.run.result().outcome().map(str::to_owned),
-            exit_code: step.run.exit_code,
-            error: step.run.error.clone(),
-        }
-    }
-
     /// How far the Graph got on the graph it launched with.
     pub fn detail(
         &self,
         entry: crate::execution::GraphProcessInventoryEntry,
     ) -> crate::execution::GraphProcessDetail {
-        let finished = entry.summary.state == crate::session::GraphProcessSummaryState::Completed;
-        let latest = self.latest();
-        let projection = crate::graph::project_position(
-            &self.compiled,
-            latest.map_or(0, |step| step.key),
-            latest.map_or(&[], |step| &step.iterations),
-            finished,
-        );
+        let finished = !self.parked
+            && entry.summary.state == crate::session::GraphProcessSummaryState::Completed;
+        let position = self
+            .breakpoint_position
+            .as_ref()
+            .or_else(|| self.latest().map(|step| &step.position))
+            .cloned()
+            .unwrap_or_default();
+        let projection = crate::graph::project_position(&self.compiled, &position, finished);
         crate::execution::GraphProcessDetail {
             entry,
             compiled: self.compiled.clone(),
             current: projection.current,
             completed: projection.completed,
             returns: projection.returns,
-            iterations: latest
-                .map(|step| step.iterations.clone())
-                .unwrap_or_default(),
+            iterations: position.iterations,
             cwd: self.cwd.as_ref().map(std::path::PathBuf::from),
             steps: self
                 .steps
                 .iter()
-                .map(|step| self.step_detail(step))
+                .map(|step| step.detail(&self.compiled))
                 .collect(),
         }
     }

@@ -509,6 +509,7 @@ SELECT repo,CASE kind WHEN 'work' THEN 'tasks' WHEN 'work_link' THEN 'work_links
 FROM staged_plan_v2;
 UPDATE plan_outgoing SET page=NULL WHERE page IS NOT NULL;
 UPDATE plan_received SET not_taken='[]' WHERE not_taken<>'[]';
+UPDATE plan_epoch SET protocol_version=3 WHERE singleton=1;
 
 CREATE TEMP TABLE settings_v3 AS
 WITH RECURSIVE leaves(work_id,key,value_json,updated_at,staged) AS (

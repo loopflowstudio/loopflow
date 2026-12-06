@@ -1960,10 +1960,23 @@ mod tests {
         assert_eq!(local, ["context.paste", "skills.implement.chrome"]);
         let store =
             crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
-        let page = store.plan_records_since("/repo", 101, usize::MAX).unwrap();
+        let page = store
+            .plan_records_since(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                101,
+                usize::MAX,
+            )
+            .unwrap();
         assert_eq!(page.records.len(), 4);
         let (next, _) = store
-            .stage_plan_upload("/repo", "hub", None, usize::MAX)
+            .stage_plan_upload(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                "hub",
+                None,
+                usize::MAX,
+            )
             .unwrap()
             .unwrap();
         assert_eq!(next.sender_seq, 8);
@@ -2362,7 +2375,14 @@ mod tests {
             .seen_seq
             .unwrap();
         assert_eq!(seen, 25);
-        let page = store.plan_records_since("/repo", seen, usize::MAX).unwrap();
+        let page = store
+            .plan_records_since(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                seen,
+                usize::MAX,
+            )
+            .unwrap();
         assert!(!page
             .records
             .iter()
@@ -2381,7 +2401,13 @@ mod tests {
             .contains(&PlanField::Branch(Some("branch-without-a-checkout".into()))));
 
         let (upload, _) = store
-            .stage_plan_upload("/repo", "hub", None, usize::MAX)
+            .stage_plan_upload(
+                "/repo",
+                &store.plan_scope("/repo").unwrap().unwrap(),
+                "hub",
+                None,
+                usize::MAX,
+            )
             .unwrap()
             .unwrap();
         assert_eq!(upload.sender_seq, 8);

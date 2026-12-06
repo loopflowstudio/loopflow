@@ -15,17 +15,21 @@ use super::{block_on_task, task_error, task_store, SharedStore};
 pub(super) fn restart_lf_in(
     worktree: &std::path::Path,
     agent: Option<&str>,
-    args: &[&str],
+    task: &Task,
 ) -> OpsResult<()> {
     let context = crate::os_process::execution_context().map_err(task_error)?;
     let mut argv = vec![context.lf_bin.to_string_lossy().to_string()];
     if let Some(agent) = agent {
         argv.extend(["--agent".to_string(), agent.to_string()]);
     }
-    argv.extend(args.iter().map(ToString::to_string));
+    argv.extend(["task", "run", &task.identifier].map(str::to_owned));
     let env = [
         (crate::config::AGENT_OVERRIDE_ENV, ""),
         ("LF_SETTINGS", "{}"),
+        (
+            crate::ops::graph_process::TASK_RECOVERY_RUN_ENV,
+            task.id.as_str(),
+        ),
     ];
     crate::os_process::detached::start_lf(worktree, &argv, &env).map_err(task_error)?;
     Ok(())
@@ -148,8 +152,8 @@ pub fn died_run(
 }
 
 /// Carry again each run on this Machine whose `lf work run` died, as
-/// `lf work run ISSUE`: it stands in at interactive steps when auto is
-/// on and stops at the next one otherwise. Unassigned, moved and finished
+/// `lf work run ISSUE`: it passes breakpoints when auto is
+/// on and parks at the next one otherwise. Unassigned, moved and finished
 /// Tasks wait. Returns when the soonest run still waiting its backoff comes due.
 pub(crate) fn restart_runs() -> OpsResult<Option<i64>> {
     block_on_task(async {
@@ -182,7 +186,7 @@ pub(crate) fn restart_runs() -> OpsResult<Option<i64>> {
             {
                 continue;
             }
-            restart_lf_in(&worktree, None, &["task", "run", &task.identifier])?;
+            restart_lf_in(&worktree, None, &task)?;
             tracing::info!(
                 "carried {}'s run again at {} after its carrier died",
                 task.identifier,

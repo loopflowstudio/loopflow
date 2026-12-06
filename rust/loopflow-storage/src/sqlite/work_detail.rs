@@ -205,7 +205,13 @@ mod tests {
 
         let (_home, store, repo) = fixture();
         let peer = MachineId::new();
-        store.select_carrier(REPO, peer.as_str()).unwrap();
+        store
+            .select_carrier(
+                REPO,
+                &store.plan_scope(REPO).unwrap().unwrap(),
+                peer.as_str(),
+            )
+            .unwrap();
         let traced = statements(&store, || {
             assert_no_empty_writes(&store, || {
                 let tree = store.planning_tree().unwrap();

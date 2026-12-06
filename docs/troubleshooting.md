@@ -35,7 +35,7 @@ lf graph list --runs --state current         # live Graph runs
 | Task is waiting for your input | `lf resume --work <ID>` |
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
 | Need to stop it right now | `lf work interrupt <ID>` |
-| Need to hold the Graph and keep talking to the Task | `lf work pause <ID>` (`lf work unpause <ID> --run` to resume) |
+| Need to hold the Graph and keep talking to the Task | `lf work pause <ID>` (`lf work run <ID>` to resume) |
 | Stopped at a failed step, ready to retry | `lf work run <ID>` |
 | Need to redo an earlier step | `lf work run <ID> --from <step>` |
 
@@ -59,7 +59,7 @@ worker’s OS session exit. A command already in progress finishes, then the run
 exits 130. If nothing is running, interrupt reports that.
 
 `lf work pause <ID>` holds off new Graph runs and worker recovery until you
-unpause. The conversation stays available. If status still reads `Pausing`
+the next explicit run. The conversation stays available. If status still reads `Pausing`
 after an interrupted cleanup, repeat the pause command. See
 [Pause a Task](work.md#pause-a-task).
 

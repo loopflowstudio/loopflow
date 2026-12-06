@@ -160,9 +160,11 @@ pub(in crate::ops) async fn admit(
             store,
             &task,
             checkout,
-            graph.as_deref(),
-            from.as_deref(),
-            false,
+            &TaskProcessOptions {
+                graph: graph.clone(),
+                from: from.clone(),
+                ..opts.clone()
+            },
             merges,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
@@ -172,8 +174,8 @@ pub(in crate::ops) async fn admit(
             .as_ref()
             .or(configured.as_ref())
             .map(|mark| mark.state);
-        let initial = initial_run(&selection, *approve, auto, merges)?;
-        let saved_graph = serde_json::to_string(&selection.graph)?;
+        let initial = initial_run(&selection, auto, merges)?;
+        let saved_graph = serde_json::to_string(selection.graph.graph())?;
         let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
             standing: StandingRun::Refuse(&identity),
@@ -345,20 +347,16 @@ fn project(
 
 pub(super) fn initial_run(
     selection: &task::TaskRunSelection,
-    through: bool,
     auto: Option<AutoState>,
     merges: fn(&[String]) -> bool,
 ) -> Result<InitialRun> {
     let Some(start) = &selection.start else {
         return Ok(InitialRun::At(crate::task_graph::END.into()));
     };
-    let graph = &selection.graph;
-    if !through && auto != Some(AutoState::On) {
-        if let Some(step) = graph.interactive_at(&start.place) {
-            return Ok(InitialRun::At(step.to_owned()));
-        }
-    }
-    if auto == Some(AutoState::Off) {
+    let graph = selection.graph.graph();
+    let from_review = matches!(&selection.graph,
+        task::SelectedGraph::Continue(row) if row.breakpoint.is_some());
+    if auto == Some(AutoState::Off) && !from_review {
         if let Some(step) = graph.landing_at(&start.place, merges) {
             return Ok(InitialRun::At(step));
         }

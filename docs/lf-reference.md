@@ -35,7 +35,7 @@ lf work run EXP-12 pursue
 lf graph show RUN_ID --json
 lf work interrupt EXP-12
 lf work pause EXP-12
-lf work unpause EXP-12 --run
+lf work run EXP-12
 ```
 
 Each launch starts a new Graph run recording its own PID, steps, exit codes,

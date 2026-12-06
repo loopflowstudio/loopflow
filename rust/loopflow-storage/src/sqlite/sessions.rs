@@ -10,7 +10,7 @@ use crate::session::{LfSession, PrimaryScope, TitleSource, WorkSource};
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::TaskId;
 
-use super::SqliteStore;
+use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
 
 /// Caller observations acquired before a Session command enters storage.
@@ -492,7 +492,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
     let order = if by_id { "s.id" } else { "s.title,s.id" };
     // A Graph is the Graph process above the step that captured the current input.
     format!("WITH page AS MATERIALIZED ({page})
-        SELECT s.id,s.artifact_key,s.title,s.title_source,s.completed_at,s.interactive,s.task_id,s.wave_id,s.graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,s.node,s.iterations,s.current_capture,graph.lf_process_id,graph.graph,graph.started_at,graph.ended_at,COALESCE(gs.started_at,graph.started_at),
+        SELECT s.id,s.artifact_key,s.title,s.title_source,s.completed_at,s.interactive,s.task_id,s.wave_id,s.graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,s.node,s.iterations,s.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,COALESCE(gs.started_at,g.started_at),
         (gs.seq=(SELECT MAX(later.seq) FROM graph_process_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),
         w.slug,
         COALESCE(captured.independent=1,0),
@@ -507,16 +507,17 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=s.provider AND pin.provider_session_id=a.provider_thread),
         COALESCE(captured.provider_thread IS NOT NULL,0),
         EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
-        graph.pid,graph.os_started_at,graph.exit_code,graph.error,a.agent_ended_at IS NOT NULL,
+        g.pid,g.os_started_at,g.exit_code,g.error,a.agent_ended_at IS NOT NULL,
         a.agent_ended_at,a.agent_exit_code,
         a.starts_since_turn,a.last_started_at,a.start_failure,
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
-         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL)
+         AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
+        ({WAITING_AT_BREAKPOINT}),g.continued_by
         FROM page s JOIN agent_sessions a ON a.id=s.id
         LEFT JOIN session_events captured ON captured.seq=s.current_capture
         LEFT JOIN graph_process_steps gs ON gs.lf_process_id=captured.lf_process_id
-        LEFT JOIN graph_processes graph ON graph.lf_process_id=gs.graph_lf_process_id
+        LEFT JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
         LEFT JOIN wave_addresses w ON w.id=s.wave_id
         LEFT JOIN tasks t ON t.id=s.task_id
         ORDER BY {order}",
@@ -558,7 +559,9 @@ fn read_summary(
                     name: row.get(17)?,
                     state: crate::session::GraphProcessSummaryState::of_run(
                         projection.graph_result(&run),
+                        row.get(47)?,
                     ),
+                    continued_by: row.get(48)?,
                     task_id: task_id.clone(),
                     wave_id: wave_id.clone(),
                     updated_at: match run.ended_at {

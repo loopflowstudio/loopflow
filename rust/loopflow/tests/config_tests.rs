@@ -293,6 +293,7 @@ fn work_step2_single_writer_acceptance() {
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{PlanField, SyncScope};
     use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
+    use loopflow_storage::StoreError;
 
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
@@ -381,20 +382,28 @@ fn work_step2_single_writer_acceptance() {
     let peer = hub_machine.as_str();
     let names = Default::default();
     let budget = 256 * 1024;
+    let scope = |channel: &str| hub.plan_scope(channel).unwrap().unwrap();
     let pull = |replica: &SqliteStore, from: &str, to: &str| {
-        let carrier = replica.select_carrier(to, peer).unwrap();
+        let scope = scope(from);
+        let carrier = replica.select_carrier(to, &scope, peer).unwrap();
         let page = hub
-            .plan_records_since(from, carrier.seen_seq.unwrap_or(0), budget)
+            .plan_records_since(from, &scope, carrier.seen_seq.unwrap_or(0), budget)
             .unwrap();
         assert!(!page.more);
         assert!(replica
-            .import_hub_records(to, &page.records, page.seq, &names, peer)
+            .import_hub_records(to, &scope, &page.records, page.seq, &names, peer)
             .unwrap()
             .is_empty());
     };
     let stage = |replica: &SqliteStore, channel: &str| {
         replica
-            .stage_plan_upload(channel, peer, None, budget)
+            .stage_plan_upload(
+                channel,
+                &replica.plan_scope(channel).unwrap().unwrap(),
+                peer,
+                None,
+                budget,
+            )
             .unwrap()
             .map(|(request, next)| {
                 assert!(next.is_none());
@@ -402,7 +411,11 @@ fn work_step2_single_writer_acceptance() {
             })
     };
     let sync = |replica: &SqliteStore, from: &str, to: &str| {
-        if !replica.select_carrier(from, peer).unwrap().may_upload() {
+        if !replica
+            .select_carrier(from, &scope(to), peer)
+            .unwrap()
+            .may_upload()
+        {
             pull(replica, to, from);
         }
         if let Some(request) = stage(replica, from) {
@@ -501,8 +514,18 @@ fn work_step2_single_writer_acceptance() {
         .receive_plan_upload(hub_channel, &lost, &names, None)
         .unwrap()
         .is_empty());
+    let mut malformed = lost.clone();
+    malformed.records[0].id = format!("{work_id}:skills..agent");
+    assert!(matches!(
+        hub.receive_plan_upload(hub_channel, &malformed, &names, None),
+        Err(StoreError::InvalidData(reason)) if reason.contains("invalid ID for its kind")
+    ));
+    assert!(matches!(
+        hub.receive_plan_upload(personal, &lost, &names, None),
+        Err(StoreError::Stale(_))
+    ));
     store
-        .record_carrier_exchange(repo_str, Err("reply dropped"))
+        .record_carrier_exchange(repo_str, &lost.scope, peer, Err("reply dropped"))
         .unwrap();
     set(&store, repo_str, &work_id, "agent", "pi".into());
     let during = &status().channels[1];
@@ -528,7 +551,9 @@ fn work_step2_single_writer_acceptance() {
         settings(&store, repo_str, &work_id)["agent"],
         Some("pi".into())
     );
-    store.record_carrier_exchange(repo_str, Ok(None)).unwrap();
+    store
+        .record_carrier_exchange(repo_str, &lost.scope, peer, Ok(None))
+        .unwrap();
 
     let measured: serde_json::Value = serde_json::from_str(&run(&[
         "work",

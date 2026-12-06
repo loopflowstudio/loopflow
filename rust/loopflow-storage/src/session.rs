@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use loopflow_model::durable::TaskId;
-use loopflow_model::id::{AgentSessionId, LfSessionId, WaveId};
+use loopflow_model::id::{AgentSessionId, LfProcessId, LfSessionId, WaveId};
 
 /// Attribution captured before a native request, never from its delayed reply.
 /// This is observation context, not a capability to write to the provider.
@@ -428,26 +428,37 @@ pub struct GraphProcessSummary {
     pub id: String,
     pub name: String,
     pub state: GraphProcessSummaryState,
+    /// The Graph run that continued this breakpoint, if one registered.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub continued_by: Option<LfProcessId>,
     pub task_id: Option<TaskId>,
     pub wave_id: Option<WaveId>,
     /// When its latest step started, or its Graph process exited.
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, clap::ValueEnum,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphProcessSummaryState {
     /// The Graph process has no recorded exit.
     Current,
+    /// The run exited successfully and has no pending breakpoint.
     Completed,
+    /// The run is waiting at a breakpoint.
+    Breakpoint,
     /// The Graph process exited before the Graph's last step.
     Stopped,
 }
 
 impl GraphProcessSummaryState {
     /// What a Graph run's result says of its Graph.
-    pub fn of_run(result: crate::graph_process::ExecutionResult) -> Self {
+    pub fn of_run(result: crate::graph_process::ExecutionResult, waiting: bool) -> Self {
         use crate::graph_process::ExecutionResult;
+        if waiting {
+            return Self::Breakpoint;
+        }
         match result {
             ExecutionResult::Succeeded => Self::Completed,
             ExecutionResult::Running => Self::Current,

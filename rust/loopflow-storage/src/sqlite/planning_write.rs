@@ -846,7 +846,7 @@ pub(crate) fn create(
     create_records(conn, repo, &grouped(&edits), origin)
 }
 
-fn create_records(
+pub(super) fn create_records(
     conn: &Connection,
     repo: &str,
     records: &RecordFields<'_>,

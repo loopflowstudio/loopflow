@@ -51,7 +51,7 @@ pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<RunLines> 
     let prefix = format!("{} · {} ({run})", row.identifier, graph.name);
     let mut lines = Vec::new();
     for step in &graph.steps {
-        let detail = graph.step_detail(step);
+        let detail = step.detail(&graph.compiled);
         let position = detail.position();
         let id = &detail.lf_process_id;
         lines.push(StepLine {
@@ -76,7 +76,7 @@ pub fn current_run(store: &SqliteStore, task: &TaskId) -> StoreResult<RunLines> 
             ended_at: None,
         });
     };
-    let step = graph.latest().map(|step| graph.step_detail(step));
+    let step = graph.latest().map(|step| step.detail(&graph.compiled));
     let ending = super::task_updates::run_end(outcome, step.as_ref());
     // A run that died without writing its end has no span to show.
     let text = match graph.run.ended_at {

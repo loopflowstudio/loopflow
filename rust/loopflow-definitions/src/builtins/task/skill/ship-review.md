@@ -1,6 +1,6 @@
 ---
 requires: a built change with a published PR, and what the run wrote about it
-produces: one page that says what ships and what was left outside it, a decision on every finding, and where the work goes next
+produces: one page that says what ships and what was left outside it, proposed finding dispositions, and a recommended next action
 action_style: conversational
 ---
 Make what ships understood, and decide what happens to everything the run left outside it.
@@ -17,10 +17,10 @@ Write `.lf/scratch/ship-review.page.html` (`lf help page`) covering what matters
 - **Trade-offs & security** — choices made on their behalf, alternatives passed over, intentional behavior changes; flag security-relevant areas and suggest `lf security-review` when relevant.
 - **Outside findings** — everything left outside the PR as `<lf-component name="decision" id="…" title="…" recommendation="…">` (Fix here, File Task, or Drop), adding a `data-lf` action button only where direct action helps, plus any specific open questions.
 
-Compile with `lf page build ".lf/scratch/ship-review.page.html"` and present with `lf page open ".lf/scratch/ship-review.html"`.
+Compile with `lf page build ".lf/scratch/ship-review.page.html"` and open it in conversation with `lf page open ".lf/scratch/ship-review.html"`.
 
 ## Decide & Close
 
 - **High bar for filing Tasks:** fix small things here or drop them; bundle related follow-ups into one Task.
 - **Interactive:** ask about what is likeliest to surprise (never "does this look good?"). Don't edit code/plan or file Tasks until answered. Record substantive direction in `.lf/scratch/` (never log casual nods; silence is not approval). End with build more (plan updated) or deliver.
-- **Headless:** build the page, fix tiny polish items, file grouped Tasks for findings clearing the bar, never reopen design, go back to build only for missing/broken promised behavior, and leave human questions on the page.
+- **Headless:** write the page and tour, propose each finding’s disposition, and leave optional follow-ups, merge and completion to their owning step or conversation. Recommend `iterate` only for missing or broken promised behavior, otherwise `advance`. Link the page and tour, state the recommendation, and repeat numbered choices in the final answer and verdict summary.

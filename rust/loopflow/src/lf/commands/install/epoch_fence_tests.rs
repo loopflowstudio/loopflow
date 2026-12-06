@@ -1,7 +1,8 @@
 //! A legacy server stand-in keeps real Unix connections and takes the released
 //! admission flock. It has no receipt check or SIGTERM handler. The candidate
-//! runs the real SQLite migration and selection code; the same socket fixture
-//! speaks for the replacement so no OS account or app installation is needed.
+//! rehearses an approved release with real SQLite migration and selection code,
+//! regardless of which migrations are still unmerged in this checkout. The same
+//! socket fixture speaks for the replacement, so no app installation is needed.
 use super::*;
 use loopflow_execution::installation::{
     ActivationTargets, ArtifactIdentity, ArtifactSet, InstallSelection, InstallSource,
@@ -324,7 +325,7 @@ fn migration_failure_restores_the_prior_service() {
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
     let fence = fixture.stage();
     let root = &fixture.root;
-    // The preview can migrate its private copy. Only the live advance fails.
+    // Candidate validation succeeds. Only the live advance fails.
     fs::create_dir(fixture.home.path().join("loopflow.db.migration.lock")).unwrap();
     let result = advance_fenced_store(root, &mut fixture.receipt, fence.unwrap(), |_| {
         Ok(Verdict::PromoteAndMigrate)

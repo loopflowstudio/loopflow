@@ -618,6 +618,13 @@ impl Registry {
         .map(|(_, terminal)| terminal.clone())
     }
 
+    /// A terminal already kept for this Session, including a holder still
+    /// answering this server's startup inventory.
+    pub fn held_terminal(&self, session: &LfSessionId) -> Option<TerminalId> {
+        self.pending_terminal(session, None)
+            .or_else(|| self.session_terminal(session))
+    }
+
     /// Whether any terminal is currently hosted or waiting on a pending holder.
     pub fn has_active_terminals(&self) -> bool {
         !self.live.lock().expect("registry lock poisoned").is_empty()

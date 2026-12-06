@@ -80,14 +80,16 @@ pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
     use crate::sqlite::plan_carriers::NotTaken;
-    let held = local.select_carrier(local_repo, "hub").unwrap();
+    let scope = local.plan_scope(local_repo).unwrap().unwrap();
+    let held = local.select_carrier(local_repo, &scope, "hub").unwrap();
     let pull = |since: Option<i64>| {
         let page = hub
-            .plan_records_since(hub_repo, since.unwrap_or(0), usize::MAX)
+            .plan_records_since(hub_repo, &scope, since.unwrap_or(0), usize::MAX)
             .unwrap();
         local
             .import_hub_records(
                 local_repo,
+                &scope,
                 &page.records,
                 page.seq,
                 &Default::default(),
@@ -98,20 +100,25 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     if !held.may_upload() {
         let skipped = pull(held.seen_seq);
         if !local
-            .plan_carrier(local_repo)
+            .plan_sync_carrier(local_repo, &scope)
             .unwrap()
             .unwrap()
             .may_upload()
         {
             local
-                .record_carrier_exchange(local_repo, Ok(NotTaken::of(&skipped).as_ref()))
+                .record_carrier_exchange(
+                    local_repo,
+                    &scope,
+                    &held.peer,
+                    Ok(NotTaken::of(&skipped).as_ref()),
+                )
                 .unwrap();
             return;
         }
     }
     let mut skipped = Vec::new();
     if let Some((request, _)) = local
-        .stage_plan_upload(local_repo, &held.peer, None, usize::MAX)
+        .stage_plan_upload(local_repo, &scope, &held.peer, None, usize::MAX)
         .unwrap()
     {
         skipped = hub
@@ -130,7 +137,12 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
     let seen = local.plan_carrier(local_repo).unwrap().unwrap().seen_seq;
     skipped.extend(pull(seen));
     local
-        .record_carrier_exchange(local_repo, Ok(NotTaken::of(&skipped).as_ref()))
+        .record_carrier_exchange(
+            local_repo,
+            &scope,
+            &held.peer,
+            Ok(NotTaken::of(&skipped).as_ref()),
+        )
         .unwrap();
 }
 

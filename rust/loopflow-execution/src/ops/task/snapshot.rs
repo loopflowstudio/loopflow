@@ -13,7 +13,9 @@ use std::process::Command;
 
 use crate::engine::{Error, ErrorCode};
 use crate::ops::error::OpsResult;
-use crate::ops::task_actions::{derive_task_actions, TaskActionEvidence, TaskActionModel};
+use crate::ops::task_actions::{
+    derive_task_actions, paused_task_reason, TaskActionEvidence, TaskActionModel,
+};
 use crate::store::SharedStore;
 use base64::Engine as _;
 use loopflow_model::durable::MachineId;
@@ -67,6 +69,7 @@ pub(super) async fn snapshot_here(
     let pr = store.active_task_pr(&task.id).await.map_err(task_error)?;
     let active = pr.as_ref().filter(|pr| pr.is_active());
     let status = store.task_state(&task.id).await.map_err(task_error)?;
+    let held = store.sqlite.is_task_held(&task.id).map_err(task_error)?;
     let latest_graph = store
         .sqlite
         .latest_task_graph(&task.id)
@@ -74,26 +77,49 @@ pub(super) async fn snapshot_here(
     let mut execution = crate::ops::task_execution::task_execution(
         &store.sqlite,
         &task,
-        status,
+        held,
         latest_graph.as_ref(),
     )
     .map_err(task_error)?;
     let work_set =
         crate::store::task_work::task_work(&store.sqlite, &task.id, merges).map_err(task_error)?;
     let auto = store.sqlite.task_auto(&task.id).map_err(task_error)?;
-    if execution.state == crate::ops::task_execution::TaskExecutionState::Idle {
-        if let Some((step, off)) = work_set
-            .graph
-            .as_ref()
-            .and_then(|graph| graph.landing_stop(auto.as_ref()))
-        {
-            if status == crate::durable::TaskState::Paused {
-                execution.reason = format!("Waiting at {step} while the Task is paused");
-            } else {
-                execution.state = crate::ops::task_execution::TaskExecutionState::Waiting;
-                execution.reason =
-                    crate::ops::task::auto::landing_wait(step, off, &task.identifier);
+    let mut breakpoint_evidence = None;
+    if let Some(graph) = work_set.graph.as_ref() {
+        match &graph.position {
+            crate::task_graph::TaskGraphPosition::Breakpoint { step, blocker, .. } => {
+                let blocked = blocker.is_some();
+                let evidence = crate::ops::task_actions::BreakpointActionEvidence {
+                    blocked,
+                    sentence: graph.sentence.as_str(),
+                };
+                if evidence.owns_execution(execution.state) {
+                    // A run that parked ended its carrier; the Graph itself goes on.
+                    execution.reason = if blocked || held {
+                        graph.sentence.clone()
+                    } else {
+                        format!(
+                            "Graph {} stopped at breakpoint {step}; `lf task run {}` continues it",
+                            graph.name, task.identifier
+                        )
+                    };
+                    if !held {
+                        breakpoint_evidence = Some(evidence);
+                    }
+                }
             }
+            _ if execution.state == crate::ops::task_execution::TaskExecutionState::Idle => {
+                if let Some((step, off)) = graph.landing_stop(auto.as_ref()) {
+                    if held {
+                        execution.reason = format!("Waiting at {step} while the Task is paused");
+                    } else {
+                        execution.state = crate::ops::task_execution::TaskExecutionState::Waiting;
+                        execution.reason =
+                            crate::ops::task::auto::landing_wait(step, off, &task.identifier);
+                    }
+                }
+            }
+            _ => {}
         }
     }
     let parent_pr = match task.parent_pr_id.as_ref() {
@@ -133,8 +159,16 @@ pub(super) async fn snapshot_here(
             task_configuration_refusal(&task, &repo)
                 .or_else(|| task_event_process_refusal(latest_event.as_ref()).map(str::to_string))
         };
+        let at_end = work_set.graph.as_ref().is_some_and(|graph| {
+            matches!(
+                &graph.position,
+                crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
+            )
+        });
+        let hold_reason = held.then(|| paused_task_reason(&task.identifier, at_end));
         let action_evidence = TaskActionEvidence {
             status,
+            hold_reason: hold_reason.as_deref(),
             execution: Some(&execution),
             latest_pr_phase: pr.as_ref().map(TaskPr::phase),
             latest_pr_merge_request: pr.as_ref().and_then(TaskPr::merge_request),
@@ -142,12 +176,8 @@ pub(super) async fn snapshot_here(
                 .as_ref()
                 .filter(|pr| pr.phase() == PrPhase::Open)
                 .map(|pr| pr.presentation().is_some()),
-            at_end: work_set.graph.as_ref().is_some_and(|graph| {
-                matches!(
-                    &graph.position,
-                    crate::task_graph::TaskGraphPosition::At { step } if step == crate::task_graph::END
-                )
-            }),
+            at_end,
+            breakpoint: breakpoint_evidence,
             open_children: store
                 .sqlite
                 .open_task_child_count(&task.id)

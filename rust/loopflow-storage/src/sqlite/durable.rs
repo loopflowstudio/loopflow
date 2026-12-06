@@ -215,23 +215,17 @@ impl SqliteStore {
         source: &str,
         revision: &str,
     ) -> StoreResult<Steer> {
-        let steer = super::steers::save_in(
-            tx,
-            ("task", task.as_str()),
-            source,
-            revision,
-            author,
-            text,
-            crate::steer::SteerDeliveryMode::Immediate,
-        )?;
-        super::children::insert_task_event_in(
+        super::steers::save_task_steer(
             tx,
             task,
-            &TaskEventKind::Steer {
-                steer_id: steer.id.clone(),
+            &crate::steer::PendingSteer {
+                source: source.into(),
+                revision: revision.into(),
+                author: author.clone(),
+                text: text.into(),
+                delivery: crate::steer::SteerDeliveryMode::Immediate,
             },
-        )?;
-        Ok(steer)
+        )
     }
 
     /// Append a Task interrupt. A live run ends its current turn when it sees

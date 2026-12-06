@@ -26,6 +26,17 @@ pub enum NativeBoundary<'a> {
     Turn,
 }
 
+/// A person's Task steer that no Session has read; a move carries it so the
+/// Task reads it where it arrives. `(source, revision)` names it on both sides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingSteer {
+    pub source: String,
+    pub revision: String,
+    pub author: loopflow_model::durable::Author,
+    pub text: String,
+    pub delivery: SteerDeliveryMode,
+}
+
 /// When a steer reaches a running conversation: at its next hook, or only
 /// once its turn has ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

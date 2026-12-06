@@ -1,6 +1,6 @@
 //! Open, pause and completion are independent, Machine-local facts about Work.
 use loopflow_model::{durable::TaskId, id::WorkId};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::SqliteStore;
 use crate::StoreResult;
@@ -20,6 +20,31 @@ impl SqliteStore {
                 [work],
             )?;
         }
+        Ok(())
+    }
+
+    /// When the Task was opened to a person here; `None` while it is closed.
+    pub fn task_open_at(&self, task: &TaskId) -> StoreResult<Option<i64>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT open_at FROM work_local WHERE work_id=?1",
+                [task.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    /// Take in the open state a move carried, replacing this Machine's.
+    pub fn place_moved_task_open(&self, task: &TaskId, open_at: Option<i64>) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
+             ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at
+             WHERE open_at IS NOT excluded.open_at",
+            params![task.as_str(), open_at],
+        )?;
         Ok(())
     }
 }

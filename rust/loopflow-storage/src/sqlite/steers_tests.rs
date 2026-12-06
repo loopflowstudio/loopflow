@@ -1385,3 +1385,57 @@ fn a_task_steer_receipt_reads_its_primary_and_worker_without_scanning_history() 
     let task = store.steer_recipients(&steer.id).unwrap().task.unwrap();
     assert_eq!(task.next_graph, None);
 }
+
+/// A move carries the person's Task steers no Session read, keeping their
+/// delivery, and the arriving Machine saves each once however often it retries.
+#[test]
+fn a_move_carries_the_task_steers_nobody_read() {
+    let (_home, store, _adapter) = fixture();
+    task_with_primary(&store, "primary", "worker");
+    let save = |source: &str, delivery| {
+        let conn = store.conn.lock().unwrap();
+        save_in(
+            &conn,
+            ("task", "task"),
+            source,
+            "1",
+            &Author::Named("Author".into()),
+            source,
+            delivery,
+        )
+        .unwrap()
+    };
+    save("read", SteerDeliveryMode::Immediate);
+    assert_eq!(store.take_steers_to_start("primary").unwrap().len(), 1);
+    save("pending", SteerDeliveryMode::AfterTurn);
+    let withdrawn = save("withdrawn", SteerDeliveryMode::Immediate);
+    store.retract_steer(&withdrawn.id).unwrap();
+    let task = loopflow_model::durable::TaskId::from_raw("task");
+    let pending = store.pending_task_steers(&task).unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|steer| (steer.source.as_str(), steer.delivery))
+            .collect::<Vec<_>>(),
+        [("pending", SteerDeliveryMode::AfterTurn)]
+    );
+
+    let (_target_home, target, _target_adapter) = fixture();
+    task_with_primary(&target, "primary", "worker");
+    for _ in 0..2 {
+        target.place_moved_task_steers(&task, &pending).unwrap();
+    }
+    assert_eq!(target.pending_task_steers(&task).unwrap(), pending);
+    let events: i64 = target
+        .conn
+        .lock()
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM task_events WHERE task_id='task'
+             AND json_extract(kind_json,'$.kind')='steer'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(events, 1);
+}

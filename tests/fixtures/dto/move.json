@@ -34,6 +34,16 @@
       "step": "explore",
       "run_start": { "index": 1 }
     },
+    "open_at": 1767225600,
+    "steers": [
+      {
+        "source": "steer:4f2b",
+        "revision": "1",
+        "author": { "kind": "named", "id": "Jack" },
+        "text": "keep existing session keys valid",
+        "delivery": "after_turn"
+      }
+    ],
     "stopped": { "step": "implement" }
   }
 }

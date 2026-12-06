@@ -4366,6 +4366,21 @@ fn task_move_carries_ownership_graph_and_session() {
     at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
     let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a55");
     fs::write(worktree.join("notes.txt"), "uncommitted\n").unwrap();
+    // Open to a person, with a steer no Session has read yet.
+    plan.local
+        .set_work_open(
+            &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            true,
+        )
+        .unwrap();
+    let opened = plan.local.task_open_at(&task).unwrap();
+    plan.local
+        .save_steer(
+            &loopflow_model::durable::WorkRef::Task(task.clone()),
+            &loopflow_model::durable::Author::Named("Jack".into()),
+            "keep existing session keys valid",
+        )
+        .unwrap();
 
     let output = fixture
         .command(&["task", "move", task.as_str(), "--machine", "mini", "--json"])
@@ -4404,6 +4419,13 @@ fn task_move_carries_ownership_graph_and_session() {
         )
         .unwrap();
     assert_eq!(step, "explore");
+    // It stays open to the person and still has the unread steer to read.
+    assert_eq!(plan.remote.task_open_at(&task).unwrap(), opened);
+    assert_eq!(
+        plan.remote.pending_task_steers(&task).unwrap(),
+        plan.local.pending_task_steers(&task).unwrap()
+    );
+    assert_eq!(plan.remote.pending_task_steers(&task).unwrap().len(), 1);
     // Its conversation came along as the Task's Session, in the Task's checkout.
     let moved = plan.remote.session(&session).unwrap().unwrap();
     assert!(moved.completed_at.is_none());

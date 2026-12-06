@@ -9,9 +9,9 @@ use super::sessions::SESSION_GRAPH;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
-    ConversationCandidate, Endpoints, Inbox, NativeBoundary, SessionSteerPage, SessionSteerStatus,
-    Steer, SteerAdapter, SteerDeliveryMode, SteerRecipient, SteerRecipients, SteerRetraction,
-    SteerTask, SteerWake,
+    ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SessionSteerPage,
+    SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerRecipient, SteerRecipients,
+    SteerRetraction, SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -430,6 +430,39 @@ pub(super) fn read_steer(row: &rusqlite::Row<'_>) -> rusqlite::Result<Steer> {
         text: row.get(5)?,
     })
 }
+/// Save a Task steer and its Task event; saving the same steer again, as a
+/// retried move arrival does, changes nothing.
+pub(super) fn save_task_steer(
+    tx: &Connection,
+    task: &TaskId,
+    pending: &PendingSteer,
+) -> StoreResult<Steer> {
+    let saved: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM steers WHERE source=?1 AND revision=?2)",
+        params![pending.source, pending.revision],
+        |row| row.get(0),
+    )?;
+    let steer = save_in(
+        tx,
+        ("task", task.as_str()),
+        &pending.source,
+        &pending.revision,
+        &pending.author,
+        &pending.text,
+        pending.delivery,
+    )?;
+    if !saved {
+        super::children::insert_task_event_in(
+            tx,
+            task,
+            &crate::work::task::TaskEventKind::Steer {
+                steer_id: steer.id.clone(),
+            },
+        )?;
+    }
+    Ok(steer)
+}
+
 pub(super) const COLUMNS: &str = "p.id,p.seq,p.source,p.revision,p.author,p.text";
 
 /// Callers supply exactly one existing source owner; these columns are private,
@@ -712,6 +745,55 @@ impl SqliteStore {
         delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
         self.save_scope_steer(("session", session), author, text, delivery)
+    }
+
+    /// A person's Task steers no Session has read here, oldest first.
+    pub fn pending_task_steers(&self, task: &TaskId) -> StoreResult<Vec<PendingSteer>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare(&format!(
+            "SELECT p.source,p.revision,p.author,p.text,p.delivery_mode FROM steers p
+             WHERE p.task_id=?1 AND p.retracted_at IS NULL AND {SHARED_SOURCE}
+               AND NOT EXISTS(SELECT 1 FROM steer_delivered d
+                              WHERE d.steer_id=p.id AND d.delivered_at IS NOT NULL)
+             ORDER BY p.seq"
+        ))?;
+        let rows = query
+            .query_map([task.as_str()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.into_iter()
+            .map(|(source, revision, author, text, delivery)| {
+                Ok(PendingSteer {
+                    source,
+                    revision,
+                    author: serde_json::from_str(&author)?,
+                    text,
+                    delivery: serde_json::from_value(serde_json::Value::String(delivery))?,
+                })
+            })
+            .collect()
+    }
+
+    /// Save the Task steers a move carried here.
+    pub fn place_moved_task_steers(
+        &self,
+        task: &TaskId,
+        steers: &[PendingSteer],
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for steer in steers {
+            save_task_steer(&tx, task, steer)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Withdraw a steer no Session has claimed, so none ever reads it.

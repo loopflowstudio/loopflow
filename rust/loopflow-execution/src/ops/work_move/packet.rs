@@ -71,6 +71,8 @@ impl Move {
         {
             task.entry("move_id")
                 .or_insert_with(|| MoveId::new().as_str().into());
+            task.entry("open_at").or_insert(serde_json::Value::Null);
+            task.entry("steers").or_insert(serde_json::json!([]));
         }
         Ok(serde_json::from_value(wire)?)
     }
@@ -92,6 +94,12 @@ pub struct MovedTask {
     /// sender, whose Task arrives with none.
     pub auto: Option<loopflow_storage::sqlite::Auto>,
     pub paused: Option<loopflow_storage::sqlite::task_pause::TaskPause>,
+    /// When the Task was opened to a person; absent while it is closed, and
+    /// from a released sender, whose Task arrives closed.
+    pub open_at: Option<i64>,
+    /// Steers a person left that no Session read before the move; the Task
+    /// reads them where it arrives.
+    pub steers: Vec<loopflow_storage::steer::PendingSteer>,
     /// Absent unless the move stopped a running Graph, which continues where
     /// the Task arrives.
     pub stopped: Option<StoppedGraph>,
@@ -318,6 +326,8 @@ pub async fn send_task(
             ownership_marker: loopflow_storage::sqlite::task_ownership::marker(&claim)?,
             graph: crate::store::task_work::task_graph_record(&store.sqlite, &task.id)?,
             paused: store.sqlite.task_pause(&task.id)?,
+            open_at: store.sqlite.task_open_at(&task.id)?,
+            steers: store.sqlite.pending_task_steers(&task.id)?,
             auto: auto.clone(),
             stopped,
             approval: auto
@@ -849,6 +859,12 @@ async fn take_in_task(
     store
         .sqlite
         .place_moved_task_auto(&moved.task_id, moved.auto.as_ref())?;
+    store
+        .sqlite
+        .place_moved_task_open(&moved.task_id, moved.open_at)?;
+    store
+        .sqlite
+        .place_moved_task_steers(&moved.task_id, &moved.steers)?;
     if let Some(graph) = &moved.graph {
         crate::store::task_work::place_moved_task_graph(
             &store.sqlite,
@@ -1004,12 +1020,20 @@ mod tests {
         let mut released: serde_json::Value = serde_json::from_str(json).unwrap();
         released["task"].as_object_mut().unwrap().remove("move_id");
         assert!(serde_json::from_value::<Move>(released.clone()).is_err());
-        let minted = Move::decode(&serde_json::to_vec(&released).unwrap()).unwrap();
-        assert_ne!(
-            minted.task.unwrap().move_id,
-            moved.task.as_ref().unwrap().move_id
-        );
+        released["task"].as_object_mut().unwrap().remove("open_at");
+        released["task"].as_object_mut().unwrap().remove("steers");
+        let minted = Move::decode(&serde_json::to_vec(&released).unwrap())
+            .unwrap()
+            .task
+            .unwrap();
+        assert_ne!(minted.move_id, moved.task.as_ref().unwrap().move_id);
+        assert!(minted.open_at.is_none() && minted.steers.is_empty());
         let task = moved.task.unwrap();
+        assert_eq!(task.open_at, Some(1767225600));
+        assert_eq!(
+            task.steers[0].delivery,
+            loopflow_storage::steer::SteerDeliveryMode::AfterTurn
+        );
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));
         let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();

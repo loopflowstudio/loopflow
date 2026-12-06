@@ -38,7 +38,7 @@ pub fn landing_wait(step: &str, off: &Auto, issue: &str) -> String {
 
 /// Who is asking: the caller's Session, with the person named as in the
 /// Task's repository.
-pub(super) fn caller(store: &SharedStore, task: &Task) -> OpsResult<Starter> {
+pub(in crate::ops) fn caller(store: &SharedStore, task: &Task) -> OpsResult<Starter> {
     let repo = super::repository_for_task(store, task)?;
     starter(
         &store.sqlite,
@@ -70,19 +70,19 @@ fn set(
 }
 
 /// `lf task auto on` turns auto on, lifting an off.
-pub(super) fn turn_on(store: &SharedStore, task: &Task) -> OpsResult<()> {
+pub(in crate::ops) fn turn_on(store: &SharedStore, task: &Task) -> OpsResult<()> {
     set(store, task, AutoState::On, caller(store, task)?, false)?;
     Ok(())
 }
 
 /// A Task that just took up a Graph turns auto on when its configuration says
 /// `auto: on` and nobody has set it.
-pub(super) fn configured(store: &SharedStore, task: &Task) -> OpsResult<()> {
+pub(in crate::ops) fn configured_mark(store: &SharedStore, task: &Task) -> OpsResult<Option<Auto>> {
     let repo = super::repository_for_task(store, task)?;
     let resolved =
         crate::config::resolved(Some(&repo), Some(task.id.as_str())).map_err(task_error)?;
     if resolved.config.auto != Some(crate::config::AutoDefault::On) {
-        return Ok(());
+        return Ok(None);
     }
     let layer = match resolved.settings["auto"].selected() {
         Some(chosen) if chosen.scope == crate::config::settings::SettingScope::Work => {
@@ -93,8 +93,11 @@ pub(super) fn configured(store: &SharedStore, task: &Task) -> OpsResult<()> {
         }
         _ => ConfigLayer::Personal,
     };
-    set(store, task, AutoState::On, Starter::Config { layer }, true)?;
-    Ok(())
+    Ok(Some(Auto {
+        state: AutoState::On,
+        at: loopflow_storage::rows::now_unix(),
+        by: Starter::Config { layer },
+    }))
 }
 
 /// How long `lf task auto on` waits for a run that just set out to register its Graph.
@@ -103,7 +106,7 @@ const GRAPH_REGISTERS: std::time::Duration = std::time::Duration::from_secs(30);
 /// The Graph process of the run `carrier` carries, waiting for one that just
 /// set out to register it. `None` once the carrier is gone or the Task left
 /// its run.
-pub(super) async fn running_graph(
+pub(in crate::ops) async fn running_graph(
     store: &SharedStore,
     task: &Task,
     carrier: &LfProcessId,

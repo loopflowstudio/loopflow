@@ -1,31 +1,31 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{HumanStopPayload, MachineWire, RunPosition, SessionPresence, WorkspaceRecord};
+use super::{Checkpoint, MachineWire, RunStatus, SessionStatus, Workspace};
 use crate::durable::MachineRef;
 use crate::id::WorkId;
 
 /// One Machine's execution side of the planning/execution join. Subscription
-/// frames own revisions; readers wrap this body in MachineReading when needed.
+/// frames own revisions; readers wrap this body in Remote when needed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ExecutionOverlay {
+pub struct MachineState {
     #[serde(deserialize_with = "MachineWire::deserialize")]
     pub machine: MachineRef,
     pub observed_at: i64,
-    pub works: Vec<WorkExecutionOverlay>,
-    pub unbound_workspaces: Vec<WorkspaceRecord>,
-    pub unbound_sessions: Vec<SessionPresence>,
+    pub works: Vec<WorkState>,
+    pub unbound_workspaces: Vec<Workspace>,
+    pub unbound_sessions: Vec<SessionStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkExecutionOverlay {
+pub struct WorkState {
     pub work_id: WorkId,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub primary_run: Option<RunPosition>,
-    pub open_stops: Vec<HumanStopPayload>,
-    pub workspaces: Vec<WorkspaceRecord>,
-    pub sessions: Vec<SessionPresence>,
+    pub primary_run: Option<RunStatus>,
+    pub checkpoints: Vec<Checkpoint>,
+    pub workspaces: Vec<Workspace>,
+    pub sessions: Vec<SessionStatus>,
     pub sentence: String,
 }

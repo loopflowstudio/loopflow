@@ -140,6 +140,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('task_checkouts','task_checkouts_root','838 1'),
          ('task_checkouts','task_checkouts_branch','838 2'),
          ('task_checkouts','task_checkouts_parent_pr','11 2'),
+         ('task_checkouts','task_checkouts_workspace_id','838 1'),
          ('task_ownership','idx_task_ownership_task','895 1'),
          ('task_ownership','sqlite_autoindex_task_ownership_1','895 1'),
          ('task_primary_sessions','sqlite_autoindex_task_primary_sessions_1','319 1'),

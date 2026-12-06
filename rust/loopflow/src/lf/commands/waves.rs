@@ -3407,26 +3407,32 @@ mod tests {
             )
             .unwrap();
         }
-        async fn read(
-            store: &loopflow_execution::store::SharedStore,
-            name: &str,
-        ) -> serde_json::Value {
-            let shared = super::SharedTaskReads::read(store).await.unwrap();
-            let tasks =
-                super::snapshot_tasks(store, store.list_tasks(None).await.unwrap(), false, &shared)
-                    .unwrap();
-            let sessions = loopflow_execution::ops::human_session::list(
-                store,
-                &loopflow_execution::session::SessionFilter {
-                    repo: Some("/repo".into()),
-                    limit: 0,
-                    after: Some(String::new()),
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
-            serde_json::json!({"name":name,"tasks":tasks,"sessions":sessions})
+        fn read<'a>(
+            store: &'a loopflow_execution::store::SharedStore,
+            name: &'a str,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = serde_json::Value> + 'a>> {
+            Box::pin(async move {
+                let shared = super::SharedTaskReads::read(store).await.unwrap();
+                let tasks = super::snapshot_tasks(
+                    store,
+                    store.list_tasks(None).await.unwrap(),
+                    false,
+                    &shared,
+                )
+                .unwrap();
+                let sessions = loopflow_execution::ops::human_session::list(
+                    store,
+                    &loopflow_execution::session::SessionFilter {
+                        repo: Some("/repo".into()),
+                        limit: 0,
+                        after: Some(String::new()),
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+                serde_json::json!({"name":name,"tasks":tasks,"sessions":sessions})
+            })
         }
         let initial = read(&store, "owned_unknown").await;
         let initial_task = initial["tasks"]

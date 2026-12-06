@@ -1,5 +1,5 @@
 use crate::lf::{DeliveryArgs, SyncArgs, WtCommand};
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
@@ -848,90 +848,78 @@ fn wt_prune_branches(dry_run: bool) -> Result<()> {
     Ok(())
 }
 
-/// Read Task ownership from the selected registry and, without migrations,
-/// the release registry, plus the paths running processes hold. Pruning
-/// mutates machine-wide state, so an unreadable registry stops it.
+/// Read both registries without migrating either. Checkout ownership does not
+/// depend on which rows the current schema can present as Tasks.
 fn task_ownership() -> Result<WorktreeOwnership> {
+    use loopflow_execution::store;
+
     let mut ownership = WorktreeOwnership {
         process_paths: loopflow_execution::git::build_cleanup::running_paths()?,
         ..WorktreeOwnership::default()
     };
     let mut named = Vec::new();
-    match loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store()) {
-        Ok(Some(store)) => {
-            let tasks = loopflow_execution::runtime::block_on(store.list_tasks(None))
-                .map_err(|error| anyhow!("cannot verify Task ownership before pruning: {error}"))?;
-            let local = loopflow_execution::store::machines::local_machine(&store.sqlite)?.id;
-            for task in tasks {
-                let work = loopflow_execution::runtime::block_on(
-                    store.work_for_child(&loopflow_storage::child::ChildRef::Task(task.id.clone())),
-                )
-                .map_err(|error| anyhow!("cannot resolve Task Work: {error}"))?;
-                let status = loopflow_execution::runtime::block_on(store.work_status(&work))
-                    .map_err(|error| anyhow!("cannot read Task Work status: {error}"))?;
-                let open = !matches!(
-                    status,
-                    loopflow_model::durable::WorkStatus::Done
-                        | loopflow_model::durable::WorkStatus::Abandoned
-                );
-                let prs = loopflow_execution::runtime::block_on(store.task_prs(&task.id))
-                    .map_err(|error| anyhow!("cannot read Task PRs: {error}"))?;
-                named.push((task.branch, open));
-                named.extend(prs.into_iter().map(|pr| (pr.branch, open)));
+    let selected = store::default_db_path();
+    let production = store::production_database_path();
+    let unreadable = |path: &Path| {
+        format!(
+            "cannot verify Task ownership from {} before pruning",
+            path.display()
+        )
+    };
+    if selected
+        .try_exists()
+        .with_context(|| unreadable(&selected))?
+    {
+        let store = store::read_existing_registry()
+            .with_context(|| unreadable(&selected))?
+            .with_context(|| unreadable(&selected))?;
+        named.extend(store::read_task_branches(&selected).with_context(|| unreadable(&selected))?);
+        let local = store.sqlite.saved_local_machine()?.id;
+        for (checkout, unfinished) in store
+            .sqlite
+            .prune_checkouts()
+            .with_context(|| unreadable(&selected))?
+        {
+            let loopflow_storage::sqlite::TaskCheckout {
+                task_id,
+                issue_identifier,
+                worktree,
+            } = checkout;
+            if unfinished {
                 // A move pushed the branch before handing the Task off.
-                let elsewhere = if open {
-                    let owned = loopflow_execution::store::ownership::task_ownership(
-                        &store.sqlite,
-                        &task.id,
-                    )?;
-                    owned.owner_elsewhere(&local).map(|machine| machine.name())
+                let owned = store::ownership::task_ownership(&store.sqlite, &task_id)
+                    .with_context(|| unreadable(&selected))?;
+                if let Some(machine) = owned.owner_elsewhere(&local) {
+                    ownership
+                        .departed_checkouts
+                        .insert(worktree, (issue_identifier, machine.name()));
                 } else {
-                    None
-                };
-                if let Some(worktree) = task.worktree {
-                    if let Some(machine) = elsewhere {
-                        ownership
-                            .departed_checkouts
-                            .insert(worktree, (task.identifier, machine));
-                    } else if open {
-                        ownership
-                            .unfinished_checkouts
-                            .insert(worktree, Some(task.identifier));
-                    } else {
-                        ownership
-                            .finished_checkouts
-                            .insert(worktree, task.identifier);
-                    }
+                    ownership
+                        .unfinished_checkouts
+                        .insert(worktree, Some(issue_identifier));
                 }
+            } else {
+                ownership
+                    .finished_checkouts
+                    .insert(worktree, issue_identifier);
             }
-        }
-        Ok(None) => {}
-        Err(error) => {
-            return Err(anyhow!(
-                "cannot verify Task ownership before pruning: {error}"
-            ));
         }
     }
 
-    // An explicit experiment owns its own registry, but pruning is
-    // machine-wide mutation. Read the release registry without migrations so
-    // `cargo run -- lf wt prune` cannot erase release-owned Tasks' work.
-    let production = loopflow_execution::store::production_database_path();
-    if production.exists() {
-        let unreadable = |error: loopflow_execution::store::StoreError| {
-            anyhow!(
-                "cannot verify Task ownership from {} before pruning: {error}",
-                production.display()
-            )
-        };
-        for path in loopflow_execution::store::read_nonterminal_task_worktrees(&production)
-            .map_err(unreadable)?
+    // A private Home cannot erase release-owned work.
+    if production != selected
+        && production
+            .try_exists()
+            .with_context(|| unreadable(&production))?
+    {
+        for path in store::read_nonterminal_task_worktrees(&production)
+            .with_context(|| unreadable(&production))?
         {
             ownership.finished_checkouts.remove(&path);
             ownership.unfinished_checkouts.entry(path).or_insert(None);
         }
         named.extend(
-            loopflow_execution::store::read_task_branches(&production).map_err(unreadable)?,
+            store::read_task_branches(&production).with_context(|| unreadable(&production))?,
         );
     }
     let TaskBranches { live, finished } = named.into_iter().collect();

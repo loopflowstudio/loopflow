@@ -177,3 +177,6 @@ Committed: runs/run_steps/run_attempts cutover for admission, task_work, graph_i
 
 ## Pass 3 (Step 4)
 Committed guard removal. Focused loopflow-execution tests for ops::run, ops::run::admission, steer, harness::exit pass (41). Remaining: Session writer (session_inputs, session_threads, bind-once), steer origin/retraction, work_move, step4_single_writer_e2e; CLI admission test not run.
+
+## Pass 4 (Step 4)
+Committed session_threads (table, backfill to earliest Session, SQL claim/register triggers, migration test); storage sqlite:: + execution human_session tests pass. Remaining: session_inputs (+ bind-once work_id, resume with history.db deleted, HarnessKind::ALL transcript test), delete ops/human_session*, steer origin/retraction/delivery_mode, work_move, served reads/writes, step4_single_writer_e2e.

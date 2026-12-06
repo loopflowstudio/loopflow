@@ -2025,7 +2025,8 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     let local_db = rusqlite::Connection::open(root.join("local/loopflow.db")).unwrap();
     local_db
         .execute(
-            "UPDATE plan_carriers SET tracker_read_at=unixepoch()-600 WHERE carrier='hub'",
+            "UPDATE plan_carriers SET tracker_read_at=unixepoch()-600
+             WHERE carrier='hub' AND tracker_read_at IS NOT NULL",
             [],
         )
         .unwrap();

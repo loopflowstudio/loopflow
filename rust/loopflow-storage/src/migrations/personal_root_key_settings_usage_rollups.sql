@@ -394,9 +394,9 @@ WHEN NEW.project_id IS NOT NULL AND NOT EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'Task Project must belong to its repository'); END;
 
--- Same identity on every Machine, without inventing a checkout for it.
+-- My Work is built in, so it has no Machine-specific filing date.
 INSERT INTO tasks(id,issue_identifier,issue_title,created_at,updated_at)
-VALUES('6a270ff8-8482-5c54-9ba6-23d2786d9769','My Work','My Work',unixepoch(),unixepoch());
+VALUES('6a270ff8-8482-5c54-9ba6-23d2786d9769','My Work','My Work',0,0);
 
 UPDATE tasks SET parent_task_id='6a270ff8-8482-5c54-9ba6-23d2786d9769'
 WHERE id IN (SELECT id FROM repository_plans) AND id=repository_id AND parent_task_id IS NULL;

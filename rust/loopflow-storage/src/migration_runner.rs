@@ -2697,7 +2697,9 @@ mod tests {
                 .unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
         };
         let before = counters();
-        apply_pending_migrations(&observers(), &build(), &conn);
+        // Later migrations can legitimately move these counters as they add Work.
+        conn.execute_batch(&migration_section_sql("task_update_revision"))
+            .unwrap();
         assert_eq!(counters(), before);
         assert_eq!(
             conn.query_row(

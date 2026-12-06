@@ -1027,7 +1027,7 @@ fn owned_asana_projects_in_one_team_receive_their_own_direction() {
             let issue = task.tracker_id.as_ref().unwrap().as_str();
             let created = asana.tick();
             asana.stories.entry(issue.to_owned()).or_default().push(json!({
-                "gid": format!("{issue}-story"), "created_at": created,
+                "gid": format!("700{}", tasks.len() + 1), "created_at": created,
                 "html_text": format!("<body>Steer the {direction}</body>"), "resource_subtype":"comment_added",
                 "created_by":{"gid":"123","name":"Ada"}
             }));

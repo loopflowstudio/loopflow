@@ -853,12 +853,13 @@ mod tests {
             }
         }
 
-        fn comment(&self, store: &SqliteStore, id: &str, body: &str) {
+        fn comment(&self, store: &SqliteStore, number: u128, body: &str) {
             store
                 .append_task_comment(
                     &self.task,
                     &loopflow_model::comment::TaskComment {
-                        id: id.into(),
+                        id: uuid::Uuid::from_u128(0x00000000_0000_4000_8000_000000000000 + number)
+                            .to_string(),
                         body: body.into(),
                         author: loopflow_model::comment::TaskCommentAuthor::Person {
                             name: Some("jack".into()),
@@ -961,7 +962,7 @@ mod tests {
             let socket = fixture.home.path().join("s");
             let messages = extension(&socket, "started\n", 2);
             fixture.settle(provider, &socket);
-            fixture.comment(&fixture.store, "c-1", "use the staging bucket");
+            fixture.comment(&fixture.store, 1, "use the staging bucket");
             after_turn(&fixture.store, &session, None);
             let message = messages.try_recv().expect(provider);
             assert_eq!(message["thread"], thread);
@@ -976,7 +977,7 @@ mod tests {
                 0
             );
             // Woken, it is in a turn: nothing more goes out until that ends.
-            fixture.comment(&fixture.store, "c-2", "and the eu region");
+            fixture.comment(&fixture.store, 2, "and the eu region");
             wake_idle(&fixture.store, None, None);
             assert!(messages.try_recv().is_err(), "{provider} woken mid-turn");
             fixture.settle(provider, &socket);
@@ -1352,7 +1353,7 @@ mod tests {
             let socket = fixture.home.path().join("s");
             let _messages = refused.then(|| extension(&socket, "", 1));
             fixture.settle("opencode", &socket);
-            fixture.comment(&fixture.store, "c-1", "use the staging bucket");
+            fixture.comment(&fixture.store, 1, "use the staging bucket");
             after_turn(&fixture.store, &session, None);
             assert_eq!(
                 loopflow_execution::steer::idle_conversations(&fixture.store, Some(&session))
@@ -1375,8 +1376,8 @@ mod tests {
     fn an_idle_claude_conversation_takes_direction_and_updates_in_its_inbox_once() {
         let fixture = fixture("wake-claude");
         let (listener, inbox) = fixture.idle_claude();
-        fixture.comment(&fixture.store, "c-1", "use the staging bucket");
-        fixture.comment(&fixture.store, "c-2", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "use the staging bucket");
+        fixture.comment(&fixture.store, 2, "PR: https://example.test/pr/1");
         after_turn(&fixture.store, "wake-claude", None);
         let frames = received(&listener);
         assert_eq!(
@@ -1402,7 +1403,7 @@ mod tests {
             0
         );
         // Woken, it is in a turn: nothing more goes out until its Stop.
-        fixture.comment(&fixture.store, "c-3", "and the eu region");
+        fixture.comment(&fixture.store, 3, "and the eu region");
         wake_idle(&fixture.store, None, None);
         fixture.stop(&fixture.store, &inbox);
         after_turn(&fixture.store, "wake-claude", None);
@@ -1449,7 +1450,7 @@ mod tests {
                 "superseded",
             )
             .unwrap();
-        fixture.comment(store, "c-1", "Review the staged changes");
+        fixture.comment(store, 1, "Review the staged changes");
         loopflow_execution::harness::task_updates::write(store, session).unwrap();
         after_turn(store, session, None);
         let frames = received(&listener);
@@ -1465,14 +1466,14 @@ mod tests {
         let (listener, inbox) = fixture.idle_claude();
         // News lands while no server runs; a new server process carries over
         // nothing but the store, and its first reading delivers it.
-        fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "PR: https://example.test/pr/1");
         let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
         fixture.watcher().read(&restarted, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("pr/1"));
         // News after the restart wakes it too.
         fixture.stop(&restarted, &inbox);
-        fixture.comment(&restarted, "c-2", "PR: https://example.test/pr/2");
+        fixture.comment(&restarted, 2, "PR: https://example.test/pr/2");
         wake_idle(&restarted, None, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("pr/2") && !content.contains("pr/1"));
@@ -1813,7 +1814,7 @@ mod tests {
             .unwrap();
         let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
-        fixture.comment(&fixture.store, "c-1", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "PR: https://example.test/pr/1");
         loopflow_execution::harness::task_updates::write(&fixture.store, "wake-bare").unwrap();
         let page = fixture.store.session_steers("wake-bare", 0, 8).unwrap();
         let steer = page
@@ -1843,7 +1844,7 @@ mod tests {
             std::io::ErrorKind::WouldBlock,
             "never woken"
         );
-        fixture.comment(&fixture.store, "c-2", "use the other table");
+        fixture.comment(&fixture.store, 2, "use the other table");
         after_turn(&fixture.store, "wake-bare", None);
         let records = received(&listener);
         let text = records[1]["message"]["content"].as_str().unwrap();
@@ -1866,8 +1867,8 @@ mod tests {
         let fixture = fixture("wake-gone");
         let inbox = fixture.claude(&fixture.home.path().join("gone.sock"));
         fixture.stop(&fixture.store, &inbox);
-        fixture.comment(&fixture.store, "c-1", "use the staging bucket");
-        fixture.comment(&fixture.store, "c-2", "PR: https://example.test/pr/1");
+        fixture.comment(&fixture.store, 1, "use the staging bucket");
+        fixture.comment(&fixture.store, 2, "PR: https://example.test/pr/1");
         after_turn(&fixture.store, "wake-gone", None);
         assert_eq!(
             loopflow_execution::steer::idle_conversations(&fixture.store, Some("wake-gone"))

@@ -3,15 +3,14 @@
 //! All carriers dispatch through one server after their own admission. Only
 //! the private Unix socket grants local authority.
 use std::collections::HashMap;
-use std::fs::OpenOptions;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{ready, Poll};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use fs2::FileExt;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -21,6 +20,8 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 use tokio_util::codec::{Framed, LinesCodec, LinesCodecError};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use super::answers::{Answer, Remembered};
 use super::outbox::{Outbox, Reservation, MAX_OPEN, MAX_RETAINED, MAX_WRITES};
@@ -59,6 +60,7 @@ const CUSTOM_HOME_IDLE: Duration = Duration::from_secs(10 * 60);
 /// How often an otherwise-idle custom-home server checks SQLite for unfinished
 /// Graphs or agents.
 const CUSTOM_HOME_EXECUTION_CHECK: Duration = Duration::from_secs(30);
+const SHUTDOWN_DRAIN: Duration = Duration::from_secs(5);
 
 type Lines = Framed<UnixStream, LinesCodec>;
 
@@ -149,6 +151,8 @@ pub(super) struct Server {
     pub(super) tickets: Arc<Tickets>,
     subscriptions: Arc<Subscriptions>,
     terminals: Option<Arc<Registry>>,
+    pub(super) stop: CancellationToken,
+    pub(super) sessions: TaskTracker,
 }
 
 impl Server {
@@ -168,6 +172,8 @@ impl Server {
             peers: Arc::default(),
             tickets: Arc::default(),
             subscriptions: Arc::default(),
+            stop: CancellationToken::new(),
+            sessions: TaskTracker::new(),
         })
     }
 
@@ -330,39 +336,26 @@ fn connected(server: &Server) -> Vec<ConnectedClient> {
     rows
 }
 
-pub(super) async fn run() -> Result<()> {
-    let home = loopflow_execution::store::lf_home_dir();
-    let custom_home = loopflow_execution::store::custom_home_selected();
-    let home_identity = loopflow_execution::store::home_identity(&home);
-    if custom_home && loopflow_execution::store::home_removed(&home, home_identity) {
-        loopflow_execution::installation::server::retire_self_if_registered();
-        tracing::info!(home = %home.display(), "Custom home is gone; server exiting");
-        return Ok(());
-    }
+pub(super) async fn run(
+    home: PathBuf,
+    path: PathBuf,
+    custom_home: bool,
+    home_identity: Option<(u64, u64)>,
+) -> Result<ShutdownReason> {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let executable_sha256 =
+        loopflow_execution::installation::file_sha256(&std::env::current_exe()?)?;
+    // Check under the admission lock, before touching the socket or store.
+    loopflow_execution::installation::authorize_server_start(&executable_sha256)?;
     loopflow_storage::instrumentation::enable_request_tracing();
     let observations = loopflow_execution::observe::Cache::shared();
     let _transcripts = loopflow_execution::transcript::watch::watch(&observations);
-    let path = super::socket_path()?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(path.with_extension("lock"))?;
-    lock.try_lock_exclusive()
-        .context("Loopflow server is already running")?;
     let environment = loopflow_execution::os_process::MachineEnvironment::snapshot();
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
     let listener = UnixListener::bind(&path)?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    let executable_sha256 = loopflow_execution::installation::ArtifactIdentity::capture(
-        loopflow_execution::installation::ArtifactRole::Cli,
-        &std::env::current_exe()?,
-    )?
-    .sha256;
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let (remote_control, remote_requests) = mpsc::channel(8);
     let (loopback_server, loopback_handle) = match super::loopback::Loopback::bind(&path).await {
@@ -386,24 +379,25 @@ pub(super) async fn run() -> Result<()> {
         }
     };
     super::recovery::start(terminals.clone());
+    let server = Server::new(instance.clone(), executable_sha256, terminals);
+    let plan = match super::plan_sync::start(server.stop.clone()) {
+        Ok(handle) => Some(handle),
+        Err(error) => {
+            tracing::warn!(%error, "plan synchronization worker did not start");
+            None
+        }
+    };
     let local_authority = LocalAuthority {
         remote: remote_control,
-        plan: match super::plan_sync::start() {
-            Ok(worker) => Some(worker),
-            Err(error) => {
-                tracing::warn!(%error, "plan synchronization worker did not start");
-                None
-            }
-        },
+        plan: plan.clone(),
         loopback: loopback_handle,
     };
-    let server = Server::new(instance.clone(), executable_sha256, terminals);
     tokio::spawn(server.identity.clone().read_until_known(|| {
         loopflow_execution::journal::request::isolate(|| Read::MachineSelf.read())
     }));
     let remote =
         super::remote::manage(super::mobile::configured(), remote_requests, server.clone());
-    let loopback = loopback_server.map(|listener| listener.run(server.clone()));
+    tokio::pin!(remote);
     let client_activity = Arc::new(Notify::new());
     let lifetime = {
         let slots = server.slots.clone();
@@ -431,38 +425,73 @@ pub(super) async fn run() -> Result<()> {
         }
     };
     tracing::info!(%instance, socket = %path.display(), "Loopflow server ready");
-    tokio::select! {
-        result = remote => result,
+    let reason = tokio::select! {
+        biased;
+        _ = terminate.recv() => {
+            let deadline = tokio::time::Instant::now() + SHUTDOWN_DRAIN;
+            server.stop.cancel();
+            server.sessions.close();
+            ShutdownReason::Terminated { deadline }
+        },
+        reason = lifetime => reason,
+        result = &mut remote => {
+            result?;
+            ShutdownReason::ListenerEnded
+        },
         result = async {
-            match loopback {
-                Some(server) => server.await,
+            match loopback_server {
+                Some(listener) => listener.run(server.clone()).await,
                 None => std::future::pending().await,
             }
-        } => result,
+        } => {
+            result?;
+            ShutdownReason::ListenerEnded
+        },
         _ = server.peers.clone().expiring() => unreachable!("peer expiry runs until shutdown"),
         _ = server.tickets.expiring() => unreachable!("ticket expiry runs until shutdown"),
-        reason = lifetime => {
-            let _ = std::fs::remove_file(&path);
-            match reason {
-                // lf.log would recreate the removed home; stderr is already open.
-                ShutdownReason::HomeRemoved => {
-                    eprintln!("Custom-home Loopflow server exiting: its home was removed (instance {instance})");
-                    loopflow_execution::installation::server::retire_self_if_registered();
-                }
-                ShutdownReason::Idle => {
-                    tracing::info!(%instance, "Custom-home Loopflow server exiting after idling");
-                }
-            }
-            Ok(())
+        result = local(listener, server.clone(), local_authority, client_activity) => {
+            result?;
+            ShutdownReason::ListenerEnded
+        },
+    };
+    let _ = std::fs::remove_file(&path);
+    match reason {
+        // lf.log would recreate the removed home; stderr is already open.
+        ShutdownReason::HomeRemoved => {
+            eprintln!(
+                "Custom-home Loopflow server exiting: its home was removed (instance {instance})"
+            );
+            loopflow_execution::installation::server::retire_self_if_registered();
         }
-        result = local(listener, server.clone(), local_authority, client_activity) => result,
+        ShutdownReason::Idle => {
+            tracing::info!(%instance, "Custom-home Loopflow server exiting after idling");
+        }
+        ShutdownReason::Terminated { deadline } => {
+            let drain = async {
+                let plan = async {
+                    if let Some(plan) = plan {
+                        plan.finish().await;
+                    }
+                };
+                // Keep the remote manager alive while its admitted sessions
+                // drain. The local and loopback listeners were dropped above.
+                let _ = tokio::join!(remote, server.sessions.wait(), plan);
+            };
+            if tokio::time::timeout_at(deadline, drain).await.is_err() {
+                tracing::info!(%instance, "Loopflow server drain reached its deadline");
+            }
+        }
+        ShutdownReason::ListenerEnded => {}
     }
+    Ok(reason)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ShutdownReason {
+pub(super) enum ShutdownReason {
     HomeRemoved,
     Idle,
+    Terminated { deadline: tokio::time::Instant },
+    ListenerEnded,
 }
 
 fn store_has_unfinished_execution(home: &std::path::Path) -> bool {
@@ -700,6 +729,9 @@ pub(super) async fn welcome<'a, C: Carrier>(
         .context("no message within five seconds")?
         .context("closed before its first message")?
         .map_err(Into::into)?;
+    if server.stop.is_cancelled() {
+        return Ok(Greeting::Ended);
+    }
     let hello = match serde_json::from_str::<ClientMessage>(&first) {
         Ok(ClientMessage::Hello(hello)) => hello,
         Ok(ClientMessage::Attach { ticket }) => return Ok(Greeting::Ticket(ticket)),
@@ -829,6 +861,7 @@ async fn refuse_revision_one(mut socket: UnixStream, instance: &str) -> Result<(
 struct Inflight {
     task: AbortHandle,
     checkpoints: Option<Member>,
+    finite: bool,
 }
 
 /// What a request or subscription asks the session to start.
@@ -914,8 +947,11 @@ pub(super) async fn session<C: Carrier>(
         tickets,
         terminals,
         subscriptions,
+        stop,
+        sessions,
         ..
     } = listed.server;
+    let _session = sessions.token();
     let outgoing = listed.outbox.clone();
     let open = listed.open.clone();
     let writes = Arc::new(Semaphore::new(MAX_WRITES));
@@ -926,9 +962,23 @@ pub(super) async fn session<C: Carrier>(
     // work finishes on its worker. IDs stay reserved until final delivery.
     let mut tasks: JoinSet<()> = JoinSet::new();
     let mut inflight: HashMap<String, Inflight> = HashMap::new();
+    let mut draining = false;
     loop {
+        if !draining && stop.is_cancelled() {
+            draining = true;
+            inflight.retain(|_, entry| {
+                if !entry.finite {
+                    entry.task.abort();
+                }
+                entry.finite
+            });
+        }
+        if draining && tasks.is_empty() {
+            return Ok(());
+        }
         let (message, mut uploaded_reservation) = tokio::select! {
-            incoming = lines.next() => {
+            _ = stop.cancelled(), if !draining => continue,
+            incoming = lines.next(), if !draining => {
                 let Some(line) = incoming else { return Ok(()) };
                 let line = line.map_err(Into::into)?;
                 if line.len() > MAX_MESSAGE {
@@ -955,7 +1005,7 @@ pub(super) async fn session<C: Carrier>(
                     },
                 }
             }
-            Some((message, reservation)) = uploaded.recv() => match message {
+            Some((message, reservation)) = uploaded.recv(), if !draining => match message {
                 Ok(message) => (message, Some(reservation)),
                 Err((id, refusal)) => {
                     send(lines, &ServerMessage::error(Some(id), refusal)).await?;
@@ -980,6 +1030,9 @@ pub(super) async fn session<C: Carrier>(
                 continue;
             }
         };
+        if stop.is_cancelled() {
+            continue;
+        }
         let (id, start, sender) = match message {
             ClientMessage::Request {
                 id,
@@ -1090,7 +1143,12 @@ pub(super) async fn session<C: Carrier>(
             send(lines, &busy(&id, "open", MAX_OPEN)).await?;
             continue;
         };
-        let entry = match start {
+        let finite = !matches!(
+            &start,
+            Start::Subscribe(..)
+                | Start::Request(Operation::Server(ServerOperation::PlanWatch { .. }), ..)
+        );
+        let (task, checkpoints) = match start {
             Start::Request(ref operation, Some(_), _)
                 if !matches!(operation, Operation::Read(_)) =>
             {
@@ -1214,10 +1272,7 @@ pub(super) async fn session<C: Carrier>(
                     }
                     let _ = outgoing.deliver(message, reservation).await;
                 });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
+                (task, None)
             }
             Start::Request(
                 Operation::Server(ServerOperation::SessionAttach {
@@ -1316,10 +1371,7 @@ pub(super) async fn session<C: Carrier>(
                     };
                     let _ = outgoing.deliver(message, reservation).await;
                 });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
+                (task, None)
             }
             Start::Request(
                 Operation::Server(
@@ -1350,10 +1402,7 @@ pub(super) async fn session<C: Carrier>(
                             .await;
                     let _ = outgoing.deliver(message, reservation).await;
                 });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
+                (task, None)
             }
             Start::Request(
                 Operation::Server(ServerOperation::RequestUpload { bytes }),
@@ -1429,16 +1478,11 @@ pub(super) async fn session<C: Carrier>(
                     };
                     let message = match changed {
                         Ok(sequence) => response(request_id, serde_json::json!(sequence)),
-                        Err(failure) => {
-                            ServerMessage::error(Some(request_id), unavailable(failure))
-                        }
+                        Err(failure) => ServerMessage::error(Some(request_id), failure),
                     };
                     let _ = outgoing.deliver(message, reservation).await;
                 });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
+                (task, None)
             }
             Start::Subscribe(query, select, resume) => {
                 let peer = match origin.expect("only terminal requests run without an origin") {
@@ -1459,10 +1503,7 @@ pub(super) async fn session<C: Carrier>(
                     let _slot = slot;
                     delivery.run(delivery_id, output, scope, resume).await;
                 });
-                Inflight {
-                    task,
-                    checkpoints: Some(member),
-                }
+                (task, Some(member))
             }
             Start::Request(operation, select, named) => {
                 let origin = origin.expect("only terminal requests run without an origin");
@@ -1503,13 +1544,17 @@ pub(super) async fn session<C: Carrier>(
                     )
                     .await;
                 });
-                Inflight {
-                    task,
-                    checkpoints: None,
-                }
+                (task, None)
             }
         };
-        inflight.insert(id, entry);
+        inflight.insert(
+            id,
+            Inflight {
+                task,
+                checkpoints,
+                finite,
+            },
+        );
     }
 }
 

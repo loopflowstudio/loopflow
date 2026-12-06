@@ -216,16 +216,21 @@ mod tests {
 
     fn create(store: &SqliteStore, parent: &WorkId, name: &str, setting: Option<Value>) -> WorkId {
         let id = WorkId::new();
-        let mut fields = vec![
+        let fields = vec![
             PlanField::Parent(Some(parent.clone())),
             PlanField::ShortName(Some(name.into())),
             PlanField::Title(Some(name.into())),
             PlanField::Description(Some(format!("{name}'s brief"))),
         ];
-        if let Some(value) = setting {
-            fields.push(PlanField::Settings([("agent".into(), value)].into()));
-        }
         store.save_work(REPO, &id, &fields, None).unwrap();
+        if let Some(value) = setting {
+            store
+                .edit_work_settings(REPO, &id, None, |settings| {
+                    settings.insert("agent".into(), value);
+                    Ok(())
+                })
+                .unwrap();
+        }
         id
     }
 

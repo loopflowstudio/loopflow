@@ -1138,7 +1138,7 @@ mod tests {
             .collect();
         let mut request = PlanApplyRequest {
             protocol_version: PLAN_PROTOCOL_VERSION,
-            repository: hub.repository_id(repo).unwrap().unwrap(),
+            scope: hub.plan_scope(repo).unwrap().unwrap(),
             sender_machine: laptop.saved_local_machine().unwrap().id,
             sender_seq: 1,
             records,
@@ -1191,14 +1191,14 @@ mod tests {
             assert!(laptop.unconfirmed_tracker_actions(repo).unwrap().is_empty());
             let held = laptop.plan_carrier(repo).unwrap().unwrap();
             let (page, _) = laptop
-                .stage_plan_upload(repo, &request.repository, &held.peer, None, usize::MAX)
+                .stage_plan_upload(repo, &held.peer, None, usize::MAX)
                 .unwrap()
                 .unwrap();
             receive(&page);
             // Losing the receipt and retrying cannot queue another action.
             receive(&page);
             laptop
-                .acknowledge_plan_upload(repo, &page.repository, &held.peer, page.sender_seq, &[])
+                .acknowledge_plan_upload(repo, &page.scope, &held.peer, page.sender_seq, &[])
                 .unwrap();
         };
         // The manual pages claimed sequence 1 and 2 for this sender.
@@ -1207,7 +1207,7 @@ mod tests {
             conn.execute(
                 "INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES(?1,'hub',2)
                  ON CONFLICT(repository_id) DO UPDATE SET seq=2,page=NULL",
-                [request.repository.as_str()],
+                [request.scope.channel_id()],
             )
             .unwrap();
         }

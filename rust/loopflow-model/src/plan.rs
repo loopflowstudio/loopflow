@@ -6,13 +6,74 @@ use serde_json::Value;
 
 use crate::durable::{DurableDataError, MachineId, RepositoryId};
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 2;
+pub use crate::contract::SyncScope;
+use crate::id::WorkId;
+
+pub const PLAN_PROTOCOL_VERSION: u32 = 3;
+
+impl SyncScope {
+    pub fn personal_root() -> Self {
+        Self::PersonalRoot {
+            work_id: WorkId::personal_root(),
+        }
+    }
+
+    pub fn repository(repository_id: RepositoryId) -> Self {
+        Self::Repository { repository_id }
+    }
+
+    pub fn repository_id(&self) -> Option<&RepositoryId> {
+        match self {
+            Self::Repository { repository_id } => Some(repository_id),
+            Self::PersonalRoot { .. } => None,
+        }
+    }
+
+    pub fn channel_id(&self) -> &str {
+        match self {
+            Self::Repository { repository_id } => repository_id.as_str(),
+            Self::PersonalRoot { work_id } => work_id.as_str(),
+        }
+    }
+}
+
+/// The Hub and local Work writer both enforce the Machine boundary, even
+/// when a declaration did not go through the CLI catalogue.
+pub fn host_local_setting(key: &str) -> bool {
+    let parts: Vec<_> = key.split('.').collect();
+    let mut path = parts.as_slice();
+    loop {
+        path = match path {
+            ["skill" | "skills" | "wave" | "waves", _, rest @ ..] => rest,
+            ["graphs", _, "steps", _, rest @ ..] => rest,
+            _ => break,
+        };
+    }
+    matches!(
+        path,
+        [
+            "chrome" | "paste" | "hub" | "repo_root" | "portfolio" | "stream",
+            ..
+        ] | [
+            "pools"
+                | "forward"
+                | "ondemands"
+                | "connections"
+                | "approvers"
+                | "scratch"
+                | "session"
+                | "logs",
+            ..
+        ] | ["context", "paste", ..]
+            | ["machine", "jobs", ..]
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanApplyRequest {
     pub protocol_version: u32,
-    pub repository: RepositoryId,
+    pub scope: SyncScope,
     pub sender_machine: MachineId,
     /// The sender's sequence for this page. A retry keeps the same sequence and records.
     pub sender_seq: i64,
@@ -30,7 +91,7 @@ pub struct PlanApplyResponse {
 #[serde(deny_unknown_fields)]
 pub struct PlanChangesRequest {
     pub protocol_version: u32,
-    pub repository: RepositoryId,
+    pub scope: SyncScope,
     /// The last hub sequence applied here. Null starts at the beginning.
     #[serde(deserialize_with = "Option::deserialize")]
     pub since: Option<i64>,
@@ -59,6 +120,7 @@ pub struct PlanRecord {
 pub enum PlanRecordKind {
     Work,
     WorkLink,
+    WorkSetting,
     WorkMemory,
     Comment,
 }
@@ -234,7 +296,9 @@ plan_fields! {
     (EndReason, "end_reason", Option<String>),
     (SupersededBy, "superseded_by_id", Option<crate::id::WorkId>),
     (PullRequest, "pull_request", PublishedPullRequest),
-    (Settings, "settings", std::collections::BTreeMap<String, Value>),
+    (RemoteUrl, "remote_url", Option<String>),
+    (SettingOwner, "setting_owner", WorkId),
+    (SettingValue, "value", Option<Value>),
     (LinkOwner, "work_id", crate::id::WorkId),
     (Binding, "binding", LinkBinding),
     (ExternalIdentifier, "external_identifier", Option<String>),
@@ -300,7 +364,7 @@ mod tests {
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
         let mut request = json!({
             "protocol_version": PLAN_PROTOCOL_VERSION,
-            "repository": "repo_33333333333333333333333333333333",
+            "scope": {"kind": "repository", "repository_id": "repo_33333333333333333333333333333333"},
             "since": null
         });
         assert!(serde_json::from_value::<PlanChangesRequest>(request.clone()).is_ok());

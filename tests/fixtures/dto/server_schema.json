@@ -5360,8 +5360,8 @@
           },
           "type": "array"
         },
-        "repository": {
-          "type": "string"
+        "scope": {
+          "$ref": "#/$defs/SyncScope"
         },
         "sender_machine": {
           "type": "string"
@@ -5374,7 +5374,7 @@
       },
       "required": [
         "protocol_version",
-        "repository",
+        "scope",
         "sender_machine",
         "sender_seq",
         "records"
@@ -5773,13 +5773,45 @@
         {
           "properties": {
             "field": {
-              "const": "settings",
+              "const": "remote_url",
               "type": "string"
             },
             "value": {
-              "additionalProperties": true,
-              "type": "object"
+              "type": [
+                "string",
+                "null"
+              ]
             }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "setting_owner",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "value",
+              "type": "string"
+            },
+            "value": true
           },
           "required": [
             "field",
@@ -6063,6 +6095,7 @@
       "enum": [
         "work",
         "work_link",
+        "work_setting",
         "work_memory",
         "comment"
       ],
@@ -6077,13 +6110,13 @@
               "const": "cursor",
               "type": "string"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             }
           },
           "required": [
             "kind",
-            "repository"
+            "scope"
           ],
           "type": "object"
         },
@@ -6097,13 +6130,13 @@
             "page": {
               "$ref": "#/$defs/PlanChangesResponse"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             }
           },
           "required": [
             "kind",
-            "repository",
+            "scope",
             "page"
           ],
           "type": "object"
@@ -6115,13 +6148,13 @@
               "const": "stage",
               "type": "string"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             }
           },
           "required": [
             "kind",
-            "repository"
+            "scope"
           ],
           "type": "object"
         },
@@ -6135,8 +6168,8 @@
             "receipt": {
               "$ref": "#/$defs/PlanApplyResponse"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             },
             "sequence": {
               "format": "int64",
@@ -6145,7 +6178,7 @@
           },
           "required": [
             "kind",
-            "repository",
+            "scope",
             "sequence",
             "receipt"
           ],
@@ -11297,8 +11330,8 @@
               },
               "type": "array"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             },
             "sender_machine": {
               "type": "string"
@@ -11312,7 +11345,7 @@
           "required": [
             "kind",
             "protocol_version",
-            "repository",
+            "scope",
             "sender_machine",
             "sender_seq",
             "records"
@@ -11335,8 +11368,8 @@
               "minimum": 0,
               "type": "integer"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             },
             "since": {
               "description": "The last hub sequence applied here. Null starts at the beginning.",
@@ -11350,7 +11383,7 @@
           "required": [
             "kind",
             "protocol_version",
-            "repository",
+            "scope",
             "since"
           ],
           "type": "object",
@@ -13954,6 +13987,44 @@
         "changed_files"
       ],
       "type": "object"
+    },
+    "SyncScope": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "repository",
+              "type": "string"
+            },
+            "repository_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "personal_root",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SyncStrategy": {
       "enum": [

@@ -10,12 +10,22 @@ use super::SqliteStore;
 use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField, PlanRecord, PlanRecordKind,
-    WorkValue, PLAN_PROTOCOL_VERSION,
+    SyncScope, WorkValue, PLAN_PROTOCOL_VERSION,
 };
-use PlanRecordKind::{Comment, Work, WorkLink, WorkMemory};
+use PlanRecordKind::{Comment, Work, WorkLink, WorkMemory, WorkSetting};
+
+pub const PERSONAL_CHANNEL: &str = "personal";
+
+fn scope_in(conn: &Connection, repo: &str) -> StoreResult<Option<SyncScope>> {
+    if repo == PERSONAL_CHANNEL {
+        Ok(Some(SyncScope::personal_root()))
+    } else {
+        Ok(super::repositories::repository_id_in(conn, repo)?.map(SyncScope::repository))
+    }
+}
 
 /// The person's names for their Machines, which an ownership steer shows.
 pub type MachineNames = HashMap<MachineId, String>;
@@ -26,6 +36,7 @@ pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
         WorkLink => "work_links",
         Comment => "task_comments",
         WorkMemory => "work_memories",
+        WorkSetting => "work_settings",
     }
 }
 
@@ -35,6 +46,7 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
         "work_links" => WorkLink,
         "task_comments" => Comment,
         "work_memories" => WorkMemory,
+        "work_settings" => WorkSetting,
         _ => unreachable!("Work tables are exhaustive"),
     }
 }
@@ -114,10 +126,20 @@ pub struct Unsent {
 }
 
 pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
+    if matches!(table, "tasks" | "waves" | "work_settings") {
+        let setting_owner = (table == "work_settings")
+            .then(|| work_records::setting_target(id))
+            .transpose()?;
+        let owner = setting_owner
+            .as_ref()
+            .map_or(id, |(owner, _)| owner.as_str());
+        return Ok(conn.prepare_cached(
+            "SELECT COALESCE(r.repo,?2) FROM tasks t LEFT JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=?1",
+        )?.query_row(params![owner, PERSONAL_CHANNEL], |row| row.get(0)).optional()?);
+    }
     let sql = match table {
         "work_memories" => "SELECT repo FROM work_memories WHERE id=?1",
         "work_links" => "SELECT r.repo FROM work_links l JOIN repository_plans r ON r.id=l.repo_id WHERE l.id=?1",
-        "tasks" | "waves" => "SELECT r.repo FROM tasks t JOIN repository_plans r ON r.id=t.repository_id WHERE t.id=?1",
         "projects" => "SELECT r.repo FROM projects p JOIN tasks w ON w.id=p.wave_id
              JOIN repository_plans r ON r.id=w.repository_id WHERE p.id=?1",
         "task_comments" => "SELECT r.repo FROM task_comments c JOIN tasks t ON t.id=c.task_id
@@ -243,7 +265,9 @@ fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
         .iter()
         .filter_map(work_records::reference)
         .map(|id| id.as_str())
-        .filter(|id| !id.starts_with("repo_"))
+        .filter(|id| {
+            !id.starts_with("repo_") && *id != loopflow_model::id::WorkId::PERSONAL_ROOT_ID
+        })
 }
 
 /// Add `table`/`id` to `page` after everything it needs, each record once,
@@ -294,7 +318,9 @@ fn push_record(
             .map(|id| Entry::Read(Work, id.to_owned()))
             .collect();
         if let Some(pending) = pending.filter(|pending| !pending.contains("")) {
-            fields.retain(|field| pending.contains(field.field()));
+            fields.retain(|field| {
+                pending.contains(field.field()) || matches!(field, PlanField::SettingOwner(_))
+            });
         }
         if !fields.is_empty() {
             stack.push(Entry::Emit(PlanRecord { kind, id, fields }));
@@ -328,20 +354,24 @@ struct PendingPlanPage {
 
 fn staged_upload(
     conn: &Connection,
-    repository: &RepositoryId,
+    channel_id: &str,
     peer: &str,
 ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
     let row: Option<(i64, String)> = conn
         .prepare_cached(
             "SELECT seq,page FROM plan_outgoing WHERE repository_id=?1 AND hub_id=?2 AND page IS NOT NULL",
         )?
-        .query_row(params![repository.as_str(), peer], |row| Ok((row.get(0)?, row.get(1)?)))
+        .query_row(params![channel_id, peer], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
     row.map(|(seq, page)| Ok((seq, serde_json::from_str(&page)?)))
         .transpose()
 }
 
 impl SqliteStore {
+    pub fn plan_scope(&self, repo: &str) -> StoreResult<Option<SyncScope>> {
+        scope_in(&self.conn.lock().expect("store mutex poisoned"), repo)
+    }
+
     pub fn has_plan_hub(&self, repo: &str) -> StoreResult<bool> {
         has_carrier(&self.conn.lock().expect("store mutex poisoned"), repo)
     }
@@ -467,20 +497,20 @@ impl SqliteStore {
     pub fn stage_plan_upload(
         &self,
         repo: &str,
-        repository: &RepositoryId,
         hub: &str,
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(PlanApplyRequest, Option<PendingCursor>)>> {
+        let scope = self.plan_scope(repo)?.ok_or(StoreError::NotFound)?;
         let Some((sender_seq, page)) =
-            self.stage_plan_page(repo, repository, hub, after, budget)?
+            self.stage_plan_page(repo, scope.channel_id(), hub, after, budget)?
         else {
             return Ok(None);
         };
         Ok(Some((
             PlanApplyRequest {
                 protocol_version: PLAN_PROTOCOL_VERSION,
-                repository: repository.clone(),
+                scope,
                 sender_machine: self.saved_local_machine()?.id,
                 sender_seq,
                 records: page.records,
@@ -492,14 +522,14 @@ impl SqliteStore {
     fn stage_plan_page(
         &self,
         repo: &str,
-        repository: &RepositoryId,
+        channel_id: &str,
         hub: &str,
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
         if let Some(upload) = staged_upload(
             &self.conn.lock().expect("store mutex poisoned"),
-            repository,
+            channel_id,
             hub,
         )? {
             return Ok(Some(upload));
@@ -517,11 +547,11 @@ impl SqliteStore {
                  WHERE plan_outgoing.hub_id<>excluded.hub_id OR plan_outgoing.page IS NULL
                  RETURNING seq",
             )?
-            .query_row(params![repository.as_str(), hub, encoded], |row| row.get(0))
+            .query_row(params![channel_id, hub, encoded], |row| row.get(0))
             .optional()?;
         match seq {
             Some(seq) => Ok(Some((seq, page))),
-            None => staged_upload(&conn, repository, hub),
+            None => staged_upload(&conn, channel_id, hub),
         }
     }
 
@@ -573,7 +603,7 @@ impl SqliteStore {
     pub fn acknowledge_plan_upload(
         &self,
         repo: &str,
-        repository: &RepositoryId,
+        scope: &SyncScope,
         hub: &str,
         sequence: i64,
         skipped: &[NotTakenRecord],
@@ -584,7 +614,7 @@ impl SqliteStore {
             .collect();
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let Some((_, page)) =
-            staged_upload(&conn, repository, hub)?.filter(|(seq, _)| *seq == sequence)
+            staged_upload(&conn, scope.channel_id(), hub)?.filter(|(seq, _)| *seq == sequence)
         else {
             return Ok(());
         };
@@ -592,7 +622,7 @@ impl SqliteStore {
         // Another exchange may have acknowledged this page since we read it.
         if tx.execute(
             "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND hub_id=?2 AND seq=?3 AND page IS NOT NULL",
-            params![repository.as_str(), hub, sequence],
+            params![scope.channel_id(), hub, sequence],
         )? == 0 {
             return Ok(());
         }
@@ -812,15 +842,20 @@ impl SqliteStore {
                 "plan sender sequence must be positive".into(),
             ));
         }
-        let repository = request.repository.as_str();
+        let channel_id = request.scope.channel_id();
         let sender = request.sender_machine.as_str();
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if scope_in(&tx, repo)?.as_ref() != Some(&request.scope) {
+            return Err(StoreError::InvalidAuthority(
+                "upload names another channel".into(),
+            ));
+        }
         let last: Option<(i64, String)> = tx
             .prepare_cached(
                 "SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine=?2 AND seq>=?3",
             )?
-            .query_row(params![repository, sender, request.sender_seq], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row(params![channel_id, sender, request.sender_seq], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
         if let Some((seq, skipped)) = last {
             // Only the latest page can be awaiting an answer at the sender.
@@ -842,7 +877,7 @@ impl SqliteStore {
             "INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,?2,?3,?4)
              ON CONFLICT(repository_id,sender_machine) DO UPDATE SET seq=excluded.seq,not_taken=excluded.not_taken",
         )?
-        .execute(params![repository, sender, request.sender_seq, serde_json::to_string(&skipped)?])?;
+        .execute(params![channel_id, sender, request.sender_seq, serde_json::to_string(&skipped)?])?;
         tx.commit()?;
         Ok(skipped)
     }
@@ -863,11 +898,10 @@ fn import_hub_page(
         ImportFields::FirstRead
     } else {
         // At the first cursor, offer whole local records until the hub supplies its copy.
+        let scope = scope_in(tx, repo)?.ok_or(StoreError::NotFound)?;
         tx.execute(
-            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=(
-                     SELECT id FROM repository_plans WHERE repo=?1 AND selected=1
-                 ) AND page IS NOT NULL",
-            [repo],
+            "UPDATE plan_outgoing SET page=NULL WHERE repository_id=?1 AND page IS NOT NULL",
+            [scope.channel_id()],
         )?;
         tx.execute("DELETE FROM plan_unsent WHERE repo=?1", [repo])?;
         tx.execute(
@@ -911,7 +945,7 @@ fn import_hub_page(
     tx.execute(
         "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
          WHERE repo=?1 AND carrier='hub'",
-        params![repo, seq, skipped.is_empty(), final_page],
+        params![repo, seq, skipped.is_empty(), final_page && skipped.is_empty()],
     )?;
     Ok(skipped)
 }
@@ -943,6 +977,10 @@ fn owner_belongs_elsewhere(
     table: &str,
     id: &str,
 ) -> StoreResult<bool> {
+    if table == "work_settings" {
+        let (owner, _) = work_records::setting_target(id)?;
+        return owner_belongs_elsewhere(conn, repo, "tasks", owner.as_str());
+    }
     if table == "tasks" || table == "work_links" {
         let sql = if table == "tasks" {
             "SELECT repository_id FROM tasks WHERE id=?1"
@@ -955,9 +993,13 @@ fn owner_belongs_elsewhere(
             .optional()?;
         let selected = super::repositories::repository_id_in(conn, repo)?;
         return Ok(held.is_some_and(|held| {
-            selected
-                .as_ref()
-                .is_none_or(|root| held.as_deref() != Some(root.as_str()))
+            if repo == PERSONAL_CHANNEL {
+                held.is_some()
+            } else {
+                selected
+                    .as_ref()
+                    .is_none_or(|root| held.as_deref() != Some(root.as_str()))
+            }
         }));
     }
     Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
@@ -993,6 +1035,7 @@ fn incoming_fields(
     let keep_record = matches!(import, ImportFields::KeepUnsent) && pending.contains("");
     let mut names = BTreeSet::new();
     let mut fields = Vec::new();
+    let repo_root = record.kind == Work && target.starts_with("repo_");
     for field in &record.fields {
         if work_records::table(field) != table || !names.insert(field.field()) {
             return Err(StoreError::InvalidData(
@@ -1001,7 +1044,11 @@ fn incoming_fields(
         }
         work_records::validate(field)?;
         if let Some(id) = work_records::reference(field) {
-            if owner_belongs_elsewhere(conn, repo, "tasks", id.as_str())? {
+            // Only a Repo root's parent crosses channels. The actual writer
+            // still requires that parent to be a known Personal Work.
+            if !(repo_root && matches!(field, PlanField::Parent(_)))
+                && owner_belongs_elsewhere(conn, repo, "tasks", id.as_str())?
+            {
                 return Err(StoreError::InvalidData(
                     "Work belongs to another repository".into(),
                 ));
@@ -1052,6 +1099,7 @@ fn apply_records(
                     created.push(id);
                 }
             }
+            WorkSetting => work_records::apply_setting(conn, repo, &id, &fields, origin)?,
             WorkLink => work_records::apply_link(conn, repo, &id, &fields, origin)?,
             WorkMemory => work_records::apply_memory(conn, repo, &id, &fields, origin)?,
             Comment => comments.extend(work_records::apply_comment(
@@ -1245,6 +1293,7 @@ fn comments_arrived(
 
 #[cfg(test)]
 mod tests {
+    use super::{work_records, PERSONAL_CHANNEL};
     use crate::planning_sync::{TrackerKind, TrackerReading};
     use crate::sqlite::planning_write;
     use crate::sqlite::task_ownership::CLOCK_MS;
@@ -1255,6 +1304,7 @@ mod tests {
     use loopflow_model::durable::{MachineId, TaskId};
     use loopflow_model::id::WaveId;
     use loopflow_model::plan::{PlanChangesResponse, PlanField, WorkValue};
+    use loopflow_model::plan::{PlanRecord, PlanRecordKind::WorkSetting};
 
     const REPO: &str = "/repo";
 
@@ -1379,7 +1429,7 @@ mod tests {
         let wave = wave.as_str().parse().unwrap();
         for (id, agent) in [(&root, "codex"), (&wave, "claude")] {
             laptop
-                .edit_work_settings(REPO, id, |settings| {
+                .edit_work_settings(REPO, id, None, |settings| {
                     settings.insert("agent".into(), agent.into());
                     Ok(())
                 })
@@ -1398,7 +1448,7 @@ mod tests {
         assert_eq!(chain[1].values["agent"], "claude");
         assert!(chain[2].values.is_empty());
 
-        hub.edit_work_settings(REPO, &wave, |settings| {
+        hub.edit_work_settings(REPO, &wave, None, |settings| {
             settings.remove("agent");
             Ok(())
         })
@@ -1406,6 +1456,165 @@ mod tests {
         exchange(&laptop, &hub);
         assert!(inherited(&laptop)[1].values.is_empty());
         assert_eq!(inherited(&laptop)[0].values["agent"], "codex");
+        assert_eq!(unsent(&laptop), 0);
+    }
+
+    #[test]
+    fn work_settings_keep_disjoint_offline_keys_and_a_newer_edit_after_losing_a_reply() {
+        use loopflow_model::id::WorkId;
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let personal = WorkId::personal_root();
+        let (_, task) = task(&laptop, "Write offline");
+        let work = WorkId::parse(task.as_str()).unwrap();
+        let personal_exchange =
+            || crate::test_fixture::exchange(&laptop, PERSONAL_CHANNEL, &hub, PERSONAL_CHANNEL);
+        personal_exchange();
+        exchange(&laptop, &hub);
+        let setting = |store: &SqliteStore, channel, owner: &WorkId, key, value| {
+            store
+                .edit_work_settings(channel, owner, None, |settings| {
+                    settings.insert(key, value);
+                    Ok(())
+                })
+                .unwrap();
+        };
+        setting(
+            &laptop,
+            PERSONAL_CHANNEL,
+            &personal,
+            "skills".into(),
+            json!({"implement":{"agent":"codex"}}),
+        );
+        setting(
+            &hub,
+            PERSONAL_CHANNEL,
+            &personal,
+            "skills".into(),
+            json!({"review":{"agent":"claude"}}),
+        );
+        setting(&laptop, REPO, &work, "agent".into(), json!("codex"));
+        setting(&hub, REPO, &work, "context".into(), json!({"diff":true}));
+        setting(&hub, REPO, &work, "yolo".into(), json!(true));
+        laptop
+            .edit_work_settings(REPO, &work, Some("yolo"), |_| Ok(()))
+            .unwrap();
+        personal_exchange();
+        exchange(&laptop, &hub);
+        let assert_leaves = |store: &SqliteStore, agent| {
+            let conn = store.conn.lock().unwrap();
+            assert_eq!(
+                work_records::settings_in(&conn, personal.as_str()).unwrap(),
+                [
+                    ("skills.implement.agent".into(), json!("codex")),
+                    ("skills.review.agent".into(), json!("claude")),
+                ]
+                .into()
+            );
+            assert_eq!(
+                work_records::settings_in(&conn, work.as_str()).unwrap(),
+                [
+                    ("agent".into(), json!(agent)),
+                    ("context.diff".into(), json!(true)),
+                    ("yolo".into(), serde_json::Value::Null),
+                ]
+                .into()
+            );
+            assert!(conn.prepare_cached(
+                "SELECT 1 FROM work_settings WHERE work_id=?1 AND key='yolo' AND cleared_at IS NOT NULL",
+            ).unwrap().exists([&work]).unwrap());
+        };
+        for store in [&laptop, &hub] {
+            assert_leaves(store, "codex");
+        }
+
+        setting(&laptop, REPO, &work, "agent".into(), json!("claude"));
+        let sent = stage_upload(&laptop);
+        let apply = |upload| {
+            hub.receive_plan_upload(REPO, upload, &Default::default(), None)
+                .unwrap()
+        };
+        assert!(apply(&sent).is_empty());
+        setting(&laptop, REPO, &work, "agent".into(), json!("pi"));
+        let retry = stage_upload(&laptop);
+        assert_eq!(retry, sent);
+        let receipt = apply(&retry);
+        laptop
+            .acknowledge_plan_upload(REPO, &retry.scope, "hub", retry.sender_seq, &receipt)
+            .unwrap();
+        assert_eq!(unsent(&laptop), 1);
+        let next = stage_upload(&laptop);
+        assert_eq!(next.sender_seq, sent.sender_seq + 1);
+        exchange(&laptop, &hub);
+        for store in [&laptop, &hub] {
+            assert_leaves(store, "pi");
+        }
+        let revisions = (laptop.revisions().unwrap(), hub.revisions().unwrap());
+        exchange(&laptop, &hub);
+        personal_exchange();
+        assert_eq!(unsent(&laptop), 0);
+        assert_eq!(
+            laptop
+                .plan_unsent(PERSONAL_CHANNEL, "hub", 0)
+                .unwrap()
+                .count,
+            0
+        );
+        assert_eq!(
+            revisions,
+            (laptop.revisions().unwrap(), hub.revisions().unwrap())
+        );
+    }
+
+    #[test]
+    fn work_settings_repo_placement_waits_for_its_org_area() {
+        use loopflow_model::id::WorkId;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        exchange(&laptop, &hub);
+        let org = WorkId::new();
+        let personal = WorkId::personal_root();
+        laptop
+            .save_work(
+                PERSONAL_CHANNEL,
+                &org,
+                &[
+                    PlanField::Parent(Some(personal.clone())),
+                    PlanField::ShortName(Some("studio".into())),
+                    PlanField::Title(Some("Studio".into())),
+                ],
+                None,
+            )
+            .unwrap();
+        let root = WorkId::parse(laptop.repository_id(REPO).unwrap().unwrap().as_str()).unwrap();
+        laptop
+            .save_work(
+                REPO,
+                &root,
+                &[
+                    PlanField::Parent(Some(org.clone())),
+                    PlanField::RemoteUrl(Some("https://example.com/studio/project.git".into())),
+                ],
+                None,
+            )
+            .unwrap();
+        exchange(&laptop, &hub);
+        assert!(laptop
+            .plan_carrier(REPO)
+            .unwrap()
+            .unwrap()
+            .not_taken
+            .is_some());
+        assert_eq!(
+            hub.work_by_id(&root).unwrap().unwrap().parent_id,
+            Some(personal)
+        );
+        crate::test_fixture::exchange(&laptop, PERSONAL_CHANNEL, &hub, PERSONAL_CHANNEL);
+        exchange(&laptop, &hub);
+        assert_eq!(hub.work_by_id(&root).unwrap().unwrap().parent_id, Some(org));
         assert_eq!(unsent(&laptop), 0);
     }
 
@@ -1419,7 +1628,6 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let laptop = machine(&dir, "laptop");
             let hub = machine(&dir, "hub");
-            let repository = laptop.repository_id(REPO).unwrap().unwrap();
             let held = laptop.select_carrier(REPO, "hub").unwrap();
             laptop
                 .import_hub_records(REPO, &[], 0, &Default::default())
@@ -1429,7 +1637,7 @@ mod tests {
             let upload = || {
                 assert!(laptop.unconfirmed_tracker_actions(REPO).unwrap().is_empty());
                 let (request, _) = laptop
-                    .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+                    .stage_plan_upload(REPO, &held.peer, None, usize::MAX)
                     .unwrap()
                     .unwrap();
                 let refused = hub
@@ -1439,7 +1647,7 @@ mod tests {
                 laptop
                     .acknowledge_plan_upload(
                         REPO,
-                        &request.repository,
+                        &request.scope,
                         &held.peer,
                         request.sender_seq,
                         &[],
@@ -1498,7 +1706,6 @@ mod tests {
                     let dir = tempfile::tempdir().unwrap();
                     let hub = machine(&dir, "hub");
                     let laptop = machine(&dir, "laptop");
-                    let repository = laptop.repository_id(REPO).unwrap().unwrap();
                     let mut item = TrackerItem {
                         id: uuid::Uuid::new_v4().to_string(),
                         identifier: "TEST-42".into(),
@@ -1538,7 +1745,7 @@ mod tests {
                         .unwrap();
                         if spoke {
                             let (page, _) = laptop
-                                .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+                                .stage_plan_upload(REPO, &held.peer, None, usize::MAX)
                                 .unwrap()
                                 .unwrap();
                             assert!(hub
@@ -1553,7 +1760,7 @@ mod tests {
                             laptop
                                 .acknowledge_plan_upload(
                                     REPO,
-                                    &page.repository,
+                                    &page.scope,
                                     &held.peer,
                                     page.sender_seq,
                                     &[],
@@ -2061,7 +2268,7 @@ mod tests {
         // A late receipt cannot release the next page or one staged for another hub.
         for (peer, sequence) in [("hub", retry.sender_seq), ("another hub", later.sender_seq)] {
             laptop
-                .acknowledge_plan_upload(REPO, &later.repository, peer, sequence, &[])
+                .acknowledge_plan_upload(REPO, &later.scope, peer, sequence, &[])
                 .unwrap();
             assert_eq!(stage_upload(&laptop), later);
         }
@@ -2072,9 +2279,8 @@ mod tests {
 
     fn stage_upload(store: &SqliteStore) -> loopflow_model::plan::PlanApplyRequest {
         let held = store.plan_carrier(REPO).unwrap().unwrap();
-        let repository = store.repository_id(REPO).unwrap().unwrap();
         store
-            .stage_plan_upload(REPO, &repository, &held.peer, None, usize::MAX)
+            .stage_plan_upload(REPO, &held.peer, None, usize::MAX)
             .unwrap()
             .unwrap()
             .0
@@ -2269,11 +2475,11 @@ mod tests {
             .unwrap();
 
         let (upload, next) = store
-            .stage_plan_upload(REPO_PATH, repository, &carrier.peer, None, usize::MAX)
+            .stage_plan_upload(REPO_PATH, &carrier.peer, None, usize::MAX)
             .unwrap()
             .unwrap();
         assert!(next.is_none());
-        assert_eq!(&upload.repository, repository);
+        assert_eq!(upload.scope.repository_id(), Some(repository));
         let wire = serde_json::to_string(&upload).unwrap();
         let mut page: serde_json::Value = serde_json::from_str(&wire).unwrap();
         // The Hub sends PlanField, the portable projection of the store's WorkValue.
@@ -2293,7 +2499,9 @@ mod tests {
             "end_reason",
             "superseded_by_id",
             "pull_request",
-            "settings",
+            "remote_url",
+            "setting_owner",
+            "value",
             "work_id",
             "binding",
             "external_identifier",
@@ -2344,6 +2552,52 @@ mod tests {
         let leak = |wire: &str| sentinels.into_iter().find(|marker| wire.contains(*marker));
         assert_eq!(leak(&wire), None);
 
+        let personal = loopflow_model::id::WorkId::personal_root();
+        store.select_carrier(PERSONAL_CHANNEL, "hub").unwrap();
+        store
+            .import_hub_records(PERSONAL_CHANNEL, &[], 0, &Default::default())
+            .unwrap();
+        for (channel, id) in [
+            (PERSONAL_CHANNEL, personal),
+            (REPO_PATH, id.as_str().parse().unwrap()),
+        ] {
+            let local = store
+                .edit_work_settings(channel, &id, None, |settings| {
+                    settings.insert(
+                        "skills".into(),
+                        serde_json::json!({"implement":{"chrome":true}}),
+                    );
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(local.to_string().contains("--global"));
+            let record = PlanRecord {
+                kind: WorkSetting,
+                id: format!("{id}:context.paste"),
+                fields: vec![
+                    PlanField::SettingOwner(id.clone()),
+                    PlanField::SettingValue(Some(true.into())),
+                ],
+            };
+            assert_eq!(
+                crate::test_fixture::upload(&store, channel, vec![record])
+                    .unwrap()
+                    .len(),
+                1
+            );
+            store
+                .edit_work_settings(channel, &id, None, |settings| {
+                    settings.insert("agent".into(), "codex".into());
+                    Ok(())
+                })
+                .unwrap();
+            let saved = store.plan_records_since(channel, 0, usize::MAX).unwrap();
+            let wire = serde_json::to_string(&saved).unwrap();
+            assert!(wire.contains("\"work_setting\""));
+            assert!(!wire.contains("chrome") && !wire.contains("context.paste"));
+            assert_eq!(leak(&wire), None);
+        }
+
         // Even an allowed field carrying a Machine-local value must trip the guard.
         page["records"][0]["fields"][0] = serde_json::json!({"field": "title", "value": CHECKOUT});
         assert_eq!(leak(&page.to_string()), Some(CHECKOUT));
@@ -2368,7 +2622,7 @@ mod tests {
         assert!(hub.task(&mine).unwrap().is_none());
 
         laptop
-            .acknowledge_plan_upload(REPO, &sent.repository, "hub", sent.sender_seq, &refused)
+            .acknowledge_plan_upload(REPO, &sent.scope, "hub", sent.sender_seq, &refused)
             .unwrap();
         assert_eq!(unsent(&laptop), 2);
         exchange(&laptop, &hub);
@@ -2418,7 +2672,7 @@ mod tests {
             .unwrap()
             .is_empty());
         laptop
-            .acknowledge_plan_upload(REPO, &retry.repository, "hub", retry.sender_seq, &[])
+            .acknowledge_plan_upload(REPO, &retry.scope, "hub", retry.sender_seq, &[])
             .unwrap();
         assert_eq!(unsent(&laptop), 1);
         let seen = laptop

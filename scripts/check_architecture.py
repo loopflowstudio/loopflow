@@ -137,7 +137,6 @@ UNPRODUCED_CONTRACTS = {
     "Steer",
     "SteerTarget",
     "SyncChannelStatus",
-    "SyncScope",
     "SyncStatus",
     "Usage",
     "Viewers",

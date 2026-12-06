@@ -17,10 +17,11 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## Wave
 
 - `legacy_wave_imports`: repo_id, path, work_id
+- `local_work_settings`: work_id, key, value_json
 - `wave_lifecycle_operations`: id, repo, wave_id, kind, operation_json
 - `waves`: id, name, repo, created_at, parent_wave_id, promoted_at, retired_at, superseded_by_wave_id, retirement_reason, work_state, work_terminal_at, ~~current_project_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_lf_process_id~~ (leaving → LOO-995, remove_chapters), ~~project_activation_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_pid~~ (leaving → LOO-995, remove_chapters), ~~project_activation_os_started_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_ended_at~~ (leaving → LOO-995, remove_chapters), ~~project_activation_exit_code~~ (leaving → LOO-995, remove_chapters), ~~project_activation_error~~ (leaving → LOO-995, remove_chapters)
 - `work_pins`: work_id, pinned_at
-- `work_settings`: work_id, key, value_json, updated_at
+- `work_settings`: work_id, key, value_json, updated_at, cleared_at
 
 ## Tracker Project
 
@@ -82,6 +83,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `plan_stamps` — **leaving → LOO-1187, work_plan_carrier**: owner_id, field, at, machine_id
 - `plan_unsent`: repo, owner_table, owner_id, field
 - `repository_plans`: id, repo, selected
+- `usage_daily_rollups`: machine_id, day, work_id, skill, agent, turn_count, priced_turns, metered_turns, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, updated_at
 
 ## Steer
 

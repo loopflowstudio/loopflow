@@ -344,6 +344,12 @@ pub fn work_declaration(
     let spelled: Vec<_> = key.split('.').collect();
     let tracker = keys::tracker_path(&spelled);
     let typed = keys::typed_key(key);
+    let preference = settings::preference_path(&typed)?;
+    let definition = catalog::definition(&preference.join(".")).expect("validated key");
+    anyhow::ensure!(
+        (value.is_none() && !unset) || definition.portability != catalog::Portability::HostLocal,
+        "{key} is Machine-local; use lf config set --global or --local"
+    );
     settings::validate_scope(
         if tracker.is_some() {
             "planning"
@@ -353,10 +359,7 @@ pub fn work_declaration(
         destination.source,
         destination.scope,
     )?;
-    let preference = settings::preference_path(&typed)?;
-    let lifecycle = catalog::definition(&preference.join("."))
-        .expect("validated key")
-        .lifecycle;
+    let lifecycle = definition.lifecycle;
     let parts: Vec<_> = typed.split('.').collect();
     let root = keys::Root::General;
     let (key, parsed) = if let Some(fields) = tracker {
@@ -409,7 +412,7 @@ pub fn work_declaration(
                 .cloned()
                 .unwrap_or(Value::Null))
         };
-    let (path, value) = if value.is_some() || (unset && saved.is_some()) {
+    let (path, value) = if value.is_some() || unset {
         let store = store::open_sqlite(&home.join("loopflow.db"))?;
         let repository = crate::repository::discover(repo)?.to_string();
         let id = match saved.take() {
@@ -418,7 +421,8 @@ pub fn work_declaration(
                 crate::repository::location::ensure_repository(&store, &repository)?.as_str(),
             )?,
         };
-        let value = store.edit_work_settings(&repository, &id, |values| {
+        let clear = (unset && tracker.is_none()).then_some(typed.as_str());
+        let value = store.edit_work_settings(&repository, &id, clear, |values| {
             change(values).map_err(|error| StoreError::InvalidData(error.to_string()))
         })?;
         (settings::work_locator(&id), value)

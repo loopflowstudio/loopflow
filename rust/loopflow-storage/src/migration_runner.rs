@@ -1794,6 +1794,81 @@ mod tests {
     }
 
     #[test]
+    fn work_settings_cutover_requeues_frozen_intent_and_preserves_machine_local_values() {
+        use loopflow_model::plan::PlanField;
+        use serde_json::json;
+
+        let conn = open();
+        let slug = "personal_root_key_settings_usage_rollups";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        let repo = "repo_11111111111111111111111111111111";
+        conn.execute_batch(
+            r#"INSERT INTO repository_plans(id,repo,selected)
+                VALUES('repo_11111111111111111111111111111111','/repo',1);
+             INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES
+                ('repo_11111111111111111111111111111111','skills',
+                 '{"implement":{"agent":"pi","chrome":true}}',5),
+                ('repo_11111111111111111111111111111111','context',
+                 '{"diff":true,"docs":["a.md","b.md"],"paste":true}',6);
+             INSERT INTO plan_changes(seq,repo,owner_table,owner_id)
+                VALUES(99,'/repo','tasks','repo_11111111111111111111111111111111');
+             UPDATE sqlite_sequence SET seq=101 WHERE name='plan_changes';
+             INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+                VALUES('/repo','hub','hub',99,1);"#,
+        )
+        .unwrap();
+        let frozen = json!({
+            "records": [{"kind":"work","id":repo,"fields":[
+                {"field":"settings","value":{"yolo":true,"skills":{"implement":{"agent":"codex"}}}}
+            ]}],"next":null
+        });
+        conn.execute(
+            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',7,?2)",
+            rusqlite::params![repo, frozen.to_string()],
+        )
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        validate_foreign_keys(&conn).unwrap();
+        let local: Vec<String> = conn
+            .prepare("SELECT key FROM local_work_settings ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(local, ["context.paste", "skills.implement.chrome"]);
+        let store =
+            crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let page = store.plan_records_since("/repo", 101, usize::MAX).unwrap();
+        assert_eq!(page.records.len(), 4);
+        let (next, _) = store
+            .stage_plan_upload("/repo", "hub", None, usize::MAX)
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.sender_seq, 8);
+        let value = |key| {
+            let id = format!("{repo}:{key}");
+            next.records
+                .iter()
+                .find(|record| record.id == id)
+                .unwrap()
+                .fields
+                .iter()
+                .find_map(|field| {
+                    if let PlanField::SettingValue(value) = field {
+                        Some(value.clone())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap()
+        };
+        assert_eq!(value("skills.implement.agent"), Some(json!("pi")));
+        assert_eq!(value("context.docs"), Some(json!(["a.md", "b.md"])));
+        assert_eq!(value("yolo"), None);
+    }
+
+    #[test]
     fn personal_root_upgrade_keeps_repository_tasks_and_checkout_owners() {
         use loopflow_model::id::WorkId;
 
@@ -2184,13 +2259,15 @@ mod tests {
             .fields
             .contains(&PlanField::Branch(Some("branch-without-a-checkout".into()))));
 
-        let repository = store.repository_id("/repo").unwrap().unwrap();
         let (upload, _) = store
-            .stage_plan_upload("/repo", &repository, "hub", None, usize::MAX)
+            .stage_plan_upload("/repo", "hub", None, usize::MAX)
             .unwrap()
             .unwrap();
         assert_eq!(upload.sender_seq, 8);
-        assert_eq!(upload.protocol_version, 2);
+        assert_eq!(
+            upload.protocol_version,
+            loopflow_model::plan::PLAN_PROTOCOL_VERSION
+        );
         assert_eq!(
             upload
                 .records

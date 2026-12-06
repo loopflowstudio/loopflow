@@ -93,9 +93,8 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         pull(held.seen_seq);
     }
     let mut skipped = Vec::new();
-    let repository = local.repository_id(local_repo).unwrap().unwrap();
     if let Some((request, _)) = local
-        .stage_plan_upload(local_repo, &repository, &held.peer, None, usize::MAX)
+        .stage_plan_upload(local_repo, &held.peer, None, usize::MAX)
         .unwrap()
     {
         skipped = hub
@@ -104,7 +103,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         local
             .acknowledge_plan_upload(
                 local_repo,
-                &request.repository,
+                &request.scope,
                 &held.peer,
                 request.sender_seq,
                 &skipped,
@@ -128,9 +127,7 @@ pub fn upload(
         repo,
         &loopflow_model::plan::PlanApplyRequest {
             protocol_version: loopflow_model::plan::PLAN_PROTOCOL_VERSION,
-            repository: store
-                .repository_id(repo)?
-                .ok_or(crate::StoreError::NotFound)?,
+            scope: store.plan_scope(repo)?.ok_or(crate::StoreError::NotFound)?,
             sender_machine: loopflow_model::durable::MachineId::new(),
             sender_seq: 1,
             records,

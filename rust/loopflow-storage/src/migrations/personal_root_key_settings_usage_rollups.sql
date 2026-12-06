@@ -415,3 +415,170 @@ BEGIN
     FROM name WHERE instr(part,'/')=0;
     UPDATE store_revisions SET revision=revision+1 WHERE domain='planning';
 END;
+
+ALTER TABLE work_settings ADD COLUMN cleared_at INTEGER;
+DROP TRIGGER store_revision_work_settings_update;
+CREATE TRIGGER store_revision_work_settings_update AFTER UPDATE ON work_settings
+WHEN NEW.work_id IS NOT OLD.work_id OR NEW.key IS NOT OLD.key
+    OR NEW.value_json IS NOT OLD.value_json OR NEW.updated_at IS NOT OLD.updated_at
+    OR NEW.cleared_at IS NOT OLD.cleared_at
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+CREATE TABLE usage_daily_rollups (
+    machine_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    work_id TEXT NOT NULL,
+    skill TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    turn_count INTEGER NOT NULL,
+    priced_turns INTEGER NOT NULL,
+    metered_turns INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    cached_input_tokens INTEGER NOT NULL,
+    cache_write_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    reasoning_tokens INTEGER NOT NULL,
+    cost_usd REAL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY(machine_id,day,work_id,skill,agent)
+) WITHOUT ROWID;
+CREATE INDEX usage_daily_rollups_work_day ON usage_daily_rollups(work_id,day);
+CREATE INDEX usage_daily_rollups_day_skill_agent ON usage_daily_rollups(day,skill,agent);
+CREATE TRIGGER store_revision_usage_daily_rollups_insert AFTER INSERT ON usage_daily_rollups
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_usage_daily_rollups_update AFTER UPDATE ON usage_daily_rollups
+WHEN NEW.machine_id IS NOT OLD.machine_id
+    OR NEW.day IS NOT OLD.day
+    OR NEW.work_id IS NOT OLD.work_id
+    OR NEW.skill IS NOT OLD.skill
+    OR NEW.agent IS NOT OLD.agent
+    OR NEW.turn_count IS NOT OLD.turn_count
+    OR NEW.priced_turns IS NOT OLD.priced_turns
+    OR NEW.metered_turns IS NOT OLD.metered_turns
+    OR NEW.input_tokens IS NOT OLD.input_tokens
+    OR NEW.cached_input_tokens IS NOT OLD.cached_input_tokens
+    OR NEW.cache_write_tokens IS NOT OLD.cache_write_tokens
+    OR NEW.output_tokens IS NOT OLD.output_tokens
+    OR NEW.reasoning_tokens IS NOT OLD.reasoning_tokens
+    OR NEW.cost_usd IS NOT OLD.cost_usd
+    OR NEW.updated_at IS NOT OLD.updated_at
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_usage_daily_rollups_delete AFTER DELETE ON usage_daily_rollups
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+CREATE TABLE plan_changes_v3 (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    repo TEXT NOT NULL,
+    owner_table TEXT NOT NULL CHECK(owner_table IN
+        ('waves','projects','tasks','task_comments','work_memories','work_links',
+         'work_settings','usage_daily_rollups')),
+    owner_id TEXT NOT NULL,
+    UNIQUE(owner_table,owner_id)
+);
+INSERT INTO plan_changes_v3(seq,repo,owner_table,owner_id)
+SELECT seq,repo,owner_table,owner_id FROM plan_changes;
+INSERT INTO sqlite_sequence(name,seq)
+SELECT 'plan_changes_v3',seq FROM sqlite_sequence
+WHERE name='plan_changes' AND NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='plan_changes_v3');
+UPDATE sqlite_sequence SET seq=MAX(seq,(SELECT seq FROM sqlite_sequence WHERE name='plan_changes'))
+WHERE name='plan_changes_v3' AND EXISTS(SELECT 1 FROM sqlite_sequence WHERE name='plan_changes');
+DROP TABLE plan_changes;
+ALTER TABLE plan_changes_v3 RENAME TO plan_changes;
+CREATE INDEX plan_changes_repo ON plan_changes(repo,seq);
+CREATE TRIGGER store_revision_plan_changes_insert AFTER INSERT ON plan_changes
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_plan_changes_update AFTER UPDATE ON plan_changes
+WHEN NEW.seq IS NOT OLD.seq OR NEW.repo IS NOT OLD.repo OR
+    NEW.owner_table IS NOT OLD.owner_table OR NEW.owner_id IS NOT OLD.owner_id
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_plan_changes_delete AFTER DELETE ON plan_changes
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+
+-- Recover the field intent, not the old values: a newer edit can already be
+-- waiting behind a frozen v2 page. Preserve the sender and Hub sequence floors.
+CREATE TEMP TABLE staged_plan_v2 AS
+SELECT r.repo,rec.value->>'id' AS id,rec.value->>'kind' AS kind,f.value->>'field' AS field,
+       f.value->'value' AS value_json
+FROM plan_outgoing o JOIN repository_plans r ON r.id=o.repository_id
+CROSS JOIN json_each(o.page,'$.records') rec CROSS JOIN json_each(rec.value,'$.fields') f
+WHERE o.page IS NOT NULL;
+INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+SELECT repo,CASE kind WHEN 'work' THEN 'tasks' WHEN 'work_link' THEN 'work_links'
+           WHEN 'work_memory' THEN 'work_memories' WHEN 'comment' THEN 'task_comments' END,
+       id,field
+FROM staged_plan_v2;
+UPDATE plan_outgoing SET page=NULL WHERE page IS NOT NULL;
+UPDATE plan_received SET not_taken='[]' WHERE not_taken<>'[]';
+
+CREATE TEMP TABLE settings_v3 AS
+WITH RECURSIVE leaves(work_id,key,value_json,updated_at,staged) AS (
+    SELECT work_id,key,json(value_json),updated_at,0 FROM work_settings
+    UNION ALL
+    SELECT s.id,j.key,s.value_json->j.fullkey,unixepoch(),1
+    FROM staged_plan_v2 s CROSS JOIN json_each(s.value_json) j
+    WHERE s.kind='work' AND s.field='settings'
+      AND EXISTS(SELECT 1 FROM tasks t WHERE t.id=s.id)
+    UNION ALL
+    SELECT l.work_id,l.key||'.'||j.key,l.value_json->j.fullkey,l.updated_at,l.staged
+    FROM leaves l CROSS JOIN json_each(l.value_json) j WHERE json_type(l.value_json)='object'
+),
+paths(work_id,key,value_json,updated_at,staged,preference) AS (
+    SELECT work_id,key,value_json,updated_at,staged,key
+    FROM leaves WHERE json_type(value_json)<>'object'
+    UNION ALL
+    SELECT work_id,key,value_json,updated_at,staged,
+        substr(preference,instr(preference,'.')+1+instr(substr(preference,instr(preference,'.')+1),'.'))
+    FROM paths WHERE preference GLOB 'skill.*.*' OR preference GLOB 'skills.*.*'
+                  OR preference GLOB 'wave.*.*' OR preference GLOB 'waves.*.*'
+    UNION ALL
+    SELECT work_id,key,value_json,updated_at,staged,
+        substr(preference,instr(preference,'.steps.')+7+instr(substr(preference,instr(preference,'.steps.')+7),'.'))
+    FROM paths
+    WHERE preference GLOB 'graphs.*.steps.*.*'
+)
+SELECT work_id,key,value_json,updated_at,staged,
+       max(preference IN ('chrome','paste','hub','repo_root','portfolio','stream',
+           'pools','forward','ondemands','connections','approvers','scratch','session','logs',
+           'context.paste','machine.jobs')
+           OR preference GLOB 'pools.*' OR preference GLOB 'forward.*' OR preference GLOB 'ondemands.*'
+           OR preference GLOB 'connections.*' OR preference GLOB 'approvers.*'
+           OR preference GLOB 'scratch.*' OR preference GLOB 'session.*' OR preference GLOB 'logs.*') AS host_local
+FROM paths GROUP BY work_id,key,value_json,updated_at,staged;
+
+-- SQLite cannot edit a checkout file transactionally. Keep the original
+-- values off the carriers until config can import them into its local file.
+CREATE TABLE local_work_settings (
+    work_id TEXT NOT NULL REFERENCES tasks(id),
+    key TEXT NOT NULL,
+    value_json TEXT NOT NULL,
+    PRIMARY KEY(work_id,key)
+) WITHOUT ROWID;
+INSERT OR REPLACE INTO local_work_settings
+SELECT work_id,key,value_json FROM settings_v3 WHERE staged=0 AND host_local;
+
+DELETE FROM work_settings;
+INSERT OR REPLACE INTO work_settings(work_id,key,value_json,updated_at,cleared_at)
+SELECT work_id,key,value_json,updated_at,CASE WHEN value_json='null' THEN updated_at END
+FROM settings_v3 WHERE staged=0 AND NOT host_local;
+INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at,cleared_at)
+SELECT work_id,key,'null',updated_at,updated_at
+FROM settings_v3 WHERE staged=1 AND NOT host_local;
+
+INSERT INTO plan_changes(repo,owner_table,owner_id)
+SELECT r.repo,'work_settings',s.work_id||':'||s.key
+FROM work_settings s JOIN tasks t ON t.id=s.work_id JOIN repository_plans r ON r.id=t.repository_id;
+INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
+SELECT u.repo,'work_settings',s.work_id||':'||s.key,'value'
+FROM plan_unsent u JOIN work_settings s ON s.work_id=u.owner_id
+WHERE u.owner_table='tasks' AND u.field IN ('','settings');
+DELETE FROM plan_unsent WHERE owner_table='tasks' AND field='settings';
+DROP TABLE settings_v3;
+DROP TABLE staged_plan_v2;
+
+-- The released map writer must not put document-shaped rows back after cutover.
+CREATE TRIGGER work_settings_leaf_insert BEFORE INSERT ON work_settings
+WHEN json_type(NEW.value_json)='object' OR (NEW.value_json='null') IS NOT (NEW.cleared_at IS NOT NULL)
+BEGIN SELECT RAISE(ABORT,'Work settings require a leaf value or a clearing tombstone'); END;
+CREATE TRIGGER work_settings_leaf_update BEFORE UPDATE OF value_json,cleared_at ON work_settings
+WHEN json_type(NEW.value_json)='object' OR (NEW.value_json='null') IS NOT (NEW.cleared_at IS NOT NULL)
+BEGIN SELECT RAISE(ABORT,'Work settings require a leaf value or a clearing tombstone'); END;

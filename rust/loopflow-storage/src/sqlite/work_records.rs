@@ -54,14 +54,17 @@ pub(super) fn import_wave(
     if let Some(description) = &legacy.description {
         fields.push(PlanField::Description(Some(description.clone())));
     }
-    let mut settings = legacy.settings.clone();
-    for (key, value) in settings_in(conn, id)? {
-        settings.insert(key, value);
-    }
-    if !settings.is_empty() {
-        fields.push(PlanField::Settings(settings));
-    }
     apply_work(conn, repo, id, &fields, WriteOrigin::Local)?;
+    let existing = settings_in(conn, id)?;
+    for (key, value) in flatten_settings(&legacy.settings) {
+        if loopflow_model::plan::host_local_setting(&key) {
+            conn.prepare_cached(
+                "INSERT OR IGNORE INTO local_work_settings(work_id,key,value_json) VALUES(?1,?2,?3)",
+            )?.execute(params![id, key, serde_json::to_string(&value)?])?;
+        } else if !existing.contains_key(&key) {
+            save_setting(conn, id, &key, Some(&value), WriteOrigin::Local)?;
+        }
+    }
     if let Some(initiative) = &legacy.initiative {
         let exists = conn.prepare_cached(
             "SELECT 1 FROM work_links WHERE work_id=?1
@@ -129,26 +132,139 @@ pub(super) fn settings_in(conn: &Connection, id: &str) -> StoreResult<BTreeMap<S
     Ok(settings)
 }
 
-fn write_settings(
-    conn: &Connection,
-    id: &str,
-    before: &BTreeMap<String, Value>,
-    after: &BTreeMap<String, Value>,
-) -> StoreResult<()> {
-    let mut delete =
-        conn.prepare_cached("DELETE FROM work_settings WHERE work_id=?1 AND key=?2")?;
-    for key in before.keys().filter(|key| !after.contains_key(*key)) {
-        delete.execute(params![id, key])?;
+macro_rules! field {
+    ($values:expr, $variant:ident) => {
+        $values.iter().find_map(|field| match field {
+            PlanField::$variant(value) => Some(value),
+            _ => None,
+        })
+    };
+}
+
+pub(super) fn insert_leaf(at: &mut Value, key: &str, value: Value) {
+    let Some((head, tail)) = key.split_once('.') else {
+        if !at.is_object() {
+            *at = Value::Object(Default::default());
+        }
+        at.as_object_mut()
+            .expect("object initialized")
+            .insert(key.into(), value);
+        return;
+    };
+    if !at.is_object() {
+        *at = Value::Object(Default::default());
     }
-    let mut write = conn.prepare_cached(
-        "INSERT INTO work_settings(work_id,key,value_json,updated_at) VALUES(?1,?2,?3,unixepoch())
-         ON CONFLICT(work_id,key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at",
-    )?;
-    for (key, value) in after
-        .iter()
-        .filter(|(key, value)| before.get(*key) != Some(*value))
-    {
-        write.execute(params![id, key, serde_json::to_string(value)?])?;
+    let child = at
+        .as_object_mut()
+        .expect("object initialized")
+        .entry(head)
+        .or_insert(Value::Null);
+    insert_leaf(child, tail, value);
+}
+
+fn insert_declaration(document: &mut BTreeMap<String, Value>, key: &str, value: Value) {
+    // A tombstone is not a null declaration. It falls through to other layers.
+    if !value.is_null() {
+        if let Some((head, rest)) = key.split_once('.') {
+            insert_leaf(document.entry(head.into()).or_default(), rest, value);
+        } else {
+            document.insert(key.into(), value);
+        }
+    }
+}
+
+fn flatten_settings(document: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    fn collect(leaves: &mut BTreeMap<String, Value>, key: String, value: &Value) {
+        match value {
+            Value::Object(children) => {
+                for (child, value) in children {
+                    collect(leaves, format!("{key}.{child}"), value);
+                }
+            }
+            _ => {
+                leaves.insert(key, value.clone());
+            }
+        }
+    }
+    let mut leaves = BTreeMap::new();
+    for (key, value) in document {
+        collect(&mut leaves, key.clone(), value);
+    }
+    leaves
+}
+
+pub(super) fn setting_target(id: &str) -> StoreResult<(WorkId, &str)> {
+    let (owner, key) = id
+        .split_once(':')
+        .ok_or_else(|| invalid("missing Work setting key"))?;
+    Ok((WorkId::parse(owner).map_err(invalid)?, key))
+}
+
+fn validate_setting_key(key: &str) -> StoreResult<()> {
+    if key.split('.').any(str::is_empty) || key.chars().any(char::is_control) {
+        return Err(invalid("invalid Work setting key"));
+    }
+    if loopflow_model::plan::host_local_setting(key) {
+        return Err(invalid(format!(
+            "{key} is Machine-local; use lf config set --global"
+        )));
+    }
+    Ok(())
+}
+
+fn save_setting(
+    conn: &Connection,
+    owner: &str,
+    key: &str,
+    value: Option<&Value>,
+    origin: WriteOrigin,
+) -> StoreResult<()> {
+    validate_setting_key(key)?;
+    if value.is_some_and(Value::is_object) {
+        return Err(invalid("a Work setting must be a leaf, not an object"));
+    }
+    let value = value.filter(|value| !value.is_null());
+    let changed = conn
+        .prepare_cached(
+            "INSERT INTO work_settings(work_id,key,value_json,updated_at,cleared_at)
+         VALUES(?1,?2,?3,unixepoch(),CASE WHEN ?3='null' THEN unixepoch() END)
+         ON CONFLICT(work_id,key) DO UPDATE SET value_json=excluded.value_json,
+             cleared_at=excluded.cleared_at,updated_at=excluded.updated_at
+         WHERE work_settings.value_json IS NOT excluded.value_json",
+        )?
+        .execute(params![owner, key, serde_json::to_string(&value)?])?;
+    if changed != 0 {
+        super::plan_carriers::record_change(
+            conn,
+            "work_settings",
+            &format!("{owner}:{key}"),
+            &["value"],
+            origin,
+            false,
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn apply_setting(
+    conn: &Connection,
+    repo: &str,
+    id: &str,
+    fields: &[PlanField],
+    origin: WriteOrigin,
+) -> StoreResult<()> {
+    let (owner, key) = setting_target(id)?;
+    validate_setting_key(key)?;
+    if super::plan_carriers::owner_repo(conn, "tasks", owner.as_str())?.as_deref() != Some(repo) {
+        return Err(StoreError::InvalidAuthority(
+            "Work setting owner is not in this channel".into(),
+        ));
+    }
+    if field!(fields, SettingOwner).is_some_and(|declared| declared != &owner) {
+        return Err(invalid("Work setting owner does not match its ID"));
+    }
+    if let Some(value) = field!(fields, SettingValue) {
+        save_setting(conn, owner.as_str(), key, value.as_ref(), origin)?;
     }
     Ok(())
 }
@@ -183,7 +299,7 @@ impl SqliteStore {
         let mut query = tx.prepare_cached(&format!(
             "{} SELECT l.id,l.short_name,s.key,s.value_json,{LEGACY_IMPORTED}
              FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
-             ORDER BY l.depth DESC",
+             ORDER BY l.depth DESC,s.key",
             named_lineage(),
         ))?;
         let mut rows = query.query([&id])?;
@@ -199,11 +315,14 @@ impl SqliteStore {
                 });
             }
             if let Some(key) = row.get::<_, Option<String>>(2)? {
-                chain
-                    .last_mut()
-                    .expect("the declaration has an owner")
-                    .values
-                    .insert(key, serde_json::from_str(&row.get::<_, String>(3)?)?);
+                insert_declaration(
+                    &mut chain
+                        .last_mut()
+                        .expect("the declaration has an owner")
+                        .values,
+                    &key,
+                    serde_json::from_str(&row.get::<_, String>(3)?)?,
+                );
             }
         }
         Ok(chain)
@@ -229,7 +348,7 @@ impl SqliteStore {
              )
              SELECT l.root,l.id,l.short_name,s.key,s.value_json,{LEGACY_IMPORTED}
              FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
-             ORDER BY l.root,l.depth DESC"
+             ORDER BY l.root,l.depth DESC,s.key"
         ))?;
         let mut rows = query.query([serde_json::to_string(requests)?])?;
         let mut chains = HashMap::<TaskId, Vec<WorkSettings>>::new();
@@ -247,11 +366,14 @@ impl SqliteStore {
                 });
             }
             if let Some(key) = row.get::<_, Option<String>>(3)? {
-                chain
-                    .last_mut()
-                    .expect("declaration has an owner")
-                    .values
-                    .insert(key, serde_json::from_str(&row.get::<_, String>(4)?)?);
+                insert_declaration(
+                    &mut chain
+                        .last_mut()
+                        .expect("the declaration has an owner")
+                        .values,
+                    &key,
+                    serde_json::from_str(&row.get::<_, String>(4)?)?,
+                );
             }
         }
         Ok(chains)
@@ -307,35 +429,43 @@ impl SqliteStore {
         Ok(briefs)
     }
 
-    /// Edit the declaration map inside the same transaction that queues the Hub field.
+    /// Apply a document edit as leaf changes in the same transaction as the Hub queue.
     pub fn edit_work_settings<T>(
         &self,
         repo: &str,
         work: &WorkId,
+        clear: Option<&str>,
         edit: impl FnOnce(&mut BTreeMap<String, Value>) -> StoreResult<T>,
     ) -> StoreResult<T> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let root = super::repositories::repository_id_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
-        if !tx
-            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2")?
-            .exists(params![work, root.as_str()])?
-        {
+        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.as_deref() != Some(repo) {
             return Err(StoreError::NotFound);
         }
         let before = settings_in(&tx, work.as_str())?;
-        let mut after = before.clone();
-        let result = edit(&mut after)?;
-        if before != after {
-            write_settings(&tx, work.as_str(), &before, &after)?;
-            super::plan_carriers::record_change(
-                &tx,
-                "tasks",
-                work.as_str(),
-                &["settings"],
-                WriteOrigin::Local,
-                false,
-            )?;
+        let mut document = BTreeMap::new();
+        for (key, value) in &before {
+            insert_declaration(&mut document, key, value.clone());
+        }
+        let result = edit(&mut document)?;
+        let after = flatten_settings(&document);
+        for (key, value) in &after {
+            if before.get(key) != Some(value) {
+                save_setting(&tx, work.as_str(), key, Some(value), WriteOrigin::Local)?;
+            }
+        }
+        for (key, value) in &before {
+            if !value.is_null() && !after.contains_key(key) {
+                save_setting(&tx, work.as_str(), key, None, WriteOrigin::Local)?;
+            }
+        }
+        if let Some(key) = clear.filter(|key| {
+            // Unsetting an undeclared leaf is still an edit. For a map,
+            // its existing leaves (if any) were cleared above.
+            let prefix = format!("{key}.");
+            !before.keys().any(|existing| existing.starts_with(&prefix))
+        }) {
+            save_setting(&tx, work.as_str(), key, None, WriteOrigin::Local)?;
         }
         tx.commit()?;
         Ok(result)
@@ -346,13 +476,12 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
     use PlanField::*;
     match table {
         "tasks" => {
-            // Hub v2 addresses only the repository tree.
             let mut query = conn.prepare_cached(
-                "SELECT CASE WHEN id<>repository_id THEN parent_task_id END,
+                "SELECT parent_task_id,
                         short_name,issue_title,issue_description,planning_rank,
                         planning_assignee,planning_due_date,planning_deleted_at,planning_branch_name,
                         planning_state,COALESCE(abandoned_at,unixepoch(planning_completed_at)),
-                        abandon_reason,superseded_by_id,planning_pull_request
+                        abandon_reason,superseded_by_id,planning_pull_request,remote_url
                  FROM tasks WHERE id=?1",
             )?;
             let mut rows = query.query([id])?;
@@ -371,12 +500,29 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
                 EndedAt(row.get(10)?),
                 EndReason(row.get(11)?),
                 SupersededBy(row.get(12)?),
+                RemoteUrl(row.get(14)?),
             ];
             if let Some(pr) = row.get::<_, Option<String>>(13)? {
                 fields.push(PullRequest(serde_json::from_str(&pr)?));
             }
-            fields.push(Settings(settings_in(conn, id)?));
             Ok(fields)
+        }
+        "work_settings" => {
+            let (owner, key) = setting_target(id)?;
+            validate_setting_key(key)?;
+            let (value, cleared): (String, bool) = conn.prepare_cached(
+                "SELECT value_json,cleared_at IS NOT NULL FROM work_settings WHERE work_id=?1 AND key=?2",
+            )?.query_row(params![owner, key], |row| Ok((row.get(0)?, row.get(1)?)))
+                .optional()?.ok_or(StoreError::NotFound)?;
+            let value = if cleared {
+                None
+            } else {
+                Some(serde_json::from_str::<Value>(&value)?)
+            };
+            if value.as_ref().is_some_and(Value::is_object) {
+                return Err(invalid("a Work setting must be a leaf, not an object"));
+            }
+            Ok(vec![SettingOwner(owner), SettingValue(value)])
         }
         "work_links" => {
             let mut query = conn.prepare_cached(
@@ -446,7 +592,8 @@ pub(super) fn table(field: &PlanField) -> &'static str {
     match field {
         Parent(_) | ShortName(_) | Title(_) | Description(_) | Rank(_) | Assignee(_)
         | DueDate(_) | DeletedAt(_) | Branch(_) | Status(_) | EndedAt(_) | EndReason(_)
-        | SupersededBy(_) | PullRequest(_) | Settings(_) => "tasks",
+        | SupersededBy(_) | PullRequest(_) | RemoteUrl(_) => "tasks",
+        SettingOwner(_) | SettingValue(_) => "work_settings",
         LinkOwner(_)
         | Binding(_)
         | ExternalIdentifier(_)
@@ -463,9 +610,10 @@ pub(super) fn table(field: &PlanField) -> &'static str {
 pub(super) fn reference(field: &PlanField) -> Option<&WorkId> {
     match field {
         PlanField::Parent(id) | PlanField::SupersededBy(id) => id.as_ref(),
-        PlanField::LinkOwner(id) | PlanField::MemoryOwner(id) | PlanField::CommentTask(id) => {
-            Some(id)
-        }
+        PlanField::LinkOwner(id)
+        | PlanField::SettingOwner(id)
+        | PlanField::MemoryOwner(id)
+        | PlanField::CommentTask(id) => Some(id),
         _ => None,
     }
 }
@@ -473,6 +621,11 @@ pub(super) fn reference(field: &PlanField) -> Option<&WorkId> {
 pub(super) fn target(table: &str, id: &str) -> StoreResult<String> {
     match table {
         "tasks" => WorkId::parse(id).map(|id| id.to_string()).map_err(invalid),
+        "work_settings" => {
+            let (owner, key) = setting_target(id)?;
+            validate_setting_key(key)?;
+            Ok(format!("{owner}:{key}"))
+        }
         "work_links"
             if id.starts_with("link_")
                 && !id[5..].is_empty()
@@ -529,6 +682,36 @@ pub(super) fn validate(field: &PlanField) -> StoreResult<()> {
                 return Err(invalid("invalid Work link URL"));
             }
         }
+        PlanField::RemoteUrl(Some(url)) => {
+            let authority = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                .or_else(|| url.strip_prefix("ssh://"))
+                .and_then(|url| url.split_once('/').map(|(host, _)| host));
+            let scp = url
+                .strip_prefix("git@")
+                .and_then(|url| url.split_once(':'))
+                .is_some_and(|(host, path)| {
+                    !host.is_empty()
+                        && !host.contains(['/', '@'])
+                        && !path.is_empty()
+                        && !path.starts_with('/')
+                });
+            if (!authority.is_some_and(|host| {
+                let host = host
+                    .strip_prefix("git@")
+                    .filter(|_| url.starts_with("ssh://"))
+                    .unwrap_or(host);
+                !host.is_empty() && !host.contains('@')
+            }) && !scp)
+                || url.contains(['\\', '?', '#'])
+                || url.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                return Err(invalid(
+                    "repository remote must be a network URL without credentials",
+                ));
+            }
+        }
         PlanField::MemoryText(text) => {
             crate::work::edit::validate(&WorkValue::MemoryText(text.clone()))?
         }
@@ -562,15 +745,6 @@ fn set_columns(
     Ok(())
 }
 
-macro_rules! field {
-    ($values:expr, $variant:ident) => {
-        $values.iter().find_map(|field| match field {
-            PlanField::$variant(value) => Some(value),
-            _ => None,
-        })
-    };
-}
-
 pub(super) fn save_work(
     conn: &Connection,
     repo: &str,
@@ -584,7 +758,9 @@ pub(super) fn save_work(
         Err(error) => return Err(error),
     };
     let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
-    queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
+    if repo != super::plan_carriers::PERSONAL_CHANNEL {
+        queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
+    }
     Ok(())
 }
 
@@ -601,27 +777,43 @@ pub(super) fn apply_work(
         Err(StoreError::NotFound) => Vec::new(),
         Err(error) => return Err(error),
     };
-    let repository =
-        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
+    use super::plan_carriers::PERSONAL_CHANNEL;
+    let repository = if repo == PERSONAL_CHANNEL {
+        None
+    } else {
+        Some(super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?)
+    };
+    let repository_id = repository.as_ref().map(|id| id.as_str());
     let created = before.is_empty();
     if !created
         && !conn
-            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2")?
-            .exists(params![id, repository.as_str()])?
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS ?2")?
+            .exists(params![id, repository_id])?
     {
         return Err(StoreError::InvalidAuthority(
-            "Work belongs to another repository".into(),
+            "Work belongs to another channel".into(),
         ));
     }
     let parent = field!(fields, Parent)
         .or_else(|| field!(before, Parent))
         .ok_or_else(|| invalid("missing Work parent"))?;
-    if (id == repository.as_str()) != parent.is_none() {
-        return Err(invalid("only the repository root has no parent"));
+    let personal_root = WorkId::personal_root();
+    if (id == personal_root.as_str()) != parent.is_none() {
+        return Err(invalid("only My Work has no parent"));
+    }
+    let repo_root = Some(id) == repository_id;
+    if !repo_root && id.starts_with("repo_") {
+        return Err(invalid("a repository root belongs to its own channel"));
+    }
+    if !repo_root && field!(fields, RemoteUrl).is_some_and(Option::is_some) {
+        return Err(invalid("only a repository can have a remote URL"));
     }
     let name = field!(fields, ShortName)
         .or_else(|| field!(before, ShortName))
         .and_then(Option::as_deref);
+    if repository.is_none() && id != personal_root.as_str() && name.is_none() {
+        return Err(invalid("an Org Area needs a name"));
+    }
     let ended = field!(fields, EndedAt)
         .or_else(|| field!(before, EndedAt))
         .copied()
@@ -654,8 +846,10 @@ pub(super) fn apply_work(
             .as_ref()
             .ok_or_else(|| invalid("missing Work parent"))?;
         let known: bool = conn
-            .prepare_cached("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id=?2)")?
-            .query_row(params![parent, repository.as_str()], |row| row.get(0))?;
+            .prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS ?2)",
+            )?
+            .query_row(params![parent, repository_id], |row| row.get(0))?;
         if !known {
             return Err(StoreError::InvalidAuthority(
                 "parent Work is not known to this Machine".into(),
@@ -665,7 +859,7 @@ pub(super) fn apply_work(
         conn.prepare_cached(
             "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,created_at,updated_at)
              VALUES(?1,?2,?3,?4,unixepoch(),unixepoch())",
-        )?.execute(params![id, repository.as_str(), parent, identifier])?;
+        )?.execute(params![id, repository_id, parent, identifier])?;
     }
     if let Some(parent) = parent.as_ref().filter(|_| {
         !created
@@ -694,11 +888,7 @@ pub(super) fn apply_work(
             EndReason(_) => "abandon_reason",
             SupersededBy(_) => "superseded_by_id",
             PullRequest(_) => "planning_pull_request",
-            Settings(settings) => {
-                let existing = field!(before, Settings);
-                write_settings(conn, id, existing.unwrap_or(&BTreeMap::new()), settings)?;
-                continue;
-            }
+            RemoteUrl(_) => "remote_url",
             EndedAt(_) => continue,
             _ => unreachable!("validated Work field"),
         };
@@ -727,7 +917,7 @@ pub(super) fn apply_work(
         &columns,
         ",planning_revision=planning_revision+1,updated_at=unixepoch()",
     )?;
-    if created || !changed.is_empty() {
+    if repository.is_some() && (created || !changed.is_empty()) {
         project_for_work(conn, id, name, created, &changed)?;
     }
     if let Some(previous) = replaced {
@@ -736,7 +926,7 @@ pub(super) fn apply_work(
     }
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "tasks", id, &changed, origin, created)?;
-        if let WriteOrigin::Spoke(Some(tracker)) = origin {
+        if let (Some(_), WriteOrigin::Spoke(Some(tracker))) = (&repository, origin) {
             queue_work_changes(conn, id, fields, &before, created, Some(tracker))?;
         }
     }
@@ -877,7 +1067,7 @@ pub(super) fn queue_creation(
                     CASE WHEN parent.id<>parent.repository_id AND
                         (parent.short_name IS NULL OR parent.external_issue_id IS NOT NULL) THEN parent.id END
              FROM tasks w LEFT JOIN tasks parent ON parent.id=w.parent_task_id
-             WHERE w.id=?1 AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL"
+             WHERE w.id=?1 AND w.id<>w.repository_id AND w.short_name IS NULL AND w.parent_task_id IS NOT NULL AND w.external_issue_id IS NULL"
         )?.execute([id])?;
     if let Some(tracker) = tracker.filter(|_| inserted != 0) {
         super::tracker_actions::enqueue_spoke_creation(conn, id, tracker)?;
@@ -1237,7 +1427,7 @@ pub(super) fn memory_owner<'a>(
     owner: &'a WorkId,
 ) -> StoreResult<(&'static str, Option<&'a str>)> {
     Ok(conn
-        .prepare_cached("SELECT id=repository_id,short_name IS NOT NULL FROM tasks WHERE id=?1")?
+        .prepare_cached("SELECT id IS repository_id,repository_id IS NULL OR short_name IS NOT NULL FROM tasks WHERE id=?1")?
         .query_row([owner], |row| {
             Ok(if row.get::<_, bool>(0)? {
                 ("repository", None)

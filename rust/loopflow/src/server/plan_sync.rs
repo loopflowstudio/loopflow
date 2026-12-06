@@ -17,11 +17,11 @@ use loopflow_execution::store;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
-    PLAN_PROTOCOL_VERSION,
+    SyncScope, PLAN_PROTOCOL_VERSION,
 };
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
 use loopflow_storage::planning_sync::TrackerReading;
-use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier};
+use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier, PERSONAL_CHANNEL};
 use loopflow_storage::sqlite::SqliteStore;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
 use tokio_util::task::AbortOnDropHandle;
@@ -223,6 +223,9 @@ impl Worker {
             // A previous exchange can finish after the CLI clears its hub.
             store.forget_carrier()?;
         }
+        if !hub.is_local() {
+            store.select_carrier(PERSONAL_CHANNEL, hub.id.as_str())?;
+        }
         if let Some(current) = self.hub.as_mut().filter(|current| current.matches(&hub)) {
             current.machine = hub;
         } else if self.hub.is_some() || !hub.is_local() {
@@ -245,7 +248,9 @@ impl Worker {
         let repo = loopflow_execution::repository::discover(directory)?.to_string();
         client.retry_connection();
         self.hub_retry = Retry::default();
-        let result = exchange(store, &repo, &client.machine.id.clone(), client);
+        let hub = client.machine.id.clone();
+        let personal = exchange(store, PERSONAL_CHANNEL, &hub, client);
+        let result = personal.and(exchange(store, &repo, &hub, client));
         self.hub_retry.finish(client.disconnected());
         let retry = self.repositories.entry(repo).or_default();
         *retry = Retry::default();
@@ -273,9 +278,13 @@ impl Worker {
         client.retry_connection();
         let hub = client.machine.id.clone();
         let repos = store.plan_sync_repositories()?;
-        self.repositories.retain(|repo, _| repos.contains_key(repo));
-        for (repo, unsent) in repos {
-            if !Path::new(&repo).is_dir() {
+        self.repositories
+            .retain(|repo, _| repo == PERSONAL_CHANNEL || repos.contains_key(repo));
+        let personal_unsent = store.plan_unsent(PERSONAL_CHANNEL, hub.as_str(), 0)?.count > 0;
+        for (repo, unsent) in
+            std::iter::once((PERSONAL_CHANNEL.into(), personal_unsent)).chain(repos)
+        {
+            if repo != PERSONAL_CHANNEL && !Path::new(&repo).is_dir() {
                 self.repositories.remove(&repo);
                 continue;
             }
@@ -671,27 +680,24 @@ fn exchange(
     hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<()> {
-    let Some(repository) = store.repository_id(repo)? else {
+    let Some(scope) = store.plan_scope(repo)? else {
         return Ok(());
     };
     let held = store.select_carrier(repo, hub.as_str())?;
     let result = (|| {
         // Leave local edits coalescible while the hub is unreachable.
         client.connect()?;
-        match exchange_pages(store, repo, &repository, &held, hub, client) {
-            Err(error) if missing_checkout(&error, &repository) => {
+        let result = exchange_pages(store, repo, &scope, &held, hub, client);
+        let Some(repository) = scope.repository_id() else {
+            return result;
+        };
+        match result {
+            Err(error) if missing_checkout(&error, repository) => {
                 let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
                     anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
                 })?;
-                client.prepare_checkout(&repository, origin)?;
-                exchange_pages(
-                    store,
-                    repo,
-                    &repository,
-                    &carrier(store, repo)?,
-                    hub,
-                    client,
-                )
+                client.prepare_checkout(repository, origin)?;
+                exchange_pages(store, repo, &scope, &carrier(store, repo)?, hub, client)
             }
             result => result,
         }
@@ -712,25 +718,27 @@ fn exchange(
 fn exchange_pages(
     store: &SqliteStore,
     repo: &str,
-    repository: &RepositoryId,
+    scope: &SyncScope,
     held: &PlanCarrier,
     hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<Vec<NotTakenRecord>> {
     if !held.bootstrapped {
         // Establish the hub’s copy before offering any local records.
-        pull(store, client, repo, repository, held.seen_seq)?;
+        pull(store, client, repo, scope, held.seen_seq)?;
     }
-    let (mut skipped, sent) = send(store, client, repo, repository, hub)?;
+    let (mut skipped, sent) = send(store, client, repo, hub)?;
     skipped.extend(pull(
         store,
         client,
         repo,
-        repository,
+        scope,
         carrier(store, repo)?.seen_seq,
     )?);
     if !sent {
-        refresh_tracker(store, client, repo, repository, hub);
+        if let Some(repository) = scope.repository_id() {
+            refresh_tracker(store, client, repo, repository, hub);
+        }
     }
     Ok(skipped)
 }
@@ -756,7 +764,7 @@ fn pull(
     store: &SqliteStore,
     client: &mut impl PlanCarrierClient,
     repo: &str,
-    repository: &RepositoryId,
+    scope: &SyncScope,
     mut since: Option<i64>,
 ) -> Result<Vec<NotTakenRecord>> {
     let mut records = Vec::new();
@@ -764,7 +772,7 @@ fn pull(
     let seq = loop {
         let page = client.changes(PlanChangesRequest {
             protocol_version: PLAN_PROTOCOL_VERSION,
-            repository: repository.clone(),
+            scope: scope.clone(),
             since,
         })?;
         for record in page.records {
@@ -794,26 +802,22 @@ fn send(
     store: &SqliteStore,
     client: &mut impl PlanCarrierClient,
     repo: &str,
-    repository: &RepositoryId,
     hub: &MachineId,
 ) -> Result<(Vec<NotTakenRecord>, bool)> {
     let mut cursor = None;
     let mut skipped = Vec::new();
     let mut sent = false;
     while let Some((request, next)) =
-        store.stage_plan_upload(repo, repository, hub.as_str(), cursor.as_ref(), BUDGET)?
+        store.stage_plan_upload(repo, hub.as_str(), cursor.as_ref(), BUDGET)?
     {
         let sequence = request.sender_seq;
+        let scope = request.scope.clone();
         let applied = client.apply(request)?;
         // Show a new Task in the tracker queue before removing it from "unsent".
-        refresh_tracker(store, client, repo, repository, hub);
-        store.acknowledge_plan_upload(
-            repo,
-            repository,
-            hub.as_str(),
-            sequence,
-            &applied.not_taken,
-        )?;
+        if let Some(repository) = scope.repository_id() {
+            refresh_tracker(store, client, repo, repository, hub);
+        }
+        store.acknowledge_plan_upload(repo, &scope, hub.as_str(), sequence, &applied.not_taken)?;
         sent = true;
         skipped.extend(applied.not_taken);
         cursor = next;
@@ -846,12 +850,15 @@ pub(super) fn apply_here(
     request: &PlanApplyRequest,
 ) -> Result<PlanApplyResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
-    let repo = checkout(store, &request.repository)?;
+    let repo = channel(store, &request.scope)?;
     let not_taken = store.receive_plan_upload(
         &repo,
         request,
         &store::ownership::machine_names(store)?,
-        loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo)),
+        request
+            .scope
+            .repository_id()
+            .and_then(|_| loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo))),
     )?;
     Ok(PlanApplyResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
@@ -865,7 +872,7 @@ pub(super) fn changes_here(
     request: &PlanChangesRequest,
 ) -> Result<PlanChangesResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
-    let repo = checkout(store, &request.repository)?;
+    let repo = channel(store, &request.scope)?;
     Ok(store.plan_records_since(&repo, request.since.unwrap_or(0), BUDGET)?)
 }
 
@@ -895,6 +902,16 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
         })
 }
 
+fn channel(store: &SqliteStore, scope: &SyncScope) -> Result<String> {
+    if let Some(repository) = scope.repository_id() {
+        checkout(store, repository)
+    } else if scope == &SyncScope::personal_root() {
+        Ok(PERSONAL_CHANNEL.into())
+    } else {
+        Err(Error::new(ErrorCode::NotFound, "unknown Personal plan channel").into())
+    }
+}
+
 pub(super) fn replica_here(
     store: &SqliteStore,
     protocol_version: u32,
@@ -904,17 +921,17 @@ pub(super) fn replica_here(
     require_version(protocol_version, PLAN_PROTOCOL_VERSION)?;
     use PlanReplicaAction::*;
     Ok(match action {
-        Cursor { repository } => {
-            let repo = checkout(store, &repository)?;
+        Cursor { scope } => {
+            let repo = channel(store, &scope)?;
             let held = store.select_carrier(&repo, hub.as_str())?;
             PlanReplicaAnswer::Cursor {
                 since: held.seen_seq,
                 bootstrapped: held.bootstrapped,
             }
         }
-        Import { repository, page } => {
+        Import { scope, page } => {
             require_version(page.protocol_version, PLAN_PROTOCOL_VERSION)?;
-            let repo = checkout(store, &repository)?;
+            let repo = channel(store, &scope)?;
             let not_taken = store.apply_replica_page(
                 &repo,
                 &page,
@@ -923,28 +940,28 @@ pub(super) fn replica_here(
             )?;
             PlanReplicaAnswer::Imported { not_taken }
         }
-        Stage { repository } => {
-            let repo = checkout(store, &repository)?;
+        Stage { scope } => {
+            let repo = channel(store, &scope)?;
             let held = carrier(store, &repo)?;
             anyhow::ensure!(
                 held.peer == hub.as_str() && held.bootstrapped,
                 "the replica has not read this hub's plan"
             );
-            let upload = store.stage_plan_upload(&repo, &repository, hub.as_str(), None, BUDGET)?;
+            let upload = store.stage_plan_upload(&repo, hub.as_str(), None, BUDGET)?;
             PlanReplicaAnswer::Staged {
                 upload: upload.map(|(request, _)| request),
             }
         }
         Acknowledge {
-            repository,
+            scope,
             sequence,
             receipt,
         } => {
             require_version(receipt.protocol_version, PLAN_PROTOCOL_VERSION)?;
-            let repo = checkout(store, &repository)?;
+            let repo = channel(store, &scope)?;
             store.acknowledge_plan_upload(
                 &repo,
-                &repository,
+                &scope,
                 hub.as_str(),
                 sequence,
                 &receipt.not_taken,
@@ -1007,8 +1024,10 @@ fn exchange_rental(
             })?;
         Ok(serde_json::from_value(answer)?)
     };
-    for repository in repositories {
-        exchange_replica(store, &rental, repository, &mut ask)?;
+    for scope in std::iter::once(SyncScope::personal_root())
+        .chain(repositories.iter().cloned().map(SyncScope::repository))
+    {
+        exchange_replica(store, &rental, &scope, &mut ask)?;
     }
     Ok(())
 }
@@ -1016,7 +1035,7 @@ fn exchange_rental(
 fn exchange_replica(
     store: &SqliteStore,
     rental: &MachineId,
-    repository: &RepositoryId,
+    scope: &SyncScope,
     ask: &mut impl FnMut(PlanReplicaAction) -> Result<PlanReplicaAnswer>,
 ) -> Result<()> {
     use PlanReplicaAction::*;
@@ -1024,18 +1043,18 @@ fn exchange_replica(
         mut since,
         bootstrapped,
     } = ask(Cursor {
-        repository: repository.clone(),
+        scope: scope.clone(),
     })?
     else {
         anyhow::bail!("the rental did not return its plan cursor");
     };
     if !bootstrapped {
-        since = send_replica_changes(store, repository, since, ask)?;
+        since = send_replica_changes(store, scope, since, ask)?;
     }
     let mut checked_after_pull = false;
     loop {
         let PlanReplicaAnswer::Staged { upload } = ask(Stage {
-            repository: repository.clone(),
+            scope: scope.clone(),
         })?
         else {
             anyhow::bail!("the rental did not return its staged upload");
@@ -1045,19 +1064,19 @@ fn exchange_replica(
                 break;
             }
             // More local edits can land while the rental imports hub pages.
-            since = send_replica_changes(store, repository, since, ask)?;
+            since = send_replica_changes(store, scope, since, ask)?;
             checked_after_pull = true;
             continue;
         };
         checked_after_pull = false;
         anyhow::ensure!(
-            &upload.repository == repository && &upload.sender_machine == rental,
-            "the staged plan upload names another repository or Machine"
+            &upload.scope == scope && &upload.sender_machine == rental,
+            "the staged plan upload names another channel or Machine"
         );
         let receipt = apply_here(store, &upload)?;
         let refused = NotTaken::of(&receipt.not_taken);
         let PlanReplicaAnswer::Acknowledged = ask(Acknowledge {
-            repository: repository.clone(),
+            scope: scope.clone(),
             sequence: upload.sender_seq,
             receipt,
         })?
@@ -1073,7 +1092,7 @@ fn exchange_replica(
 
 fn send_replica_changes(
     store: &SqliteStore,
-    repository: &RepositoryId,
+    scope: &SyncScope,
     mut since: Option<i64>,
     ask: &mut impl FnMut(PlanReplicaAction) -> Result<PlanReplicaAnswer>,
 ) -> Result<Option<i64>> {
@@ -1082,14 +1101,14 @@ fn send_replica_changes(
             store,
             &PlanChangesRequest {
                 protocol_version: PLAN_PROTOCOL_VERSION,
-                repository: repository.clone(),
+                scope: scope.clone(),
                 since,
             },
         )?;
         since = Some(page.seq);
         let more = page.more;
         let PlanReplicaAnswer::Imported { not_taken } = ask(PlanReplicaAction::Import {
-            repository: repository.clone(),
+            scope: scope.clone(),
             page,
         })?
         else {
@@ -1113,7 +1132,7 @@ mod tests {
     use anyhow::Result;
     use loopflow_model::durable::{MachineId, RepositoryId};
     use loopflow_model::plan::{
-        PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
+        PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse, SyncScope,
         PLAN_PROTOCOL_VERSION,
     };
     use loopflow_storage::planning_sync::TrackerReading;
@@ -1188,6 +1207,59 @@ mod tests {
     }
 
     #[test]
+    fn personal_settings_exchange_without_a_checkout() {
+        let root = tempfile::tempdir().unwrap();
+        let open = |name: &str| {
+            loopflow_execution::store::opening::open_ephemeral(
+                &root.path().join(name).join("loopflow.db"),
+            )
+            .unwrap()
+        };
+        let (hub, spoke) = (open("hub"), open("spoke"));
+        let hub_id = hub.saved_local_machine().unwrap().id;
+        let channel = super::PERSONAL_CHANNEL;
+        let work = loopflow_model::id::WorkId::personal_root();
+        exchange(&spoke, channel, &hub_id, &mut TestHub(&hub)).unwrap();
+        spoke
+            .edit_work_settings(channel, &work, None, |settings| {
+                settings.insert(
+                    "skills".into(),
+                    serde_json::json!({"implement":{"agent":"codex"}}),
+                );
+                Ok(())
+            })
+            .unwrap();
+        exchange(&spoke, channel, &hub_id, &mut TestHub(&hub)).unwrap();
+        let page = changes_here(
+            &hub,
+            &PlanChangesRequest {
+                protocol_version: PLAN_PROTOCOL_VERSION,
+                scope: SyncScope::personal_root(),
+                since: None,
+            },
+        )
+        .unwrap();
+        let [setting] = page.records.as_slice() else {
+            panic!("one changed setting over Personal: {:?}", page.records);
+        };
+        assert_eq!(setting.id, format!("{work}:skills.implement.agent"));
+        assert!(setting
+            .fields
+            .contains(&loopflow_model::plan::PlanField::SettingValue(Some(
+                "codex".into()
+            ))));
+        assert!(hub.repository_paths().unwrap().is_empty());
+        assert!(spoke.repository_paths().unwrap().is_empty());
+        assert_eq!(
+            spoke
+                .plan_unsent(channel, hub_id.as_str(), 0)
+                .unwrap()
+                .count,
+            0
+        );
+    }
+
+    #[test]
     fn a_rental_replays_its_frozen_page_when_the_receipt_does_not_arrive() {
         let root = tempfile::tempdir().unwrap();
         let hub_dir = root.path().join("hub");
@@ -1209,7 +1281,13 @@ mod tests {
         let hub_id = hub.saved_local_machine().unwrap().id;
         let rental = replica.saved_local_machine().unwrap().id;
         let ask = |action| replica_here(&replica, PLAN_PROTOCOL_VERSION, &hub_id, action);
-        exchange_replica(&hub, &rental, &repository, &mut { ask }).unwrap();
+        exchange_replica(
+            &hub,
+            &rental,
+            &SyncScope::repository(repository.clone()),
+            &mut { ask },
+        )
+        .unwrap();
 
         let id = loopflow_model::durable::TaskId::new();
         replica
@@ -1223,12 +1301,17 @@ mod tests {
                 due_date: None,
             })
             .unwrap();
-        let lost = exchange_replica(&hub, &rental, &repository, &mut |action| {
-            if matches!(action, PlanReplicaAction::Acknowledge { .. }) {
-                anyhow::bail!("connection lost before acknowledgment");
-            }
-            ask(action)
-        });
+        let lost = exchange_replica(
+            &hub,
+            &rental,
+            &SyncScope::repository(repository.clone()),
+            &mut |action| {
+                if matches!(action, PlanReplicaAction::Acknowledge { .. }) {
+                    anyhow::bail!("connection lost before acknowledgment");
+                }
+                ask(action)
+            },
+        );
         assert!(lost.is_err());
         let received = hub.task(&id).unwrap().unwrap();
         assert_eq!(received.title, "from the rental");
@@ -1241,7 +1324,13 @@ mod tests {
             },
         )
         .unwrap();
-        exchange_replica(&hub, &rental, &repository, &mut { ask }).unwrap();
+        exchange_replica(
+            &hub,
+            &rental,
+            &SyncScope::repository(repository.clone()),
+            &mut { ask },
+        )
+        .unwrap();
         for store in [&hub, &replica] {
             assert_eq!(store.task(&id).unwrap().unwrap().title, "newer hub edit");
         }
@@ -1262,7 +1351,7 @@ mod tests {
                 &hub,
                 &PlanApplyRequest {
                     protocol_version: client,
-                    repository: repository.clone(),
+                    scope: SyncScope::repository(repository.clone()),
                     sender_machine: MachineId::new(),
                     sender_seq: 1,
                     records: vec![],
@@ -1273,7 +1362,7 @@ mod tests {
                 &hub,
                 &PlanChangesRequest {
                     protocol_version: client,
-                    repository,
+                    scope: SyncScope::repository(repository),
                     since: None,
                 },
             )

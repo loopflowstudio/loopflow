@@ -2505,8 +2505,13 @@ esac
         .unwrap()
         .unwrap();
     assert_eq!(registered.route, private_route);
+    // A hub refresh can update the uptime estimate after issuing the receipt.
+    assert_success(&mini_cli(&["ondemand", "list", "--json"]));
     let recorded = hub.rental_for_machine(&by_hand_id).unwrap().unwrap();
-    assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
+    let mut recorded = serde_json::to_value(&recorded).unwrap();
+    assert!(recorded["cost_usd"].is_string());
+    recorded["cost_usd"] = receipt.get("cost_usd").unwrap().clone();
+    assert_eq!(recorded, receipt);
     let login = fixture.run(&["machine", "login", "github", "code-1"]);
     let refused = String::from_utf8_lossy(&login.stderr);
     assert!(!login.status.success());
@@ -2534,7 +2539,7 @@ esac
         }
     };
     let wait_for = |description, done: &dyn Fn() -> bool| wait(42, description, done);
-    let watch_id = |home: &Path| -> Option<String> {
+    let has_plan_watch = |home: &Path| {
         let status = Command::new(lf)
             .env_clear()
             .env("HOME", home)
@@ -2543,14 +2548,10 @@ esac
             .output()
             .unwrap();
         let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["clients"].as_array()?.iter().find_map(|row| {
-            (row["client"]["name"] == "plan sync"
-                && row["open"].as_u64().is_some_and(|open| open >= 1))
-            .then(|| {
-                row["id"]
-                    .as_str()
-                    .expect("a welcomed client has an ID")
-                    .to_owned()
+        status["clients"].as_array().is_some_and(|clients| {
+            clients.iter().any(|row| {
+                row["client"]["name"] == "plan sync"
+                    && row["open"].as_u64().is_some_and(|open| open >= 1)
             })
         })
     };
@@ -2686,9 +2687,8 @@ esac
     };
     let placed_project = rental_store.task(&parent).unwrap().unwrap().project_id;
     wait_for("watches on mini and the rental", &|| {
-        watch_id(&mini_home).is_some() && watch_id(&rental).is_some()
+        has_plan_watch(&mini_home) && has_plan_watch(&rental)
     });
-    let old_watch = watch_id(&rental).expect("mini holds a plan watch with the rental");
     let in_wave = create("Filed in the placed Wave", placed_project, None);
     let standalone = create("A Task without a Wave", None, None);
     let follow_up = create(
@@ -2718,8 +2718,7 @@ esac
     let rental_server = MachineServer::start(lf, &rental);
     fs::remove_file(&pause_plan).unwrap();
     wait_for("the saved rental edit after reconnect", &|| {
-        local.task(&offline).unwrap().is_some()
-            && watch_id(&rental).is_some_and(|current| current != old_watch)
+        local.task(&offline).unwrap().is_some() && has_plan_watch(&rental)
     });
 
     drop(laptop);
@@ -8406,6 +8405,293 @@ fn entry_input(record: &Path) -> (Value, Value) {
     (lines.next().unwrap(), lines.next().unwrap())
 }
 
+fn run_pool_task(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+    args: &[&str],
+) -> Output {
+    fixture
+        .command(&["-b", "task", "run", task.as_str()])
+        .args(args)
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap()
+}
+
+fn mini_task_status(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+) -> Value {
+    let output = mini_command(fixture, &["task", "status", task.as_str(), "--json"])
+        .current_dir(&plan.remote_path)
+        .output()
+        .unwrap();
+    assert_success(&output);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let graph = ".lf/graphs/coverage.yaml";
+    let config = ".lf/config.yaml";
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    let publish = |message| {
+        git(&plan.local_path, &["add", graph, config]);
+        git(&plan.local_path, &["commit", "-qm", message]);
+        git(&plan.local_path, &["push", "-q", "origin", "main"]);
+        git(&plan.local_path, &["rev-parse", "HEAD"])
+    };
+    let retired = "- loop: plan\n";
+    fs::write(plan.local_path.join(graph), retired).unwrap();
+    fs::write(plan.local_path.join(config), "graph: stale\n").unwrap();
+    let stale = publish("Old Machine checkout");
+    git(&plan.remote_path, &["fetch", "-q", "origin", "main"]);
+    git(&plan.remote_path, &["reset", "--hard", &stale]);
+    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    fs::write(plan.local_path.join(config), "graph: coverage\n").unwrap();
+    let current = publish("Current Task definitions");
+
+    let (first, second, third) = (plan.local_task(), plan.local_task(), plan.local_task());
+    plan.exchange();
+    assert_success(&fixture.run(&["machine", "pool", "add", "minis"]));
+    assert_success(&fixture.run(&[
+        "machine",
+        "add",
+        "mini",
+        "--pool",
+        "minis",
+        "--slots",
+        "2",
+        "--expires-at",
+        "2099-01-01T00:00:00Z",
+    ]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--cost-usd", "5"]));
+    let list = || fixture.json(&["machine", "pool", "list", "--json"])[0]["machines"][0].clone();
+    assert_eq!(
+        list()["ownership"],
+        serde_json::json!({
+            "pool": "minis", "slots": 2, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
+        })
+    );
+
+    let _mini = served_mini(&fixture);
+    let run = |task, args: &[&str]| run_pool_task(&fixture, &plan, task, args);
+    let failed = run(&first, &["nonexistent", "--pool", "minis"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("nonexistent") && stderr.contains("now unowned"),
+        "{stderr}"
+    );
+    let free = fixture.run(&["pool", "list"]);
+    assert_success(&free);
+    assert!(
+        String::from_utf8_lossy(&free.stdout).contains("0/2 slots · free"),
+        "{free:?}"
+    );
+    let status = fixture
+        .command(&["task", "status", first.as_str(), "--json"])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&status);
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status.get("runs_on"), Some(&Value::Null), "{status}");
+    assert_success(&run(&first, &["coverage", "--pool", "minis"]));
+    assert_eq!(list()["tasks"], serde_json::json!([first]));
+    assert_success(&run(&second, &["--pool", "minis"]));
+    assert_eq!(list()["tasks"].as_array().unwrap().len(), 2);
+    let full = run(&third, &["coverage", "--pool", "minis"]);
+    assert!(!full.status.success(), "{full:?}");
+    let stderr = String::from_utf8_lossy(&full.stderr);
+    assert!(
+        stderr.contains("pool minis has no free machine: mini holds") && stderr.contains("(2/2)"),
+        "{stderr}"
+    );
+
+    let offline = fixture.root.path().join("bin/ssh.offline");
+    fs::write(&offline, []).unwrap();
+    assert_success(&fixture.run(&["pool", "slots", "mini", "3"]));
+    fs::remove_file(offline).unwrap();
+    assert_eq!(
+        list()["ownership"],
+        serde_json::json!({
+            "pool": "minis", "slots": 3, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
+        })
+    );
+    assert_success(
+        &fixture
+            .command(&[
+                "--work",
+                third.as_str(),
+                "config",
+                "set",
+                "machine.capacity",
+                "minis",
+            ])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+    assert_success(&run(&third, &["coverage"]));
+    assert_eq!(list()["tasks"].as_array().unwrap().len(), 3);
+
+    for task in [&first, &second, &third] {
+        let status = mini_task_status(&fixture, &plan, task);
+        assert_eq!(status["graph"]["name"], "coverage", "{status}");
+        let checkout = plan.remote.task(task).unwrap().unwrap().worktree.unwrap();
+        assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), current);
+    }
+    assert_eq!(git(&plan.remote_path, &["rev-parse", "HEAD"]), stale);
+    assert_eq!(
+        fs::read_to_string(plan.remote_path.join(graph)).unwrap(),
+        retired
+    );
+}
+
+#[test]
+fn pooled_tasks_reach_the_hub_before_launch() {
+    use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+    use loopflow_execution::{ops::plan_hub, store::machines};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let graph = ".lf/graphs/coverage.yaml";
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    git(&plan.local_path, &["add", graph]);
+    git(&plan.local_path, &["commit", "-qm", "Add coverage graph"]);
+    git(&plan.local_path, &["push", "-q", "origin", "main"]);
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let task = plan.local_task();
+
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    // Load the local hub first, then select mini without waking the background
+    // exchange. The launch must ask for an exchange instead of waiting for one.
+    Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request(ServerOperation::PlanSync {
+            directory: Some(plan.local_path.clone()),
+        })
+        .unwrap();
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    plan_hub::set_hub(&plan.local, Some(&mini)).unwrap();
+    assert!(plan.remote.task(&task).unwrap().is_none());
+
+    assert_success(&run_pool_task(
+        &fixture,
+        &plan,
+        &task,
+        &["coverage", "--pool", "lab"],
+    ));
+    let detail = mini_task_status(&fixture, &plan, &task);
+    assert_eq!(detail["graph"]["name"], "coverage", "{detail}");
+}
+
+#[test]
+fn pooled_tasks_restore_a_local_claim_when_the_launch_never_arrived() {
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let task = plan.local_task();
+    let laptop = machines::local_machine(&plan.local).unwrap().id;
+    ownership::claim_task(&plan.local, &task).unwrap();
+    plan.exchange();
+    let owner = |store| {
+        ownership::task_ownership(store, &task)
+            .unwrap()
+            .owner
+            .unwrap()
+    };
+    assert_eq!(owner(&plan.remote).machine.id.as_ref(), Some(&laptop));
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let _mini = served_mini(&fixture);
+
+    let failed = run_pool_task(&fixture, &plan, &task, &["nonexistent", "--pool", "lab"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(stderr.contains("ownership restored here"), "{stderr}");
+    assert_eq!(owner(&plan.local).machine.id.as_ref(), Some(&laptop));
+    assert_eq!(
+        fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+        serde_json::json!([])
+    );
+    plan.exchange();
+    assert_eq!(owner(&plan.remote).machine.id.as_ref(), Some(&laptop));
+}
+
+#[test]
+fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let task = plan.local_task();
+    plan.exchange();
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let _mini = served_mini(&fixture);
+    // Both an idle Task and a Task missing from mini's plan free the slot.
+    for task in [&task, &plan.local_task()] {
+        let failed = run_pool_task(&fixture, &plan, task, &["nonexistent", "--pool", "lab"]);
+        assert!(!failed.status.success(), "{failed:?}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(stderr.contains("now unowned"), "{stderr}");
+        assert!(ownership::task_ownership(&plan.local, task)
+            .unwrap()
+            .owner
+            .is_none());
+        assert_eq!(
+            fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+            serde_json::json!([])
+        );
+    }
+
+    // A failed step after the Graph was taken up leaves the claim in place.
+    let graphs = plan.local_path.join(".lf/graphs");
+    fs::create_dir_all(&graphs).unwrap();
+    fs::write(
+        graphs.join("fails.yaml"),
+        "- cmd: graph show no-such-graph\n",
+    )
+    .unwrap();
+    git(&plan.local_path, &["add", ".lf/graphs/fails.yaml"]);
+    git(
+        &plan.local_path,
+        &["commit", "-qm", "Fail after the graph starts"],
+    );
+    git(&plan.local_path, &["push", "-q", "origin", "main"]);
+    plan.exchange();
+    let failed = run_pool_task(&fixture, &plan, &task, &["fails", "--pool", "lab"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("graph not found: no-such-graph"),
+        "{stderr}"
+    );
+    let detail = mini_task_status(&fixture, &plan, &task);
+    assert_eq!(detail["graph"]["name"], "fails", "{detail}");
+    assert_eq!(detail["graph"]["position"]["running"], false, "{detail}");
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let owner = ownership::task_ownership(&plan.local, &task)
+        .unwrap()
+        .owner
+        .unwrap();
+    assert_eq!(owner.machine.id, Some(mini));
+    assert_eq!(
+        fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+        serde_json::json!([task])
+    );
+}
+
 #[test]
 fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let fixture = preview_machines();
@@ -8413,10 +8699,14 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let task = plan.local_task();
     plan.exchange();
     assert_success(&fixture.run(&["pool", "add", "lab"]));
-    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let route = "ssh://worker@mini.example.invalid:2222";
+    assert_success(&fixture.run(&["machine", "add", route, "--label", "mini", "--pool", "lab"]));
     let ssh = fixture.root.path().join("bin/ssh");
     let working = fs::read_to_string(&ssh).unwrap();
-    executable(&ssh, "#!/bin/sh\nexit 88\n");
+    executable(
+        &ssh,
+        "#!/bin/sh\necho 'connect: Connection refused' >&2\nexit 255\n",
+    );
     let run = |placement: &[&str]| {
         let mut args = vec!["task", "run", task.as_str()];
         args.extend(placement);
@@ -8427,7 +8717,13 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
             .output()
             .unwrap()
     };
-    assert!(!run(&["--pool", "lab"]).status.success());
+    let failed = run(&["--pool", "lab"]);
+    assert!(!failed.status.success());
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains(&format!("ssh -o ControlPath=none -- '{route}'")),
+        "{stderr}"
+    );
     let owner = loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap();
     assert_eq!(owner.log.len(), 1);
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)

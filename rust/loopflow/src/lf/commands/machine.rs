@@ -282,15 +282,16 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             pool,
             cost_usd,
             expires_at,
+            slots,
             json,
         } => {
             let label = label.clone().unwrap_or_else(|| default_label(target));
             if label.trim().is_empty() {
                 return Err(anyhow!("label must be nonempty"));
             }
-            let ownership = loopflow_storage::rental::Ownership {
+            let ownership = loopflow_storage::rental::OwnershipUpdate {
                 pool: pool.clone(),
-                cost_usd: cost_usd.unwrap_or_default(),
+                cost_usd: *cost_usd,
                 expires_at: expires_at
                     .as_deref()
                     .map(|at| {
@@ -301,13 +302,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                         .map_err(|error| anyhow!("--expires-at {at:?}: {error}"))
                     })
                     .transpose()?,
+                slots: *slots,
             };
             if let Some(pool) = pool {
-                if loopflow_execution::store::rentals::pool(&store.sqlite, pool)?.is_none() {
-                    return Err(anyhow!(
-                        "no pool {pool}; `lf machine pool add {pool}` creates it"
-                    ));
-                }
+                loopflow_execution::store::rentals::require_pool(&store.sqlite, pool)?;
             }
             let probe = match probe(target, false).await {
                 Err(error)
@@ -334,7 +332,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 target
             };
             let machine = store.add_machine(&probe.id?, route, &label).await?;
-            if pool.is_some() || cost_usd.is_some() || expires_at.is_some() {
+            if pool.is_some() || cost_usd.is_some() || expires_at.is_some() || slots.is_some() {
                 loopflow_execution::store::rentals::set_machine_ownership(
                     &store.sqlite,
                     &machine.id,

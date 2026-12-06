@@ -572,11 +572,14 @@ lf task auto off LOO-12             # LOO-12: auto off
 
 ```bash
 lf work run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
-lf work run LOO-12 --pool lab --rent code           # run on a free `lab` box or rent from `code`
+lf work run LOO-12 --pool lab --rent code           # run on the least-loaded `lab` box or rent from `code`
 ```
 
-When the run ends, its Sessions and Graph history copy back to your machine
-before any rented box is returned. See [Machines](ops.md#machines).
+Commit and push Graph and Skill changes before starting a Task on another
+Machine. A new checkout reads definitions from the commit it will hold.
+Each unfinished Task occupies one pool slot, including while it waits for
+review. A rented run copies its Sessions and Graph history home before the
+box is returned. For slot sizing and failed launches, see [Machines](ops.md#machines).
 
 ## Work briefs
 

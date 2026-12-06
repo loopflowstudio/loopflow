@@ -1573,6 +1573,7 @@ impl MachineCommand {
             Self::Pool { cmd } => match cmd {
                 PoolCommand::List { .. } => false,
                 PoolCommand::Add { .. }
+                | PoolCommand::Slots { .. }
                 | PoolCommand::Off { .. }
                 | PoolCommand::On { .. }
                 | PoolCommand::Remove { .. } => true,
@@ -3260,6 +3261,9 @@ pub enum MachineCommand {
         /// After this RFC 3339 time it takes no new work
         #[arg(long, value_name = "RFC3339")]
         expires_at: Option<String>,
+        /// Maximum unfinished Tasks this machine holds at once (default 1)
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        slots: Option<u32>,
         #[arg(long)]
         json: bool,
     },
@@ -3313,6 +3317,12 @@ pub enum PoolCommand {
     List {
         #[arg(long)]
         json: bool,
+    },
+    /// Change how many unfinished Tasks a machine holds at once, without connecting
+    Slots {
+        machine: String,
+        #[arg(value_parser = clap::value_parser!(u32).range(1..))]
+        slots: u32,
     },
     /// Take no new work; what the pool holds stays
     Off { name: String },

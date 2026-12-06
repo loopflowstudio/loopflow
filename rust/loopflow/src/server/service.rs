@@ -2733,13 +2733,7 @@ fn rental_on_hub(
             name,
             launch,
             ..
-        } => serde_json::to_value(rental::place_here(
-            store,
-            &repository,
-            &task,
-            &name,
-            launch,
-        )?)?,
+        } => serde_json::to_value(rental::place_here(&repository, &task, &name, launch)?)?,
         ServerOperation::RentalRoute {
             machine,
             public_key,

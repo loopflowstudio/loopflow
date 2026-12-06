@@ -110,15 +110,8 @@ fn prepare(
         ..TaskProcessOptions::default()
     };
     let row = crate::store::task_work::task_graph_row(sqlite, &task.id)?;
-    let checkout = match task
-        .worktree
-        .as_deref()
-        .filter(|path| path.join(".git").exists())
-    {
-        Some(path) => path.to_path_buf(),
-        None => crate::git::worktrees::main_repo_root(&task::repository_for_task(store, &task)?)?,
-    };
-    let selection = task::select_task_run_at(store, &task, &checkout, &options, merges, row)
+    let definitions = || Err(task::task_error("the checkpoint has no captured Flow"));
+    let selection = task::select_task_run_at(store, &task, definitions, &options, merges, row)
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
     let auto = sqlite.task_auto(&task.id)?.map(|mark| mark.state);
     let next = super::admission::initial_run(&selection, auto, merges)?;

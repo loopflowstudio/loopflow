@@ -17,7 +17,8 @@ use loopflow_storage::work::task::Task;
 
 use crate::engine::{creation, Error, ErrorCode};
 use crate::journal;
-use crate::ops::task::{self, auto, pause, TaskProcessOptions};
+use crate::ops::task::{self, definitions::DefinitionRoot, pause, TaskProcessOptions};
+use crate::ops::workspace::{self, CheckoutSource};
 use crate::store::task_work::{carrier_may_run, decode_row};
 
 /// The CLI process carries a newly admitted Run until its Graph registers.
@@ -136,10 +137,10 @@ pub(in crate::ops) async fn admit(
     }
 
     let _launch = pause::admit_launch(sqlite, &task.id)?;
-    let (task, ids, running, newly_ended) = if let Some(receipt) = &receipt {
+    let (task, ids, running, newly_ended, revision) = if let Some(receipt) = &receipt {
         let ids = receipt_ids(receipt)?;
         let running = recover(sqlite, receipt, &task, &ids)?;
-        (task, ids, running, false)
+        (task, ids, running, false, None)
     } else {
         let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
         let opts = TaskProcessOptions::default();
@@ -152,20 +153,19 @@ pub(in crate::ops) async fn admit(
         } else {
             None
         };
-        let checkout = task
-            .worktree
-            .as_deref()
-            .filter(|path| path.join(".git").is_file())
-            .unwrap_or(repo);
+        let revision =
+            workspace::checkout_commit(store, repo, &task, placement.as_ref(), false).await?;
+        let definitions =
+            DefinitionRoot::for_task(repo, &task, placement.as_ref(), revision.as_deref())?;
         let flow = flow
             .as_deref()
-            .map(|yaml| crate::task_graph::CapturedGraph::compile_inline(yaml, checkout))
+            .map(|yaml| definitions.compile_inline(yaml))
             .transpose()
             .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
         let selection = task::select_task_run_at(
             store,
             &task,
-            checkout,
+            || Ok(definitions),
             &TaskProcessOptions {
                 graph: graph.clone(),
                 flow,
@@ -176,12 +176,9 @@ pub(in crate::ops) async fn admit(
             None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
-        let configured = auto::configured_mark(store, &task)?;
+        let configured = selection.configured_auto.as_ref();
         let saved_auto = sqlite.task_auto(&task.id)?;
-        let auto = saved_auto
-            .as_ref()
-            .or(configured.as_ref())
-            .map(|mark| mark.state);
+        let auto = saved_auto.as_ref().or(configured).map(|mark| mark.state);
         let initial = initial_run(&selection, auto, merges)?;
         let saved_graph = serde_json::to_string(selection.graph.graph())?;
         let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
@@ -194,7 +191,7 @@ pub(in crate::ops) async fn admit(
             graph: &saved_graph,
             initial: &initial,
             expected_auto: saved_auto.as_ref().map(|mark| mark.state),
-            auto: configured.as_ref().map(|mark| (mark, true)),
+            auto: configured.map(|mark| (mark, true)),
         })?;
         let task = sqlite
             .task(&task.id)?
@@ -204,10 +201,17 @@ pub(in crate::ops) async fn admit(
             ids,
             matches!(initial, InitialRun::Carried { .. }),
             selection.start.is_none(),
+            revision,
         )
     };
     if receipt.as_ref().is_none_or(|r| r.milestone == "admitted") {
-        crate::ops::workspace::restore_task_checkout(store, &task, None, false).await?;
+        workspace::restore_task_checkout(
+            store,
+            &task,
+            CheckoutSource::prepared(revision.as_deref()),
+            false,
+        )
+        .await?;
         sqlite.advance_creation(request_id, "placed", None)?;
     }
     let start = if running {

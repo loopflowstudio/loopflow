@@ -246,9 +246,18 @@ pub async fn resolve_target(
     Ok(machine)
 }
 
-/// Verify the identity of a Machine whose route came from its owner.
+/// Verify an execution owner. A registered, non-rental Machine can name its
+/// SSH destination in recovery commands. Hub-supplied rental routes stay private.
 pub async fn verify_target(machine: &Machine, forward_agent: bool) -> anyhow::Result<()> {
-    verify_target_as(machine, forward_agent, true).await
+    let private = match crate::store::read_existing_registry()? {
+        Some(store) => {
+            !crate::store::machines::machine_by_id(&store.sqlite, &machine.id)?
+                .is_some_and(|registered| registered.route == machine.route)
+                || store.sqlite.rental_for_machine(&machine.id)?.is_some()
+        }
+        None => true,
+    };
+    verify_target_as(machine, forward_agent, private).await
 }
 
 async fn verify_target_as(

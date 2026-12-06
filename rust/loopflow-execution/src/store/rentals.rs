@@ -1,7 +1,7 @@
 //! Personal capacity declarations acquired before synchronous rental commands.
 use crate::store::{StoreError, StoreResult};
-use loopflow_model::durable::MachineId;
-use loopflow_storage::rental::{OnDemand, Ownership, Pool, Rental, Usd};
+use loopflow_model::durable::{Machine, MachineId, TaskId, TaskOwnershipEntry};
+use loopflow_storage::rental::{OnDemand, OwnershipUpdate, Pool, Rental, Usd};
 use loopflow_storage::sqlite::SqliteStore;
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
@@ -54,7 +54,26 @@ pub fn pools(store: &SqliteStore) -> StoreResult<Vec<Pool>> {
         .collect())
 }
 pub fn pool(store: &SqliteStore, name: &str) -> StoreResult<Option<Pool>> {
-    Ok(pools(store)?.into_iter().find(|pool| pool.name == name))
+    Ok(pool_in(&config(store)?, name))
+}
+
+fn pool_in(config: &crate::config::Config, name: &str) -> Option<Pool> {
+    config.pools.get(name).map(|declaration| Pool {
+        name: name.into(),
+        off: declaration.off,
+    })
+}
+
+fn require_pool_in(config: &crate::config::Config, name: &str) -> StoreResult<Pool> {
+    pool_in(config, name).ok_or_else(|| {
+        invalid(format!(
+            "no pool {name}; `lf machine pool add {name}` creates it"
+        ))
+    })
+}
+
+pub fn require_pool(store: &SqliteStore, name: &str) -> StoreResult<Pool> {
+    require_pool_in(&config(store)?, name)
 }
 pub fn add_pool(store: &SqliteStore, name: &str) -> StoreResult<Pool> {
     let file = lock(store)?;
@@ -87,15 +106,31 @@ pub fn remove_pool(store: &SqliteStore, name: &str) -> StoreResult<()> {
 pub fn set_machine_ownership(
     store: &SqliteStore,
     machine: &MachineId,
-    ownership: &Ownership,
+    ownership: &OwnershipUpdate,
 ) -> StoreResult<()> {
     let _file = lock(store)?;
     if let Some(name) = &ownership.pool {
-        if pool(store, name)?.is_none() {
-            return Err(StoreError::NotFound);
-        }
+        require_pool(store, name)?;
     }
     store.set_machine_ownership_prepared(machine, ownership)
+}
+
+pub fn place_in_pool(
+    store: &SqliteStore,
+    task: &TaskId,
+    name: &str,
+) -> StoreResult<(Machine, TaskOwnershipEntry)> {
+    loop {
+        let facts = super::ownership::acquire(store, store.task_scope(task)?)?;
+        let _file = lock(store)?;
+        let config = config(store)?;
+        let pool = require_pool_in(&config, name)?;
+        if let Some(result) = store.place_in_pool_prepared(task, &pool, &facts, |saved| {
+            super::machines::present_saved(saved, &config)
+        })? {
+            return Ok(result);
+        }
+    }
 }
 
 pub fn ondemands(store: &SqliteStore) -> StoreResult<Vec<OnDemand>> {

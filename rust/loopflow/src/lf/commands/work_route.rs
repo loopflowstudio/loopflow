@@ -13,6 +13,8 @@ use loopflow_model::durable::{
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
+use super::rental::{release_if_unstarted, PlacedTask};
+
 /// The Machine claiming a Task elsewhere and its SSH route, when registered.
 pub(super) struct TaskPeer {
     pub runs_on: TaskRunsOn,
@@ -482,32 +484,49 @@ impl Forward {
 
 /// Return whether dispatch completed remotely. No Task Graph or checkout is
 /// mutated before routing. Unknown tracker aliases are still fetched as usual.
-pub fn dispatch(cli: &Cli, args: &[String]) -> Result<bool> {
-    let Some(forward) = forward(cli, args, &std::env::current_dir()?)? else {
-        return Ok(false);
-    };
+pub fn dispatch(cli: &Cli, args: &[String], placed: Option<&PlacedTask>) -> Result<bool> {
     let task_run = matches!(
         cli.command,
         Some(Commands::Task {
             cmd: TaskCommand::Run { .. }
         })
     );
-    let result = super::ssh::run(
-        forward.machine.as_str(),
-        false,
-        cli,
-        &forward.args,
-        forward.route,
-    );
-    if task_run {
+    let mut machine = placed.map(|placed| placed.machine.id.clone());
+    let result = (|| {
+        let forward = forward(cli, args, &std::env::current_dir()?)?;
+        if let Some(placed) = placed {
+            anyhow::ensure!(
+                forward
+                    .as_ref()
+                    .is_some_and(|forward| forward.machine == placed.machine.id),
+                "Task no longer routes to {}; check its ownership and retry",
+                placed.machine.name(),
+            );
+        }
+        let Some(forward) = forward else {
+            return Ok(false);
+        };
+        machine = Some(forward.machine.clone());
+        super::ssh::run(
+            forward.machine.as_str(),
+            false,
+            cli,
+            &forward.args,
+            forward.route,
+        )?;
+        Ok(true)
+    })();
+    if let (Err(_), Some(placed)) = (&result, placed) {
+        release_if_unstarted(placed);
+    }
+    if let (true, Some(machine)) = (task_run, machine) {
         // The laptop waited for the run; a rented machine whose work drained goes back now.
         loopflow_execution::rental::recovery::settle(
-            &forward.machine,
+            &machine,
             crate::server::plan_sync::drain_rental,
         );
     }
-    result?;
-    Ok(true)
+    result
 }
 
 /// Where `lf <args>` run from `directory` goes instead of running here, if

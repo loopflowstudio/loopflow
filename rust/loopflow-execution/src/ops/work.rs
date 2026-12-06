@@ -25,9 +25,19 @@ pub fn detail(repo: Option<&Path>, address: &str) -> anyhow::Result<Option<WorkD
     )?)
 }
 
+fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
+    let path = crate::store::database_path_from_env()?;
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    Ok(Some(crate::store::opening::open_read_only_validated(
+        &path,
+    )?))
+}
+
 pub fn list() -> anyhow::Result<WorkList> {
-    match crate::store::read_existing_registry()? {
-        Some(store) => Ok(store.sqlite.planning_tree()?),
+    match open_existing_validated()? {
+        Some(store) => Ok(store.planning_tree()?),
         None => Ok(WorkList {
             works: Vec::new(),
             revisions: Default::default(),
@@ -36,8 +46,8 @@ pub fn list() -> anyhow::Result<WorkList> {
 }
 
 pub fn sync_status() -> anyhow::Result<SyncStatus> {
-    match crate::store::read_existing_registry()? {
-        Some(store) => Ok(store.sqlite.sync_status()?),
+    match open_existing_validated()? {
+        Some(store) => Ok(store.sync_status()?),
         None => Ok(SyncStatus {
             channels: Vec::new(),
         }),

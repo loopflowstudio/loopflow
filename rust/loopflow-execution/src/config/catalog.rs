@@ -480,3 +480,38 @@ pub fn definitions() -> Vec<&'static Definition> {
     definitions.sort_by_key(|definition| definition.category);
     definitions
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{definitions, Portability};
+
+    #[test]
+    fn host_local_setting_predicate_matches_catalog_portability() {
+        for definition in definitions() {
+            let expected = definition.portability == Portability::HostLocal;
+            let canonical = definition.canonical_key();
+            for key in std::iter::once(definition.key.to_owned())
+                .chain(std::iter::once(canonical))
+                .chain(definition.shorthands())
+            {
+                assert_eq!(
+                    loopflow_model::plan::host_local_setting(&key),
+                    expected,
+                    "host_local_setting({key:?}) disagrees with catalog {:?}",
+                    definition.portability
+                );
+                for scoped in [
+                    format!("skills.implement.{key}"),
+                    format!("graphs.code.steps.review.{key}"),
+                ] {
+                    assert_eq!(
+                        loopflow_model::plan::host_local_setting(&scoped),
+                        expected,
+                        "host_local_setting({scoped:?}) disagrees with catalog {:?}",
+                        definition.portability
+                    );
+                }
+            }
+        }
+    }
+}

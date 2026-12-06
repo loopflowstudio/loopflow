@@ -82,8 +82,9 @@ lf --machine mini -a codex implement
   the OS-user execution boundary without requiring an unlocked macOS login
   Keychain over SSH. On macOS upgrades from `v0.16.1`, the default `~/.lf` home
   reads an existing Keychain key (`loopflow.provider-token-key`) once when the
-  key file is absent and retains it with mode `0600`; custom `LF_HOME` stores
-  and `LF_PROVIDER_TOKEN_KEY_PATH` never touch the host Keychain.
+  key file is absent and encrypted credentials still need it. Loopflow retains
+  the key with mode `0600`. Custom `LF_HOME` stores and
+  `LF_PROVIDER_TOKEN_KEY_PATH` never touch the host Keychain.
 - **SSH agent forwarding:** SSH agent forwarding remains opt-in with
   `lf --machine <machine> --forward-agent`.
 

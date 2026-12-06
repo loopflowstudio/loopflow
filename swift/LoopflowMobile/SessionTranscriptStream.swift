@@ -363,10 +363,9 @@ public final class SessionTranscriptStream {
 
     private func refreshSavedReceipts() {
         guard receiptRefresh == nil else { return }
-        let routes = model.submissions.compactMap { submission -> (String, String?)? in
-            guard case .saved(let receipt) = submission.state,
-                  let task = receiptTasks[receipt.steerID] else { return nil }
-            return (receipt.steerID, task)
+        let routes = model.savedSteerIDs.compactMap { id -> (String, String?)? in
+            guard let task = receiptTasks[id] else { return nil }
+            return (id, task)
         }
         guard !routes.isEmpty else { return }
         let client = client

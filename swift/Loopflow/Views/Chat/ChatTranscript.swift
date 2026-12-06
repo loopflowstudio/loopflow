@@ -29,7 +29,7 @@ public enum ChatSource: Equatable, Sendable {
 }
 
 public struct ChatTurn: Equatable, Sendable {
-    public enum State: Equatable, Sendable { case running, ended, interrupted }
+    public typealias State = TranscriptTurnState
 
     /// Nil when the window starts after this turn's opening record.
     public let key: ChatItemKey?
@@ -56,9 +56,9 @@ public struct ChatConversation: Hashable, Sendable {
 }
 
 public struct ChatItem: Equatable, Sendable, Identifiable {
-    public enum RequestSource: Equatable, Sendable { case person, injected }
+    public typealias RequestSource = TranscriptRequestSource
     public enum ToolEffect: Equatable, Sendable { case reads, runs, edits, other }
-    public enum ToolStatus: Equatable, Sendable { case pending, running, completed, failed, interrupted }
+    public typealias ToolStatus = TranscriptToolStatus
 
     public enum Content: Equatable, Sendable {
         case request(from: RequestSource, body: ChatText)
@@ -82,17 +82,7 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
 }
 
 /// An opaque row identity. A client can compare it but never interprets its parts.
-public struct ChatItemKey: Hashable, Sendable {
-    private let sourceGen: String
-    private let recordLocator: String
-    private let partOrdinal: UInt32
-
-    public init(sourceGen: String, recordLocator: String, partOrdinal: UInt32) {
-        self.sourceGen = sourceGen
-        self.recordLocator = recordLocator
-        self.partOrdinal = partOrdinal
-    }
-}
+public typealias ChatItemKey = TranscriptItemKey
 
 public struct ChatText: Equatable, Sendable {
     public let text: String

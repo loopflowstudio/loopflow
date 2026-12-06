@@ -247,7 +247,7 @@ final class SessionTranscriptStore {
 
     private func requestDeliveryRefresh() {
         refreshRequested = true
-        guard deliveryTask == nil, !savedSteers.isEmpty else { return }
+        guard deliveryTask == nil, !model.savedSteerIDs.isEmpty else { return }
         deliveryTask = Task { [weak self] in
             while !Task.isCancelled, let self, self.refreshRequested {
                 self.refreshRequested = false
@@ -257,15 +257,8 @@ final class SessionTranscriptStore {
         }
     }
 
-    private var savedSteers: [String] {
-        model.submissions.compactMap {
-            if case .saved(let receipt) = $0.state { return receipt.steerID }
-            return nil
-        }
-    }
-
     private func refreshDelivery() async {
-        let steers = savedSteers
+        let steers = model.savedSteerIDs
         guard !steers.isEmpty else { return }
         // The read gives sentences, not a delivered flag. Rotate a bounded
         // batch instead of guessing from prose or polling every saved steer.

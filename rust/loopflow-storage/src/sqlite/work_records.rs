@@ -346,8 +346,10 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
     use PlanField::*;
     match table {
         "tasks" => {
+            // Hub v2 addresses only the repository tree.
             let mut query = conn.prepare_cached(
-                "SELECT parent_task_id,short_name,issue_title,issue_description,planning_rank,
+                "SELECT CASE WHEN id<>repository_id THEN parent_task_id END,
+                        short_name,issue_title,issue_description,planning_rank,
                         planning_assignee,planning_due_date,planning_deleted_at,planning_branch_name,
                         planning_state,COALESCE(abandoned_at,unixepoch(planning_completed_at)),
                         abandon_reason,superseded_by_id,planning_pull_request

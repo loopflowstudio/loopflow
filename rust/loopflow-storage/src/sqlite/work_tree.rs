@@ -97,7 +97,7 @@ pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
 fn named_address() -> String {
     let path = crate::work::ancestry::work_path("w.id");
     format!(
-        "CASE WHEN w.parent_task_id IS NULL THEN 'repository'
+        "CASE WHEN w.id=w.repository_id THEN 'repository'
               WHEN w.short_name IS NOT NULL THEN {path} END"
     )
 }

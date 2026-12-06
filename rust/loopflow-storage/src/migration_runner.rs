@@ -1794,6 +1794,71 @@ mod tests {
     }
 
     #[test]
+    fn personal_root_upgrade_keeps_repository_tasks_and_checkout_owners() {
+        use loopflow_model::id::WorkId;
+
+        let conn = open();
+        let slug = "personal_root_key_settings_usage_rollups";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        let saved_repo = "repo_11111111111111111111111111111111";
+        let new_repo = "repo_22222222222222222222222222222222";
+        let task = "task_33333333333333333333333333333333";
+        let register = |id: &str, path: &str| {
+            conn.execute(
+                "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,?2,1)",
+                rusqlite::params![id, path],
+            )
+            .unwrap();
+        };
+        register(saved_repo, "/repo");
+        conn.execute(
+            "INSERT INTO tasks(rowid,id,repository_id,issue_identifier,created_at)
+             VALUES(42,?1,?2,'PROOF-1',1)",
+            rusqlite::params![task, saved_repo],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/repo.proof','proof')",
+            [task],
+        )
+        .unwrap();
+
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        register(new_repo, "/new-repo");
+        let parent = |id: &str| -> Option<String> {
+            conn.query_row(
+                "SELECT parent_task_id FROM tasks WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let root = WorkId::personal_root();
+        assert_eq!(parent(root.as_str()), None);
+        let (repository, title): (Option<String>, String) = conn
+            .query_row(
+                "SELECT repository_id,issue_title FROM tasks WHERE id=?1",
+                [&root],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((repository, title.as_str()), (None, "My Work"));
+        assert_eq!(parent(saved_repo).as_deref(), Some(root.as_str()));
+        assert_eq!(parent(new_repo).as_deref(), Some(root.as_str()));
+        assert_eq!(parent(task).as_deref(), Some(saved_repo));
+        let checkout: (i64, String) = conn
+            .query_row(
+                "SELECT t.rowid,c.worktree FROM tasks t JOIN task_checkouts c ON c.task_id=t.id
+                 WHERE t.id=?1 AND t.repository_id=?2",
+                rusqlite::params![task, saved_repo],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(checkout, (42, "/repo.proof".into()));
+        validate_foreign_keys(&conn).unwrap();
+    }
+
+    #[test]
     fn unify_work_tree_reads_released_task_writes_after_upgrade() {
         use crate::sqlite::SqliteStore;
         use loopflow_model::id::WaveId;

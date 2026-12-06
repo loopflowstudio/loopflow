@@ -949,14 +949,16 @@ fn owner_belongs_elsewhere(
         } else {
             "SELECT repo_id FROM work_links WHERE id=?1"
         };
-        let held: Option<String> = conn
+        let held: Option<Option<String>> = conn
             .prepare_cached(sql)?
             .query_row([id], |row| row.get(0))
             .optional()?;
         let selected = super::repositories::repository_id_in(conn, repo)?;
-        return Ok(
-            held.is_some_and(|held| selected.as_ref().is_none_or(|root| root.as_str() != held))
-        );
+        return Ok(held.is_some_and(|held| {
+            selected
+                .as_ref()
+                .is_none_or(|root| held.as_deref() != Some(root.as_str()))
+        }));
     }
     Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo))
 }

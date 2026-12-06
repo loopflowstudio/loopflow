@@ -30,6 +30,18 @@ pub(crate) fn lineage(start: &str) -> String {
     LINEAGE.replace("{start}", start)
 }
 
+/// Follow placement above the repository. Repository-relative selectors still use `lineage`.
+pub(crate) fn full_lineage(start: &str) -> String {
+    format!(
+        "WITH RECURSIVE lineage(id,parent,repository,depth) AS (
+            SELECT id,parent_task_id,repository_id,0 FROM tasks WHERE id={start}
+            UNION ALL
+            SELECT t.id,t.parent_task_id,t.repository_id,a.depth+1 FROM lineage a
+            CROSS JOIN tasks t ON t.id=a.parent WHERE a.depth<64
+        )"
+    )
+}
+
 /// All descendants, including ended Work whose records still belong here.
 pub(crate) fn subtree(root: &str) -> String {
     format!(
@@ -293,7 +305,8 @@ pub(crate) fn work_path(id: &str) -> String {
                     ({OPEN_WORK}) AS open,l.depth,CASE
                  WHEN substr(w.id,1,5)='task_' THEN substr(w.id,6,6)
                  ELSE substr(w.id,1,6) END AS prefix
-             FROM lineage l CROSS JOIN tasks w ON w.id=l.id WHERE l.parent IS NOT NULL
+             FROM lineage l CROSS JOIN tasks w ON w.id=l.id
+             WHERE l.parent IS NOT NULL AND w.id IS NOT w.repository_id
          ) SELECT group_concat(segment, '/') FROM (
              SELECT CASE
                  WHEN p.short_name IS NOT NULL THEN

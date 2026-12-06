@@ -12,7 +12,7 @@ use loopflow_model::id::{WorkId, WorkSelector};
 use rusqlite::{params, Connection};
 
 use super::work_tree::{usage_owners, USAGE_SCOPE};
-use crate::work::ancestry::{lineage, select_in};
+use crate::work::ancestry::{full_lineage, select_in};
 use crate::{StoreError, StoreResult};
 
 /// This read must see a missing history file as missing, even when the shared
@@ -37,8 +37,12 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
 
     let mut memory = Vec::new();
     let mut settings = Vec::new();
+    let mut owner_channel = "personal";
     for owner in &lineage {
-        memory.extend(memory_in(&snapshot, repo, owner)?);
+        if owner.repository_id.is_some() {
+            owner_channel = repo;
+        }
+        memory.extend(memory_in(&snapshot, owner_channel, owner)?);
         settings.extend(
             super::work_records::settings_in(&snapshot, owner.id.as_str())?
                 .into_iter()
@@ -86,9 +90,9 @@ fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, Strin
         "{} SELECT w.id,w.parent_task_id,w.short_name,
               COALESCE(w.issue_title,w.issue_identifier,w.id),
               CASE WHEN w.id=l.repository THEN l.repository END,
-              CASE WHEN l.depth=0 THEN w.issue_description END
+              CASE WHEN l.depth=0 THEN w.issue_description END,w.remote_url
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
-        lineage("?1"),
+        full_lineage("?1"),
     ))?;
     let mut lineage = Vec::new();
     let mut brief = None;
@@ -100,7 +104,7 @@ fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, Strin
             short_name: row.get(2)?,
             title: row.get(3)?,
             repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
-            remote_url: None,
+            remote_url: row.get(6)?,
         });
         brief = row.get(5)?;
     }
@@ -233,8 +237,31 @@ mod tests {
     }
 
     #[test]
-    fn work_detail_preserves_planning_ancestry_and_measured_usage() {
+    fn personal_root_work_detail_preserves_planning_ancestry_and_measured_usage() {
         let (_home, store, root) = fixture();
+        let personal = WorkId::personal_root();
+        let org = WorkId::new();
+        let remote = "https://example.com/org/repository.git";
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO tasks(id,parent_task_id,issue_identifier,issue_title,short_name,created_at)
+                 VALUES(?1,?2,'studio','Studio','studio',1)",
+                params![org, personal],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE tasks SET parent_task_id=?1,remote_url=?2 WHERE id=?3",
+                params![org, remote, root],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
+                 VALUES(?1,'personal','wave',?2,'Org note','fixture',1,1)",
+                params![MemoryId::new().as_str(), org],
+            )
+            .unwrap();
+        }
         let area = create(&store, &root, "area", Some(json!("codex")));
         let leaf = create(&store, &area, "leaf", Some(Value::Null));
         let sibling = create(&store, &area, "sibling", None);
@@ -272,15 +299,25 @@ mod tests {
                 .unwrap();
         }
         let detail = work_detail(&path, REPO, "area/leaf").unwrap().unwrap();
+        assert_eq!(
+            store.work_by_id(&leaf).unwrap().unwrap().identifier,
+            "area/leaf"
+        );
         assert_eq!(detail.brief, "leaf's brief");
         assert_eq!(
             detail.lineage.iter().map(|w| &w.id).collect::<Vec<_>>(),
-            [&root, &area, &leaf]
+            [&personal, &org, &root, &area, &leaf]
         );
+        assert_eq!(detail.lineage[0].title, "My Work");
+        assert_eq!(detail.lineage[0].parent_id, None);
+        assert_eq!(detail.lineage[0].repository_id, None);
+        assert_eq!(detail.lineage[1].parent_id.as_ref(), Some(&personal));
+        assert_eq!(detail.lineage[2].parent_id.as_ref(), Some(&org));
+        assert_eq!(detail.lineage[2].remote_url.as_deref(), Some(remote));
         assert_eq!(
             detail
                 .lineage
-                .first()
+                .get(2)
                 .unwrap()
                 .repository_id
                 .as_ref()
@@ -296,6 +333,7 @@ mod tests {
                 .map(|m| (&m.work_id, m.body.as_str()))
                 .collect::<Vec<_>>(),
             [
+                (&org, "Org note"),
                 (&root, "Root note"),
                 (&area, "Area note"),
                 (&leaf, "Leaf note")

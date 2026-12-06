@@ -138,8 +138,8 @@ Use the Loopflow Session ID on the Machine that recorded it, or pass
 to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
 For collected copies, use `lf session history show <id> --transcript`.
 
-In `--json`, each page carries `session_id` and a required-nullable
-`conversation` (`null` before the Session has a provider thread):
+Each JSON page contains `session_id` and `conversation`. Before a provider
+thread exists, `conversation` is `null`. An empty provider page looks like this.
 
 ```json
 {"session_id": "session_21fe…",
@@ -147,8 +147,8 @@ In `--json`, each page carries `session_id` and a required-nullable
    "harness": "claude",
    "agent_session_id": "0199a213",
    "retention": {"path": "/…/0199a213.jsonl", "policy": {"kind": "claude_cleanup", "days": 30, "settings": null}, "expires_after": 1799100000},
-   "window": {"source_gen": "gen_a91c", "older": "v1:older", "trailing_partial": false, "source_bytes": 148200, "last_written_at": 1796508000},
-   "content": {"kind": "read", "turns": [{…}]}
+   "window": {"source_gen": "gen_a91c", "older": null, "trailing_partial": false, "source_bytes": 0, "last_written_at": 1796508000},
+   "content": {"kind": "read", "turns": []}
  }}
 ```
 
@@ -163,9 +163,8 @@ required-nullable `duration_ms`:
 ```
 
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
-  `null`. At a provider thread's start, the next page opens the preceding
-  conversation and names its `conversation.harness` and
-  `conversation.agent_session_id`.
+  `null`. At the start of a provider thread, the next page opens the preceding
+  conversation.
 - **Tool effect and duration.** `effect` is one of `reads`, `runs`, `edits`, or
   `other`. Unrecognized and `mcp__*` tools stay `other` so views never fold
   unknown calls as reads. On Codex, where most calls run through `exec`, scripts
@@ -190,16 +189,11 @@ required-nullable `duration_ms`:
 - **Partial turns and records.** If the opening of a turn is on an earlier page,
   its `key`, `started_at`, and `usage` are null. A JSONL record larger than
   16 MiB appears as `omitted_record`.
-- **Conversation and content.** `conversation` is `null` when the Session has no
-  provider thread yet (with no placeholder window or retention). Otherwise
-  `conversation` carries `agent_session_id`, required-nullable `harness` (`null`
-  when Loopflow recorded the thread without capturing its provider),
-  `retention`, `window`, and a tagged `content` object: `read` carries provider
-  `turns`; a missing or expired source yields `facts_only` with `reason` and
-  recorded turn `facts`; an open, query, or parse failure (including a recorded
-  thread whose provider is unknown) yields `unreadable` with `reason` and
-  `facts`. Both fallback kinds keep Loopflow's recorded turn facts so a live
-  view can retain its last good page.
+- **Conversation and content.** `conversation.harness` is `null` when the
+  thread's provider was never recorded. In `conversation.content`, a `read`
+  carries provider turns. A missing or expired source yields `facts_only`.
+  An unknown provider or an open, query, or parse failure yields `unreadable`.
+  Both fallback kinds carry a `reason` and recorded turn `facts`.
   [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
 Loopflow stores its own lightweight records separately from active state in

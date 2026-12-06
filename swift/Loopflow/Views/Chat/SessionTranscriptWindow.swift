@@ -16,14 +16,9 @@ public struct SessionTranscriptWindow: Sendable {
     public var atHistoryLimit: Bool { earlierLimit.map { earlier.count >= $0 } ?? false }
 
     public func isSameSource(as page: SessionTranscriptPage) -> Bool {
-        guard let tail else { return false }
-        switch (tail.conversation, page.conversation) {
-        case (nil, nil): return true
-        case (let previous?, let next?) where previous.window.sourceGen == next.window.sourceGen:
-            switch (previous.content, next.content) {
-            case (.read, .read), (.factsOnly, .factsOnly): return true
-            default: return false
-            }
+        guard let tail, tail.conversation?.window.sourceGen == page.conversation?.window.sourceGen else { return false }
+        switch (tail.conversation?.content, page.conversation?.content) {
+        case (nil, nil), (.read, .read), (.factsOnly, .factsOnly): return true
         default: return false
         }
     }
@@ -162,7 +157,7 @@ public struct SessionTranscriptWindow: Sendable {
     public var transcript: ChatTranscript? {
         guard let tail else { return nil }
         guard let active = tail.conversation else {
-            return ChatTranscript(source: .noConversation, hasOlder: false, turns: [])
+            return ChatTranscript(source: .noConversation)
         }
         let conversations = conversations
         let source: ChatSource

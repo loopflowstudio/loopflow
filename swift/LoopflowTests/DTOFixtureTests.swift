@@ -14,16 +14,13 @@ struct DTOFixtureTests {
     }
 
     @Test func sessionTranscriptRejectsFieldsFromOtherContentKinds() throws {
-        let pages = try #require(loadFixture("session_transcript.json")["pages"] as? [[String: Any]])
-        for (index, field, value) in [(1, "reason", "not a read field" as Any), (2, "turns", [] as [Any])] {
-            var page = pages[index]
-            var conversation = try #require(page["conversation"] as? [String: Any])
-            var content = try #require(conversation["content"] as? [String: Any])
-            content[field] = value
-            conversation["content"] = content
-            page["conversation"] = conversation
-            let data = try JSONSerialization.data(withJSONObject: page)
-            #expect(throws: DecodingError.self) { try JSONDecoder().decode(SessionTranscriptPage.self, from: data) }
+        for content in [
+            #"{"kind":"read","turns":[],"reason":"unexpected"}"#,
+            #"{"kind":"facts_only","reason":"missing","facts":[],"turns":[]}"#,
+        ] {
+            #expect(throws: DecodingError.self) {
+                try JSONDecoder().decode(TranscriptContent.self, from: Data(content.utf8))
+            }
         }
     }
 

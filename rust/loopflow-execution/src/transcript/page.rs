@@ -205,28 +205,24 @@ impl<'a> Session<'a> {
         };
         let previous = earlier.map(|key| Cursor::Tail.token(key));
         Ok(match inner {
-            Page::Provider {
-                page:
-                    RawTranscriptPage {
-                        mut window,
-                        mut turns,
-                    },
-                epoch,
-            } => {
+            Page::Provider { page, epoch } => {
+                let RawTranscriptPage {
+                    mut window,
+                    mut turns,
+                } = page;
                 let retention = conversation.retention(window.last_written_at);
-                let generation = format!(
+                window.source_gen = format!(
                     "gen_{:016x}",
                     digest((conversation.key, &window.source_gen, epoch))
                 );
-                window.source_gen.clone_from(&generation);
                 conversation.wrap(&mut window.older, epoch);
                 window.older = window.older.or(previous);
                 for turn in &mut turns {
                     if let Some(key) = &mut turn.key {
-                        key.source_gen.clone_from(&generation);
+                        key.source_gen.clone_from(&window.source_gen);
                     }
                     for item in &mut turn.items {
-                        item.key.source_gen.clone_from(&generation);
+                        item.key.source_gen.clone_from(&window.source_gen);
                         match &mut item.content {
                             TranscriptItemContent::Request { body, .. }
                             | TranscriptItemContent::Message { body, .. }
@@ -285,10 +281,13 @@ impl<'a> Session<'a> {
                                 .filter(|at| at.checked_add(1).is_some_and(observe::deadline));
                             gone(harness, gap, expired_at)
                         }
-                        _ => match &conversation.name {
-                            Some(name) => format!("missing at {name}"),
-                            None => "provider not recorded".into(),
-                        },
+                        _ => {
+                            let name = conversation
+                                .name
+                                .as_deref()
+                                .expect("missing source has a known provider");
+                            format!("missing at {name}")
+                        }
                     };
                     TranscriptContent::FactsOnly {
                         reason,

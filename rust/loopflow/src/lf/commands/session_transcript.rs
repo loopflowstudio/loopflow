@@ -9,7 +9,7 @@ use loopflow_execution::transcript::{self, session_transcript_chunk, session_tra
 use loopflow_harness::transcript::page::CursorExpired;
 use loopflow_model::contract::{
     SessionTranscriptPage, TranscriptContent, TranscriptItemChunk, TranscriptItemContent,
-    TranscriptRequestSource, TranscriptText, TranscriptTurnState,
+    TranscriptRequestSource, TranscriptText, TranscriptTurn, TranscriptTurnState,
 };
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -124,7 +124,7 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>
     } else {
         writeln!(out, "{} · {thread}", page.session_id)?;
     }
-    let turns = match &conversation.content {
+    match &conversation.content {
         TranscriptContent::FactsOnly { reason, facts }
         | TranscriptContent::Unreadable { reason, facts } => {
             writeln!(out, "{reason}")?;
@@ -136,65 +136,16 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>
                     fact.status.as_deref().unwrap_or("running")
                 )?;
             }
-            &[][..]
         }
         TranscriptContent::Read { turns } => {
             if turns.is_empty() && !conversation.window.trailing_partial {
                 writeln!(out, "No turns on this page.")?;
             }
-            turns
-        }
-        _ => &[],
-    };
-    for turn in turns {
-        let state = match turn.state {
-            TranscriptTurnState::Running => "running",
-            TranscriptTurnState::Ended => "ended",
-            TranscriptTurnState::Interrupted => "interrupted",
-            _ => "unknown",
-        };
-        let continued = if turn.key.is_none() {
-            " · continued from earlier page"
-        } else {
-            ""
-        };
-        writeln!(out, "\nTurn · {state}{continued}")?;
-        for item in &turn.items {
-            match &item.content {
-                TranscriptItemContent::Request { from, body } => {
-                    let label = match from {
-                        TranscriptRequestSource::Person => "Request",
-                        TranscriptRequestSource::Injected => "Injected request",
-                        _ => "Request",
-                    };
-                    render_text(out, label, body)?;
-                }
-                TranscriptItemContent::Message { body, .. } => render_text(out, "Reply", body)?,
-                TranscriptItemContent::Thought { body } => render_text(out, "Thought", body)?,
-                TranscriptItemContent::Tool {
-                    name,
-                    status,
-                    input,
-                    output,
-                    ..
-                } => {
-                    writeln!(out, "Tool {name} · {}", status.name())?;
-                    if let Some(input) = input {
-                        render_text(out, "Input", input)?;
-                    }
-                    if let Some(output) = output {
-                        render_text(out, "Output", output)?;
-                    }
-                }
-                TranscriptItemContent::OmittedRecord {
-                    reason,
-                    source_bytes,
-                } => {
-                    writeln!(out, "Omitted record ({source_bytes} bytes) · {reason}")?;
-                }
-                _ => {}
+            for turn in turns {
+                render_turn(out, turn)?;
             }
         }
+        _ => {}
     }
     if conversation.window.trailing_partial {
         writeln!(out, "\nThe provider is still writing the last record.")?;
@@ -208,6 +159,58 @@ fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>
             "\nOlder · lf{work} session transcript {} --before {older}",
             page.session_id
         )?;
+    }
+    Ok(())
+}
+
+fn render_turn(out: &mut impl Write, turn: &TranscriptTurn) -> io::Result<()> {
+    let state = match turn.state {
+        TranscriptTurnState::Running => "running",
+        TranscriptTurnState::Ended => "ended",
+        TranscriptTurnState::Interrupted => "interrupted",
+        _ => "unknown",
+    };
+    let continued = if turn.key.is_none() {
+        " · continued from earlier page"
+    } else {
+        ""
+    };
+    writeln!(out, "\nTurn · {state}{continued}")?;
+    for item in &turn.items {
+        match &item.content {
+            TranscriptItemContent::Request { from, body } => {
+                let label = match from {
+                    TranscriptRequestSource::Person => "Request",
+                    TranscriptRequestSource::Injected => "Injected request",
+                    _ => "Request",
+                };
+                render_text(out, label, body)?;
+            }
+            TranscriptItemContent::Message { body, .. } => render_text(out, "Reply", body)?,
+            TranscriptItemContent::Thought { body } => render_text(out, "Thought", body)?,
+            TranscriptItemContent::Tool {
+                name,
+                status,
+                input,
+                output,
+                ..
+            } => {
+                writeln!(out, "Tool {name} · {}", status.name())?;
+                if let Some(input) = input {
+                    render_text(out, "Input", input)?;
+                }
+                if let Some(output) = output {
+                    render_text(out, "Output", output)?;
+                }
+            }
+            TranscriptItemContent::OmittedRecord {
+                reason,
+                source_bytes,
+            } => {
+                writeln!(out, "Omitted record ({source_bytes} bytes) · {reason}")?;
+            }
+            _ => {}
+        }
     }
     Ok(())
 }

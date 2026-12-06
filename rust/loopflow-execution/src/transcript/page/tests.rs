@@ -100,10 +100,7 @@ fn a_recorded_thread_without_a_provider_keeps_its_identity_and_turn_facts() {
     let store = store(home.path());
     store.record_turn_start(SESSION, &NATIVE.into(), "kept-turn", 10);
 
-    let page = session_transcript_page(&store, SESSION, None).unwrap();
-    let wire = serde_json::to_value(&page).unwrap();
-    assert_eq!(wire["conversation"]["harness"], serde_json::Value::Null);
-    let conversation = page.conversation.unwrap();
+    let conversation = page(&store, None);
     assert_eq!(conversation.harness, None);
     assert_eq!(conversation.agent_session_id.as_str(), NATIVE);
     assert!(!conversation.window.source_gen.is_empty());

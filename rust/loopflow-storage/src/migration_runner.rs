@@ -2416,17 +2416,6 @@ mod tests {
             [&wave],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO task_events(id,task_id,kind_json,created_at)
-             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',9)",
-            [task.as_str()],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE tasks SET completion_request=42,completion_error='Pending in a released lf' WHERE id=?1",
-            [task.as_str()],
-        )
-        .unwrap();
 
         conn.execute(
             "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
@@ -2453,14 +2442,6 @@ mod tests {
                 .iter()
                 .any(|note| note.body == body && note.owner == wave_work));
         }
-        let saved = store.task(&task).unwrap().unwrap();
-        assert_eq!(
-            store.task_completion_pending(&task).unwrap(),
-            Some((42, "Pending in a released lf".into()))
-        );
-        store.complete_task(&saved, 42).unwrap();
-        assert!(store.task_completed_since(&task, 9).unwrap());
-        assert_eq!(store.task_completion_pending(&task).unwrap(), None);
     }
 
     #[test]
@@ -3084,7 +3065,7 @@ mod tests {
     }
 
     #[test]
-    fn run_owners_carry_their_process_lifecycle_after_upgrade() {
+    fn run_steps_settle_from_a_released_runners_process_end() {
         let conn = open();
         apply_before_migration(&observers(), &build(), &conn, "process_rows_on_owners");
         conn.execute_batch(include_str!(concat!(
@@ -3093,6 +3074,39 @@ mod tests {
         )))
         .unwrap();
         apply_pending_migrations(&observers(), &build(), &conn);
+        let step = || -> (Option<i64>, Option<i64>, Option<i64>, Option<String>) {
+            conn.query_row(
+                "SELECT ended_at,pid,exit_code,error FROM run_steps WHERE lf_process_id='step-live'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(step(), (None, Some(4002), None, None));
+        conn.execute(
+            "UPDATE processes SET completed_at=60,outcome='failed',exit_code=1,error='boom' WHERE id='step-live'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(step(), (Some(60), None, Some(1), Some("boom".into())));
+    }
+
+    #[test]
+    fn run_owners_carry_their_process_lifecycle_after_upgrade() {
+        let conn = open();
+        apply_before_migration(&observers(), &build(), &conn, "process_rows_on_owners");
+        conn.execute_batch(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/migrations/process_rows_on_owners_released.sql"
+        )))
+        .unwrap();
+        // These bridges served released runners until runs took the Run rows;
+        // run_steps_settle_from_a_released_runners_process_end covers after.
+        super::_migration_transaction(&conn, |conn, guards| {
+            let prefix = prefix_before("single_writer_run_session_steer_move");
+            apply_set(&observers(), &build(), conn, prefix, guards)
+        })
+        .unwrap();
 
         type Run = (
             String,

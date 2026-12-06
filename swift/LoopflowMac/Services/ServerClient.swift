@@ -2,7 +2,6 @@
 import Darwin
 import Foundation
 import Loopflow
-import Synchronization
 
 /// Shared Work operations use the server over one connection per location;
 /// service errors remain visible.
@@ -59,20 +58,7 @@ enum ServerClient {
     /// A subscription on the location's connection; `checkpoint` confirms a reading,
     /// `cancel` ends it. After a reading, connection loss resumes the same stream.
     static func subscribe(_ query: ServedRead, location: ServerLocation = .shared) -> LineSubscription {
-        // The newest link's sentence for a reading this build can't decode; nil before one connects.
-        let unreadable = Mutex<String?>(nil)
-        let watch = ServerLink.subscribe(query, connect: {
-            let link = try await links.link(for: location)
-            unreadable.withLock { $0 = link.unreadable }
-            return link
-        }) { update -> Data? in
-            guard case .reading(let frame) = update else { return nil }
-            return Data(frame.bytes)
-        }
-        return LineSubscription(lines: watch.updates, checkpoint: { id in
-            guard let number = UInt64(exactly: id) else { watch.cancel(); return }
-            watch.checkpoint(number)
-        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } })
+        ServerLink.lines(query) { try await links.link(for: location) }
     }
 
     /// Readings and occurrences share one stream so the consumer applies its

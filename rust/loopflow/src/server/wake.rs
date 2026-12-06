@@ -503,8 +503,6 @@ mod tests {
 
     #[test]
     fn repository_steer_receipts_count_sessions_and_keep_each_reading() {
-        use loopflow_execution::engine::steer::SteerDelivery;
-
         let fixture = fixture("summary");
         let store = &fixture.store;
         let repo =
@@ -555,8 +553,7 @@ mod tests {
                 [&saved.id],
             )
             .unwrap();
-        let receipt =
-            SteerDelivery::saved(&saved.id, read.read(store, &saved.id).map_err(Into::into));
+        let receipt = read.read(store, &saved.id).unwrap();
         assert_eq!(
             receipt.sentence,
             format!("Saved {} · 3 Sessions: 1 received it, 2 will read it after a tool call or on their next turn", saved.id)

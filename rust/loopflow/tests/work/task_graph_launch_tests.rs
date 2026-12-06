@@ -2585,17 +2585,15 @@ fn auto_off_while_paused_at_interactive_or_landing_cursor_settles_on_unpause() {
             .unwrap();
         }
         let cursor = captured.find(step).unwrap().cursor();
-        let row = loopflow_execution::store::task_work::task_graph_row(sqlite, id)
-            .unwrap()
-            .unwrap();
-        assert!(loopflow_execution::store::task_work::start_task_graph_run(
-            sqlite,
-            id,
-            &row,
-            &cursor,
-            (&carrier, &ExecutionStart::reserved(1)),
-        )
-        .unwrap());
+        assert!(sqlite
+            .start_task_graph_run(
+                id,
+                "start",
+                None,
+                &serde_json::to_string(&cursor).unwrap(),
+                (&carrier, &ExecutionStart::reserved(1)),
+            )
+            .unwrap());
         sqlite
             .set_task_auto(
                 id,

@@ -1,10 +1,84 @@
-public struct RunRecord: Codable, Equatable, Sendable {
-    public let position: RunPosition
+/// Start a new primary Run. Repeating the exact request recovers its IDs.
+public struct RunAdmitRequest: Codable, Equatable, Sendable {
+    public let directory: String
+    public let requestId: String
+    public let work: String
+    public let graph: String?
+    public let from: String?
+    public let agent: String?
+    public let approve: Bool
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case directory, work, graph, from, agent, approve
+        case requestId = "request_id"
+    }
+
+    public init(directory: String, requestId: String, work: String, graph: String?, from: String?, agent: String?, approve: Bool) {
+        self.directory = directory
+        self.requestId = requestId
+        self.work = work
+        self.graph = graph
+        self.from = from
+        self.agent = agent
+        self.approve = approve
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        directory = try fields.decode(String.self, forKey: .directory)
+        requestId = try fields.decode(String.self, forKey: .requestId)
+        work = try fields.decode(String.self, forKey: .work)
+        graph = try fields.decode(String?.self, forKey: .graph)
+        from = try fields.decode(String?.self, forKey: .from)
+        agent = try fields.decode(String?.self, forKey: .agent)
+        approve = try fields.decode(Bool.self, forKey: .approve)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(directory, forKey: .directory)
+        try fields.encode(requestId, forKey: .requestId)
+        try fields.encode(work, forKey: .work)
+        try fields.encode(graph, forKey: .graph)
+        try fields.encode(from, forKey: .from)
+        try fields.encode(agent, forKey: .agent)
+        try fields.encode(approve, forKey: .approve)
+    }
+}
+
+public struct RunAdmitResult: Codable, Equatable, Sendable {
+    public let requestId: String
+    public let workId: WorkId
+    public let workspace: Workspace
+    public let runId: RunId
+    public let state: RunState
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case workspace, state, sentence
+        case requestId = "request_id"
+        case workId = "work_id"
+        case runId = "run_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        requestId = try fields.decode(String.self, forKey: .requestId)
+        workId = try fields.decode(WorkId.self, forKey: .workId)
+        workspace = try fields.decode(Workspace.self, forKey: .workspace)
+        runId = try fields.decode(RunId.self, forKey: .runId)
+        state = try fields.decode(RunState.self, forKey: .state)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
+public struct Run: Codable, Equatable, Sendable {
+    public let position: RunStatus
     public let workId: WorkId?
     public let workspaceId: WorkspaceId?
     public let isPrimary: Bool
     public let flow: FlowSource
-    public let steps: [RunStepRecord]
+    public let steps: [RunStep]
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -16,12 +90,12 @@ public struct RunRecord: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        position = try fields.decode(RunPosition.self, forKey: .position)
+        position = try fields.decode(RunStatus.self, forKey: .position)
         workId = try fields.decode(WorkId?.self, forKey: .workId)
         workspaceId = try fields.decode(WorkspaceId?.self, forKey: .workspaceId)
         isPrimary = try fields.decode(Bool.self, forKey: .isPrimary)
         flow = try fields.decode(FlowSource.self, forKey: .flow)
-        steps = try fields.decode([RunStepRecord].self, forKey: .steps)
+        steps = try fields.decode([RunStep].self, forKey: .steps)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 
@@ -37,7 +111,7 @@ public struct RunRecord: Codable, Equatable, Sendable {
     }
 }
 
-public struct RunPosition: Codable, Equatable, Sendable {
+public struct RunStatus: Codable, Equatable, Sendable {
     public let id: RunId
     public let state: RunState
     public let currentStepId: RunStepId?
@@ -104,13 +178,13 @@ public enum FlowSource: Codable, Equatable, Sendable {
     }
 }
 
-public struct RunStepRecord: Codable, Equatable, Sendable {
+public struct RunStep: Codable, Equatable, Sendable {
     public let id: RunStepId
     public let executionOrdinal: UInt64
     public let name: String
     public let state: RunStepState
     public let sessionId: String?
-    public let stop: HumanStopPayload?
+    public let stop: Checkpoint?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, state, stop
@@ -125,7 +199,7 @@ public struct RunStepRecord: Codable, Equatable, Sendable {
         name = try fields.decode(String.self, forKey: .name)
         state = try fields.decode(RunStepState.self, forKey: .state)
         sessionId = try fields.decode(String?.self, forKey: .sessionId)
-        stop = try fields.decode(HumanStopPayload?.self, forKey: .stop)
+        stop = try fields.decode(Checkpoint?.self, forKey: .stop)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -143,12 +217,12 @@ public enum RunStepState: String, Codable, Sendable, Equatable {
     case running, waiting, succeeded, failed, interrupted
 }
 
-public struct HumanStopPayload: Codable, Equatable, Sendable {
+public struct Checkpoint: Codable, Equatable, Sendable {
     public let stopId: StopId
     public let runStepId: RunStepId
     public let generation: UInt64
     public let question: String
-    public let options: [HumanStopOption]
+    public let options: [CheckpointOption]
     public let pagePath: String?
     public let answeredAt: Int64?
     public let answeredValue: String?
@@ -170,7 +244,7 @@ public struct HumanStopPayload: Codable, Equatable, Sendable {
         runStepId = try fields.decode(RunStepId.self, forKey: .runStepId)
         generation = try fields.decode(UInt64.self, forKey: .generation)
         question = try fields.decode(String.self, forKey: .question)
-        options = try fields.decode([HumanStopOption].self, forKey: .options)
+        options = try fields.decode([CheckpointOption].self, forKey: .options)
         pagePath = try fields.decode(String?.self, forKey: .pagePath)
         answeredAt = try fields.decode(Int64?.self, forKey: .answeredAt)
         answeredValue = try fields.decode(String?.self, forKey: .answeredValue)
@@ -191,7 +265,7 @@ public struct HumanStopPayload: Codable, Equatable, Sendable {
     }
 }
 
-public struct HumanStopOption: Codable, Equatable, Sendable {
+public struct CheckpointOption: Codable, Equatable, Sendable {
     public let value: String
     public let label: String
 
@@ -207,7 +281,7 @@ public struct HumanStopOption: Codable, Equatable, Sendable {
 }
 
 /// Answer and advance only if this exact step and generation still wait.
-public struct RunAnswerRequest: Codable, Equatable, Sendable {
+public struct CheckpointReplyRequest: Codable, Equatable, Sendable {
     public let runStepId: RunStepId
     public let generation: UInt64
     public let value: String
@@ -225,9 +299,9 @@ public struct RunAnswerRequest: Codable, Equatable, Sendable {
     }
 }
 
-public enum RunAnswerResponse: Codable, Equatable, Sendable {
-    case accepted(answer: RunAnswer)
-    case alreadyAnswered(answer: RunAnswer)
+public enum CheckpointReplyResult: Codable, Equatable, Sendable {
+    case accepted(answer: CheckpointAnswer)
+    case alreadyAnswered(answer: CheckpointAnswer)
 
     private enum CodingKeys: String, CodingKey {
         case kind, answer
@@ -243,10 +317,10 @@ public enum RunAnswerResponse: Codable, Equatable, Sendable {
         switch try fields.decode(Kind.self, forKey: .kind) {
         case .accepted:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .answer])
-            self = .accepted(answer: try fields.decode(RunAnswer.self, forKey: .answer))
+            self = .accepted(answer: try fields.decode(CheckpointAnswer.self, forKey: .answer))
         case .alreadyAnswered:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .answer])
-            self = .alreadyAnswered(answer: try fields.decode(RunAnswer.self, forKey: .answer))
+            self = .alreadyAnswered(answer: try fields.decode(CheckpointAnswer.self, forKey: .answer))
         }
     }
 
@@ -264,7 +338,7 @@ public enum RunAnswerResponse: Codable, Equatable, Sendable {
 }
 
 /// The winning answer, also returned to a second device that lost the race.
-public struct RunAnswer: Codable, Equatable, Sendable {
+public struct CheckpointAnswer: Codable, Equatable, Sendable {
     public let runStepId: RunStepId
     public let generation: UInt64
     public let answeredAt: Int64

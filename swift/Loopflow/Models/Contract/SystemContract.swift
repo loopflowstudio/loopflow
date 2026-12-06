@@ -1,9 +1,9 @@
 /// The reader's knowledge of one Machine, never a statement by that Machine
 /// about its own availability.
-public enum MachineReading<Value: Codable>: Codable {
-    case connected(value: Value)
-    case asOf(at: Int64, value: Value)
-    case unknown(machine: MachineRef, lastSeenAt: Int64?, reason: String)
+public enum Remote<Value: Codable>: Codable {
+    case live(value: Value)
+    case cached(at: Int64, value: Value)
+    case unreachable(machine: MachineRef, lastSeenAt: Int64?, reason: String)
 
     private enum CodingKeys: String, CodingKey {
         case kind, value, at, machine, reason
@@ -11,26 +11,26 @@ public enum MachineReading<Value: Codable>: Codable {
     }
 
     private enum Kind: String, Codable {
-        case connected
-        case asOf = "as_of"
-        case unknown
+        case live
+        case cached
+        case unreachable
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         switch try fields.decode(Kind.self, forKey: .kind) {
-        case .connected:
+        case .live:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .value])
-            self = .connected(value: try fields.decode(Value.self, forKey: .value))
-        case .asOf:
+            self = .live(value: try fields.decode(Value.self, forKey: .value))
+        case .cached:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .at, .value])
-            self = .asOf(
+            self = .cached(
                 at: try fields.decode(Int64.self, forKey: .at),
                 value: try fields.decode(Value.self, forKey: .value)
             )
-        case .unknown:
+        case .unreachable:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .machine, .lastSeenAt, .reason])
-            self = .unknown(
+            self = .unreachable(
                 machine: try MachineRef.decodeContract(from: fields.superDecoder(forKey: .machine)),
                 lastSeenAt: try fields.decode(Int64?.self, forKey: .lastSeenAt),
                 reason: try fields.decode(String.self, forKey: .reason)
@@ -41,15 +41,15 @@ public enum MachineReading<Value: Codable>: Codable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .connected(value):
-            try fields.encode(Kind.connected, forKey: .kind)
+        case let .live(value):
+            try fields.encode(Kind.live, forKey: .kind)
             try fields.encode(value, forKey: .value)
-        case let .asOf(at, value):
-            try fields.encode(Kind.asOf, forKey: .kind)
+        case let .cached(at, value):
+            try fields.encode(Kind.cached, forKey: .kind)
             try fields.encode(at, forKey: .at)
             try fields.encode(value, forKey: .value)
-        case let .unknown(machine, lastSeenAt, reason):
-            try fields.encode(Kind.unknown, forKey: .kind)
+        case let .unreachable(machine, lastSeenAt, reason):
+            try fields.encode(Kind.unreachable, forKey: .kind)
             try machine.encodeContract(to: fields.superEncoder(forKey: .machine))
             try fields.encode(lastSeenAt, forKey: .lastSeenAt)
             try fields.encode(reason, forKey: .reason)
@@ -57,10 +57,10 @@ public enum MachineReading<Value: Codable>: Codable {
     }
 }
 
-extension MachineReading: Equatable where Value: Equatable {}
-extension MachineReading: Sendable where Value: Sendable {}
+extension Remote: Equatable where Value: Equatable {}
+extension Remote: Sendable where Value: Sendable {}
 
-public struct ConfigExplainResponse: Codable, Equatable, Sendable {
+public struct ConfigExplain: Codable, Equatable, Sendable {
     public let key: String
     public let value: JSONValue?
     /// Invocation wins over Work declarations from leaf to Repo, followed by
@@ -88,16 +88,16 @@ public struct ConfigExplainResponse: Codable, Equatable, Sendable {
 
 public struct ConfigLayer: Codable, Equatable, Sendable {
     public let source: ConfigLayerSource
-    public let reading: ConfigLayerValue
+    public let value: ConfigValue
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case source, reading
+        case source, value
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         source = try fields.decode(ConfigLayerSource.self, forKey: .source)
-        reading = try fields.decode(ConfigLayerValue.self, forKey: .reading)
+        value = try fields.decode(ConfigValue.self, forKey: .value)
     }
 }
 
@@ -163,7 +163,7 @@ public enum ConfigLayerSource: Codable, Equatable, Sendable {
     }
 }
 
-public enum ConfigLayerValue: Codable, Equatable, Sendable {
+public enum ConfigValue: Codable, Equatable, Sendable {
     case inherited
     case cleared
     case set(value: JSONValue)
@@ -207,7 +207,7 @@ public enum ConfigLayerValue: Codable, Equatable, Sendable {
     }
 }
 
-public struct SyncStatusResponse: Codable, Equatable, Sendable {
+public struct SyncStatus: Codable, Equatable, Sendable {
     public let channels: [SyncChannelStatus]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {

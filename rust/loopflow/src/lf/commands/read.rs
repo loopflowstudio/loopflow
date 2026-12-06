@@ -143,6 +143,10 @@ pub enum Read {
     #[serde(rename = "task.get")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::waves::DesktopTaskPane>()))]
     TaskGet { directory: PathBuf, issue: String },
+    /// `lf --cwd <directory> work get <work> --json`: saved planning and local spend.
+    #[serde(rename = "work.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
+    WorkGet { directory: PathBuf, work: String },
     /// `lf --cwd <directory> task status <issue> --json`: one Task's status
     /// and its planning.
     #[serde(rename = "task.status")]
@@ -473,6 +477,7 @@ impl Read {
                 argv
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "show", issue, "--json"]),
+            Self::WorkGet { directory, work } => at(directory, &["work", "get", work, "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
             }
@@ -923,6 +928,17 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
+            Self::WorkGet { directory, work } => {
+                let repo = loopflow_execution::repository::discover(directory)?;
+                let detail =
+                    loopflow_execution::ops::work::detail(&repo, work)?.ok_or_else(|| {
+                        not_found(
+                            format!("Work {work:?} was not found"),
+                            serde_json::json!({ "work": work }),
+                        )
+                    })?;
+                value(&detail)
+            }
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
             }
@@ -1161,6 +1177,7 @@ impl Read {
             | Self::PlanBoard { directory, .. }
             | Self::TaskDetail { directory, .. }
             | Self::TaskGet { directory, .. }
+            | Self::WorkGet { directory, .. }
             | Self::TaskStatus { directory, .. }
             | Self::ConfigSettings { directory, .. }
             | Self::DesktopLayout { directory, .. }

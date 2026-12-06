@@ -12,7 +12,7 @@
         "state": "waiting",
         "current_step_id": "step_00000000000000000000000000000001"
       },
-      "open_stops": [
+      "checkpoints": [
         {
           "stop_id": "stop_00000000000000000000000000000001",
           "run_step_id": "step_00000000000000000000000000000001",

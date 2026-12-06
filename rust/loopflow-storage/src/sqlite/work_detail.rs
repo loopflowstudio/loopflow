@@ -1,0 +1,401 @@
+//! One planning snapshot, with optional Machine-local usage evidence.
+
+use std::path::Path;
+use std::time::Duration;
+
+use loopflow_model::contract::{
+    Comment, MachineSpend, MemoryNote, Remote, Setting, SpendCompleteness, Work, WorkDetail,
+    WorkSpend,
+};
+use loopflow_model::durable::{MachineId, MemoryId, RepositoryId};
+use loopflow_model::id::{WorkId, WorkSelector};
+use rusqlite::{params, Connection};
+
+use super::work_tree::{usage_owners, USAGE_SCOPE};
+use crate::work::ancestry::{lineage, select_in};
+use crate::{StoreError, StoreResult};
+
+/// This read must see a missing history file as missing, even when the shared
+/// connection pool has an older attachment or would create an empty history.
+pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option<WorkDetail>> {
+    if !path
+        .try_exists()
+        .map_err(|err| StoreError::InvalidData(format!("cannot find the Work registry: {err}")))?
+    {
+        return Ok(None);
+    }
+    let mut conn = super::open_unmigrated(path)?;
+    let snapshot = conn.savepoint()?;
+    let Some(repository) = super::repositories::repository_id_in(&snapshot, repo)? else {
+        return Ok(None);
+    };
+    let Some(id) = select_in(&snapshot, &repository, &WorkSelector::parse(address))? else {
+        return Ok(None);
+    };
+    let (lineage, brief) = work_lineage(&snapshot, &id)?;
+    let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
+
+    let mut memory = Vec::new();
+    let mut settings = Vec::new();
+    for owner in &lineage {
+        memory.extend(memory_in(&snapshot, repo, owner)?);
+        settings.extend(
+            super::work_records::settings_in(&snapshot, owner.id.as_str())?
+                .into_iter()
+                .map(|(key, value)| Setting {
+                    work_id: owner.id.clone(),
+                    key,
+                    value: (!value.is_null()).then_some(value),
+                }),
+        );
+    }
+    let comments = comments_in(&snapshot, &id)?;
+    let machine_id = super::durable::map_local_machine(&snapshot)?.id;
+    // Optional evidence must not delay the planning read behind a history lock.
+    snapshot.busy_timeout(Duration::ZERO)?;
+    let spend = match crate::history::attach_existing(&snapshot, path)
+        .and_then(|()| spend_in(&snapshot, machine_id.clone(), &id))
+    {
+        Ok(spend) => spend,
+        Err(error) => {
+            tracing::debug!(%error, "Work spend unavailable");
+            MachineSpend {
+                machine_id,
+                completeness: SpendCompleteness::Unavailable,
+                cost_usd: None,
+                input_tokens: None,
+                output_tokens: None,
+            }
+        }
+    };
+    Ok(Some(WorkDetail {
+        work,
+        lineage,
+        brief,
+        memory,
+        settings,
+        comments,
+        spend: WorkSpend {
+            machines: vec![Remote::Live { value: spend }],
+        },
+    }))
+}
+
+fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
+    let mut query = conn.prepare_cached(&format!(
+        "{} SELECT w.id,w.parent_task_id,w.short_name,
+              COALESCE(w.issue_title,w.issue_identifier,w.id),
+              CASE WHEN w.id=l.repository THEN l.repository END,
+              CASE WHEN l.depth=0 THEN w.issue_description END
+         FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
+        lineage("?1"),
+    ))?;
+    let mut lineage = Vec::new();
+    let mut brief = None;
+    let mut rows = query.query([id])?;
+    while let Some(row) = rows.next()? {
+        lineage.push(Work {
+            id: row.get(0)?,
+            parent_id: row.get(1)?,
+            short_name: row.get(2)?,
+            title: row.get(3)?,
+            repository_id: row.get::<_, Option<String>>(4)?.map(RepositoryId::from_raw),
+            remote_url: None,
+        });
+        brief = row.get(5)?;
+    }
+    Ok((lineage, brief.unwrap_or_default()))
+}
+
+fn memory_in(conn: &Connection, repo: &str, owner: &Work) -> StoreResult<Vec<MemoryNote>> {
+    let mut query = conn.prepare_cached(
+        "SELECT id,body FROM work_memories WHERE repo=?1 AND owner_id IS ?2
+         AND retired_at IS NULL ORDER BY updated_at DESC,id",
+    )?;
+    // Released rows keep repository notes under a NULL owner ID.
+    let stored_owner = owner.repository_id.is_none().then_some(&owner.id);
+    let notes = query
+        .query_map(params![repo, stored_owner], |row| {
+            Ok(MemoryNote {
+                id: MemoryId::from_raw(row.get::<_, String>(0)?),
+                work_id: owner.id.clone(),
+                body: row.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(notes)
+}
+
+fn comments_in(conn: &Connection, id: &WorkId) -> StoreResult<Vec<Comment>> {
+    let mut query = conn.prepare_cached(
+        "SELECT id,body,author,created_at FROM task_comments WHERE task_id=?1
+         ORDER BY created_at,id",
+    )?;
+    let comments = query
+        .query_map([id], |row| {
+            let comment = super::task_comments::read_comment(row)?;
+            Ok(Comment {
+                id: comment.id,
+                work_id: id.clone(),
+                body: comment.body,
+                author: comment.author,
+                created_at: comment.created_at,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(comments)
+}
+
+fn spend_sql() -> String {
+    format!(
+        "{} SELECT SUM(input_tokens),SUM(output_tokens),SUM(cost_usd),
+             COUNT(CASE WHEN started_at IS NULL OR usage_final IS NOT 1
+                          OR usage_partial IS NOT 0 OR input_tokens IS NULL
+                          OR output_tokens IS NULL OR cost_usd IS NULL THEN 1 END)
+         FROM history.turns WHERE {USAGE_SCOPE}",
+        usage_owners()
+    )
+}
+
+fn spend_in(conn: &Connection, machine_id: MachineId, id: &WorkId) -> StoreResult<MachineSpend> {
+    let (input, output, cost_usd, incomplete): (Option<i64>, Option<i64>, _, i64) = conn
+        .query_row(&spend_sql(), [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
+    let tokens = |count: Option<i64>| {
+        count
+            .map(u64::try_from)
+            .transpose()
+            .map_err(|_| StoreError::InvalidData("negative Work token count".into()))
+    };
+    Ok(MachineSpend {
+        machine_id,
+        completeness: if incomplete == 0 {
+            SpendCompleteness::Complete
+        } else {
+            SpendCompleteness::Partial
+        },
+        input_tokens: tokens(input)?,
+        output_tokens: tokens(output)?,
+        cost_usd,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sqlite::SqliteStore;
+    use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+    use loopflow_model::durable::TaskId;
+    use loopflow_model::plan::PlanField;
+    use serde_json::{json, Value};
+
+    const REPO: &str = "/saved/repository";
+
+    fn fixture() -> (tempfile::TempDir, SqliteStore, WorkId) {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let repository = crate::test_fixture::repository(&store, REPO);
+        let root = WorkId::parse(repository.as_str()).unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT OR IGNORE INTO machines(id,is_local,created_at,observed_at)
+                 VALUES(?1,1,1,1)",
+                [MachineId::new().as_str()],
+            )
+            .unwrap();
+        (home, store, root)
+    }
+
+    fn create(store: &SqliteStore, parent: &WorkId, name: &str, setting: Option<Value>) -> WorkId {
+        let id = WorkId::new();
+        let mut fields = vec![
+            PlanField::Parent(Some(parent.clone())),
+            PlanField::ShortName(Some(name.into())),
+            PlanField::Title(Some(name.into())),
+            PlanField::Description(Some(format!("{name}'s brief"))),
+        ];
+        if let Some(value) = setting {
+            fields.push(PlanField::Settings([("agent".into(), value)].into()));
+        }
+        store.save_work(REPO, &id, &fields, None).unwrap();
+        id
+    }
+
+    fn spend(detail: &WorkDetail) -> &MachineSpend {
+        let [Remote::Live { value }] = detail.spend.machines.as_slice() else {
+            panic!("one answering Machine");
+        };
+        value
+    }
+
+    #[test]
+    fn work_detail_preserves_planning_ancestry_and_measured_usage() {
+        let (_home, store, root) = fixture();
+        let area = create(&store, &root, "area", Some(json!("codex")));
+        let leaf = create(&store, &area, "leaf", Some(Value::Null));
+        let sibling = create(&store, &area, "sibling", None);
+        let child = create(&store, &leaf, "child", None);
+        let add_note = |owner, text| store.add_memory(REPO, owner, text, "fixture").unwrap();
+        add_note(&root, "Root note");
+        add_note(&area, "Area note");
+        add_note(&leaf, "Leaf note");
+        add_note(&sibling, "Sibling only");
+        let retired = add_note(&area, "Retired note");
+        store.retire_memory(REPO, retired.as_str()).unwrap();
+        let comment = TaskComment {
+            id: uuid::Uuid::new_v4().to_string(),
+            body: "Keep the thread <!-- loopflow-session:session_fixture -->".into(),
+            author: TaskCommentAuthor::Person { name: None },
+            created_at: Some("2026-12-05T21:42:00Z".into()),
+        };
+        store
+            .append_task_comment(&TaskId::from_raw(leaf.as_str()), &comment)
+            .unwrap();
+        let path = store.path().unwrap();
+        let history = Connection::open(crate::history::history_path(&path)).unwrap();
+        for (turn, task, input, output, cost) in [
+            ("leaf", &leaf, 20, Some(5), Some(0.25)),
+            ("child", &child, 4, None, None),
+            ("sibling", &sibling, 900, Some(90), Some(100.0)),
+        ] {
+            history
+                .execute(
+                    "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at,
+                                       usage_final,usage_partial,input_tokens,output_tokens,cost_usd)
+                     VALUES('fixture','thread',?1,?2,1,1,0,?3,?4,?5)",
+                    params![turn, task, input, output, cost],
+                )
+                .unwrap();
+        }
+        let detail = work_detail(&path, REPO, "area/leaf").unwrap().unwrap();
+        assert_eq!(detail.brief, "leaf's brief");
+        assert_eq!(
+            detail.lineage.iter().map(|w| &w.id).collect::<Vec<_>>(),
+            [&root, &area, &leaf]
+        );
+        assert_eq!(
+            detail
+                .lineage
+                .first()
+                .unwrap()
+                .repository_id
+                .as_ref()
+                .unwrap()
+                .as_str(),
+            root.as_str()
+        );
+        assert_eq!(detail.lineage.last(), Some(&detail.work));
+        assert_eq!(
+            detail
+                .memory
+                .iter()
+                .map(|m| (&m.work_id, m.body.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (&root, "Root note"),
+                (&area, "Area note"),
+                (&leaf, "Leaf note")
+            ]
+        );
+        assert_eq!(
+            detail.settings,
+            [
+                Setting {
+                    work_id: area,
+                    key: "agent".into(),
+                    value: Some(json!("codex"))
+                },
+                Setting {
+                    work_id: leaf,
+                    key: "agent".into(),
+                    value: None
+                },
+            ]
+        );
+        assert_eq!(detail.comments.len(), 1);
+        assert_eq!(detail.comments[0].id, comment.id);
+        assert_eq!(
+            detail.comments[0].author,
+            TaskCommentAuthor::Session {
+                session_id: "session_fixture".into(),
+                requester: None,
+            }
+        );
+        let measured = spend(&detail);
+        assert_eq!(measured.completeness, SpendCompleteness::Partial);
+        assert_eq!(measured.input_tokens, Some(24));
+        assert_eq!(measured.output_tokens, Some(5));
+        assert_eq!(measured.cost_usd, Some(0.25));
+        assert_eq!(measured.cost_usd, store.work_cost(&detail.work.id).unwrap());
+        let sibling = work_detail(&path, REPO, sibling.as_str()).unwrap().unwrap();
+        assert_eq!(spend(&sibling).completeness, SpendCompleteness::Complete);
+    }
+
+    #[test]
+    fn work_detail_answers_when_history_is_exclusively_locked() {
+        let (_home, store, root) = fixture();
+        let path = store.path().unwrap();
+        drop(store);
+        let mut history = Connection::open(crate::history::history_path(&path)).unwrap();
+        // WAL writers don't prevent reads. An exclusive rollback-journal lock does.
+        history
+            .execute_batch("PRAGMA journal_mode=DELETE;")
+            .unwrap();
+        let held = history
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)
+            .unwrap();
+        let detail = work_detail(&path, REPO, root.as_str()).unwrap().unwrap();
+        assert_eq!(detail.work.id, root);
+        assert_eq!(spend(&detail).completeness, SpendCompleteness::Unavailable);
+        assert_eq!(spend(&detail).input_tokens, None);
+        assert_eq!(spend(&detail).output_tokens, None);
+        assert_eq!(spend(&detail).cost_usd, None);
+        held.rollback().unwrap();
+    }
+
+    #[test]
+    fn work_detail_seeks_attributed_turns_without_filtering_out_missing_cost() {
+        let (_home, store, root) = fixture();
+        let path = store.path().unwrap();
+        let old = Connection::open(crate::history::history_path(&path)).unwrap();
+        old.execute_batch(
+            "DROP INDEX turns_work;
+             CREATE INDEX turns_work_cost ON turns(COALESCE(task_id,wave_id,repository))
+               WHERE cost_usd IS NOT NULL;
+             PRAGMA user_version=3;",
+        )
+        .unwrap();
+        old.execute(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,input_tokens)
+             VALUES('fixture','thread','before-upgrade',?1,12)",
+            [&root],
+        )
+        .unwrap();
+        drop(old);
+        drop(crate::history::open_writer(&path).unwrap());
+        let mut conn = super::super::open_unmigrated(&path).unwrap();
+        let snapshot = conn.savepoint().unwrap();
+        crate::history::attach_existing(&snapshot, &path).unwrap();
+        let plan = snapshot
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", spend_sql()))
+            .unwrap()
+            .query_map([&root], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(
+                |line| line.contains("SEARCH history.turns USING INDEX turns_work")
+                    || line.contains("SEARCH turns USING INDEX turns_work")
+            ),
+            "{plan:?}"
+        );
+        let detail = work_detail(&path, REPO, root.as_str()).unwrap().unwrap();
+        assert_eq!(spend(&detail).input_tokens, Some(12));
+        assert_eq!(spend(&detail).cost_usd, None);
+    }
+}

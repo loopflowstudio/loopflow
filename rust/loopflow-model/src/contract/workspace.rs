@@ -7,15 +7,15 @@ use crate::id::{LandingId, PullRequestId, RunId, WorkId, WorkspaceId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkspaceListResponse {
-    pub workspaces: Vec<WorkspaceRecord>,
+pub struct WorkspaceList {
+    pub workspaces: Vec<Workspace>,
 }
 
 /// Machine-owned Git slot. A stack points at Work and a branch, never at a
 /// Workspace ID on another Machine.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkspaceRecord {
+pub struct Workspace {
     pub id: WorkspaceId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
@@ -28,11 +28,11 @@ pub struct WorkspaceRecord {
     #[serde(deserialize_with = "Option::deserialize")]
     pub stack_parent_branch: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub pull_request: Option<PullRequestSummary>,
+    pub pull_request: Option<PullRequest>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub landing: Option<LandingSummary>,
+    pub landing: Option<Landing>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub ci_incident: Option<CiIncidentSummary>,
+    pub ci_incident: Option<CiIncident>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run_id: Option<RunId>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -41,7 +41,7 @@ pub struct WorkspaceRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PullRequestSummary {
+pub struct PullRequest {
     pub id: PullRequestId,
     pub phase: PrPhase,
     /// A reservation has an ID before GitHub assigns either of these.
@@ -55,7 +55,7 @@ pub struct PullRequestSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct LandingSummary {
+pub struct Landing {
     pub id: LandingId,
     pub generation: u64,
     pub state: PrLandingState,
@@ -65,7 +65,7 @@ pub struct LandingSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CiIncidentSummary {
+pub struct CiIncident {
     pub identity: String,
     pub landing_id: LandingId,
     pub landing_generation: u64,

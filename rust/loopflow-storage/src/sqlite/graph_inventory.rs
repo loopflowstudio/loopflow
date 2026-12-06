@@ -478,6 +478,31 @@ impl SqliteStore {
         cwd: Option<&str>,
         held_terminal: Option<&loopflow_model::id::TerminalId>,
     ) -> StoreResult<()> {
+        self.record_graph_bound(
+            graph_process,
+            compiled,
+            task,
+            None,
+            start,
+            repo,
+            cwd,
+            held_terminal,
+        )
+    }
+
+    /// A late child cannot register after recovery replaces its carrier.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_graph_bound(
+        &self,
+        graph_process: &LfProcessId,
+        compiled: &CompiledGraph,
+        task: Option<&TaskId>,
+        carrier: Option<&LfProcessId>,
+        start: &ExecutionStart,
+        repo: Option<&str>,
+        cwd: Option<&str>,
+        held_terminal: Option<&loopflow_model::id::TerminalId>,
+    ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let task = super::task_work::starting_task_in(
             &conn,
@@ -485,9 +510,12 @@ impl SqliteStore {
             cwd.map(std::path::Path::new),
             start.caller_session.as_ref(),
         )?;
-        conn.execute(
-            "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+        let written = conn.execute(
+            "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id,task_carrier_id)
+             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12
+             WHERE ?12 IS NULL OR EXISTS(
+                 SELECT 1 FROM task_graphs WHERE task_id=?4 AND lf_process_id=?12
+             )",
             params![
                 graph_process,
                 compiled.name,
@@ -500,8 +528,14 @@ impl SqliteStore {
                 cwd,
                 held_terminal,
                 start.caller_session.as_ref(),
+                carrier,
             ],
         )?;
+        if written == 0 {
+            return Err(StoreError::Stale(
+                "The Work's Run now has another carrier".into(),
+            ));
+        }
         Ok(())
     }
 

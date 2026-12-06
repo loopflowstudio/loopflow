@@ -287,6 +287,17 @@ struct ServerProtocolTests {
         #expect(try encoded(request) == value("task_from_session"))
     }
 
+    @Test func workReadAndRunAdmissionMatchTheRustRequests() throws {
+        let read = ServerClientMessage.request(id: "wg-1", operation: .read(
+            .workGet(directory: "/repo", work: "record-run")), select: nil, requestID: nil)
+        let request = RunAdmitRequest(directory: "/repo", requestId: "req-1", work: "LOO-12",
+                                      graph: nil, from: nil, agent: nil, approve: false)
+        let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
+                                                select: nil, requestID: nil)
+        #expect(try encoded(read) == value("work_get"))
+        #expect(try encoded(write) == value("run_admit"))
+    }
+
     @Test func taskCompletionNamesWhatHappensToOpenChildren() throws {
         let cases: [(TaskChildPolicy?, String, [String])] = [
             (nil, "null", ["task", "complete", "LOO-2", "--json"]),

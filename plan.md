@@ -180,3 +180,6 @@ Committed guard removal. Focused loopflow-execution tests for ops::run, ops::run
 
 ## Pass 4 (Step 4)
 Committed session_threads (table, backfill to earliest Session, SQL claim/register triggers, migration test); storage sqlite:: + execution human_session tests pass. Remaining: session_inputs (+ bind-once work_id, resume with history.db deleted, HarnessKind::ALL transcript test), delete ops/human_session*, steer origin/retraction/delivery_mode, work_move, served reads/writes, step4_single_writer_e2e.
+
+## Pass 5 (Step 4) — finding only, no code
+Bind-once Session `work_id` already holds in SQL: `validate_conversation_ancestry_update` (unify_work_tree.sql:693) aborts with "Session Task binding is permanent", so no new trigger is needed; the contract rename can ride along. `session_inputs` is the real cut: `session_events kind='captured'` is read by transcript/answer.rs:336,357, store/sessions/history_tests, membership_lifecycle_tests, query_plans.rs:855, and `agent_sessions.current_capture` triggers (process_rows_on_owners.sql:954-957, 1066-1068). Move table + backfill + those consumers in one commit (no dual write); start from answer.rs and `current_capture`.

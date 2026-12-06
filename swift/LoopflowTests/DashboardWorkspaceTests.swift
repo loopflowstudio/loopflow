@@ -354,17 +354,18 @@ struct DashboardWorkspaceTests {
 
     @Test func restoreMergesSavedTabsAndDraftsIntoWorkAlreadyOpen() async throws {
         let layouts = temporaryLayouts()
-        let source = fixtureWork(fixtureWorkspace("/task"))
-        let location = try #require(source.location)
+        let location = fixtureWorkspace("/task")
+        let key = fixtureWorkKey(location)
+        let source = fixtureWork(location)
         source.multiplexer.load(sessionId: "primary", location: location)
         source.multiplexer.newShell(command: ["never-launch"], location: location)
         let oldShell = try #require(source.multiplexer.focusedPane.content.selectedShell)
         source.multiplexer.newShell(command: ["never-launch"], location: location)
         source.toggleBrowser()
-        let originalFiles = source.files(issue: source.key.id, cwd: "/task")
+        let originalFiles = source.files(issue: key.id, cwd: "/task")
         originalFiles.selection = "old.txt"
         originalFiles.selection = "second.txt"
-        try layouts.save(source.portableLayout(), machineId: fixtureMachineId, work: source.key)
+        try layouts.save(source.portableLayout(), machineId: fixtureMachineId, work: key)
         let query = RegistryQuery { args, _ in
             if args.contains("file") {
                 return #"{"recoveries":[],"issue_identifier":"TASK","task_id":"task","path":"new.txt","content":"base","state":"text","revision":"base","read_only_reason":null,"size_bytes":4}"#
@@ -375,12 +376,12 @@ struct DashboardWorkspaceTests {
         workspace.multiplexer.newShell(command: ["new-shell"], location: location)
         let fresh = try #require(workspace.multiplexer.focusedPane.content.selectedShell)
         workspace.toggleBrowser()
-        let files = workspace.files(issue: workspace.key.id, cwd: "/task")
+        let files = workspace.files(issue: key.id, cwd: "/task")
         files.selection = "new.txt"
         let document = files.document("new.txt")
         let draft = WorkFileDraft(location: .init(machineID: location.machineId, cwd: location.worktree),
             path: "new.txt", baseRevision: "base", baseContent: "base", text: "new draft")
-        document.restore(draft, task: workspace.key.id)
+        document.restore(draft, task: key.id)
         workspace.startPersistence(layouts: layouts, query: query)
         try await eventually { workspace.multiplexer.shell(oldShell.id) != nil && !workspace.isRestoringIntent }
         #expect(workspace.multiplexer.shell(fresh.id) == fresh)
@@ -389,24 +390,26 @@ struct DashboardWorkspaceTests {
         #expect(Set(files.tabs.map(\.path)) == ["new.txt", "old.txt", "second.txt"])
         #expect(files.document("new.txt") === document)
         #expect(document.text == "new draft")
-        #expect(layouts.load(machineId: fixtureMachineId, work: workspace.key) == workspace.portableLayout())
+        #expect(layouts.load(machineId: fixtureMachineId, work: key) == workspace.portableLayout())
         #expect(workspace.persistenceError == nil)
     }
 
     @Test func coldRestorationSavesLaterEditsWithoutLaunchingShells() async throws {
         let layouts = temporaryLayouts()
-        let source = fixtureWork(fixtureWorkspace("/task"))
+        let location = fixtureWorkspace("/task")
+        let key = fixtureWorkKey(location)
+        let source = fixtureWork(location)
         source.multiplexer.newShell(command: ["must-not-replay"], location: source.location)
         let original = try #require(source.multiplexer.focusedPane.content.selectedShell)
-        try layouts.save(source.portableLayout(), machineId: fixtureMachineId, work: source.key)
+        try layouts.save(source.portableLayout(), machineId: fixtureMachineId, work: key)
         let query = RegistryQuery { _, _ in throw RegistryQueryError("Unexpected execution") }
-        let workspace = fixtureWork(try #require(source.location))
+        let workspace = fixtureWork(location)
         workspace.startPersistence(layouts: layouts, query: query)
         try await eventually { workspace.multiplexer.shell(original.id) != nil && !workspace.isRestoringIntent }
         #expect(workspace.multiplexer.shell(original.id)?.command == nil)
         workspace.multiplexer.newShell(command: ["new-tab"], location: source.location)
         let added = try #require(workspace.multiplexer.focusedPane.content.selectedShell)
-        try await eventually { layouts.load(machineId: fixtureMachineId, work: workspace.key) == workspace.portableLayout() }
+        try await eventually { layouts.load(machineId: fixtureMachineId, work: key) == workspace.portableLayout() }
         #expect(workspace.multiplexer.shell(added.id) == added)
         #expect(workspace.persistenceError == nil)
     }
@@ -414,21 +417,22 @@ struct DashboardWorkspaceTests {
     @Test
     func savedLayoutRoundTripsThroughItsFileAndKeepsEverySession() async throws {
         let layouts = temporaryLayouts()
-        let source = fixtureWork(fixtureWorkspace("/task"))
-        let location = try #require(source.location)
+        let location = fixtureWorkspace("/task")
+        let key = fixtureWorkKey(location)
+        let source = fixtureWork(location)
         source.multiplexer.load(sessionId: "primary", location: location)
         source.multiplexer.newShell(command: ["never-launch"], location: location)
         let shell = try #require(source.multiplexer.focusedPane.content.selectedShell)
         source.multiplexer.setZoom(try #require(source.multiplexer.shellPane).id, enabled: true)
         let saved = source.portableLayout()
-        try layouts.save(saved, machineId: fixtureMachineId, work: source.key)
-        let file = layouts.url(machineId: fixtureMachineId, work: source.key)
+        try layouts.save(saved, machineId: fixtureMachineId, work: key)
+        let file = layouts.url(machineId: fixtureMachineId, work: key)
         // The Work id holds a `/`; it stays one file directly under the Machine and kind.
         #expect(Array(file.deletingLastPathComponent().pathComponents.suffix(2)) == [fixtureMachineId, "task"])
         #expect(file.pathComponents.count == layouts.directory.pathComponents.count + 3)
         #expect(FileManager.default.fileExists(atPath: file.path))
-        #expect(layouts.load(machineId: fixtureMachineId, work: source.key) == saved)
-        #expect(layouts.load(machineId: "another-machine", work: source.key) == nil)
+        #expect(layouts.load(machineId: fixtureMachineId, work: key) == saved)
+        #expect(layouts.load(machineId: "another-machine", work: key) == nil)
 
         let workspace = fixtureWork(location)
         // "primary" is in no Sessions reading; a saved pane keeps it anyway.

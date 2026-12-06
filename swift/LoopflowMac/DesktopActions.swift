@@ -129,7 +129,7 @@ struct DesktopActionContext {
     fileprivate var task: SessionsWorkspace {
         get throws {
             let (workspace, _) = try addressed
-            guard workspace.key.kind == .task else {
+            guard workspace.key.taskId != nil else {
                 throw DesktopTargetError("Shell and browser belong to Task workspaces; nothing changed.")
             }
             return workspace
@@ -140,7 +140,7 @@ struct DesktopActionContext {
         guard let pane, let workspace, tab == nil || tab == pane.content.selectedTabID else { return nil }
         switch pane.content.selectedBrowserTab {
         case .files, .changes:
-            let task = model.task(id: workspace.key.id)?.task
+            let task = workspace.key.taskId.flatMap { model.task(id: $0)?.task }
             return try? workspace.files(for: pane.content, task: task, query: RegistryQueryLocal.shared)
         default: return nil
         }
@@ -148,7 +148,7 @@ struct DesktopActionContext {
 
     fileprivate var readingFiles: TaskFilesStore? {
         guard let files = filesBrowser, let workspace,
-              files.shownPage(hasTask: model.task(id: workspace.key.id)?.task != nil) == .files else { return nil }
+              files.shownPage(hasTask: workspace.key.taskId.flatMap { model.task(id: $0)?.task } != nil) == .files else { return nil }
         return files
     }
 
@@ -281,7 +281,7 @@ struct DesktopAction {
 
     // MARK: - Registry
 
-    private static let taskTool: (DesktopActionContext) -> Bool = { $0.pane != nil && $0.workspace?.key.kind == .task }
+    private static let taskTool: (DesktopActionContext) -> Bool = { $0.pane != nil && $0.workspace?.key.taskId != nil }
 
     static let all: [DesktopAction] = navigation + panes + tools
 
@@ -416,10 +416,9 @@ struct DesktopAction {
                 return DesktopActionOutcome(pane: store.focusedPaneId, tab: store.focusedPane.content.selectedTabID)
             }
             let model = context.model, workspaces = context.workspaces
-            if model.navigation.showsSelection, workspaces.openWork.contains(workspace.key) {
-                workspaces.focus(workspace.key)
-            } else {
-                model.select(workspace.key.reference)
+            if let key = workspace.key.legacy {
+                if model.navigation.showsSelection, workspaces.openWork.contains(key) { workspaces.focus(key) }
+                else { model.select(key.reference) }
             }
             if let tab = context.tab, store.shell(tab) != nil { store.selectShell(tab) } else { store.setFocusedPane(pane.id) }
             if let terminal = try? context.terminal { workspaces.surfaces.focus(terminal) }
@@ -567,7 +566,7 @@ struct DesktopAction {
             }
             let request = FilesBrowserState.Presentation(path: path, lines: lines, mode: mode == "diff" ? .diff : .read)
             let workspace = try context.task
-            let task = context.model.task(id: workspace.key.id)?.task
+            let task = workspace.key.taskId.flatMap { context.model.task(id: $0)?.task }
             if let pane = workspace.multiplexer.browserPane, workspace.multiplexer.isVisible(pane) {
                 switch pane.content.selectedBrowserTab {
                 case .files, .changes:
@@ -640,7 +639,7 @@ struct DesktopAction {
             let outcome = try show(.files, context)
             let workspace = try context.task
             if let browser = workspace.multiplexer.browserPane {
-                let task = context.model.task(id: workspace.key.id)?.task
+                let task = workspace.key.taskId.flatMap { context.model.task(id: $0)?.task }
                 try workspace.files(for: browser.content, task: task, query: RegistryQueryLocal.shared).page = page
             }
             return outcome
@@ -694,7 +693,7 @@ struct DesktopAction {
             let (workspace, _) = try context.addressed
             let id = try context.string("session")
             let model = context.model
-            let candidates = workspace.key.kind == .task ? model.taskSessions(workspace.key.id) : (model.sessions.value ?? [])
+            let candidates = workspace.key.taskId.map { model.taskSessions($0) } ?? model.sessions.value ?? []
             guard let record = candidates.first(where: { $0.id == id }) else {
                 throw DesktopTargetError("Session \(id) is not a conversation of this Work; nothing changed.")
             }

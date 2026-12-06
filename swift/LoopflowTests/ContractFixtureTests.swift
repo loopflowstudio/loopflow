@@ -180,6 +180,15 @@ struct ContractFixtureTests {
         #expect(config.layers.last?.source == .builtin)
     }
 
+    @Test func usageReportKeepsRankingsAndMissingPrices() throws {
+        let report = try check(UsageReport.self, "usage_report")
+        #expect(report.skills[0].fallbacks == 2)
+        #expect(report.skills[2].costUsd == nil && report.skills[2].costShare == nil)
+        #expect(report.topTasks.map(\.costUsd) == [8, 4])
+        #expect(report.averageTaskCostUsd == 6)
+        #expect(report.pricedTaskCount == 2 && report.taskCount == 3)
+    }
+
     @Test func syncKeepsRepositoryAndPersonalRootChannelsSeparate() throws {
         let sync = try check(SyncStatus.self, "sync")
         #expect(sync.channels.first?.inFlightSequence == 12)

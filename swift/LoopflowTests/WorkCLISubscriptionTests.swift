@@ -167,7 +167,7 @@ struct WorkCLISubscriptionTests {
                 && model.task(id: id)?.task.reference.workspace?.identity != nil
         }
         #expect(model.selection == .wave(id: wave.wave.id))
-        #expect(registry.retained(original.key) === original)
+        #expect(registry.retained(try #require(original.key.legacy)) === original)
         // The Wave's own conversation fills its session pane on load; the panes survive.
         #expect(original.multiplexer.layout.allPanes.map(\.id) == originalPanes)
         #expect(originalFiles.document("notes.txt") === originalDraft)
@@ -230,7 +230,7 @@ struct WorkCLISubscriptionTests {
         _ = try await fixture.run(["task", "update", id, "--title", "Updated after navigation"])
         #expect(model.selection == .wave(id: wave.wave.id))
         #expect(!selectedPlanMembers(model).contains { $0.work.id == id })
-        #expect(registry.retained(workspace.key) === workspace)
+        #expect(registry.retained(try #require(workspace.key.legacy)) === workspace)
         model.goBack()
         #expect(model.selection == .task(id: id))
         try await eventually { model.task(id: id)?.task.task.title == "Updated after navigation" }
@@ -239,7 +239,7 @@ struct WorkCLISubscriptionTests {
                                           work: model.taskWork[id])
         #expect(try returned.inspect().find(viewWithAccessibilityIdentifier: "task-lifecycle-status")
             .text().string() == label)
-        #expect(registry.selectedWork == workspace.key)
+        #expect(registry.selectedWork == workspace.key.legacy)
         #expect(workspace.multiplexer.layout == layout)
         #expect(workspace.multiplexer.focusedPaneId == focus)
         #if canImport(GhosttyKit)

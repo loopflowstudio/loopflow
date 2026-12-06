@@ -281,6 +281,7 @@ struct DashboardTile: View {
             // A pane that cannot shrink to a narrow slot overflows here, so the header keeps the slot's width.
             Group {
             if let entry, let content {
+                let context = model.paneContext(in: entry, sessions: sessions)
                 if let error = entry.persistenceError { FailureLine("Layout not saved.", machine: error) }
                 // The plan read in this frame decides; saved planning may still say otherwise.
                 if let task, content.states.contains(.backlog) {
@@ -289,16 +290,16 @@ struct DashboardTile: View {
                     ?? content.primarySession.flatMap({ entry.multiplexer.pane(forSessionId: $0) })
                     // A conversation attached in this tile shows before the plan names it primary.
                     ?? entry.multiplexer.layout.allPanes.first(where: { $0.sessionId != nil }) {
-                    WorkspacePanesView(workspace: entry, isFocused: focused, sessions: sessions, model: model,
+                    WorkspacePanesView(workspace: entry, isFocused: focused, sessions: sessions, context: context,
                         onFocus: { pane, _ in
-                            if takesFocus { workspaces.focus(entry.key) }
+                            if takesFocus, let key = entry.key.legacy { workspaces.focus(key) }
                             entry.multiplexer.setFocusedPane(pane)
                         }, face: pane, onEnter: enter)
                         .equatable()
                 } else {
                     // The same placeholder as the pane; its button attaches here and the
                     // Dashboard stays. The zoom control is the way into the Work.
-                    ConversationPlaceholder(workspace: entry, model: model, sessions: sessions)
+                    ConversationPlaceholder(workspace: entry, context: context)
                 }
             } else { EmptyState(title: "Work unavailable") }
             }.frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)

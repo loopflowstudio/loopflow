@@ -65,11 +65,13 @@ struct SessionPaneChatTests {
         let pane = try #require(workspace.multiplexer.sessionPane)
         let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let transcripts = SessionTranscriptRegistry.shared
+        let notices = NoticeCenter()
+        let context = PaneContext(notices: { notices }, savedReason: { "Saved on this Mac" })
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
-            model: WorkModel(query: query, repoPath: sessions.repoPath), onFocus: { _, _ in })
+            context: context, onFocus: { _, _ in })
 
         #expect(!workspace.canOpenTerminals)
-        _ = try view.inspect().find(ConversationPlaceholder.self)
+        _ = try view.inspect().find(text: "Saved on this Mac")
         #expect(try view.inspect().findAll(SessionChatView.self).isEmpty)
         #expect(transcripts.store(for: key) == nil)
 
@@ -103,8 +105,9 @@ struct SessionPaneChatTests {
         transcripts.setMode(.chat, for: key)
         let transcript = transcripts.open(key, in: sessions)
         transcript.model.apply(.available(ChatTranscript(source: .read)))
+        let notices = NoticeCenter()
         let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
-            model: WorkModel(query: query, repoPath: sessions.repoPath), onFocus: { _, _ in })
+            context: PaneContext(notices: { notices }), onFocus: { _, _ in })
 
         let prompt = "Approve the command"
         for state in [ProgramStatusState.working, .blocked, .idle] {
@@ -158,7 +161,7 @@ struct SessionPaneChatTests {
             throw CancellationError()
         }
         let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
-        let model = WorkModel(query: query, repoPath: sessions.repoPath)
+        let notices = NoticeCenter()
         sessions.reconcile([record])
         sessions.adoptPreparation(record)
         store.load(sessionId: record.id, location: location)
@@ -178,7 +181,8 @@ struct SessionPaneChatTests {
         let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 960, height: 640),
                                styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: HostedPanes(
-            pane: pane, shellPaneID: shellPane.id, shellID: shellID, sessions: sessions, workspace: workspace, model: model
+            pane: pane, shellPaneID: shellPane.id, shellID: shellID, sessions: sessions, workspace: workspace,
+            context: PaneContext(notices: { notices })
         ).transaction { $0.disablesAnimations = true })
         defer {
             window.contentView = nil
@@ -296,13 +300,13 @@ struct SessionPaneChatTests {
         let shellID: TerminalIdentity
         let sessions: SessionsStore
         let workspace: SessionsWorkspace
-        let model: WorkModel
+        let context: PaneContext
 
         var body: some View {
             let store = workspace.multiplexer
             HStack {
                 SessionPaneView(pane: pane, isFocused: store.focusedPaneId == pane.id,
-                    sessions: sessions, workspace: workspace, model: model,
+                    sessions: sessions, workspace: workspace, context: context,
                     onFocus: { id, _ in store.setFocusedPane(id) })
                 GhosttyTerminalView(workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"],
                     terminal: shellID, surfacePool: sessions.surfaces,

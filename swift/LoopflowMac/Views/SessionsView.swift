@@ -164,7 +164,22 @@ final class SessionsWorkspace {
         multiplexer.setCollapsed(paneId: paneId, collapsed: collapsed)
     }
 
-    var key: WorkWorkspaceKey
+    enum Key: Hashable {
+        case legacy(WorkWorkspaceKey)
+        case atlas(AtlasSelection)
+
+        var legacy: WorkWorkspaceKey? {
+            if case .legacy(let key) = self { return key }
+            return nil
+        }
+
+        var taskId: String? {
+            guard let legacy, legacy.kind == .task else { return nil }
+            return legacy.id
+        }
+    }
+
+    var key: Key
     var title: String
     var location: WorkspaceIdentity?
     /// The Machine this Mac's plan says runs the Task, known before any checkout is read.
@@ -197,7 +212,7 @@ final class SessionsWorkspace {
 
     /// A Task's first conversation brings its Files into view once.
     func prepareTaskPanes(query: RegistryQuery = RegistryQueryLocal.shared) {
-        guard key.kind == .task, !didPrepareTaskPanes,
+        guard key.taskId != nil, !didPrepareTaskPanes,
               let session = multiplexer.sessionPane, session.sessionId != nil, session.content.location != nil,
               case .browser(_, let tabs, _, _)? = multiplexer.browserPane?.content, tabs.isEmpty else { return }
         didPrepareTaskPanes = true
@@ -211,7 +226,7 @@ final class SessionsWorkspace {
     /// tab keeps that Machine.
     @discardableResult
     func newShell(command: [String]? = nil, focus: Bool = true) throws -> PaneState? {
-        guard key.kind == .task else {
+        guard key.taskId != nil else {
             throw RegistryQueryError("Shells belong to Tasks; no shell was opened.")
         }
         // The server starts the shell wherever the Task runs; the tab keeps that
@@ -224,13 +239,13 @@ final class SessionsWorkspace {
     }
 
     func toggleShell() throws {
-        guard key.kind == .task, let pane = multiplexer.shellPane else { return }
+        guard key.taskId != nil, let pane = multiplexer.shellPane else { return }
         if pane.content.selectedShell == nil { try newShell() } else { toggleTool(pane) }
     }
 
     /// Show or hide the browser; an empty one opens on Files.
     func toggleBrowser() {
-        guard key.kind == .task, let pane = multiplexer.browserPane else { return }
+        guard key.taskId != nil, let pane = multiplexer.browserPane else { return }
         if pane.content.selectedBrowserTab == nil { showBrowser(.files) } else { toggleTool(pane) }
     }
 
@@ -243,7 +258,7 @@ final class SessionsWorkspace {
     /// Select a browser tab at the location of `owner`, or the Task's own.
     @discardableResult
     func showBrowser(_ tab: BrowserTab, from owner: PaneState? = nil, focus: Bool = true) -> PaneState? {
-        guard key.kind == .task else { return nil }
+        guard key.taskId != nil else { return nil }
         let source = owner ?? multiplexer.sessionPane
         let place = source?.content.location ?? location
         if tab == .files { selectFilesPage() }
@@ -275,7 +290,7 @@ final class SessionsWorkspace {
         } else if case .browser(_, let tabs, _, _) = pane.content, let id, tabs.contains(where: { $0.id == id }) {
             replaced = multiplexer.closeBrowserTab(id)
         } else {
-            if case .session = pane.content {
+            if case .session = pane.content, key.legacy != nil {
                 conversationRequest = nil
                 conversationClosed = true
                 onConversationClosed?()
@@ -300,7 +315,8 @@ final class SessionsWorkspace {
 
     /// The local server runs the shell wherever the Task runs.
     private func shellCommand(_ tab: ShellTab) throws -> [String] {
-        [try LocalWaveAgentLauncher.machineLf().path, "desktop", "shell", key.id, "--id", tab.id]
+        guard let taskId = key.taskId else { throw RegistryQueryError("Shells belong to Tasks.") }
+        return [try LocalWaveAgentLauncher.machineLf().path, "desktop", "shell", taskId, "--id", tab.id]
     }
 
     func shellAttachment(_ tab: ShellTab) throws -> [String] {
@@ -327,9 +343,9 @@ final class SessionsWorkspace {
     /// An ended attachment can be the server refusing a Task with no checkout;
     /// ask it in its typed form rather than reading the terminal's text.
     private func checkStarted(_ tabId: String) {
-        guard key.kind == .task else { return }
+        guard let issue = key.taskId else { return }
         let query = retainedStore?.query ?? RegistryQueryLocal.shared
-        Task { [weak self, issue = key.id] in
+        Task { [weak self] in
             do {
                 _ = try await query.taskFiles(issue: issue, directory: "")
                 self?.notStartedShells.remove(tabId)
@@ -346,7 +362,7 @@ final class SessionsWorkspace {
     private(set) var presented = false
 
     func present(_ shown: Bool) {
-        guard key.kind == .task, presented != shown else { return }
+        guard key.taskId != nil, presented != shown else { return }
         presented = shown
         if !shown {
             conversationRequest = nil
@@ -469,22 +485,29 @@ final class SessionsWorkspace {
             retainedStore.localMachineId = localMachineId
             return retainedStore
         }
-        let store = SessionsStore(repoPath: repoPath, query: query, surfaces: surfaces, work: key.reference)
+        let store = SessionsStore(repoPath: repoPath, query: query, surfaces: surfaces, work: key.legacy?.reference)
         store.localMachineId = localMachineId
         retainedStore = store
         return store
     }
 
-    init(key: WorkWorkspaceKey, title: String, location: WorkspaceIdentity?, localMachineId: String?,
-         surfaces: GhosttySurfacePool = GhosttySurfacePool(), opensUnvisitedWork: Bool = true) {
+    convenience init(key: WorkWorkspaceKey, title: String, location: WorkspaceIdentity?, localMachineId: String?,
+                     surfaces: GhosttySurfacePool = GhosttySurfacePool(), opensUnvisitedWork: Bool = true) {
+        self.init(key: .legacy(key), title: title, location: location, localMachineId: localMachineId,
+                  surfaces: surfaces, opensUnvisitedWork: opensUnvisitedWork)
+    }
+
+    init(key: Key, title: String, location: WorkspaceIdentity?, localMachineId: String?,
+         surfaces: GhosttySurfacePool = GhosttySurfacePool(), opensUnvisitedWork: Bool = true,
+         layout: LayoutNode? = nil) {
         self.opensUnvisitedWork = opensUnvisitedWork
         self.key = key
         self.title = title
         self.location = location
         self.localMachineId = localMachineId
         self.surfaces = surfaces
-        opensConversationAutomatically = key.kind != .task
-        multiplexer = MultiplexerStore(taskId: key.kind == .task ? key.id : nil)
+        opensConversationAutomatically = key.legacy.map { $0.kind != .task } ?? false
+        multiplexer = layout.map(MultiplexerStore.init(layout:)) ?? MultiplexerStore(taskId: key.taskId)
         // The workspace outlives SessionsView, including while a shell exits
         // on the Work screen or while another repository is selected.
         surfaceClosed = NotificationCenter.default.publisher(for: .ghosttySurfaceClosed)
@@ -548,7 +571,8 @@ final class SessionsWorkspaceRegistry {
     }
 
     private func store(for workspace: SessionsWorkspace) -> SessionsStore? {
-        let repository = WorkWorkspaceKey(repository: workspace.key.repository, kind: .repository, id: workspace.key.repository)
+        guard let key = workspace.key.legacy else { return nil }
+        let repository = WorkWorkspaceKey(repository: key.repository, kind: .repository, id: key.repository)
         return workspaces[repository]?.retainedStore
     }
 
@@ -625,11 +649,10 @@ final class SessionsWorkspaceRegistry {
         while recentTasks.count > Self.warmConversationLimit, let index = recentTasks.lastIndex(where: { !visible.contains($0) }) {
             releasedTasks.insert(recentTasks.remove(at: index))
         }
-        for workspace in workspaces.values {
-            let retained = visible.contains(workspace.key) || recentTasks.contains(workspace.key)
-                || warmPrimaries.contains(workspace.key)
-            if (!retained || workspace.conversationClosed) && (workspace.presented || openings[workspace.key] != nil) {
-                openings.removeValue(forKey: workspace.key)?.cancel()
+        for (key, workspace) in workspaces {
+            let retained = visible.contains(key) || recentTasks.contains(key) || warmPrimaries.contains(key)
+            if (!retained || workspace.conversationClosed) && (workspace.presented || openings[key] != nil) {
+                openings.removeValue(forKey: key)?.cancel()
                 for pane in workspace.multiplexer.layout.allPanes {
                     if let id = pane.sessionId { sessions?.release(id) }
                 }
@@ -681,7 +704,7 @@ final class SessionsWorkspaceRegistry {
                 guard id != nil || workspace.opensConversationAutomatically || key == selectedWork
                         || recentTasks.contains(key) else { continue }
             }
-            openings[key] = opening(workspace, existing: existing, store: store)
+            openings[key] = opening(workspace, key: key, existing: existing, store: store)
         }
     }
 
@@ -690,8 +713,7 @@ final class SessionsWorkspaceRegistry {
     /// failure lands the same error here, and a deliberate press readmits a
     /// closed one.
     func openConversation(in workspace: SessionsWorkspace, store: SessionsStore) async {
-        let key = workspace.key
-        guard openings[key] == nil, !workspace.openingConversation else { return }
+        guard let key = workspace.key.legacy, openings[key] == nil, !workspace.openingConversation else { return }
         workspace.visit()
         sessions = store
         if workspace.conversationClosed {
@@ -701,16 +723,15 @@ final class SessionsWorkspaceRegistry {
         }
         let id = workspace.multiplexer.sessionPane?.sessionId
         let existing = id.flatMap { id in store.sessions.first { $0.id == id } }
-        let opening = opening(workspace, existing: existing, store: store)
+        let opening = opening(workspace, key: key, existing: existing, store: store)
         openings[key] = opening
         await opening.value
     }
 
     /// One opening in the preparation slots.
-    private func opening(_ workspace: SessionsWorkspace, existing: SessionItem?,
+    private func opening(_ workspace: SessionsWorkspace, key: WorkWorkspaceKey, existing: SessionItem?,
                          store: SessionsStore) -> Task<Void, Never> {
-        let key = workspace.key
-        return Task { [weak self, weak workspace] in
+        Task { [weak self, weak workspace] in
             guard let self, let workspace else { return }
             defer {
                 if !Task.isCancelled {
@@ -733,7 +754,7 @@ final class SessionsWorkspaceRegistry {
             await store.select(existing.id)
             return
         }
-        let key = workspace.key
+        guard let key = workspace.key.legacy else { return }
         let record: SessionRecord
         if let id = workspace.multiplexer.sessionPane?.sessionId {
             record = try await store.query.prepareSession(id: id, work: key.reference, cwd: store.repoPath)
@@ -881,12 +902,12 @@ final class SessionsWorkspaceRegistry {
     }
 
     func inspect() -> [DesktopWorkspaceInspection] {
-        workspaces.values.sorted { ($0.key.repository, $0.key.kind.rawValue, $0.key.id) < ($1.key.repository, $1.key.kind.rawValue, $1.key.id) }.map { workspace in
+        workspaces.sorted { ($0.key.repository, $0.key.kind.rawValue, $0.key.id) < ($1.key.repository, $1.key.kind.rawValue, $1.key.id) }.map { key, workspace in
             let panes = workspace.multiplexer
-            let repository = WorkWorkspaceKey(repository: workspace.key.repository, kind: .repository, id: workspace.key.repository)
+            let repository = WorkWorkspaceKey(repository: key.repository, kind: .repository, id: key.repository)
             let sessions = workspaces[repository]?.retainedStore
-            return DesktopWorkspaceInspection(work: workspace.key, title: workspace.title,
-                isOpen: openWork.contains(workspace.key), selected: selectedWork == workspace.key,
+            return DesktopWorkspaceInspection(work: key, title: workspace.title,
+                isOpen: openWork.contains(key), selected: selectedWork == key,
                 layout: DesktopLayoutInspection(panes.layout,
                     surface: { content in content.terminal.flatMap { surfaces.surfaceIncarnation(for: $0) } },
                     commands: { content in content.terminal.flatMap { surfaces.commandStatus(for: $0) } },
@@ -906,7 +927,7 @@ final class SessionsWorkspaceRegistry {
             result = .unavailable(reason: .notTerminal)
         }
         return DesktopTextReading(request: request, observedAt: Int64(Date().timeIntervalSince1970),
-            hidden: !openWork.contains(workspace.key) || !store.isVisible(pane)
+            hidden: !openWork.contains(request.target.work) || !store.isVisible(pane)
                 || (request.target.tab != nil && pane.content.selectedShell?.id != request.target.tab),
             result: result)
     }
@@ -968,13 +989,13 @@ final class SessionsWorkspaceRegistry {
             }
             source.presentation.selectedSessionId = nil
         }
-        for workspace in workspaces.values {
+        for (key, workspace) in workspaces {
             for record in records {
                 let belongs: Bool?
-                switch workspace.key.kind {
+                switch key.kind {
                 case .task:
-                    belongs = record.taskIds.isEmpty ? nil : record.names(task: workspace.key.id)
-                case .wave: belongs = record.namedWorkId.map { $0.rawValue == workspace.key.id }
+                    belongs = record.taskIds.isEmpty ? nil : record.names(task: key.id)
+                case .wave: belongs = record.namedWorkId.map { $0.rawValue == key.id }
                 case .repository: belongs = nil
                 }
                 // A peer's physical Task ids cannot disprove the local Work
@@ -1016,7 +1037,7 @@ final class SessionsWorkspaceRegistry {
 
     func canonicalize(_ previous: WorkWorkspaceKey, as key: WorkWorkspaceKey) {
         guard previous != key, workspaces[key] == nil, let workspace = workspaces.removeValue(forKey: previous) else { return }
-        workspace.key = key
+        workspace.key = .legacy(key)
         workspaces[key] = workspace
         openWork = openWork.map { $0 == previous ? key : $0 }
         shownWork = shownWork.map { $0 == previous ? key : $0 }
@@ -1040,8 +1061,7 @@ final class SessionsWorkspaceRegistry {
             localMachineId: localMachineId, surfaces: surfaces, opensUnvisitedWork: opensUnvisitedWork)
         workspace.conversationClosed = closedConversations.contains(key)
         workspace.onConversationClosed = { [weak self, weak workspace] in
-            guard let workspace else { return }
-            self?.closeConversation(in: workspace.key)
+            if let key = workspace?.key.legacy { self?.closeConversation(in: key) }
         }
         workspaces[key] = workspace
         return workspace
@@ -1741,7 +1761,9 @@ struct SessionsContentView: View {
     }
 
     private func focusPane(_ pane: String, session: String?, in workspace: SessionsWorkspace) {
-        if currentKey != workspace.key || !workspace.canOpenTerminals { model.select(workspace.key.reference) }
+        if let key = workspace.key.legacy, currentKey != key || !workspace.canOpenTerminals {
+            model.select(key.reference)
+        }
         workspace.multiplexer.setFocusedPane(pane)
         // Companion shells retain the current conversation context.
         guard let session, navigation.selectedSessionId != session else { return }
@@ -1788,14 +1810,14 @@ struct SessionsContentView: View {
                 // A Wave view, the repository page included: the conversation and the
                 // backlog share the top band; the Tasks run along the bottom.
                 WaveViewLayout(model: model, view: view, workspace: entry) {
-                    conversationPanes(key, entry, isFocused: navigation.palette == nil)
+                    conversationPanes(entry, isFocused: navigation.palette == nil)
                 } backlog: {
                     BacklogView(model: model, view: view)
                 } tiles: {
                     WaveTiles(model: model, workspaces: workspaces, sessions: store, view: view)
                 }
             } else if terminals {
-                conversationPanes(key, entry, isFocused: active && navigation.palette == nil)
+                conversationPanes(entry, isFocused: active && navigation.palette == nil)
             } else if active {
                 HSplitView {
                     WorkSurfaceView(model: model, onOpenSession: openSession,
@@ -1818,13 +1840,14 @@ struct SessionsContentView: View {
 
     /// A workspace's panes, with a retry above them when its conversation
     /// failed to open and no pane says so itself.
-    private func conversationPanes(_ key: WorkWorkspaceKey, _ entry: SessionsWorkspace, isFocused: Bool) -> some View {
-        WorkspacePanesView(workspace: entry, isFocused: isFocused, sessions: store, model: model,
+    private func conversationPanes(_ entry: SessionsWorkspace, isFocused: Bool) -> some View {
+        let context = model.paneContext(in: entry, sessions: store)
+        return WorkspacePanesView(workspace: entry, isFocused: isFocused, sessions: store, context: context,
             onFocus: { pane, session in focusPane(pane, session: session, in: entry) })
             .equatable()
             .overlay(alignment: .top) {
                 if let error = entry.conversationError,
-                   !ConversationPlaceholder.namesFailure(in: entry, model: model, sessions: store) {
+                   !ConversationPlaceholder.namesFailure(in: entry, context: context, sessions: store) {
                     FailureLine("The conversation did not open.", machine: error) {
                         Button("Retry") { Task { await model.openConversation(in: entry, store: store) } }
                     }.padding(Spacing.sm).background(theme.terminal.background.color)
@@ -1993,7 +2016,7 @@ extension SessionsWorkspace {
     /// A Work created in this window has no saved layout: it starts saving
     /// edits without reading one.
     func startNewLayout(layouts: PaneLayoutStore, query: RegistryQuery) {
-        guard persistenceQuery == nil, localMachineId != nil else { return }
+        guard key.legacy != nil, persistenceQuery == nil, localMachineId != nil else { return }
         persistenceQuery = query
         paneLayouts = layouts
         persistenceLoaded = true
@@ -2002,7 +2025,7 @@ extension SessionsWorkspace {
 
     /// Restore this Mac's saved layout for the Work, then save each change to it.
     func startPersistence(layouts: PaneLayoutStore, query: RegistryQuery) {
-        guard persistenceQuery == nil, localMachineId != nil else { return }
+        guard key.legacy != nil, persistenceQuery == nil, localMachineId != nil else { return }
         persistenceQuery = query
         paneLayouts = layouts
         persistenceTask = Task { [weak self] in await self?.loadPaneIntent() }
@@ -2017,7 +2040,8 @@ extension SessionsWorkspace {
     }
 
     func loadPaneIntent() async {
-        guard let query = persistenceQuery, let layouts = paneLayouts, let machine = localMachineId, !isRestoringIntent else { return }
+        guard let key = key.legacy, let query = persistenceQuery, let layouts = paneLayouts,
+              let machine = localMachineId, !isRestoringIntent else { return }
         isRestoringIntent = true
         defer { isRestoringIntent = false }
         let before = portableLayout()
@@ -2083,7 +2107,7 @@ extension SessionsWorkspace {
 
     func savePaneIntent() {
         guard persistenceLoaded, !isRestoringIntent, persistenceError == nil,
-              let layouts = paneLayouts, let machine = localMachineId else { return }
+              let key = key.legacy, let layouts = paneLayouts, let machine = localMachineId else { return }
         do { try layouts.save(portableLayout(), machineId: machine, work: key) }
         catch { persistenceError = error.localizedDescription }
     }

@@ -207,7 +207,7 @@ struct TaskFileBrowserJourneyTests {
         }
 
         let router = WorkLinkRouter()
-        router.register(UUID(), repository: workspace.key.repository, focus: {}, inspect: {
+        router.register(UUID(), repository: try #require(workspace.key.legacy).repository, focus: {}, inspect: {
             context.model.inspectDesktop(repository: $0, window: $1, workspaces: context.workspaces)
         }, perform: {
             try DesktopAction.perform($0, model: context.model, workspaces: context.workspaces)

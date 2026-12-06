@@ -2141,7 +2141,7 @@ mod tests {
                         (SELECT COUNT(*) FROM tasks WHERE id=?1),
                         (SELECT COUNT(*) FROM task_events
                          WHERE task_id=?1 AND json_extract(kind_json, '$.kind')='steer'),
-                        (SELECT COUNT(*) FROM task_prs WHERE task_id=?1)",
+                        (SELECT COUNT(*) FROM pull_requests WHERE task_id=?1)",
                     [task.id.as_str()],
                     |row| {
                         Ok((

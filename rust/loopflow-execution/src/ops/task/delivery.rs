@@ -27,14 +27,38 @@ use time::format_description::well_known::Rfc3339;
 /// resolver so they cannot disagree about Task ownership. An absent registry
 /// without an explicit declaration permits ordinary PR work. An unreadable
 /// registry or unresolved declaration reports the missing authority instead.
-#[derive(Debug)]
-pub(super) enum ManagedTask {
+#[derive(Debug, Clone)]
+pub(in crate::ops) enum ManagedTask {
     /// This checkout has no Task. Task-specific bookkeeping is an
     /// explicit no-op; the ordinary PR flow continues unchanged.
     Unmanaged,
     /// The registry is healthy and the checkout belongs to a Task.
     /// Boxed so the `Unmanaged` no-op variant stays small.
     Managed { store: SharedStore, task: Box<Task> },
+}
+
+impl ManagedTask {
+    // Refresh mutable placement and publication facts by the resolved owner,
+    // never by discovering another Task at the checkout path.
+    pub(in crate::ops) async fn reload(&self) -> OpsResult<Self> {
+        match self {
+            Self::Unmanaged => Ok(Self::Unmanaged),
+            Self::Managed { store, task } => {
+                let current = store
+                    .get_task(&task.id)
+                    .await
+                    .map_err(task_error)?
+                    .ok_or_else(|| task_error("Workspace owner disappeared during delivery"))?;
+                if current.worktree != task.worktree || current.branch != task.branch {
+                    return Err(task_error("Task placement changed during delivery; retry"));
+                }
+                Ok(Self::Managed {
+                    store: store.clone(),
+                    task: Box::new(current),
+                })
+            }
+        }
+    }
 }
 
 /// The shared registry a Task entry point acts on; `None` when this Machine
@@ -68,7 +92,7 @@ pub(super) fn missing_task_registry() -> OpsError {
 /// - Registry file missing without a declaration → [`ManagedTask::Unmanaged`].
 ///   Missing records cannot recover checkout ownership or authorize inherited identity.
 /// - Registry present but unopenable → refuse.
-pub(super) async fn resolve_managed_task(repo: &Path) -> OpsResult<ManagedTask> {
+pub(in crate::ops) async fn resolve_managed_task(repo: &Path) -> OpsResult<ManagedTask> {
     let store = match authority_store().await? {
         Some(store) => store,
         None if std::env::var_os(crate::ops::WORK_DECLARATION_ENV).is_none() => {
@@ -117,6 +141,16 @@ pub(super) fn next_task_pr(store: &SharedStore, task: &Task) -> OpsResult<TaskPr
 }
 
 pub fn request_task_pr_publication(repo: &Path, title: &str, body: &str) -> OpsResult<bool> {
+    let managed = block_on_task(resolve_managed_task(repo))?;
+    request_task_pr_publication_for(repo, title, body, &managed)
+}
+
+pub(in crate::ops) fn request_task_pr_publication_for(
+    repo: &Path,
+    title: &str,
+    body: &str,
+    managed: &ManagedTask,
+) -> OpsResult<bool> {
     let title = title.trim();
     let body = body.trim();
     if title.is_empty() || body.is_empty() {
@@ -125,7 +159,7 @@ pub fn request_task_pr_publication(repo: &Path, title: &str, body: &str) -> OpsR
         ));
     }
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(false);
         };
         let context = _task_pr_context_from_store(&store, &task).await?;
@@ -181,10 +215,15 @@ pub fn request_task_pr_publication(repo: &Path, title: &str, body: &str) -> OpsR
     })
 }
 
-pub fn record_task_pr_presentation(repo: &Path, title: &str, body: &str) -> OpsResult<()> {
+pub(in crate::ops) fn record_task_pr_presentation_for(
+    repo: &Path,
+    title: &str,
+    body: &str,
+    managed: &ManagedTask,
+) -> OpsResult<()> {
     let head_sha = rev_parse(repo, "HEAD")?;
     block_on_task(async {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(());
         };
         let mut pr = store
@@ -236,9 +275,12 @@ fn _markdown_link_text(value: &str) -> String {
 
 /// Publication observes a previous PR's settlement itself; callers never need
 /// to run reconciliation before continuing work in a checkout.
-pub fn refresh_task_pr_for_publication(repo: &Path) -> OpsResult<()> {
+pub(in crate::ops) fn refresh_task_pr_for_publication_for(
+    repo: &Path,
+    managed: &ManagedTask,
+) -> OpsResult<()> {
     block_on_task(async {
-        let ManagedTask::Managed { store, mut task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, mut task } = managed.reload().await? else {
             return Ok(());
         };
         let Some(mut pr) = store.active_task_pr(&task.id).await.map_err(task_error)? else {
@@ -279,8 +321,15 @@ pub fn refresh_task_pr_for_publication(repo: &Path) -> OpsResult<()> {
 }
 
 pub fn task_pr_context(repo: &Path) -> OpsResult<Option<TaskPrContext>> {
+    let managed = block_on_task(resolve_managed_task(repo))?;
+    task_pr_context_for(&managed)
+}
+
+pub(in crate::ops) fn task_pr_context_for(
+    managed: &ManagedTask,
+) -> OpsResult<Option<TaskPrContext>> {
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(None);
         };
         _task_pr_context_from_store(&store, &task).await.map(Some)
@@ -350,12 +399,13 @@ fn _validate_task_pr_copy(context: &TaskPrContext, body: &str) -> OpsResult<()> 
 /// The exact clean Task settlement already represented by local HEAD and the
 /// stored GitHub head. `land` uses this read before any head mutation so a
 /// replay can observe an already-armed request instead of clearing it.
-pub fn matching_task_pr_merge_request(
+pub(in crate::ops) fn matching_task_pr_merge_request_for(
     repo: &Path,
     mode: PrMergeMode,
+    managed: &ManagedTask,
 ) -> OpsResult<Option<(u32, String)>> {
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(None);
         };
         if !is_clean(repo)? {
@@ -396,8 +446,17 @@ pub fn clear_task_pr_merge_before_head_mutation(
     repo: &Path,
     mutation_is_unconditional: bool,
 ) -> OpsResult<bool> {
+    let managed = block_on_task(resolve_managed_task(repo))?;
+    clear_task_pr_merge_before_head_mutation_for(repo, mutation_is_unconditional, &managed)
+}
+
+pub(in crate::ops) fn clear_task_pr_merge_before_head_mutation_for(
+    repo: &Path,
+    mutation_is_unconditional: bool,
+    managed: &ManagedTask,
+) -> OpsResult<bool> {
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(false);
         };
         clear_task_pr_merge(&store, &task, repo, mutation_is_unconditional).await
@@ -479,14 +538,15 @@ pub(super) async fn clear_task_pr_merge(
 
 /// Persist the explicit merge request before `submit` assigns or `land` arms
 /// GitHub. Repeating the same mode/head request preserves its first timestamp.
-pub fn request_task_pr_merge(
+pub(in crate::ops) fn request_task_pr_merge_for(
     repo: &Path,
     mode: PrMergeMode,
     head_sha: Option<&str>,
+    managed: &ManagedTask,
 ) -> OpsResult<bool> {
     let head_sha = head_sha.map(str::to_string);
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(false);
         };
         let head_sha = head_sha
@@ -637,10 +697,13 @@ pub fn task_diff_base(repo: &Path) -> OpsResult<Option<String>> {
 /// Saved placement never classifies branch commits as foreign: publication
 /// preserves HEAD and uses the same fork point as GitHub. Managed Task and
 /// branch ownership still apply; emptiness is checked after committing.
-pub fn refresh_task_pr_base(repo: &Path) -> OpsResult<()> {
+pub(in crate::ops) fn refresh_task_pr_base_for(
+    repo: &Path,
+    managed: &ManagedTask,
+) -> OpsResult<()> {
     let repo = repo.to_path_buf();
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(&repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(());
         };
         resolve_task_pr_base(&store, &task, &repo, BaseUpdate::Record, None)
@@ -651,35 +714,44 @@ pub fn refresh_task_pr_base(repo: &Path) -> OpsResult<()> {
 
 /// Prove the post-sync Task range against the operation's immutable target
 /// without advancing durable metadata before a requested push is verified.
-pub fn validate_task_pr_range_for_integration(
+pub(in crate::ops) fn validate_task_pr_range_for_integration(
     repo: &Path,
     target_ref: &str,
     target_sha: &str,
+    managed: &ManagedTask,
 ) -> OpsResult<()> {
-    verify_task_pr_range_for_integration(repo, target_ref, target_sha, BaseUpdate::Preserve)
+    verify_task_pr_range_for_integration(
+        repo,
+        target_ref,
+        target_sha,
+        managed,
+        BaseUpdate::Preserve,
+    )
 }
 
 /// Record the immutable base only after every requested Git postcondition,
 /// including remote-head equality, has passed.
-pub fn record_task_pr_range_after_integration(
+pub(in crate::ops) fn record_task_pr_range_after_integration(
     repo: &Path,
     target_ref: &str,
     target_sha: &str,
+    managed: &ManagedTask,
 ) -> OpsResult<()> {
-    verify_task_pr_range_for_integration(repo, target_ref, target_sha, BaseUpdate::Record)
+    verify_task_pr_range_for_integration(repo, target_ref, target_sha, managed, BaseUpdate::Record)
 }
 
 fn verify_task_pr_range_for_integration(
     repo: &Path,
     target_ref: &str,
     target_sha: &str,
+    managed: &ManagedTask,
     base_update: BaseUpdate,
 ) -> OpsResult<()> {
     let repo = repo.to_path_buf();
     let target_ref = target_ref.to_string();
     let target_sha = target_sha.to_string();
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(&repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(());
         };
         resolve_task_pr_base(
@@ -697,9 +769,17 @@ fn verify_task_pr_range_for_integration(
 /// Refuse empty Task PRs before GitHub mutations, including existing PR updates.
 /// Non-Task worktrees are unaffected; an unreadable managed registry is an error.
 pub fn require_task_pr_range_nonempty(repo: &Path) -> OpsResult<()> {
+    let managed = block_on_task(resolve_managed_task(repo))?;
+    require_task_pr_range_nonempty_for(repo, &managed)
+}
+
+pub(in crate::ops) fn require_task_pr_range_nonempty_for(
+    repo: &Path,
+    managed: &ManagedTask,
+) -> OpsResult<()> {
     let repo = repo.to_path_buf();
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(&repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(());
         };
         require_task_pr_range_nonempty_in(&store, &task, &repo).await
@@ -827,12 +907,13 @@ async fn require_task_pr_range_nonempty_in(
     Ok(())
 }
 
-pub fn attach_task_github_pr(
+pub(in crate::ops) fn attach_task_github_pr_for(
     repo: &Path,
     github_pr: Option<&crate::ops::pr::PrInfo>,
+    managed: &ManagedTask,
 ) -> OpsResult<bool> {
     block_on_task(async move {
-        let ManagedTask::Managed { store, task } = resolve_managed_task(repo).await? else {
+        let ManagedTask::Managed { store, task } = managed.reload().await? else {
             return Ok(false);
         };
         let mut pr = store

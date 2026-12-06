@@ -14,7 +14,7 @@ CREATE TABLE workspaces (
     slug TEXT NOT NULL DEFAULT '',
     stack_parent_work_id TEXT REFERENCES tasks(id),
     stack_parent_branch TEXT,
-    parent_pr_id TEXT REFERENCES task_prs(id),
+    parent_pr_id TEXT REFERENCES pull_requests(id),
     created_at INTEGER NOT NULL DEFAULT (unixepoch()),
     ended_at INTEGER
 );
@@ -29,6 +29,50 @@ CREATE INDEX workspaces_live_branch ON workspaces(branch) WHERE ended_at IS NULL
 CREATE UNIQUE INDEX workspaces_live_work_repo ON workspaces(work_id,repo_id)
     WHERE ended_at IS NULL AND work_id IS NOT NULL;
 
+-- leaving: task_prs LOO-1273
+-- Keep the Work association for projections and for history without an exact
+-- checkout. A branch mismatch is not evidence that two placements were one.
+CREATE TABLE pull_requests (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT REFERENCES workspaces(id),
+    task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+    sequence INTEGER NOT NULL CHECK (sequence >= 1),
+    slug TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    base_commit TEXT NOT NULL,
+    publication_requested_at INTEGER,
+    github_number INTEGER CHECK (github_number > 0),
+    github_url TEXT,
+    merge_commit TEXT,
+    abandoned_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    github_head_sha TEXT,
+    ci_observation TEXT,
+    parent_pr_id TEXT REFERENCES pull_requests(id),
+    github_observation TEXT,
+    linear_attachment_id TEXT,
+    linear_comment_id TEXT,
+    linear_link_error TEXT,
+    merge_mode TEXT CHECK (merge_mode IN ('user', 'auto')),
+    merge_requested_at INTEGER,
+    merge_head_sha TEXT CHECK (merge_head_sha IS NULL OR length(trim(merge_head_sha)) > 0),
+    merged_at INTEGER,
+    merge_tracking_complete INTEGER NOT NULL DEFAULT 1 CHECK(merge_tracking_complete IN (0,1)),
+    pr_title TEXT, pr_body TEXT, pr_copy_head_sha TEXT,
+    historical INTEGER NOT NULL DEFAULT 0 CHECK(historical IN (0,1)),
+    UNIQUE (task_id, sequence),
+    CHECK (workspace_id IS NOT NULL OR task_id IS NOT NULL),
+    CHECK ((github_number IS NULL) = (github_url IS NULL)),
+    CHECK (github_number IS NULL OR publication_requested_at IS NOT NULL),
+    CHECK (merge_commit IS NULL OR github_number IS NOT NULL),
+    CHECK (merge_commit IS NULL OR abandoned_at IS NULL),
+    CHECK ((merge_mode IS NULL) = (merge_requested_at IS NULL)),
+    CHECK ((merge_mode IS NULL) = (merge_head_sha IS NULL)),
+    CHECK (merge_mode IS NULL OR github_number IS NOT NULL),
+    CHECK (merge_mode IS NULL OR merge_head_sha = github_head_sha)
+);
+
 -- The old checkout record had no timestamps. The Task creation is the
 -- earliest it could have been placed, and this migration records already
 -- retired checkouts as ended now. due_at was a deadline, not an end receipt.
@@ -41,6 +85,70 @@ JOIN tasks t ON t.id=c.task_id
 LEFT JOIN task_prs p ON p.id=c.parent_pr_id
 LEFT JOIN task_retirements r ON r.task_id=c.task_id AND r.phase='retired'
     AND r.checkout=c.worktree AND r.branch=c.branch;
+
+INSERT INTO pull_requests(workspace_id,id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,
+    github_url,merge_commit,abandoned_at,created_at,updated_at,github_head_sha,ci_observation,
+    parent_pr_id,github_observation,linear_attachment_id,linear_comment_id,linear_link_error,
+    merge_mode,merge_requested_at,merge_head_sha,merged_at,merge_tracking_complete,
+    pr_title,pr_body,pr_copy_head_sha,historical)
+SELECT (SELECT id FROM workspaces WHERE work_id=p.task_id AND branch=p.branch),id,task_id,sequence,slug,branch,base_commit,publication_requested_at,github_number,
+    github_url,merge_commit,abandoned_at,created_at,updated_at,github_head_sha,ci_observation,
+    parent_pr_id,github_observation,linear_attachment_id,linear_comment_id,linear_link_error,
+    merge_mode,merge_requested_at,merge_head_sha,merged_at,merge_tracking_complete,
+    pr_title,pr_body,pr_copy_head_sha,historical
+FROM task_prs p;
+
+CREATE UNIQUE INDEX pull_requests_current_workspace ON pull_requests(workspace_id)
+    WHERE historical=0 AND workspace_id IS NOT NULL;
+CREATE UNIQUE INDEX pull_requests_current_unplaced_work ON pull_requests(task_id)
+    WHERE historical=0 AND workspace_id IS NULL;
+CREATE INDEX pull_requests_workspace ON pull_requests(workspace_id) WHERE workspace_id IS NOT NULL;
+CREATE INDEX pull_requests_branch ON pull_requests(branch);
+CREATE INDEX pull_requests_parent ON pull_requests(parent_pr_id) WHERE parent_pr_id IS NOT NULL;
+
+CREATE TRIGGER pull_request_history_immutable BEFORE UPDATE ON pull_requests WHEN OLD.historical=1
+BEGIN SELECT RAISE(ABORT, 'historical Task PRs are read-only'); END;
+CREATE TRIGGER pull_request_history_no_delete BEFORE DELETE ON pull_requests WHEN OLD.historical=1
+BEGIN SELECT RAISE(ABORT, 'historical Task PRs are read-only'); END;
+CREATE TRIGGER pull_request_history_no_insert BEFORE INSERT ON pull_requests WHEN NEW.historical=1
+BEGIN SELECT RAISE(ABORT, 'only migration can create historical Task PRs'); END;
+CREATE TRIGGER pull_request_history_no_mark BEFORE UPDATE OF historical ON pull_requests
+WHEN NEW.historical<>OLD.historical AND NOT (
+ OLD.historical=0 AND NEW.historical=1
+ AND (NEW.merge_commit IS NOT NULL OR NEW.abandoned_at IS NOT NULL))
+BEGIN SELECT RAISE(ABORT, 'only settled Task PRs can become history'); END;
+CREATE TRIGGER pull_requests_preserve_merged_at BEFORE UPDATE OF merged_at ON pull_requests
+WHEN OLD.merged_at IS NOT NULL AND NEW.merged_at IS NOT OLD.merged_at
+BEGIN SELECT RAISE(ABORT, 'Task PR merge evidence is immutable'); END;
+
+CREATE TRIGGER store_revision_pull_requests_insert AFTER INSERT ON pull_requests
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_pull_requests_update AFTER UPDATE ON pull_requests
+WHEN NEW.id IS NOT OLD.id OR NEW.workspace_id IS NOT OLD.workspace_id OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.sequence IS NOT OLD.sequence OR NEW.slug IS NOT OLD.slug OR NEW.branch IS NOT OLD.branch
+    OR NEW.base_commit IS NOT OLD.base_commit OR NEW.publication_requested_at IS NOT OLD.publication_requested_at
+    OR NEW.github_number IS NOT OLD.github_number OR NEW.github_url IS NOT OLD.github_url
+    OR NEW.merge_commit IS NOT OLD.merge_commit OR NEW.abandoned_at IS NOT OLD.abandoned_at
+    OR NEW.created_at IS NOT OLD.created_at OR NEW.updated_at IS NOT OLD.updated_at
+    OR NEW.github_head_sha IS NOT OLD.github_head_sha OR NEW.ci_observation IS NOT OLD.ci_observation
+    OR NEW.parent_pr_id IS NOT OLD.parent_pr_id OR NEW.github_observation IS NOT OLD.github_observation
+    OR NEW.linear_attachment_id IS NOT OLD.linear_attachment_id OR NEW.linear_comment_id IS NOT OLD.linear_comment_id
+    OR NEW.linear_link_error IS NOT OLD.linear_link_error OR NEW.merge_mode IS NOT OLD.merge_mode
+    OR NEW.merge_requested_at IS NOT OLD.merge_requested_at OR NEW.merge_head_sha IS NOT OLD.merge_head_sha
+    OR NEW.merged_at IS NOT OLD.merged_at OR NEW.merge_tracking_complete IS NOT OLD.merge_tracking_complete
+    OR NEW.pr_title IS NOT OLD.pr_title OR NEW.pr_body IS NOT OLD.pr_body OR NEW.pr_copy_head_sha IS NOT OLD.pr_copy_head_sha
+    OR NEW.historical IS NOT OLD.historical
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER store_revision_pull_requests_delete AFTER DELETE ON pull_requests
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='planning'; END;
+CREATE TRIGGER task_update_pull_requests_merge AFTER UPDATE OF merge_commit ON pull_requests
+WHEN NEW.merge_commit IS NOT OLD.merge_commit
+BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain='task_updates'; END;
+
+-- leaving: ci_incidents.pr_id LOO-1273
+ALTER TABLE ci_incidents ADD COLUMN pull_request_id TEXT REFERENCES pull_requests(id) ON DELETE SET NULL;
+UPDATE ci_incidents SET pull_request_id=pr_id WHERE pr_id IS NOT NULL;
+CREATE INDEX ci_incidents_pull_request ON ci_incidents(pull_request_id,created_at) WHERE pull_request_id IS NOT NULL;
 
 CREATE TRIGGER store_revision_workspaces_insert AFTER INSERT ON workspaces
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning','task_updates'); END;
@@ -55,37 +163,22 @@ BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning'
 CREATE TRIGGER store_revision_workspaces_delete AFTER DELETE ON workspaces
 BEGIN UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning','task_updates'); END;
 
--- The current PR follows the checkout's branch, base and parent.
-CREATE TRIGGER workspace_to_pr_insert AFTER INSERT ON workspaces
+-- A current unsettled PR follows its own Workspace, not another checkout
+-- for the same Work. Old receipts retain their original comparison fork.
+CREATE TRIGGER workspace_to_pr_update AFTER UPDATE OF branch,base_commit,parent_pr_id ON workspaces
 BEGIN
- UPDATE task_prs SET branch=NEW.branch, base_commit=NEW.base_commit,
- parent_pr_id=NEW.parent_pr_id WHERE task_id=NEW.work_id AND historical=0
- AND merge_commit IS NULL AND abandoned_at IS NULL;
-END;
-CREATE TRIGGER workspace_to_pr_update AFTER UPDATE OF work_id,branch,base_commit,parent_pr_id ON workspaces
-BEGIN
- UPDATE task_prs SET branch=NEW.branch, base_commit=NEW.base_commit,
- parent_pr_id=NEW.parent_pr_id WHERE task_id=NEW.work_id AND historical=0
+ UPDATE pull_requests SET branch=NEW.branch, base_commit=NEW.base_commit,
+ parent_pr_id=NEW.parent_pr_id WHERE workspace_id=NEW.id AND historical=0
  AND merge_commit IS NULL AND abandoned_at IS NULL;
 END;
 
--- A current PR matches this Machine's checkout; with no checkout here it
--- carries no placement.
-DROP TRIGGER IF EXISTS task_pr_placement_insert;
-DROP TRIGGER IF EXISTS task_pr_placement_update;
-CREATE TRIGGER task_pr_placement_insert BEFORE INSERT ON task_prs WHEN NEW.historical=0
-AND NOT EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=NEW.task_id AND c.ended_at IS NULL AND c.branch=NEW.branch
-    AND c.base_commit=NEW.base_commit AND c.parent_pr_id IS NEW.parent_pr_id)
-AND (EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=NEW.task_id AND c.ended_at IS NULL)
-    OR NEW.branch!='' OR NEW.base_commit!='' OR NEW.parent_pr_id IS NOT NULL)
-BEGIN SELECT RAISE(ABORT, 'Task PR placement differs from Task'); END;
-CREATE TRIGGER task_pr_placement_update BEFORE UPDATE OF branch,base_commit,parent_pr_id ON task_prs
-WHEN NEW.historical=0
-AND NOT EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=NEW.task_id AND c.ended_at IS NULL AND c.branch=NEW.branch
-    AND c.base_commit=NEW.base_commit AND c.parent_pr_id IS NEW.parent_pr_id)
-AND (EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=NEW.task_id AND c.ended_at IS NULL)
-    OR NEW.branch!='' OR NEW.base_commit!='' OR NEW.parent_pr_id IS NOT NULL)
-BEGIN SELECT RAISE(ABORT, 'Task PR placement differs from Task'); END;
+CREATE TRIGGER pull_request_placement_insert BEFORE INSERT ON pull_requests
+WHEN NEW.workspace_id IS NOT NULL AND NOT EXISTS(
+    SELECT 1 FROM workspaces w WHERE w.id=NEW.workspace_id AND w.work_id IS NEW.task_id
+    AND w.ended_at IS NULL AND w.branch=NEW.branch AND w.base_commit=NEW.base_commit
+    AND w.parent_pr_id IS NEW.parent_pr_id
+)
+BEGIN SELECT RAISE(ABORT, 'PR placement differs from Workspace'); END;
 
 -- A replaced or removed checkout revokes queued retirement, as reopening does
 -- through `cancel_task_retirement`.
@@ -119,3 +212,73 @@ WHERE task_id IS NOT NULL;
 CREATE INDEX pr_landings_workspace_pr ON pr_landings(workspace_id,pr_number,updated_at DESC,id DESC)
     WHERE workspace_id IS NOT NULL;
 CREATE INDEX pr_landings_pr_head ON pr_landings(repo,pr_number,requested_head_sha,created_at DESC);
+
+CREATE TRIGGER canonical_pull_requests_insert BEFORE INSERT ON pull_requests
+BEGIN
+ SELECT RAISE(ABORT,'canonical identity required: pull_requests') FROM (
+ WITH incoming AS (
+SELECT 'uuid' AS domain,NEW.linear_attachment_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.linear_comment_id AS original
+UNION ALL
+SELECT 'task_' AS domain,NEW.task_id AS original
+UNION ALL
+SELECT 'pr_' AS domain,NEW.id AS original
+UNION ALL
+SELECT 'pr_' AS domain,NEW.parent_pr_id AS original
+),decoded AS MATERIALIZED (
+ SELECT domain,original,CASE
+ WHEN domain IN ('uuid','label','session') THEN original
+ WHEN domain='task_or_uuid' AND lower(substr(original,1,5))='task_' THEN substr(original,6)
+ WHEN domain='project_or_uuid' AND lower(substr(original,1,5))='proj_' THEN substr(original,6)
+ WHEN domain IN ('task_or_uuid','project_or_uuid') THEN original
+ WHEN lower(substr(original,1,length(domain)))=domain THEN substr(original,length(domain)+1)
+ END AS suffix FROM incoming
+), uuids AS MATERIALIZED (
+ SELECT *,CASE WHEN length(suffix)=38 AND substr(suffix,1,1)='{' AND substr(suffix,-1)='}' THEN substr(suffix,2,36)
+ WHEN length(suffix)=45 AND lower(substr(suffix,1,9))='urn:uuid:' THEN substr(suffix,10) ELSE suffix END AS uuid FROM decoded
+)
+ SELECT original,CASE
+ WHEN domain='session' THEN CASE WHEN (length(original)=32 AND original NOT GLOB '*[^0-9a-fA-F]*') OR
+ (length(original)=40 AND lower(substr(original,1,8))='session_' AND substr(original,9) NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original) ELSE original END
+ WHEN domain='label' THEN CASE WHEN lower(substr(original,1,3))='lf-' AND length(original)>3 AND substr(original,4) NOT GLOB '*[^0-9a-fA-F]*' THEN lower(original)
+ WHEN instr(original,'-')>1 AND substr(original,1,instr(original,'-')-1) NOT GLOB '*[^a-zA-Z0-9]*' AND length(substr(original,instr(original,'-')+1))>0 AND substr(original,instr(original,'-')+1) NOT GLOB '*[^0-9]*' THEN upper(original) ELSE original END
+ WHEN (length(suffix)=32 AND suffix NOT GLOB '*[^0-9a-fA-F]*') OR (length(uuid)=36 AND substr(uuid,9,1)='-' AND substr(uuid,14,1)='-' AND substr(uuid,19,1)='-' AND substr(uuid,24,1)='-' AND length(replace(uuid,'-',''))=32 AND replace(uuid,'-','') NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original)
+ ELSE original END AS canonical FROM uuids WHERE domain IS NOT NULL
+ ) WHERE original IS NOT canonical;
+END;
+
+CREATE TRIGGER canonical_pull_requests_update BEFORE UPDATE OF linear_attachment_id,linear_comment_id,task_id,id,parent_pr_id ON pull_requests
+BEGIN
+ SELECT RAISE(ABORT,'canonical identity required: pull_requests') FROM (
+ WITH incoming AS (
+SELECT 'uuid' AS domain,NEW.linear_attachment_id AS original
+UNION ALL
+SELECT 'uuid' AS domain,NEW.linear_comment_id AS original
+UNION ALL
+SELECT 'task_' AS domain,NEW.task_id AS original
+UNION ALL
+SELECT 'pr_' AS domain,NEW.id AS original
+UNION ALL
+SELECT 'pr_' AS domain,NEW.parent_pr_id AS original
+),decoded AS MATERIALIZED (
+ SELECT domain,original,CASE
+ WHEN domain IN ('uuid','label','session') THEN original
+ WHEN domain='task_or_uuid' AND lower(substr(original,1,5))='task_' THEN substr(original,6)
+ WHEN domain='project_or_uuid' AND lower(substr(original,1,5))='proj_' THEN substr(original,6)
+ WHEN domain IN ('task_or_uuid','project_or_uuid') THEN original
+ WHEN lower(substr(original,1,length(domain)))=domain THEN substr(original,length(domain)+1)
+ END AS suffix FROM incoming
+), uuids AS MATERIALIZED (
+ SELECT *,CASE WHEN length(suffix)=38 AND substr(suffix,1,1)='{' AND substr(suffix,-1)='}' THEN substr(suffix,2,36)
+ WHEN length(suffix)=45 AND lower(substr(suffix,1,9))='urn:uuid:' THEN substr(suffix,10) ELSE suffix END AS uuid FROM decoded
+)
+ SELECT original,CASE
+ WHEN domain='session' THEN CASE WHEN (length(original)=32 AND original NOT GLOB '*[^0-9a-fA-F]*') OR
+ (length(original)=40 AND lower(substr(original,1,8))='session_' AND substr(original,9) NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original) ELSE original END
+ WHEN domain='label' THEN CASE WHEN lower(substr(original,1,3))='lf-' AND length(original)>3 AND substr(original,4) NOT GLOB '*[^0-9a-fA-F]*' THEN lower(original)
+ WHEN instr(original,'-')>1 AND substr(original,1,instr(original,'-')-1) NOT GLOB '*[^a-zA-Z0-9]*' AND length(substr(original,instr(original,'-')+1))>0 AND substr(original,instr(original,'-')+1) NOT GLOB '*[^0-9]*' THEN upper(original) ELSE original END
+ WHEN (length(suffix)=32 AND suffix NOT GLOB '*[^0-9a-fA-F]*') OR (length(uuid)=36 AND substr(uuid,9,1)='-' AND substr(uuid,14,1)='-' AND substr(uuid,19,1)='-' AND substr(uuid,24,1)='-' AND length(replace(uuid,'-',''))=32 AND replace(uuid,'-','') NOT GLOB '*[^0-9a-fA-F]*') THEN lower(original)
+ ELSE original END AS canonical FROM uuids WHERE domain IS NOT NULL
+ ) WHERE original IS NOT canonical;
+END;

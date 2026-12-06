@@ -1334,6 +1334,121 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
 }
 
 #[test]
+fn wt_publish_reuses_workspace_pr_after_lost_create_reply_and_changed_head() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let state = home.path().display();
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then exit 0; fi
+case "$1 $2" in
+ 'pr create')
+    echo create >> '{state}/calls'
+    touch '{state}/created'
+    echo 'fixture lost the create reply' >&2
+    exit 1 ;;
+ 'pr list')
+    if [ -f '{state}/created' ]; then
+        head=$(git ls-remote origin refs/heads/feature | cut -f1)
+        printf '[{{"url":"https://example.com/pr/7","state":"OPEN","number":7,"headRefOid":"%s","baseRefName":"main"}}]\n' "$head"
+    else
+        echo '[]'
+    fi ;;
+ 'pr edit') echo "$@" >> '{state}/calls' ;;
+ *) exit 1 ;;
+esac
+"#,
+    );
+    let _env = EnvGuard::with_lf_home(&[("gh", &script)], home.path());
+    let worktree = repo.create_named_worktree("feature");
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(&worktree)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+    let commit = |name: &str| {
+        fs::write(worktree.join(name), name).unwrap();
+        git(&["add", name]);
+        git(&["commit", "-m", name]);
+    };
+    let publish = |title: &str| {
+        Command::new(env!("CARGO_BIN_EXE_lf"))
+            .args([
+                "wt",
+                "publish",
+                "--title",
+                title,
+                "--body",
+                "Reviewer-facing copy",
+            ])
+            .current_dir(&worktree)
+            .output()
+            .unwrap()
+    };
+    commit("first.txt");
+    let lost = publish("first title");
+    assert!(!lost.status.success(), "{lost:?}");
+    assert!(String::from_utf8_lossy(&lost.stderr).contains("fixture lost the create reply"));
+    let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let read = || {
+        database
+            .query_row(
+                "SELECT p.id,p.workspace_id,p.github_number,p.pr_title,p.github_head_sha
+         FROM pull_requests p JOIN workspaces w ON w.id=p.workspace_id WHERE w.path=?1",
+                [worktree.canonicalize().unwrap().to_string_lossy()],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<u32>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    let (reservation, workspace, number, _, _) = read();
+    assert_eq!(number, None, "no provider acknowledgement was received");
+    let retry = publish("retry title");
+    assert!(retry.status.success(), "{retry:?}");
+    assert!(String::from_utf8_lossy(&retry.stdout).contains("https://example.com/pr/7"));
+    assert_eq!(read().0, reservation);
+    assert_eq!(read().2, Some(7));
+    commit("second.txt");
+    let second = publish("new title");
+    assert!(second.status.success(), "{second:?}");
+    let current = read();
+    assert_eq!(
+        current,
+        (
+            reservation,
+            workspace,
+            Some(7),
+            Some("new title".into()),
+            Some(git(&["rev-parse", "HEAD"]))
+        ),
+    );
+    let rows: u32 = database
+        .query_row("SELECT count(*) FROM pull_requests", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    let calls = fs::read_to_string(home.path().join("calls")).unwrap();
+    assert_eq!(calls.lines().filter(|call| *call == "create").count(), 1);
+    assert!(calls
+        .lines()
+        .any(|call| call.starts_with("pr edit 7 --title new title")));
+}
+
+#[test]
 fn wt_delivery_refuses_two_open_prs_for_the_head() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();

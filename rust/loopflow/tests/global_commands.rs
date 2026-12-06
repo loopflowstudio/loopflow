@@ -2609,7 +2609,7 @@ fn task_checkout_explain_reuses_explicit_and_inferred_work_without_effects() {
     }
     let parent_prs: i64 = db
         .query_row(
-            "SELECT COUNT(*) FROM task_prs WHERE task_id='task_00000000000040008000000000000124'",
+            "SELECT COUNT(*) FROM pull_requests WHERE task_id='task_00000000000040008000000000000124'",
             [],
             |row| row.get(0),
         )

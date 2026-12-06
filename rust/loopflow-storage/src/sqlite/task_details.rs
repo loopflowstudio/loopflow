@@ -171,7 +171,7 @@ impl SqliteStore {
             active_prs: keyed(
                 &snapshot,
                 &format!(
-                    "{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1))"
+                    "{TASK_PR_COLUMNS} WHERE historical=0 AND task_id IN (SELECT value FROM json_each(?1)) ORDER BY task_id, sequence"
                 ),
                 &json,
                 |row| {

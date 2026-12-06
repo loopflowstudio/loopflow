@@ -876,7 +876,7 @@ fn a_published_pr_opens_a_task_that_waits_in_backlog_until_claimed() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,
+            "INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,
                 parent_pr_id,publication_requested_at,created_at,updated_at)
              SELECT 'pr_backlog',id,1,'backlog','','',NULL,1,1,1
              FROM tasks WHERE issue_identifier='FIX-3'",

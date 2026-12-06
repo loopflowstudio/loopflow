@@ -1734,12 +1734,14 @@ mod tests {
                 ('repo_22222222222222222222222222222222','/repo',0);
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
                 ('task_11111111111111111111111111111111','repo_22222222222222222222222222222222','PROOF-1',1),
-                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',2);
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',2),
+                ('task_33333333333333333333333333333333','repo_11111111111111111111111111111111','PROOF-3',3);
              INSERT INTO task_checkouts(task_id,worktree,branch,base_commit,workspace_slug) VALUES
                 ('task_11111111111111111111111111111111','/repo.retired','parent','base-1','retired'),
                 ('task_22222222222222222222222222222222','/repo.missing','child','base-2','missing');
              INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at) VALUES
-                ('pr_11111111111111111111111111111111','task_11111111111111111111111111111111',1,'retired','parent','base-1',1,1);
+                ('pr_11111111111111111111111111111111','task_11111111111111111111111111111111',1,'retired','parent','base-1',1,1),
+                ('pr_33333333333333333333333333333333','task_33333333333333333333333333333333',1,'unplaced','','',3,3);
              UPDATE task_checkouts SET parent_pr_id='pr_11111111111111111111111111111111'
                 WHERE branch='child';
              INSERT INTO task_retirements(task_id,completion,checkout,branch,phase) VALUES
@@ -1750,7 +1752,12 @@ mod tests {
              VALUES ('landing_11111111111111111111111111111111','proof/repo',1,'/repo.retired','parent',
                      'task_11111111111111111111111111111111','a','a','closed',1,1,1),
                     ('landing_22222222222222222222222222222222','proof/repo',2,'/repo.previous','previous',
-                     'task_22222222222222222222222222222222','b','b','closed',1,1,1);",
+                     'task_22222222222222222222222222222222','b','b','closed',1,1,1);
+             INSERT INTO ci_incidents(identity,landing_id,task_id,pr_id,repo,pr_number,failed_head_sha,
+                                     failure_set_json,poll_observed_at,claimed_landing_generation,created_at,updated_at)
+             VALUES ('ci-on-parent','landing_11111111111111111111111111111111',
+                     'task_11111111111111111111111111111111','pr_11111111111111111111111111111111',
+                     'proof/repo',1,'a','[]',1,1,1,1);",
         )
         .unwrap();
 
@@ -1771,6 +1778,27 @@ mod tests {
             )
             .unwrap();
         assert_eq!(preserved, 2);
+        let delivery: (String, String, String, i64) = conn
+            .query_row(
+                "SELECT p.id, c.pull_request_id, c.landing_id, c.claimed_landing_generation
+             FROM workspaces child JOIN pull_requests p ON p.id=child.parent_pr_id
+             JOIN workspaces parent ON parent.id=p.workspace_id
+             JOIN ci_incidents c ON c.pull_request_id=p.id
+             WHERE child.path='/repo.missing' AND parent.path='/repo.retired'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(delivery.0, "pr_11111111111111111111111111111111");
+        assert_eq!(delivery.1, delivery.0);
+        assert_eq!(delivery.2, "landing_11111111111111111111111111111111");
+        assert_eq!(delivery.3, 1);
+        let unplaced: Option<String> = conn.query_row(
+            "SELECT workspace_id FROM pull_requests WHERE id='pr_33333333333333333333333333333333'",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(unplaced, None, "history cannot mint a checkout");
+        validate_foreign_keys(&conn).unwrap();
         let stack: (String, String) = conn
             .query_row(
                 "SELECT stack_parent_work_id, stack_parent_branch FROM workspaces

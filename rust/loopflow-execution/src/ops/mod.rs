@@ -48,7 +48,7 @@ pub use commit::{
 };
 pub use error::{OpsError, OpsResult};
 pub use land::{arm, submit, LandOptions};
-pub use pr::{create_or_update_pr, current_pr, PrInfo, PrOptions, Published};
+pub use pr::{current_pr, PrInfo, PrOptions, Published};
 pub use progress::{NullProgress, Progress};
 pub use run::render_task_context;
 #[doc(hidden)]
@@ -62,5 +62,6 @@ pub use sync::{
     SyncOptions, SyncPlan, SyncRecovery, SyncStrategy, SyncVerification,
 };
 pub use trace::{hash_prompt, trace_enabled, MockResponses, OpTrace, Tracer};
+pub use workspace::publish as create_or_update_pr;
 
 pub mod session_move;

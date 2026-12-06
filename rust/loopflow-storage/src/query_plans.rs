@@ -858,9 +858,17 @@ mod tests {
             rusqlite::params![work.as_str(), repo.as_str()],
         )
         .unwrap();
+        conn.execute_batch(
+            "DROP TRIGGER pull_request_placement_insert;
+             DROP TRIGGER pull_request_history_no_insert;
+             INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at,historical)
+             SELECT replace(id,'ws_','pr_'), id, work_id, created_at, slug, branch, base_commit, created_at, created_at, ended_at IS NOT NULL
+             FROM workspaces;",
+        ).unwrap();
         for analyze in [false, true] {
             if analyze {
-                conn.execute_batch("ANALYZE workspaces").unwrap();
+                conn.execute_batch("ANALYZE workspaces; ANALYZE pull_requests")
+                    .unwrap();
             }
             for (sql, args, index) in [
                 (
@@ -884,6 +892,25 @@ mod tests {
                 assert_eq!(id, "ws_00000000000000000000000000000000");
             }
         }
+        let current = "SELECT github_number FROM pull_requests WHERE workspace_id=?1
+            AND historical=0 AND workspace_id IS NOT NULL";
+        let plan: String = conn
+            .query_row(
+                &format!("EXPLAIN QUERY PLAN {current}"),
+                ["ws_00000000000000000000000000000000"],
+                |r| r.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.starts_with("SEARCH") && plan.contains("pull_requests_current_workspace"),
+            "{plan}"
+        );
+        assert!(conn.execute(
+            "INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
+             SELECT 'pr_ffffffffffffffffffffffffffffffff',id,work_id,2002,slug,branch,base_commit,1,1 FROM workspaces
+             WHERE ended_at IS NULL",
+            [],
+        ).is_err(), "an unpublished intent already owns the Workspace");
         assert!(conn
             .execute(
                 "INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at)

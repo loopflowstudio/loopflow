@@ -54,7 +54,10 @@ fn stacked_checkout_preserves_inherited_scratch_and_edits() {
         .unwrap();
     rusqlite::Connection::open(home.path().join("loopflow.db"))
         .unwrap()
-        .execute("DELETE FROM task_prs WHERE task_id=?1", [child.id.as_str()])
+        .execute(
+            "DELETE FROM pull_requests WHERE task_id=?1",
+            [child.id.as_str()],
+        )
         .unwrap();
     runtime
         .block_on(
@@ -486,7 +489,7 @@ fn close_fixture_pr(fixture: &support::RegisteredTask, checkout: &Path) {
         .unwrap();
     database
         .execute(
-            "UPDATE task_prs SET publication_requested_at=1,github_number=7,
+            "UPDATE pull_requests SET publication_requested_at=1,github_number=7,
          github_url='https://example.test/pr/7',abandoned_at=2 WHERE id=?1",
             [fixture.pr.id.as_str()],
         )

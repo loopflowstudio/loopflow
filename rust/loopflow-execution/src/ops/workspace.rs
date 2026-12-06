@@ -16,14 +16,14 @@ use crate::naming::git_user;
 use crate::store::SharedStore;
 
 use super::task::{
-    delivery::{local_upstream_base, resolve_upstream_base},
+    delivery::{self, local_upstream_base, resolve_upstream_base, ManagedTask},
     fetch_task_refs, record_stack_parent, remote, repository_for_task,
     snapshot::git_output_bytes,
     task_error, TaskProcessOptions,
 };
 use super::{OpsError, OpsResult};
 use loopflow_storage::work::task::{
-    GithubPr, PrMergeMode, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
+    GithubPr, PrMergeMode, PrPresentation, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 
 use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace};
@@ -785,35 +785,49 @@ fn placement_base(main: &Path, plan: &PlacementPlan, base: &str) -> OpsResult<St
 /// Take the identity of an existing linked worktree without moving it or
 /// claiming it for a Task. Primary checkouts keep their repository identity.
 pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceRecord>> {
+    Ok(admit_linked_checkout(repo, true)?.map(|(workspace, _)| workspace))
+}
+
+fn admit_linked_checkout(
+    repo: &Path,
+    write: bool,
+) -> OpsResult<Option<(WorkspaceRecord, SqliteStore)>> {
     let path = crate::repo::discover_repo_root(repo)
         .map_err(task_error)?
         .ok_or_else(|| task_error("not in a Git checkout"))?
         .canonicalize()?;
     let main = crate::git::worktrees::main_repo_root(&path)?.canonicalize()?;
-    if path == main {
+    let database = crate::store::database_path_from_env()?;
+    if (path == main || !write) && !database.try_exists()? {
         return Ok(None);
     }
     let Some(branch) = crate::git::current_branch(&path)? else {
         return Ok(None);
     };
-    let _lease = crate::git::acquire_worktree_lease_wait(
-        &main,
-        &path,
-        "Workspace adoption",
-        CHECKOUT_LEASE_WAIT,
-    )?;
-    let store =
-        crate::store::open_sqlite(&crate::store::database_path_from_env()?).map_err(task_error)?;
+    let _lease = (write && path != main)
+        .then(|| {
+            crate::git::acquire_worktree_lease_wait(
+                &main,
+                &path,
+                "Workspace adoption",
+                CHECKOUT_LEASE_WAIT,
+            )
+        })
+        .transpose()?;
+    let store = crate::store::open_sqlite(&database).map_err(task_error)?;
     if let Some(saved) = store.workspace_at(&path).map_err(task_error)? {
         require_selected(&store, &main, &saved.repo_id)?;
         if saved.branch == branch {
-            return Ok(Some(saved));
+            return Ok(Some((saved, store)));
         }
         return Err(task_error(format!(
             "Workspace path {} is already reserved for branch {}",
             path.display(),
             saved.branch
         )));
+    }
+    if path == main || !write {
+        return Ok(None);
     }
     let id = selected_or_register(&store, &main)?;
     if store
@@ -843,8 +857,168 @@ pub fn adopt(repo: &Path) -> OpsResult<Option<WorkspaceRecord>> {
                 .unwrap_or(&branch),
             stack.as_deref(),
         )
-        .map(Some)
+        .map(|row| Some((row, store)))
         .map_err(task_error)
+}
+
+/// The checkout and Task authority selected at a delivery boundary.
+#[derive(Debug, Clone)]
+pub(super) struct Delivery {
+    checkout: Option<(WorkspaceRecord, SqliteStore)>,
+    pub(super) task: ManagedTask,
+}
+
+impl Delivery {
+    #[cfg(test)]
+    pub(super) fn unmanaged_fixture() -> Self {
+        Self {
+            checkout: None,
+            task: ManagedTask::Unmanaged,
+        }
+    }
+
+    pub(super) fn resolve(repo: &Path, write: bool) -> OpsResult<Self> {
+        let task = super::task::block_on_task(delivery::resolve_managed_task(repo))?;
+        let checkout = admit_linked_checkout(repo, write)?;
+        if let ManagedTask::Managed { task, .. } = &task {
+            if write
+                && checkout.as_ref().and_then(|(row, _)| row.work_id.as_ref()) != Some(&task.id)
+            {
+                return Err(task_error(format!(
+                    "Task {} does not own this Workspace; deliver from its checkout",
+                    task.identifier
+                )));
+            }
+        }
+        Ok(Self { checkout, task })
+    }
+
+    pub(super) fn workspace(&self) -> Option<&WorkspaceRecord> {
+        self.checkout.as_ref().map(|(record, _)| record)
+    }
+
+    fn unowned(&self) -> Option<(&WorkspaceRecord, &SqliteStore)> {
+        let (record, store) = self.checkout.as_ref()?;
+        record.work_id.is_none().then_some((record, store))
+    }
+
+    pub(super) fn require_live(&self) -> OpsResult<()> {
+        if let Some((workspace, store)) = self.checkout.as_ref() {
+            let current = store.live_workspace(&workspace.id).map_err(task_error)?;
+            if !current.is_some_and(|row| {
+                row.path == workspace.path
+                    && row.branch == workspace.branch
+                    && row.work_id == workspace.work_id
+            }) {
+                return Err(task_error(format!(
+                    "Workspace {} changed during delivery; retry",
+                    workspace.id
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_pr(
+        &self,
+        repo: &Path,
+        open_number: Option<u64>,
+        title: &str,
+        body: &str,
+    ) -> OpsResult<()> {
+        if let Some((workspace, store)) = self.unowned() {
+            if let Some(number) = store.unowned_pr_number(&workspace.id).map_err(task_error)? {
+                if Some(u64::from(number)) != open_number {
+                    // The open-list miss alone does not prove settlement. Do
+                    // not release this reservation on a quota or network error.
+                    use super::pr::{observe_pr_by_number, PrObservation, PrReadFreshness};
+                    let old = observe_pr_by_number(
+                        repo,
+                        number,
+                        &workspace.branch,
+                        PrReadFreshness::Fresh,
+                    );
+                    let merge = match old {
+                        PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("merged") => {
+                            Some(pr.merge_commit.ok_or_else(|| {
+                                task_error(format!(
+                                    "GitHub omitted merge evidence for PR #{number}"
+                                ))
+                            })?)
+                        }
+                        PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("closed") => None,
+                        PrObservation::Degraded { reason } => return Err(task_error(reason)),
+                        _ => {
+                            return Err(task_error(format!(
+                                "Could not confirm settlement for Workspace PR #{number}"
+                            )))
+                        }
+                    };
+                    store
+                        .settle_unowned_pr(&workspace.id, number, merge.as_deref())
+                        .map_err(task_error)?;
+                }
+            }
+            store.reserve_unowned_pr(&workspace.id).map_err(task_error)
+        } else if matches!(self.task, ManagedTask::Managed { .. }) {
+            self.require_live()?;
+            delivery::request_task_pr_publication_for(repo, title, body, &self.task).map(|_| ())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn attach_pr(&self, repo: &Path, pr: Option<&super::PrInfo>) -> OpsResult<()> {
+        if let Some((workspace, store)) = self.unowned() {
+            let pr =
+                pr.ok_or_else(|| task_error("GitHub did not report the Workspace's pull request"))?;
+            if pr.branch != workspace.branch {
+                return Err(task_error(
+                    "GitHub reported a different branch for the Workspace PR",
+                ));
+            }
+            store
+                .attach_unowned_pr(
+                    &workspace.id,
+                    &GithubPr {
+                        number: u32::try_from(pr.number).map_err(task_error)?,
+                        url: pr.url.clone(),
+                        head_sha: pr.head_sha.clone(),
+                    },
+                )
+                .map_err(task_error)
+        } else {
+            self.require_live()?;
+            delivery::attach_task_github_pr_for(repo, pr, &self.task).map(|_| ())
+        }
+    }
+
+    pub(super) fn record_copy(&self, repo: &Path, title: &str, body: &str) -> OpsResult<()> {
+        if let Some((workspace, store)) = self.unowned() {
+            store
+                .record_unowned_pr_copy(
+                    &workspace.id,
+                    &PrPresentation {
+                        title: title.into(),
+                        body: body.into(),
+                        head_sha: rev_parse(repo, "HEAD")?,
+                    },
+                )
+                .map_err(task_error)
+        } else {
+            self.require_live()?;
+            delivery::record_task_pr_presentation_for(repo, title, body, &self.task)
+        }
+    }
+
+    pub(super) fn record_unowned_base(&self, base: &str, clear_stack: bool) -> OpsResult<()> {
+        if let Some((workspace, store)) = self.unowned() {
+            store
+                .record_unowned_sync(&workspace.id, base, clear_stack)
+                .map_err(task_error)?;
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn sync(
@@ -852,10 +1026,18 @@ pub(crate) fn sync(
     input: &crate::engine::checkout::SyncInput<'_>,
     progress: &impl super::Progress,
 ) -> anyhow::Result<crate::engine::checkout::Sync> {
-    if !input.preview {
-        adopt(repo)?;
-    }
-    super::sync_execution::run_sync_in(repo, input, progress)
+    let delivery = Delivery::resolve(repo, !input.preview)?;
+    super::sync_execution::run_sync_in(repo, input, &delivery, progress)
+}
+
+pub fn publish(
+    repo: &Path,
+    options: &super::PrOptions,
+    progress: &impl super::Progress,
+) -> OpsResult<super::Published> {
+    super::pr::reject_control_plane_pr(repo)?;
+    let delivery = Delivery::resolve(repo, true)?;
+    super::pr::publish(repo, options, &delivery, progress)
 }
 
 /// Arm and record delivery against the Workspace selected before Git changes.
@@ -864,14 +1046,40 @@ pub fn land(
     options: &super::land::LandOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::land::ArmedPr> {
-    let workspace = adopt(repo)?;
+    let delivery = Delivery::resolve(repo, true)?;
     super::sync_execution::with_sync_retry(repo, "land", progress, |integration| {
-        let pr = super::land::prepare_pr(repo, options, PrMergeMode::Auto, integration, progress)?;
-        let landing = super::pr_landing::record_armed_pr(repo, workspace.as_ref(), &pr)?;
+        let pr = super::land::prepare_pr(
+            repo,
+            options,
+            PrMergeMode::Auto,
+            integration,
+            &delivery,
+            progress,
+        )?;
+        delivery.require_live()?;
+        let landing = super::pr_landing::record_armed_pr(repo, delivery.workspace(), &pr)?;
         Ok(super::land::ArmedPr {
             pr,
             landing_id: landing.id,
         })
+    })
+}
+
+pub fn submit(
+    repo: &Path,
+    options: &super::land::LandOptions,
+    progress: &impl super::Progress,
+) -> OpsResult<super::PrInfo> {
+    let delivery = Delivery::resolve(repo, true)?;
+    super::sync_execution::with_sync_retry(repo, "submit", progress, |integration| {
+        super::land::prepare_pr(
+            repo,
+            options,
+            PrMergeMode::User,
+            integration,
+            &delivery,
+            progress,
+        )
     })
 }
 

@@ -799,7 +799,7 @@ mod tests {
         );
         sql(
             &store,
-            "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,created_at,updated_at)
+            "INSERT INTO pull_requests(id,task_id,sequence,slug,branch,base_commit,publication_requested_at,created_at,updated_at)
              SELECT '4f0a3d7e-6c1b-4a52-9d3e-0b8c7a6f5e4d',?1,1,'retry',branch,base_commit,1,1,1
              FROM workspaces WHERE work_id=?1",
             &child,
@@ -810,7 +810,7 @@ mod tests {
         );
         sql(
             &store,
-            "UPDATE task_prs SET github_number=7,github_url='https://example.test/pr/7',merge_commit='abc123' WHERE task_id=?1",
+            "UPDATE pull_requests SET github_number=7,github_url='https://example.test/pr/7',merge_commit='abc123' WHERE task_id=?1",
             &child,
         );
         let (notices, _) = unread(&store, "reader");

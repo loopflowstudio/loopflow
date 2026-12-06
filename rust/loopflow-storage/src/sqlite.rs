@@ -465,14 +465,14 @@ fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
 pub fn read_task_branches(path: &Path) -> StoreResult<Vec<(String, bool)>> {
     let mut conn = open_unmigrated(path)?;
     let conn = conn.savepoint()?;
-    let checkouts = if has_workspaces(&conn)? {
-        "SELECT work_id AS task_id, branch FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL"
+    let (checkouts, prs) = if has_workspaces(&conn)? {
+        ("SELECT work_id AS task_id, branch FROM workspaces WHERE ended_at IS NULL AND work_id IS NOT NULL", "pull_requests")
     } else {
-        "SELECT task_id, branch FROM task_checkouts"
+        ("SELECT task_id, branch FROM task_checkouts", "task_prs")
     };
     let mut statement = conn.prepare(&format!(
         "SELECT b.branch,({open}) FROM tasks t JOIN \
-         ({checkouts} UNION SELECT task_id, branch FROM task_prs) b \
+         ({checkouts} UNION SELECT task_id, branch FROM {prs}) b \
          ON b.task_id=t.id",
         open = unmigrated_task_open(&conn)?,
     ))?;

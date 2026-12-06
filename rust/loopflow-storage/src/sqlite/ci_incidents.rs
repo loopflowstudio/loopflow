@@ -69,19 +69,23 @@ impl super::SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "INSERT INTO ci_incidents (
-                identity, landing_id, task_id, pr_id, repo, pr_number,
+                identity, landing_id, task_id, pull_request_id, repo, pr_number,
                 failed_head_sha, failure_set_json, provider_completed_at,
                 poll_observed_at, webhook_received_at, claimed_landing_generation,
                 responded_at, green_at, merged_at, blocked_at, blocked_reason,
                 created_at, updated_at, repaired_head_sha
              ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+                ?1, ?2, ?3, COALESCE(?4, (SELECT p.id FROM pr_landings l
+                    JOIN pull_requests p ON p.workspace_id=l.workspace_id
+                    WHERE l.id=?2 AND p.github_number=?6
+                    ORDER BY p.historical, p.created_at DESC, p.id DESC LIMIT 1)),
+                ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20
              )
              ON CONFLICT(identity) DO UPDATE SET
                 landing_id=COALESCE(ci_incidents.landing_id, excluded.landing_id),
                 task_id=COALESCE(ci_incidents.task_id, excluded.task_id),
-                pr_id=COALESCE(ci_incidents.pr_id, excluded.pr_id),
+                pull_request_id=COALESCE(ci_incidents.pull_request_id, excluded.pull_request_id),
                 provider_completed_at=CASE
                     WHEN ci_incidents.provider_completed_at IS NULL THEN excluded.provider_completed_at
                     WHEN excluded.provider_completed_at IS NULL THEN ci_incidents.provider_completed_at
@@ -259,7 +263,7 @@ impl super::SqliteStore {
         let conn = conn.savepoint()?;
         let mut statement = conn.prepare(&format!(
             "SELECT
-                ci.identity, ci.landing_id, ci.task_id, ci.pr_id,
+                ci.identity, ci.landing_id, ci.task_id, ci.pull_request_id,
                 ci.repo, ci.pr_number, ci.failed_head_sha, ci.failure_set_json,
                 ci.provider_completed_at, ci.poll_observed_at, ci.webhook_received_at,
                 ci.claimed_landing_generation, ci.responded_at, ci.green_at,

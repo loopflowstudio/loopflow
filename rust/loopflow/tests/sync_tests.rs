@@ -1076,6 +1076,17 @@ fn a_checkout_created_with_stack_builds_on_this_branch_and_sync_follows_it() {
         "later parent work\n"
     );
 
+    let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let saved: (String, String) = database.query_row(
+        "SELECT base_commit,stack_parent_branch FROM workspaces WHERE path=?1 AND ended_at IS NULL",
+        [child_path.canonicalize().unwrap().to_string_lossy()],
+        |row| Ok((row.get(0)?,row.get(1)?)),
+    ).unwrap();
+    assert_eq!(
+        saved,
+        (git(&parent_path, &["rev-parse", "HEAD"]), "parent".into())
+    );
+
     let kept = created(&["wt", "create", "kept", "--stack", "--persistent", "--json"]);
     assert_eq!(kept["base"], "parent");
     let kept_path = std::path::PathBuf::from(kept["path"].as_str().unwrap());

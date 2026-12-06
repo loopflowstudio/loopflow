@@ -161,7 +161,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     rusqlite::Connection::open(&fixture.database_path)
         .unwrap()
         .execute(
-            "DELETE FROM task_prs WHERE task_id=?1",
+            "DELETE FROM pull_requests WHERE task_id=?1",
             [fixture.task.id.as_str()],
         )
         .unwrap();
@@ -875,7 +875,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
     );
     connection.execute_batch(
             "CREATE TRIGGER no_file_task_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(FAIL,'file access cannot update Task'); END;
-             CREATE TRIGGER no_file_pr_update BEFORE UPDATE ON task_prs BEGIN SELECT RAISE(FAIL,'file access cannot reconcile PR'); END;"
+             CREATE TRIGGER no_file_pr_update BEFORE UPDATE ON pull_requests BEGIN SELECT RAISE(FAIL,'file access cannot reconcile PR'); END;"
         ).unwrap();
     crate::ops::linear::LINEAR_TEST_CONTEXT.sync_scope(
         crate::ops::linear::LinearTestContext {
@@ -932,7 +932,7 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
         pr
     );
     connection
-        .execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM task_prs; DELETE FROM projects;")
+        .execute_batch("PRAGMA foreign_keys=OFF; DELETE FROM pull_requests; DELETE FROM projects;")
         .unwrap();
     crate::ops::linear::LINEAR_TEST_CONTEXT.sync_scope(
         crate::ops::linear::LinearTestContext {
@@ -2010,7 +2010,7 @@ fn deleted_task_status_requires_explicit_history_lookup() {
         let connection = rusqlite::Connection::open(&path).unwrap();
         connection.execute_batch(
             "CREATE TRIGGER no_history_task_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(FAIL,'historical Task must remain read-only'); END;
-             CREATE TRIGGER no_history_pr_update BEFORE UPDATE ON task_prs BEGIN SELECT RAISE(FAIL,'historical PR must remain read-only'); END;
+             CREATE TRIGGER no_history_pr_update BEFORE UPDATE ON pull_requests BEGIN SELECT RAISE(FAIL,'historical PR must remain read-only'); END;
              CREATE TRIGGER no_history_event BEFORE INSERT ON task_events BEGIN SELECT RAISE(FAIL,'historical Task must not gain events'); END;"
         ).unwrap();
         crate::ops::linear::LINEAR_TEST_CONTEXT.sync_scope(
@@ -2566,7 +2566,7 @@ async fn task_preparation_stacks_on_an_unpushed_parent_branch_without_a_pr() {
     repo.checkout("main");
     let db = rusqlite::Connection::open(&parent.database_path).unwrap();
     db.execute(
-        "DELETE FROM task_prs WHERE task_id=?1",
+        "DELETE FROM pull_requests WHERE task_id=?1",
         [parent.task.id.as_str()],
     )
     .unwrap();
@@ -3117,7 +3117,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     )
     .unwrap();
     conn.execute(
-        "UPDATE task_prs SET publication_requested_at=1,github_number=101,
+        "UPDATE pull_requests SET publication_requested_at=1,github_number=101,
             github_url='https://example.test/pr/101' WHERE task_id=?1",
         [fixture.task.id.as_str()],
     )
@@ -3260,7 +3260,7 @@ async fn a_completion_refused_inside_the_transaction_is_a_conflict() {
     assert!(pr.message.contains("verified merge"));
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "DELETE FROM task_prs WHERE task_id=?1",
+        "DELETE FROM pull_requests WHERE task_id=?1",
         [fixture.task.id.as_str()],
     )
     .unwrap();

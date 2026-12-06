@@ -3,6 +3,7 @@ use std::path::Path;
 use loopflow_storage::pr_landing::PrLandingId;
 use loopflow_storage::work::task::PrMergeMode;
 
+use super::{task::delivery as task_delivery, workspace::Delivery};
 use crate::git::{get_default_branch, git_stdout, is_clean};
 use crate::ops::commit::{commit_workflow, CommitOptions};
 use crate::ops::error::{OpsError, OpsResult};
@@ -11,7 +12,7 @@ use crate::ops::pr::{
     TaskPrCopyLifecycle,
 };
 use crate::ops::progress::Progress;
-use crate::ops::sync_execution::{with_sync_retry, Integration};
+use crate::ops::sync_execution::Integration;
 use crate::ops::util::command_exists;
 
 #[derive(Debug, Clone)]
@@ -31,11 +32,12 @@ pub(super) fn prepare_pr(
     options: &LandOptions,
     mode: PrMergeMode,
     integration: Integration,
+    delivery: &Delivery,
     progress: &impl Progress,
 ) -> OpsResult<PrInfo> {
-    crate::ops::task::refresh_task_pr_for_publication(repo_root)?;
+    task_delivery::refresh_task_pr_for_publication_for(repo_root, &delivery.task)?;
     // Establish the Task's commit range before delivery availability checks.
-    crate::ops::task::refresh_task_pr_base(repo_root)?;
+    task_delivery::refresh_task_pr_base_for(repo_root, &delivery.task)?;
     if !crate::git::has_origin(repo_root)? {
         return Err(OpsError::Message(
             "hosted delivery requires an origin remote".to_string(),
@@ -46,13 +48,13 @@ pub(super) fn prepare_pr(
     if !command_exists("gh") {
         return Err(OpsError::Message("gh CLI not found".to_string()));
     }
-    let task_context = crate::ops::task::task_pr_context(repo_root)?;
+    let task_context = task_delivery::task_pr_context_for(&delivery.task)?;
     let resync = {
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo_root)?;
         let current_pr = crate::ops::pr::current_pr(repo_root)?;
         if mode == PrMergeMode::Auto && matches!(integration, Integration::Required) {
             if let Some((number, head)) =
-                crate::ops::task::matching_task_pr_merge_request(repo_root, mode)?
+                task_delivery::matching_task_pr_merge_request_for(repo_root, mode, &delivery.task)?
             {
                 if let Some(pr) = current_pr.as_ref() {
                     if pr.number == u64::from(number)
@@ -75,6 +77,13 @@ pub(super) fn prepare_pr(
                             options.pr_title.as_deref(),
                             options.pr_body.as_deref(),
                         )?;
+                        delivery.reserve_pr(
+                            repo_root,
+                            Some(pr.number),
+                            options.pr_title.as_deref().unwrap_or_default(),
+                            options.pr_body.as_deref().unwrap_or_default(),
+                        )?;
+                        delivery.attach_pr(repo_root, Some(pr))?;
                         progress.status("Pull request is already armed for this exact head");
                         return Ok(pr.clone());
                     }
@@ -84,9 +93,12 @@ pub(super) fn prepare_pr(
         // Read GitHub's merge state before disarming: a dequeue replaces the
         // eviction that may be the only record of a conflict.
         let resync = matches!(integration, Integration::Required)
-            && needs_resync(repo_root, current_pr.as_ref())?;
-        let cleared_task_request =
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true)?;
+            && needs_resync(repo_root, current_pr.as_ref(), delivery)?;
+        let cleared_task_request = task_delivery::clear_task_pr_merge_before_head_mutation_for(
+            repo_root,
+            true,
+            &delivery.task,
+        )?;
         if !cleared_task_request {
             // Wave and other non-Task PRs have no durable Task request to
             // revoke, but GitHub may still have this branch in its merge queue.
@@ -115,12 +127,12 @@ pub(super) fn prepare_pr(
         Integration::Completed => {}
     }
     // Refuse an already-empty Task before preparing PR copy.
-    crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
+    task_delivery::require_task_pr_range_nonempty_for(repo_root, &delivery.task)?;
     let was_open = crate::ops::pr::current_pr(repo_root)?.is_some();
     let copy_head = crate::git::rev_parse(repo_root, "HEAD")?;
     let copy_state = git_stdout(repo_root, &["status", "--porcelain=v1"])?;
     let copy = normalize_task_pr_copy(
-        resolve_pr_copy(repo_root, &copy_head, options, progress)?,
+        resolve_pr_copy(repo_root, &copy_head, options, delivery, progress)?,
         task_context.as_ref(),
         &TaskPrCopyLifecycle::Completes,
     )?;
@@ -135,13 +147,13 @@ pub(super) fn prepare_pr(
     }
     match integration {
         Integration::Required if resync => {
-            sync_land(repo_root, progress)?;
+            sync_land(repo_root, delivery, progress)?;
         }
         Integration::Required => {
             let target = crate::git::integration_base(repo_root)?;
             let base = crate::git::merge_base(repo_root, "HEAD", &target)?;
             crate::ops::sync::require_authored_changes(repo_root, &base)?;
-            crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
+            task_delivery::require_task_pr_range_nonempty_for(repo_root, &delivery.task)?;
             crate::ops::commit::push_with_upstream_if_needed(repo_root)?;
         }
         Integration::Completed => {}
@@ -149,7 +161,7 @@ pub(super) fn prepare_pr(
     let main_branch = get_default_branch(repo_root)?;
     // Sync may advance the fork point. Re-run the authoritative proof to heal
     // the recorded base and refuse an empty range before any `gh pr` side effect.
-    crate::ops::task::require_task_pr_range_nonempty(repo_root)?;
+    task_delivery::require_task_pr_range_nonempty_for(repo_root, &delivery.task)?;
     // Keep the publication read, exact-head request, remote finalization, and
     // any failure rollback atomic with respect to other Loopflow PR commands
     // and pushes in this worktree.
@@ -163,7 +175,12 @@ pub(super) fn prepare_pr(
             "GitHub did not report the current pull request".into(),
         ));
     }
-    crate::ops::task::request_task_pr_publication(repo_root, &copy.title, &copy.body)?;
+    delivery.reserve_pr(
+        repo_root,
+        existing.as_ref().map(|pr| pr.number),
+        &copy.title,
+        &copy.body,
+    )?;
     let pr = if let Some(pr) = existing {
         pr
     } else {
@@ -174,18 +191,25 @@ pub(super) fn prepare_pr(
             &main_branch,
         )?
     };
-    crate::ops::task::attach_task_github_pr(repo_root, Some(&pr))?;
-    crate::ops::task::record_task_pr_presentation(repo_root, &copy.title, &copy.body)?;
-    crate::ops::task::request_task_pr_merge(repo_root, mode, pr.head_sha.as_deref())?;
+    delivery.attach_pr(repo_root, Some(&pr))?;
+    delivery.record_copy(repo_root, &copy.title, &copy.body)?;
+    task_delivery::request_task_pr_merge_for(
+        repo_root,
+        mode,
+        pr.head_sha.as_deref(),
+        &delivery.task,
+    )?;
     if let Err(finalize_error) = finalize_remote(repo_root, &copy, mode, &pr, progress) {
         // The durable request is written before its remote executor. If any
         // later step fails, revoke a possibly-armed Auto request and clear the
         // local request so status never claims GitHub owns settlement when this
         // command did not complete. A failed revocation leaves the durable
         // request intact and reports both failures rather than guessing.
-        if let Err(clear_error) =
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo_root, true)
-        {
+        if let Err(clear_error) = task_delivery::clear_task_pr_merge_before_head_mutation_for(
+            repo_root,
+            true,
+            &delivery.task,
+        ) {
             return Err(OpsError::Message(format!(
                 "{finalize_error}; failed to reconcile the durable merge request: {clear_error}"
             )));
@@ -206,17 +230,13 @@ pub struct ArmedPr {
 
 pub use super::workspace::land as arm;
 
-/// Prepare the exact head for a person to merge.
-pub fn submit(repo: &Path, options: &LandOptions, progress: &impl Progress) -> OpsResult<PrInfo> {
-    with_sync_retry(repo, "submit", progress, |integration| {
-        prepare_pr(repo, options, PrMergeMode::User, integration, progress)
-    })
-}
+pub use super::workspace::submit;
 
 fn resolve_pr_copy(
     repo_root: &Path,
     head: &str,
     options: &LandOptions,
+    delivery: &Delivery,
     progress: &impl Progress,
 ) -> OpsResult<PrCopy> {
     if let Some(title) = &options.pr_title {
@@ -231,7 +251,7 @@ fn resolve_pr_copy(
             progress.status("Keeping published PR copy for this head");
             copy
         }
-        None => generate_pr_copy(repo_root, progress, options.agent.as_deref())?,
+        None => generate_pr_copy(repo_root, delivery, progress, options.agent.as_deref())?,
     };
     if let Some(body) = &options.pr_body {
         copy.body = body.clone();
@@ -270,8 +290,12 @@ fn prepare_land(
 /// Merge main for a first publication, a stacked child whose parent landed,
 /// or a PR GitHub cannot merge as it is.
 /// A CI repair on a mergeable PR goes on top and keeps its tested base.
-fn needs_resync(repo_root: &Path, current_pr: Option<&PrInfo>) -> OpsResult<bool> {
-    if crate::ops::task::stack_for_landing(repo_root)?.is_some() {
+fn needs_resync(
+    repo_root: &Path,
+    current_pr: Option<&PrInfo>,
+    delivery: &Delivery,
+) -> OpsResult<bool> {
+    if crate::ops::task::stack_for_landing(repo_root, &delivery.task)?.is_some() {
         return Ok(true);
     }
     match current_pr {
@@ -283,10 +307,10 @@ fn needs_resync(repo_root: &Path, current_pr: Option<&PrInfo>) -> OpsResult<bool
     }
 }
 
-fn sync_land(repo_root: &Path, progress: &impl Progress) -> OpsResult<()> {
+fn sync_land(repo_root: &Path, delivery: &Delivery, progress: &impl Progress) -> OpsResult<()> {
     let onto = crate::git::integration_base(repo_root)?;
     // Use the recorded parent base when integrating a squash-landed stack.
-    let stacked = crate::ops::task::stack_for_landing(repo_root)?;
+    let stacked = crate::ops::task::stack_for_landing(repo_root, &delivery.task)?;
     crate::ops::sync::sync_for_delivery(
         repo_root,
         &crate::ops::sync::SyncOptions {
@@ -294,6 +318,7 @@ fn sync_land(repo_root: &Path, progress: &impl Progress) -> OpsResult<()> {
             push: true,
             fork_base: stacked.as_ref().map(|stacked| stacked.fork_base.clone()),
         },
+        delivery,
         progress,
     )?;
     Ok(())

@@ -13,6 +13,8 @@ use crate::ops::git_operation::{
 };
 use crate::ops::progress::Progress;
 
+use super::{task::delivery as task_delivery, workspace::Delivery};
+
 #[derive(Debug, Clone)]
 pub struct SyncOptions {
     pub onto: String,
@@ -78,6 +80,7 @@ pub struct SyncRecovery {
     operation: SyncOperation,
     expected: SyncExpectation,
     push: bool,
+    delivery: Delivery,
 }
 
 pub fn plan_sync(
@@ -173,7 +176,14 @@ pub fn sync_with_recovery(
             target_sha,
         });
     }
-    start_owned_sync(repo, options, None, false, progress)
+    start_owned_sync(
+        repo,
+        options,
+        None,
+        false,
+        &Delivery::resolve(repo, true)?,
+        progress,
+    )
 }
 
 /// Execute a plan the caller classified before hiding the checkout's edits,
@@ -186,25 +196,46 @@ pub fn sync_with_plan(
     plan: &SyncPlan,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
-    start_owned_sync(repo, options, Some(plan), false, progress)
+    sync_with_plan_for(
+        repo,
+        options,
+        plan,
+        &Delivery::resolve(repo, true)?,
+        progress,
+    )
+}
+
+pub(super) fn sync_with_plan_for(
+    repo: &Path,
+    options: &SyncOptions,
+    plan: &SyncPlan,
+    delivery: &Delivery,
+    progress: &impl Progress,
+) -> OpsResult<SyncVerification> {
+    start_owned_sync(repo, options, Some(plan), false, delivery, progress)
 }
 
 /// Integrate and verify an authored diff before publishing a delivery head.
-pub(crate) fn sync_for_delivery(
+pub(super) fn sync_for_delivery(
     repo: &Path,
     options: &SyncOptions,
+    delivery: &Delivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
-    start_owned_sync(repo, options, None, true, progress)
+    start_owned_sync(repo, options, None, true, delivery, progress)
 }
 
 /// Continue a local sync after its conflict paths have been resolved.
 pub fn continue_sync_for_resolution(repo: &Path, adopt: bool) -> OpsResult<()> {
+    continue_sync_for(repo, adopt, &Delivery::resolve(repo, true)?)
+}
+
+pub(super) fn continue_sync_for(repo: &Path, adopt: bool, delivery: &Delivery) -> OpsResult<()> {
     let authorization = authorize_sync_control(repo, adopt)?;
     let result = continue_merge(repo, authorization.owner().target_sha.as_deref())?;
     if result.success {
         verify_control_completion(repo, authorization.owner())?;
-        record_control_task_state(repo, authorization.owner())?;
+        record_control_task_state(repo, authorization.owner(), delivery)?;
         authorization.complete()?;
         return Ok(());
     }
@@ -233,14 +264,21 @@ pub fn recover_sync(
     let worktree = owner.worktree.clone();
     launch()?;
     let operation = reclaim_sync_operation(owner)?;
-    finish_sync(&worktree, operation, &recovery.expected, recovery.push)
+    finish_sync(
+        &worktree,
+        operation,
+        &recovery.expected,
+        recovery.push,
+        &recovery.delivery,
+    )
 }
 
 fn start_owned_sync(
     repo: &Path,
     options: &SyncOptions,
     plan: Option<&SyncPlan>,
-    delivery: bool,
+    for_delivery: bool,
+    delivery: &Delivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
     // Fetch and plan before taking the fence: a stalled network fetch must
@@ -263,13 +301,13 @@ fn start_owned_sync(
     let expected = SyncExpectation {
         strategy: plan.strategy.clone(),
         stacked: options.fork_base.is_some(),
-        delivery,
+        delivery: for_delivery,
     };
     validate_fork_base(repo, options.fork_base.as_deref())?;
 
     if matches!(plan.strategy, SyncStrategy::ResetToBase) {
         reset_to_base(repo, plan, progress)?;
-        return finish_sync(repo, operation, &expected, options.push);
+        return finish_sync(repo, operation, &expected, options.push, delivery);
     }
     if matches!(plan.strategy, SyncStrategy::Noop) {
         return finish_sync(
@@ -277,13 +315,14 @@ fn start_owned_sync(
             operation,
             &expected,
             options.push && expected.delivery,
+            delivery,
         );
     }
 
     progress.status(&format!("Merging {}...", options.onto));
     let result = merge(repo, &target_sha, options.fork_base.as_deref())?;
     if result.success {
-        return finish_sync(repo, operation, &expected, options.push);
+        return finish_sync(repo, operation, &expected, options.push, delivery);
     }
     if intervention_state(repo)? != Some("merge") {
         operation.complete()?;
@@ -295,7 +334,7 @@ fn start_owned_sync(
 
     if continue_reused_resolutions(repo, progress)? {
         progress.status("Reused recorded conflict resolution");
-        return finish_sync(repo, operation, &expected, options.push);
+        return finish_sync(repo, operation, &expected, options.push, delivery);
     }
 
     Err(OpsError::SyncConflict {
@@ -305,6 +344,7 @@ fn start_owned_sync(
             operation,
             expected,
             push: options.push,
+            delivery: delivery.clone(),
         })),
     })
 }
@@ -324,20 +364,23 @@ fn finish_sync(
     operation: SyncOperation,
     expected: &SyncExpectation,
     push: bool,
+    delivery: &Delivery,
 ) -> OpsResult<SyncVerification> {
+    delivery.require_live()?;
     let verification = verify_sync(repo, operation.owner(), expected)?;
     if !expected.stacked {
-        crate::ops::task::validate_task_pr_range_for_integration(
+        task_delivery::validate_task_pr_range_for_integration(
             repo,
             &operation.owner().target_ref,
             &verification.target_sha,
+            &delivery.task,
         )?;
     }
     if push {
         // Sync owns a force-push path rather than the ordinary commit helper,
         // but it must cross the same Task settlement fence first.
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
-        crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false)?;
+        task_delivery::clear_task_pr_merge_before_head_mutation_for(repo, false, &delivery.task)?;
         push_synced_branch(repo, &verification.branch, &verification.head)?;
         crate::git::scratch::back_up(repo);
         crate::ops::commit::verify_remote_branch_head(
@@ -346,7 +389,7 @@ fn finish_sync(
             &verification.head,
         )?;
     }
-    record_control_task_state(repo, operation.owner())?;
+    record_control_task_state(repo, operation.owner(), delivery)?;
     operation.complete()?;
     Ok(verification)
 }
@@ -431,7 +474,11 @@ fn verify_integrated_head(
     Ok(())
 }
 
-fn record_control_task_state(repo: &Path, owner: &GitOperationOwner) -> OpsResult<()> {
+fn record_control_task_state(
+    repo: &Path,
+    owner: &GitOperationOwner,
+    delivery: &Delivery,
+) -> OpsResult<()> {
     let Some(target_sha) = owner.target_sha.as_deref() else {
         return Ok(());
     };
@@ -439,20 +486,36 @@ fn record_control_task_state(repo: &Path, owner: &GitOperationOwner) -> OpsResul
     let onto_default = owner.target_ref == default
         || owner.target_ref == format!("origin/{default}")
         || owner.target_ref == crate::git::default_branch_upstream(repo, &default)?;
-    if let Some(stacked) = crate::ops::task::task_stack(repo)? {
+    if let Some(stacked) = crate::ops::task::task_stack_for(repo, &delivery.task)? {
         let clear_parent =
             stacked.parent == crate::ops::task::StackParentPr::Merged || onto_default;
         if clear_parent {
             let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
-            crate::ops::task::clear_task_pr_merge_before_head_mutation(repo, false)?;
+            task_delivery::clear_task_pr_merge_before_head_mutation_for(
+                repo,
+                false,
+                &delivery.task,
+            )?;
         }
-        crate::ops::task::record_stack_sync(&stacked, target_sha, clear_parent)?;
+        if let task_delivery::ManagedTask::Managed { store, .. } = &delivery.task {
+            crate::ops::task::record_stack_sync(&stacked, target_sha, clear_parent, store)?;
+        }
     } else {
-        crate::ops::task::record_task_pr_range_after_integration(
+        task_delivery::record_task_pr_range_after_integration(
             repo,
             &owner.target_ref,
             target_sha,
+            &delivery.task,
         )?;
+    }
+    let onto_stack = delivery
+        .workspace()
+        .and_then(|row| row.stack_parent_branch.as_ref())
+        .is_some_and(|parent| {
+            &owner.target_ref == parent || owner.target_ref == format!("origin/{parent}")
+        });
+    if onto_default || onto_stack {
+        delivery.record_unowned_base(target_sha, onto_default)?;
     }
     if onto_default {
         crate::git::worktrees::clear_stacked_base(repo, &owner.branch)?;
@@ -1020,6 +1083,7 @@ mod tests {
                 push: false,
                 fork_base: Some(parent_head),
             },
+            &super::Delivery::unmanaged_fixture(),
             &crate::ops::NullProgress,
         );
         assert!(

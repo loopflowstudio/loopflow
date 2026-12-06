@@ -115,7 +115,7 @@ pub enum CompletionSettlement {
 
 const BRANCH_TASK_IDS: &str = "SELECT work_id AS task_id FROM workspaces
     WHERE branch=?1 AND ended_at IS NULL AND work_id IS NOT NULL
-    UNION SELECT task_id FROM task_prs WHERE branch=?1";
+    UNION SELECT task_id FROM pull_requests WHERE branch=?1 AND task_id IS NOT NULL";
 
 fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreResult<()> {
     let Some(path) = task.worktree.as_ref() else {
@@ -125,7 +125,7 @@ fn write_task_checkout_in(conn: &Connection, task: &Task) -> StoreResult<()> {
         "INSERT INTO workspaces(work_id,repo_id,path,branch,base_commit,parent_pr_id,slug,
                                 stack_parent_work_id,stack_parent_branch)
          SELECT ?1,?2,?3,?4,?5,?6,?7,p.task_id,p.branch
-         FROM (SELECT 1) LEFT JOIN task_prs p ON p.id=?6
+         FROM (SELECT 1) LEFT JOIN pull_requests p ON p.id=?6
          ON CONFLICT(path) WHERE ended_at IS NULL DO UPDATE SET
              work_id=excluded.work_id, base_commit=excluded.base_commit,
              parent_pr_id=excluded.parent_pr_id, slug=excluded.slug,
@@ -319,7 +319,7 @@ pub(super) fn place_task_in(
         params![task_id.as_str(), now_unix()],
     )?;
     write_task_checkout_in(conn, &task)?;
-    if pr.publication.is_some() {
+    if !claim_workspace_pr(conn, &task, pr)? && pr.publication.is_some() {
         let mut discovered = pr.clone();
         discovered.sequence = next_task_pr_sequence_in(conn, task_id)?;
         insert_task_pr(conn, &discovered)?;
@@ -335,6 +335,56 @@ pub(super) fn place_task_in(
         },
     )?;
     Ok(())
+}
+
+/// Placement can give already published unowned work a Task. Keep the
+/// existing reservation and PR ID rather than opening a second local delivery.
+fn claim_workspace_pr(conn: &Connection, task: &Task, discovered: &TaskPr) -> StoreResult<bool> {
+    let existing = conn
+        .query_row(
+            "SELECT p.id,p.github_number,p.github_url FROM workspaces w
+         JOIN pull_requests p ON p.workspace_id=w.id AND p.workspace_id IS NOT NULL
+         WHERE w.work_id=?1 AND w.repo_id=?2 AND w.ended_at IS NULL
+           AND p.historical=0 AND p.task_id IS NULL",
+            params![task.id.as_str(), task.repository_id.as_str()],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<u32>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((id, number, url)) = existing else {
+        return Ok(false);
+    };
+    let github = discovered.github();
+    if let (Some(number), Some(github)) = (number, github) {
+        if number != github.number || url.as_deref() != Some(github.url.as_str()) {
+            return Err(StoreError::InvalidAuthority(
+                "The checkout already owns a different PR; reconcile its publication before placing the Task".into(),
+            ));
+        }
+    }
+    conn.execute(
+        "UPDATE pull_requests SET task_id=?2,sequence=?3,
+             github_number=COALESCE(?4,github_number),github_url=COALESCE(?5,github_url),
+             github_head_sha=COALESCE(?6,github_head_sha),updated_at=unixepoch()
+         WHERE id=?1",
+        params![
+            id,
+            task.id.as_str(),
+            next_task_pr_sequence_in(conn, &task.id)?,
+            github.map(|pr| pr.number),
+            github.map(|pr| &pr.url),
+            github.and_then(|pr| pr.head_sha.as_deref())
+        ],
+    )?;
+    if let Some(pr) = task_pr_on(conn, &TaskPrId::from_raw(id))?.and_then(|pr| published_pr(&pr)) {
+        write_published_pr(conn, &task.id, pr)?;
+    }
+    Ok(true)
 }
 
 /// Take up the admitted Graph unless the Task has one, and record its
@@ -742,7 +792,7 @@ impl SqliteStore {
             };
             if abandoned {
                 tx.execute(
-                    "UPDATE task_prs SET historical=1
+                    "UPDATE pull_requests SET historical=1
                      WHERE task_id=?1 AND historical=0 AND abandoned_at IS NOT NULL",
                     [id.as_str()],
                 )?;
@@ -1015,7 +1065,7 @@ impl SqliteStore {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let changed = tx.execute(
             "UPDATE workspaces SET base_commit=?2, parent_pr_id=?3,
-                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM task_prs WHERE id=?3)
+                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM pull_requests WHERE id=?3)
              WHERE work_id=?1 AND ended_at IS NULL",
             params![
                 task_id.as_str(),
@@ -1104,7 +1154,7 @@ impl SqliteStore {
         }
         if tx.execute(
             "UPDATE workspaces SET parent_pr_id=?2, base_commit=?3,
-                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM task_prs WHERE id=?2)
+                (stack_parent_work_id,stack_parent_branch)=(SELECT task_id,branch FROM pull_requests WHERE id=?2)
              WHERE work_id=?1 AND ended_at IS NULL",
             params![child.id.as_str(), parent_id.as_str(), base_commit],
         )? == 0
@@ -1127,7 +1177,7 @@ impl SqliteStore {
         if let Some(previous) = active_task_pr_on(&tx, &pr.task_id)? {
             if previous.is_settled() && pr.sequence > previous.sequence {
                 tx.execute(
-                    "UPDATE task_prs SET historical=1 WHERE id=?1",
+                    "UPDATE pull_requests SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
                 clear_completion_request(&tx, &pr.task_id)?;
@@ -2005,7 +2055,7 @@ pub(super) const TASK_PR_COLUMNS: &str = "SELECT
     linear_attachment_id, linear_comment_id, linear_link_error,
     merge_mode, merge_requested_at, merge_head_sha,
     pr_title, pr_body, pr_copy_head_sha
-    FROM task_prs";
+    FROM pull_requests";
 const TASK_PR_SELECT: &str = "SELECT
     id, task_id, sequence, slug, branch, base_commit,
     publication_requested_at, github_number, github_url,
@@ -2014,7 +2064,7 @@ const TASK_PR_SELECT: &str = "SELECT
     linear_attachment_id, linear_comment_id, linear_link_error,
     merge_mode, merge_requested_at, merge_head_sha,
     pr_title, pr_body, pr_copy_head_sha
-    FROM task_prs WHERE id=?1";
+    FROM pull_requests WHERE id=?1 AND task_id IS NOT NULL";
 /// Persist one Linear comment as a Steer exactly once. The insert
 /// into `task_linear_ingested_comments` is the guard — the command is written
 /// only when the comment revision is new to the ledger. Overlapping observations
@@ -2071,7 +2121,7 @@ fn ingest_linear_comment(
 
 fn next_task_pr_sequence_in(conn: &Connection, task: &TaskId) -> StoreResult<u32> {
     Ok(conn.query_row(
-        "SELECT COALESCE(MAX(sequence),0)+1 FROM task_prs WHERE task_id=?1",
+        "SELECT COALESCE(MAX(sequence),0)+1 FROM pull_requests WHERE task_id=?1",
         [task.as_str()],
         |row| row.get(0),
     )?)
@@ -2112,8 +2162,8 @@ fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
     let github = publication.and_then(|publication| publication.github.as_ref());
     let merge = publication.and_then(|publication| publication.merge.as_ref());
     conn.execute(
-        "INSERT INTO task_prs (
-            id, task_id, sequence, slug, branch, base_commit,
+        "INSERT INTO pull_requests (
+            id, task_id, sequence, slug, branch, base_commit, workspace_id,
             publication_requested_at,
             github_number, github_url, merge_commit, abandoned_at,
             created_at, updated_at, github_head_sha, ci_observation, parent_pr_id,
@@ -2121,7 +2171,10 @@ fn insert_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<()> {
             linear_attachment_id, linear_comment_id, linear_link_error,
             merge_mode, merge_requested_at, merge_head_sha,
             pr_title, pr_body, pr_copy_head_sha
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6,
+            (SELECT id FROM workspaces WHERE work_id=?2 AND ended_at IS NULL
+                AND repo_id=(SELECT repository_id FROM tasks WHERE id=?2)),
+            ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             pr.id.as_str(),
             pr.task_id.as_str(),
@@ -2171,7 +2224,7 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
             github_number IS NOT ?2 OR github_url IS NOT ?3 OR
             (github_number IS NOT NULL AND
              ((merge_commit IS NOT NULL) IS NOT ?4 OR (abandoned_at IS NOT NULL) IS NOT ?5))
-         ) FROM task_prs WHERE id=?1",
+         ) FROM pull_requests WHERE id=?1",
         )?
         .query_row(
             params![
@@ -2186,7 +2239,7 @@ fn update_task_pr(conn: &Connection, pr: &TaskPr) -> StoreResult<usize> {
         .optional()?
         .unwrap_or(false);
     let changed = conn.execute(
-        "UPDATE task_prs SET
+        "UPDATE pull_requests SET
             publication_requested_at=?7,
             github_number=?8, github_url=?9, merge_commit=?10,
             abandoned_at=?11, updated_at=?13, github_head_sha=?14,
@@ -2377,7 +2430,7 @@ pub(super) fn active_task_pr_on(
 ) -> StoreResult<Option<TaskPr>> {
     let query = format!(
         "{TASK_PR_COLUMNS}
-         WHERE task_id=?1 AND historical=0"
+         WHERE task_id=?1 AND historical=0 ORDER BY sequence DESC LIMIT 1"
     );
     conn.query_row(&query, [task_id.as_str()], map_task_pr_row)
         .optional()
@@ -2414,20 +2467,8 @@ fn settle_task_pr_merged_in(
     settled: &TaskPr,
     merged_at: Option<OffsetDateTime>,
 ) -> StoreResult<crate::TaskPrMergeEvidenceOutcome> {
-    let has_authority_column: bool = conn.query_row(
-        "SELECT EXISTS(
-             SELECT 1 FROM pragma_table_info('task_prs') WHERE name='merged_at'
-         )",
-        [],
-        |row| row.get(0),
-    )?;
-    if !has_authority_column {
-        settle_task_pr_on(conn, settled)?;
-        return Ok(crate::TaskPrMergeEvidenceOutcome::SchemaUnavailable);
-    }
-
     let accepted_at = conn.query_row(
-        "SELECT merged_at FROM task_prs WHERE id=?1",
+        "SELECT merged_at FROM pull_requests WHERE id=?1",
         [settled.id.as_str()],
         |row| row.get::<_, Option<i64>>(0),
     )?;
@@ -2459,13 +2500,13 @@ fn settle_task_pr_merged_in(
             },
         };
         conn.execute(
-            "UPDATE task_prs SET github_observation=?2 WHERE id=?1",
+            "UPDATE pull_requests SET github_observation=?2 WHERE id=?1",
             params![settled.id.as_str(), serde_json::to_string(&observation)?],
         )?;
     }
     if let Some(observed_at) = observed_at {
         conn.execute(
-            "UPDATE task_prs SET merged_at=COALESCE(merged_at, ?2) WHERE id=?1",
+            "UPDATE pull_requests SET merged_at=COALESCE(merged_at, ?2) WHERE id=?1",
             params![settled.id.as_str(), observed_at],
         )?;
     }
@@ -3041,7 +3082,7 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
         return Ok(true);
     }
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM task_prs WHERE task_id=?1)
+        "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM graph_processes WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
             OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)",

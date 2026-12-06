@@ -612,7 +612,12 @@ fn local_planning_creation_retry_keeps_identity_after_edit_and_restart() {
         .is_err());
     assert_eq!(store.task(&task.id).unwrap().unwrap(), edited);
     let conn = store.conn.lock().unwrap();
-    for table in ["agent_sessions", "processes", "task_graphs", "task_prs"] {
+    for table in [
+        "agent_sessions",
+        "processes",
+        "task_graphs",
+        "pull_requests",
+    ] {
         let count: i64 = conn
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                 row.get(0)

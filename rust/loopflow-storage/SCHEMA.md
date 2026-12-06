@@ -33,7 +33,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `relocated_task_processes` — **leaving → LOO-965, process_rows_on_owners**: task_id, process_id
 - `task_auto`: task_id, state, set_at, set_by
 - `task_changes`: seq, id, task_id, field, value_json, base_json, conflict_json, attempted, error, acknowledged_revision, acknowledged
-- `task_checkouts` — **leaving → LOO-1273, workspace_delivery**: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
 - `task_comment_deliveries`: comment_id, comment_json, acknowledged, error, conflicting_comment_json
 - `task_completion_requests`: task_id, request, error
 - `task_creation_intents`: task_id, repository_id, project_id, title, description, export_json, export_attempted, export_error, due_date, export_observed_at, parent_task_id
@@ -43,7 +42,6 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `task_moves`: id, task_id, from_machine_id, to_machine_id, state, at, claim_id, stopped, payload
 - `task_pauses`: task_id, paused_at, paused_by, stopping_sessions
 - `task_primary_sessions`: task_id, session_id
-- `task_prs`: id, task_id, sequence, slug, branch, base_commit, publication_requested_at, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), github_number, github_url, merge_commit, abandoned_at, created_at, updated_at, github_head_sha, ci_observation, parent_pr_id, github_observation, linear_attachment_id, linear_comment_id, linear_link_error, merge_mode, merge_requested_at, merge_head_sha, merged_at, merge_tracking_complete, ~~repair_tracking_complete~~ (leaving → LOO-954, unused_store_members), pr_title, pr_body, pr_copy_head_sha, historical
 - `task_retirements`: task_id, completion, checkout, branch, due_at, phase, reason, retry_at, failures
 - `task_ship_events` — **leaving → LOO-971, task_auto**: id, task_id, kind, at, lf_process_id, person, pid, os_started_at, ended_at, exit_code, error, caller_session_id
 - `task_state_deliveries`: seq, id, task_id, target, base_revision, base_state, attempted, settled, error, conflict_json
@@ -53,11 +51,12 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## PR landing
 
-- `ci_incidents`: identity, landing_id, task_id, pr_id, repo, pr_number, failed_head_sha, failure_set_json, provider_completed_at, poll_observed_at, webhook_received_at, claimed_landing_generation, responded_at, green_at, merged_at, blocked_at, blocked_reason, created_at, updated_at, repaired_head_sha, repair_lf_process_id, repair_session_id, repair_retries, repair_finished_at, repair_error, repair_conclusion, repair_started_at, repair_pid, repair_os_started_at
+- `ci_incidents`: identity, landing_id, task_id, ~~pr_id~~ (leaving → LOO-1273, workspace_delivery), repo, pr_number, failed_head_sha, failure_set_json, provider_completed_at, poll_observed_at, webhook_received_at, claimed_landing_generation, responded_at, green_at, merged_at, blocked_at, blocked_reason, created_at, updated_at, repaired_head_sha, repair_lf_process_id, repair_session_id, repair_retries, repair_finished_at, repair_error, repair_conclusion, repair_started_at, repair_pid, repair_os_started_at, pull_request_id
 - `pr_landings`: id, repo, pr_number, worktree, branch, task_id, requested_head_sha, observed_head_sha, merge_commit, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), state, generation, supervisor_placement, supervisor_machine_id, supervisor_process_id, supervisor_heartbeat_at, blocked_reason, created_at, updated_at, retired_supervisor_json, workspace_id
 
 ## Workspace
 
+- `pull_requests`: id, workspace_id, task_id, sequence, slug, branch, base_commit, publication_requested_at, github_number, github_url, merge_commit, abandoned_at, created_at, updated_at, github_head_sha, ci_observation, parent_pr_id, github_observation, linear_attachment_id, linear_comment_id, linear_link_error, merge_mode, merge_requested_at, merge_head_sha, merged_at, merge_tracking_complete, pr_title, pr_body, pr_copy_head_sha, historical
 - `workspaces`: id, work_id, repo_id, path, branch, base_commit, slug, stack_parent_work_id, stack_parent_branch, parent_pr_id, created_at, ended_at
 
 ## Linear events
@@ -171,9 +170,11 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `session_steers` — **leaving → LOO-954, unused_store_members**: session_id, steer_id, attempt, applicable
 - `steer_batches` — **leaving → LOO-954, unused_store_members**: id, session_id, agent_process_id, provider_thread, attachment_token, boundary, payload_hash, evidence, created_at
 - `steer_deliveries` — **leaving → LOO-954, unused_store_members**: session_id, steer_id, attempt, batch_id, excerpted
+- `task_checkouts` — **leaving → LOO-1273, workspace_delivery**: task_id, worktree, branch, base_commit, parent_pr_id, workspace_slug, workspace_id
 - `task_deletions` — **leaving → LOO-954, unused_store_members**: wave_id, issue_id, identifier, confirmed_at
 - `task_issue_identities` — **leaving → LOO-954, unused_store_members**: wave_id, issue_id, identifier
 - `task_pr_repair_incidents` — **leaving → LOO-954, unused_store_members**: task_pr_id, kind, occurred_at
+- `task_prs` — **leaving → LOO-1273, workspace_delivery**: id, task_id, sequence, slug, branch, base_commit, publication_requested_at, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), github_number, github_url, merge_commit, abandoned_at, created_at, updated_at, github_head_sha, ci_observation, parent_pr_id, github_observation, linear_attachment_id, linear_comment_id, linear_link_error, merge_mode, merge_requested_at, merge_head_sha, merged_at, merge_tracking_complete, ~~repair_tracking_complete~~ (leaving → LOO-954, unused_store_members), pr_title, pr_body, pr_copy_head_sha, historical
 - `tool_responses` — **leaving → LOO-954, unused_store_members**: id, work_kind, work_id, request_id, choice, responded_at
 - `tracker_wave_projects` — **leaving → LOO-995, remove_chapters**: wave_id, project_id, position
 - `work_pane_layouts` — **leaving → LOO-954, unused_store_members**: repository_id, kind, work_id, layout_json

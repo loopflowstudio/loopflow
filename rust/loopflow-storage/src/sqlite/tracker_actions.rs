@@ -1053,7 +1053,7 @@ pub(crate) fn queue_pr_link(
     };
     let comment_id = conn
         .prepare_cached(
-            "SELECT linear_comment_id FROM task_prs WHERE task_id=?1 AND github_url=?2
+            "SELECT linear_comment_id FROM pull_requests WHERE task_id=?1 AND github_url=?2
              ORDER BY sequence DESC LIMIT 1",
         )?
         .query_row(params![task, pr.url], |row| row.get::<_, Option<String>>(0))

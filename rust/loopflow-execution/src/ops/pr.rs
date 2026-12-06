@@ -12,11 +12,12 @@ use crate::git::worktrees::main_repo_root;
 use crate::git::{current_branch, get_default_branch, rev_parse};
 use crate::graph::load_skill;
 
-use crate::ops::checkout::{checkout_base, CheckoutBase};
+use super::workspace::Delivery;
+use crate::ops::checkout::{checkout_base_for, CheckoutBase};
 use crate::ops::commit::{commit_workflow, message_launch, CommitOptions};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::progress::Progress;
-use crate::ops::task::{StackParentPr, StackedSync};
+use crate::ops::task::{delivery as task_delivery, StackParentPr, StackedSync};
 use crate::ops::util::{command_exists, stderr_from_output};
 use crate::prompt::change::{Change, ChangeRange};
 
@@ -94,26 +95,26 @@ struct GhCommit {
     oid: String,
 }
 
-pub fn create_or_update_pr(
+pub(super) fn publish(
     repo: &Path,
     options: &PrOptions,
+    delivery: &Delivery,
     progress: &impl Progress,
 ) -> OpsResult<Published> {
-    reject_control_plane_pr(repo)?;
-    crate::ops::task::refresh_task_pr_for_publication(repo)?;
+    task_delivery::refresh_task_pr_for_publication_for(repo, &delivery.task)?;
     crate::ops::sync::restart_landed_branch(repo)?;
     if !command_exists("gh") {
         return Err(OpsError::Message("gh CLI not found".to_string()));
     }
-    crate::ops::task::task_pr_context(repo)?;
+    task_delivery::task_pr_context_for(&delivery.task)?;
 
     let main_repo = resolve_main_repo(repo);
     let default_branch = get_default_branch(&main_repo)?;
-    let (stack, base_branch) = publication_base(repo, &default_branch)?;
+    let (stack, base_branch) = publication_base(repo, &default_branch, delivery)?;
 
     // Record the ancestry already present in Git before the first remote effect.
     // This recognizes completed merges without integrating or rewriting history.
-    crate::ops::task::refresh_task_pr_base(repo)?;
+    task_delivery::refresh_task_pr_base_for(repo, &delivery.task)?;
 
     // Publication owns no integration. Commit locally, prove the resulting
     // range, then push exactly the branch the user has now. A PR may honestly
@@ -127,14 +128,14 @@ pub fn create_or_update_pr(
     if !crate::git::worktrees::is_persistent_worktree(repo)? {
         commit_workflow(repo, &commit_options, progress)?;
     }
-    crate::ops::task::require_task_pr_range_nonempty(repo)?;
+    task_delivery::require_task_pr_range_nonempty_for(repo, &delivery.task)?;
     require_non_task_pr_range_nonempty(repo, stack.is_some(), &base_branch)?;
     let branch =
         current_branch(repo)?.ok_or_else(|| OpsError::Message("not on a branch".to_string()))?;
     let published_head = rev_parse(repo, "HEAD")?;
     crate::ops::commit::push_with_upstream_if_needed(repo)?;
 
-    let copy = resolve_pr_copy(repo, options, progress)?;
+    let copy = resolve_pr_copy(repo, options, delivery, progress)?;
     let current_branch_state = current_branch(repo)?;
     let current_head = rev_parse(repo, "HEAD")?;
     if current_branch_state.as_deref() != Some(branch.as_str()) || current_head != published_head {
@@ -147,7 +148,7 @@ pub fn create_or_update_pr(
     // to later Loopflow pushes and shipping requests in this worktree.
     let mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
     // Preparation may have selected a parent while copy generation was running.
-    let (stack, base_branch) = publication_base(repo, &default_branch)?;
+    let (stack, base_branch) = publication_base(repo, &default_branch, delivery)?;
     require_non_task_pr_range_nonempty(repo, stack.is_some(), &base_branch)?;
     let locked_branch = current_branch(repo)?;
     let locked_head = rev_parse(repo, "HEAD")?;
@@ -159,7 +160,7 @@ pub fn create_or_update_pr(
     crate::ops::commit::verify_remote_branch_head(repo, &branch, &published_head)?;
     // A same-head refresh preserves an armed request. Read it under the mutation
     // lock, after pushing has revoked any request for a superseded head.
-    let task_context = crate::ops::task::task_pr_context(repo)?;
+    let task_context = task_delivery::task_pr_context_for(&delivery.task)?;
     let existing_pr = find_open_branch_pr(repo, &branch)?;
     let lifecycle = match task_context
         .as_ref()
@@ -172,9 +173,17 @@ pub fn create_or_update_pr(
     let copy = normalize_task_pr_copy(copy, task_context.as_ref(), &lifecycle)?;
     let title = copy.title.trim();
     let body = copy.body.trim();
-    crate::ops::task::request_task_pr_publication(repo, title, body)?;
+    if delivery
+        .workspace()
+        .is_some_and(|workspace| workspace.work_id.is_none())
+    {
+        let comparison_base =
+            crate::git::merge_base(repo, &published_head, &format!("origin/{base_branch}"))?;
+        delivery.record_unowned_base(&comparison_base, base_branch == default_branch)?;
+    }
+    delivery.reserve_pr(repo, existing_pr.as_ref().map(|pr| pr.number), title, body)?;
     let (url, created) = if let Some(pr) = existing_pr {
-        attach_published_pr(repo, &branch, &pr)?;
+        attach_published_pr(repo, &branch, &pr, delivery)?;
         progress.status("Updating PR...");
         update_pr_copy(repo, pr.number, Some(title), Some(body))?;
         let record = PublicationRecord {
@@ -200,12 +209,12 @@ pub fn create_or_update_pr(
                 );
             }
         }
-        crate::ops::task::record_task_pr_presentation(repo, title, body)?;
+        delivery.record_copy(repo, title, body)?;
         (pr.url, false)
     } else {
         progress.status("Creating PR...");
         let url = create_pr(repo, title, body, &base_branch)?;
-        crate::ops::task::record_task_pr_presentation(repo, title, body)?;
+        delivery.record_copy(repo, title, body)?;
         let acknowledged = pr_number_from_url(&url).map(|number| PrInfo {
             number,
             url: url.clone(),
@@ -218,12 +227,12 @@ pub fn create_or_update_pr(
         });
         // Creation identity survives a later read, readiness or linking failure.
         if let Some(info) = acknowledged.as_ref() {
-            crate::ops::task::attach_task_github_pr(repo, Some(info))?;
+            delivery.attach_pr(repo, Some(info))?;
         }
         if let Some(pr) = find_open_branch_pr(repo, &branch)? {
-            attach_published_pr(repo, &branch, &pr)?;
+            attach_published_pr(repo, &branch, &pr, delivery)?;
         } else if acknowledged.is_none() {
-            crate::ops::task::attach_task_github_pr(repo, None)?;
+            delivery.attach_pr(repo, None)?;
         }
         (url, true)
     };
@@ -359,6 +368,7 @@ pub(crate) fn reject_control_plane_pr(repo: &Path) -> OpsResult<()> {
 fn resolve_pr_copy(
     repo: &Path,
     options: &PrOptions,
+    delivery: &Delivery,
     progress: &impl Progress,
 ) -> OpsResult<PrCopy> {
     if let Some(title) = options
@@ -373,7 +383,7 @@ fn resolve_pr_copy(
         });
     }
 
-    let mut copy = generate_pr_copy(repo, progress, options.agent.as_deref())?;
+    let mut copy = generate_pr_copy(repo, delivery, progress, options.agent.as_deref())?;
     if let Some(body_override) = options.body.as_deref() {
         copy.body = body_override.to_string();
     }
@@ -411,8 +421,9 @@ pub(crate) fn published_pr_copy(repo: &Path, head: &str) -> OpsResult<Option<PrC
         .map(|published| published.copy))
 }
 
-pub fn generate_pr_copy(
+pub(super) fn generate_pr_copy(
     repo: &Path,
+    delivery: &Delivery,
     progress: &impl Progress,
     agent_override: Option<&str>,
 ) -> OpsResult<PrCopy> {
@@ -424,7 +435,7 @@ pub fn generate_pr_copy(
         .ok_or_else(|| OpsError::Message("pr-message skill has no content".to_string()))?;
     let main_repo = resolve_main_repo(repo);
     let default_branch = get_default_branch(&main_repo)?;
-    let (stack, base_branch) = publication_base(repo, &default_branch)?;
+    let (stack, base_branch) = publication_base(repo, &default_branch, delivery)?;
     require_non_task_pr_range_nonempty(repo, stack.is_some(), &base_branch)?;
     let log = git_stdout(
         repo,
@@ -1909,8 +1920,12 @@ pub(super) fn update_pr_copy(
 /// The Task's stack and the base its PR should target, from
 /// [`checkout_base`]. A base branch
 /// origin lacks is pushed first, since a PR can only target a branch GitHub has.
-fn publication_base(repo: &Path, default_branch: &str) -> OpsResult<(Option<StackedSync>, String)> {
-    let base = checkout_base(repo, default_branch)?;
+fn publication_base(
+    repo: &Path,
+    default_branch: &str,
+    delivery: &Delivery,
+) -> OpsResult<(Option<StackedSync>, String)> {
+    let base = checkout_base_for(repo, default_branch, delivery)?;
     let branch = base.branch(default_branch)?.to_string();
     match base {
         CheckoutBase::Stacked(stack) => Ok((Some(*stack), branch)),
@@ -2009,9 +2024,9 @@ pub(crate) fn retarget_pr(repo: &Path, number: u64, base: &str) -> OpsResult<()>
     Ok(())
 }
 
-fn attach_published_pr(repo: &Path, branch: &str, pr: &GhPr) -> OpsResult<()> {
+fn attach_published_pr(repo: &Path, branch: &str, pr: &GhPr, delivery: &Delivery) -> OpsResult<()> {
     // A failed promotion can retry against the same recorded PR.
-    crate::ops::task::attach_task_github_pr(repo, Some(&pr_info(branch, pr)))?;
+    delivery.attach_pr(repo, Some(&pr_info(branch, pr)))?;
     if pr.is_draft {
         mark_ready(repo, pr.number)?;
     }

@@ -1399,6 +1399,8 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }
+            Self::ReadyList => super::machine::subscribe_ready(transport),
+            Self::MachineStateGet => super::machine::subscribe_state(transport),
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,
                 transport,

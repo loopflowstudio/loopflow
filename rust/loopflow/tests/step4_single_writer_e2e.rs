@@ -568,7 +568,29 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
     assert_eq!(answer.answered_by, parent_session);
 
     let second = waiting("second");
+    // Subscribers learn of the opening without asking again.
+    let mut watcher = Connection::open().unwrap();
+    let ready_feed = watcher.subscribe(Read::ReadyList, None).unwrap();
+    let state_feed = watcher.subscribe(Read::MachineStateGet, None).unwrap();
+    let mut next =
+        |feed: &str| watcher.reading(feed).unwrap().expect("a live feed")["body"].clone();
+    assert_eq!(next(&ready_feed)["items"], serde_json::json!([]));
+    next(&state_feed);
     open(&child, true);
+    let opened: ReadyList = serde_json::from_value(next(&ready_feed)).unwrap();
+    assert!(
+        matches!(&opened.items[..], [item] if matches!(&item.kind,
+            ReadyItemKind::Checkpoint { checkpoint } if checkpoint.run_step_id == second.0)),
+        "ready.list --subscribe delivers the opened child's checkpoint: {opened:?}"
+    );
+    let state: MachineState = serde_json::from_value(next(&state_feed)).unwrap();
+    assert!(
+        state
+            .works
+            .iter()
+            .any(|work| work.work_id.as_str() == child && work.open),
+        "machine.state --subscribe delivers the opening"
+    );
     assert!(child_state().open);
     assert_eq!(
         ready(),

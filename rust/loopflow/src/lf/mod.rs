@@ -3235,11 +3235,17 @@ pub enum MachineCommand {
     Ready {
         #[arg(long)]
         json: bool,
+        /// Print a JSON line now and each time the list changes, until stdin closes
+        #[arg(short = 's', long, requires = "json")]
+        subscribe: bool,
     },
     /// Show this Machine's Works, Workspaces and Sessions
     State {
         #[arg(long)]
         json: bool,
+        /// Print a JSON line now and each time the state changes, until stdin closes
+        #[arg(short = 's', long, requires = "json")]
+        subscribe: bool,
     },
     /// Show one Run and every step it took or stopped at
     Run {

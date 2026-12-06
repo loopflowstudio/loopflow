@@ -13,6 +13,7 @@ use loopflow_execution::machine::connection::{
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
+use loopflow_execution::read_stream::{Subscription, Transport, Watch};
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
 use loopflow_model::id::RunId;
@@ -24,6 +25,12 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
         MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
         MachineCommand::Prune { json } => return prune(*json),
+        MachineCommand::Ready {
+            subscribe: true, ..
+        } => return subscribe_ready(Transport::Stdio).map(drop),
+        MachineCommand::State {
+            subscribe: true, ..
+        } => return subscribe_state(Transport::Stdio).map(drop),
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Login { machines, .. } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
@@ -33,6 +40,38 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         _ => {}
     }
     loopflow_execution::runtime::block_on(run_async(cmd, batch))
+}
+
+/// `lf machine ready --subscribe`: [`ReadyList`] again whenever a Run stops
+/// or answers, a Work opens or closes, or a landing or quota limit changes.
+///
+/// [`ReadyList`]: loopflow_model::contract::ReadyList
+pub(crate) fn subscribe_ready(transport: Transport) -> anyhow::Result<Option<Subscription>> {
+    loopflow_execution::read_stream::start(
+        Watch::State,
+        (),
+        |store, ()| async move {
+            let store = loopflow_execution::read_stream::require_store(store)?;
+            loopflow_execution::ops::machine_state::ready_list(&store.sqlite)
+        },
+        transport,
+    )
+}
+
+/// `lf machine state --subscribe`: [`MachineState`] again whenever a Run,
+/// Work, Workspace or Session here changes.
+///
+/// [`MachineState`]: loopflow_model::contract::MachineState
+pub(crate) fn subscribe_state(transport: Transport) -> anyhow::Result<Option<Subscription>> {
+    loopflow_execution::read_stream::start(
+        Watch::State,
+        (),
+        |store, ()| async move {
+            let store = loopflow_execution::read_stream::require_store(store)?;
+            loopflow_execution::ops::machine_state::machine_state(&store.sqlite)
+        },
+        transport,
+    )
 }
 
 /// `lf machine prune`: store retention, as the Machine server runs it hourly.
@@ -213,7 +252,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         MachineCommand::Credentials { cmd } => {
             return super::machine_credentials::receive(cmd).await
         }
-        MachineCommand::Ready { json } => {
+        MachineCommand::Ready { json, .. } => {
             let ready = loopflow_execution::ops::machine_state::ready()?;
             if *json {
                 println!("{}", serde_json::to_string(&ready)?);
@@ -224,7 +263,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             }
             return Ok(());
         }
-        MachineCommand::State { json } => {
+        MachineCommand::State { json, .. } => {
             let state = loopflow_execution::ops::machine_state::machine()?;
             if *json {
                 println!("{}", serde_json::to_string(&state)?);

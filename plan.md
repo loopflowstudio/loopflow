@@ -73,10 +73,25 @@ Owner-confirmed release restores the pre-placement claim on both Machines and pr
 
 Atomic placement and slots passed the combined stale-clone CLI acceptance, concurrent two-slot admission, and focused rental and failed-launch regressions. SQLite uses the Machine/Task ownership index for slot reads.
 
-## Review notes (concept review, plan pass)
+## Review targets
 
-Not targets; carried for `ship-review`.
+Built review (pass 1 against `713905547e`) found two concrete issues to fix before advancing:
 
+1. **Pool placement hub sync and locally-claimed release deadlock (`rust/loopflow/src/lf/commands/rental.rs`).**
+   - After `task_ownership::place_in_pool` writes a pool claim, call `plan_hub::sync` when a remote hub is configured (symmetric with `release` and `place_on_rental`; best-effort when the local Machine server is unavailable so CLI-only runs without a local server still proceed to SSH).
+   - In `release()`, when the destination server answers `TaskReading::Unobserved` with `detail.evidence.runs_on` pointing to this placing Machine (and `!graph_started(&detail)`), treat it as affirmative proof that the destination has not taken ownership and started nothing, and restore prior local ownership rather than leaving the claim stuck.
+   - Add end-to-end CLI tests in `rust/loopflow/tests/machine_commands.rs` covering (a) a Task already claimed on the laptop (known to `mini` as owned by the laptop) failing a pooled launch, releasing back to local ownership and freeing the pool slot, and (b) a hub-backed pool receiving a newly placed Task before SSH.
+2. **Zero-defaults wire DTO on `Ownership.slots` (`rust/loopflow-storage/src/rental.rs`, `rust/loopflow-storage/src/rental_tests.rs`).**
+   - Remove `#[serde(default = "default_slots")]` and `fn default_slots()` from `Ownership` so absent `slots` fails wire deserialization per `AGENTS.md`.
+   - Assert in `pool_machine_ownership_wire_includes_slots` that omitting `"slots"` from the JSON object fails `serde_json::from_value::<Ownership>`.
+
+## Deferred findings
+
+Carried for `ship-review` (not review targets):
+
+- `scripts/check_repo_rules.py` does not scan `rust/loopflow-storage/src/rental.rs` under `WIRE_DTO_FILES` / `WIRE_DTO_DIRS`, which is why `#[serde(default = "default_slots")]` passed mechanical checks; separate follow-up to include rental wire DTOs.
+- `lf task create --run` (`creation_record` in `ops/task.rs`, `engine/creation.rs`) still loads its Graph from the Machine's default checkout rather than `origin/<base>` because the conversation-first receipt commits before any fetch or checkout (`questions.md` #7). Separate outcome if needed on stale clones.
+- Minor CLI copy polish: `release()` prints `task.id` rather than `task.identifier`, and `PoolCommand::Slots` prints `"1 unfinished Tasks"` when `slots == 1`.
 - A symlink committed under one of the nine roots that points elsewhere in the repository (outside the roots) resolves in a real checkout and is rejected by extraction, so the same Task would compile after its checkout exists and fail before. No such link exists in loopflow or was seen in manabot; if one turns up, fail with a message naming the link rather than widening the extraction.
 - Between the owner answering "not started" and the take-back, the owner's own automation could start the Task. Nothing on a pool machine starts an idle Task it was just handed today; closing this for good means the owner writes the release itself (the forwarded run carries the claim id), which is a wire change and a separate outcome.
 - A slot stays held until `lf task complete` / abandon / unassign, so two Tasks waiting on review fill a two-slot mini that is doing nothing. Counting running Graphs instead needs the owner's execution state on the placer; separate outcome.

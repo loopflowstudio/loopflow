@@ -6,7 +6,7 @@ use loopflow_model::contract::{
     CheckpointReplyResult,
 };
 use loopflow_model::durable::{MachineId, TaskId};
-use loopflow_model::id::{LfProcessId, LfSessionId, RunStepId, StopId};
+use loopflow_model::id::{LfProcessId, LfSessionId, RunId, RunStepId, StopId, WorkspaceId};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::run_admission::InitialRun;
@@ -122,23 +122,14 @@ impl SqliteStore {
             .into_iter()
             .map(|(step, generation, work, question)| {
                 let work = TaskId::from_raw(work);
-                let addressee = addressee_in(&tx, &work)?;
+                let stop = RecordedStop {
+                    payload: String::new(),
+                    generation: generation as u64,
+                    answer: None,
+                    addressee: addressee_in(&tx, &work)?,
+                };
                 Ok(WaitingCheckpoint {
-                    checkpoint: Checkpoint {
-                        stop_id: stop_id(&step),
-                        run_step_id: RunStepId::from_raw(step),
-                        generation: generation as u64,
-                        question,
-                        options: vec![CheckpointOption {
-                            value: CONTINUE.into(),
-                            label: "Continue".into(),
-                        }],
-                        page_path: None,
-                        answered_at: None,
-                        answered_value: None,
-                        answered_from: None,
-                        addressee,
-                    },
+                    checkpoint: stop.checkpoint(&RunStepId::from_raw(step), question),
                     work,
                 })
             })
@@ -150,6 +141,180 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         addressee_in(&conn, work)
     }
+}
+
+/// One Run as recorded: its standing position while it is still its Work's
+/// primary, and every step it took or stopped at, in order.
+#[derive(Debug)]
+pub struct RunRecord {
+    pub run_id: RunId,
+    pub work: Option<TaskId>,
+    pub workspace_id: Option<WorkspaceId>,
+    pub is_primary: bool,
+    pub graph: String,
+    pub standing: Option<StandingPosition>,
+    pub steps: Vec<RunStepRecord>,
+}
+
+/// A standing primary's saved position and the newest attempt carrying it.
+#[derive(Debug)]
+pub struct StandingPosition {
+    pub saved: task_work::SavedTaskGraphRow,
+    pub latest_attempt: Option<crate::graph_process::Execution>,
+}
+
+#[derive(Debug)]
+pub struct RunStepRecord {
+    pub id: RunStepId,
+    /// The compiled node a carried step ran; `None` for a stop.
+    pub node: Option<u32>,
+    pub session_id: Option<LfSessionId>,
+    pub ended: bool,
+    pub exit_code: Option<i64>,
+    pub error: Option<String>,
+    pub stop: Option<RecordedStop>,
+}
+
+/// A checkpoint as its step recorded it. Its question is the step's name,
+/// which only the compiled Flow knows.
+#[derive(Debug)]
+pub struct RecordedStop {
+    pub payload: String,
+    pub generation: u64,
+    pub answer: Option<(i64, String, MachineId)>,
+    pub addressee: CheckpointAddressee,
+}
+
+impl RecordedStop {
+    pub fn checkpoint(&self, step: &RunStepId, question: String) -> Checkpoint {
+        let (answered_at, answered_value, answered_from) = match &self.answer {
+            Some((at, value, from)) => (Some(*at), Some(value.clone()), Some(from.clone())),
+            None => (None, None, None),
+        };
+        Checkpoint {
+            stop_id: stop_id(step.as_str()),
+            run_step_id: step.clone(),
+            generation: self.generation,
+            question,
+            options: vec![CheckpointOption {
+                value: CONTINUE.into(),
+                label: "Continue".into(),
+            }],
+            page_path: None,
+            answered_at,
+            answered_value,
+            answered_from,
+            addressee: self.addressee.clone(),
+        }
+    }
+}
+
+impl SqliteStore {
+    /// `run_id` and its steps in one reading; `None` when no such Run exists.
+    pub fn run(&self, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        run_in(&tx, run_id)
+    }
+}
+
+fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
+    let Some((work, workspace_id, graph, standing, is_primary)) = conn
+        .prepare_cached(
+            "SELECT task_id,workspace_id,graph,is_primary=1 AND replaced_at IS NULL,is_primary=1
+             FROM runs WHERE run_id=?1",
+        )?
+        .query_row([run_id.as_str()], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?.map(TaskId::from_raw),
+                row.get::<_, Option<String>>(1)?.map(WorkspaceId::from_raw),
+                row.get::<_, String>(2)?,
+                row.get::<_, bool>(3)?,
+                row.get::<_, bool>(4)?,
+            ))
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let standing = match work.as_ref().filter(|_| standing) {
+        Some(work) => task_work::task_graph_row(conn, work)?
+            .map(|saved| -> StoreResult<_> {
+                Ok(StandingPosition {
+                    latest_attempt: super::run_admission::latest_attempt_in(conn, work, &saved)?,
+                    saved,
+                })
+            })
+            .transpose()?,
+        None => None,
+    };
+    let rows = conn
+        .prepare_cached(
+            "SELECT id,node,session_id,ended_at IS NOT NULL,exit_code,error,
+                    stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from
+             FROM run_steps WHERE run_id=?1 ORDER BY seq",
+        )?
+        .query_map([run_id.as_str()], |row| {
+            let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
+                Some("checkpoint") => Some((
+                    row.get::<_, String>(7)?,
+                    row.get::<_, i64>(8)? as u64,
+                    row.get::<_, Option<i64>>(9)?
+                        .map(|at| -> rusqlite::Result<_> {
+                            Ok((
+                                at,
+                                row.get::<_, String>(10)?,
+                                MachineId::from_raw(row.get::<_, String>(11)?),
+                            ))
+                        })
+                        .transpose()?,
+                )),
+                _ => None,
+            };
+            Ok((
+                RunStepId::from_raw(row.get::<_, String>(0)?),
+                row.get::<_, Option<u32>>(1)?,
+                row.get::<_, Option<String>>(2)?.map(LfSessionId::from),
+                row.get::<_, bool>(3)?,
+                row.get::<_, Option<i64>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                stop,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut steps = Vec::with_capacity(rows.len());
+    for (id, node, session_id, ended, exit_code, error, stop) in rows {
+        let stop = match stop {
+            Some((payload, generation, answer)) => Some(RecordedStop {
+                addressee: match work.as_ref().filter(|_| !ended) {
+                    Some(work) => addressee_in(conn, work)?,
+                    None => CheckpointAddressee::Person,
+                },
+                payload,
+                generation,
+                answer,
+            }),
+            None => None,
+        };
+        steps.push(RunStepRecord {
+            id,
+            node,
+            session_id,
+            ended,
+            exit_code,
+            error,
+            stop,
+        });
+    }
+    Ok(Some(RunRecord {
+        run_id: run_id.clone(),
+        work,
+        workspace_id,
+        is_primary,
+        graph,
+        standing,
+        steps,
+    }))
 }
 
 /// The reply that accepts a step's own proposal at a checkpoint.

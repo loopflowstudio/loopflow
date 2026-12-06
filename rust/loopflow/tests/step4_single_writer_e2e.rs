@@ -14,9 +14,10 @@ use loopflow::server::wire::Operation;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::Connection;
 use loopflow_model::contract::{
-    CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, ReadyItemKind, ReadyList,
+    CheckpointAddressee, CheckpointReplyRequest, CheckpointReplyResult, FlowSource, ReadyItemKind,
+    ReadyList, Run, RunState, RunStepState,
 };
-use loopflow_model::id::{RunStepId, WorkId};
+use loopflow_model::id::{RunId, RunStepId, WorkId};
 use loopflow_test_support::TestRepo;
 use serde_json::Value;
 
@@ -159,8 +160,61 @@ fn two_replies_to_one_checkpoint_advance_the_run_once() {
     let (next, _) = waiting("second");
     assert_eq!(
         ready(&mut first),
-        [(work.clone(), next, CheckpointAddressee::Person)],
+        [(work.clone(), next.clone(), CheckpointAddressee::Person)],
         "only the checkpoint the Run now waits at is ready"
+    );
+    let run_id: String = db
+        .query_row(
+            "SELECT run_id FROM standing_runs WHERE task_id=?1",
+            [work.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let run: Run = serde_json::from_value(
+        first
+            .request(Operation::Read(Read::RunGet {
+                run_id: RunId::from_raw(run_id.as_str()),
+            }))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(run.position.state, RunState::Waiting);
+    assert_eq!(run.position.current_step_id.as_ref(), Some(&next));
+    assert_eq!(
+        run.flow,
+        FlowSource::Named {
+            name: "proof".into()
+        }
+    );
+    let stops: Vec<_> = run
+        .steps
+        .iter()
+        .filter_map(|step| {
+            let stop = step.stop.as_ref()?;
+            Some((
+                step.name.as_str(),
+                step.state,
+                stop.answered_value.as_deref(),
+            ))
+        })
+        .collect();
+    assert_eq!(
+        stops,
+        [
+            ("review", RunStepState::Succeeded, Some("continue")),
+            ("second", RunStepState::Waiting, None),
+        ],
+        "run.get shows the answered stop and the one the Run waits at"
+    );
+    let missing = first
+        .request(Operation::Read(Read::RunGet {
+            run_id: RunId::from_raw("run_ffffffffffffffffffffffffffffffff"),
+        }))
+        .unwrap_err();
+    assert_eq!(
+        missing.downcast_ref::<Error>().expect("typed refusal").code,
+        ErrorCode::NotFound
     );
     let late: CheckpointReplyResult =
         serde_json::from_value(first.request(reply(generation, "iterate")).unwrap().result)

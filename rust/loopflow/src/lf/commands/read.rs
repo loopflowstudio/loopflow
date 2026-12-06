@@ -259,6 +259,10 @@ pub enum Read {
     #[serde(rename = "ready.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ReadyList>()))]
     ReadyList,
+    /// `lf machine run <run_id> --json`: one Run and every step it took or stopped at.
+    #[serde(rename = "run.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
+    RunGet { run_id: loopflow_model::id::RunId },
     /// `lf machine id`: this Machine's identity.
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
@@ -610,6 +614,7 @@ impl Read {
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
             Self::ReadyList => words(&["machine", "ready", "--json"]),
+            Self::RunGet { run_id } => words(&["machine", "run", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
@@ -1069,6 +1074,7 @@ impl Read {
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
             Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
+            Self::RunGet { run_id } => value(&loopflow_execution::ops::machine_state::run(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,
@@ -1291,6 +1297,7 @@ impl Read {
             | Self::WaveList
             | Self::MachineSelf
             | Self::ReadyList
+            | Self::RunGet { .. }
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }

@@ -3,6 +3,7 @@ pub mod checkpoint;
 mod legacy;
 
 pub(super) use admission::admit;
+pub(in crate::ops) use admission::standing_state;
 pub use admission::Admission;
 pub(super) use legacy::continue_run;
 

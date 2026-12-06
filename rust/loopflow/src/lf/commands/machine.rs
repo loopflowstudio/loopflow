@@ -15,6 +15,7 @@ use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
+use loopflow_model::id::RunId;
 
 pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
@@ -219,6 +220,21 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             } else {
                 for item in &ready.items {
                     println!("{}", item.sentence);
+                }
+            }
+            return Ok(());
+        }
+        MachineCommand::Run { run_id, json } => {
+            let run = loopflow_execution::ops::machine_state::run(&RunId::from_raw(run_id))?;
+            if *json {
+                println!("{}", serde_json::to_string(&run)?);
+            } else {
+                println!("{}", run.sentence);
+                for step in &run.steps {
+                    println!(
+                        "{:>3}. {} ({:?})",
+                        step.execution_ordinal, step.name, step.state
+                    );
                 }
             }
             return Ok(());
@@ -452,6 +468,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         | MachineCommand::Credentials { .. }
         | MachineCommand::Self_ { .. }
         | MachineCommand::Ready { .. }
+        | MachineCommand::Run { .. }
         | MachineCommand::Doctor { .. } => {
             unreachable!(
                 "credential, identity and doctor commands dispatch before opening the store"

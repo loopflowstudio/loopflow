@@ -124,6 +124,29 @@ pub struct AdmittedWorkspace {
     pub incident: Option<(String, String, Vec<String>)>,
 }
 
+/// The newest Graph attempt of the carrier now holding `task`'s Run.
+pub(super) fn latest_attempt_in(
+    conn: &Connection,
+    task: &TaskId,
+    graph: &task_work::SavedTaskGraphRow,
+) -> StoreResult<Option<Execution>> {
+    use super::graph_inventory::{read_run, run_columns};
+    let Some((_, carrier)) = &graph.run else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {} FROM run_attempts g WHERE task_carrier_id=?1 AND task_id=?2
+                 ORDER BY started_at DESC, lf_process_id DESC LIMIT 1",
+                run_columns("g")
+            ),
+            params![carrier.id, task.as_str()],
+            read_run,
+        )
+        .optional()?)
+}
+
 impl SqliteStore {
     pub fn require_new_run(&self, task: &TaskId) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -170,21 +193,7 @@ impl SqliteStore {
             None
         };
         let graph = task_work::task_graph_row(&conn, task_id)?.ok_or(StoreError::NotFound)?;
-        let latest_attempt =
-            graph
-                .run
-                .as_ref()
-                .map(|(_, carrier)| -> StoreResult<_> {
-                    use super::graph_inventory::{read_run, run_columns};
-                    Ok(conn.query_row(
-                &format!("SELECT {} FROM run_attempts g WHERE task_carrier_id=?1 AND task_id=?2
-                    ORDER BY started_at DESC, lf_process_id DESC LIMIT 1", run_columns("g")),
-                params![carrier.id, task_id.as_str()],
-                read_run,
-            ).optional()?)
-                })
-                .transpose()?
-                .flatten();
+        let latest_attempt = latest_attempt_in(&conn, task_id, &graph)?;
         Ok(Some(AdmittedWorkspace {
             ids,
             task,

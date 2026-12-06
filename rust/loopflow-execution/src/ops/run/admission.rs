@@ -298,12 +298,29 @@ fn project(
 ) -> Result<RunAdmitResult> {
     let saved = sqlite.admitted_workspace(task, ids)?.ok_or_else(replaced)?;
     let graph = decode_row(saved.graph.clone())?;
-    let (state, sentence) = if let Some((cursor, carrier)) = &graph.run {
+    let (state, sentence) = standing_state(&graph, saved.latest_attempt.as_ref());
+    Ok(RunAdmitResult {
+        request_id: request.to_owned(),
+        work_id: WorkId::parse(task.as_str())?,
+        workspace: crate::ops::workspace::project(saved)?,
+        run_id: ids.run_id.clone(),
+        state,
+        sentence,
+    })
+}
+
+/// Where a standing primary Run stands and the sentence saying so. A carrier
+/// that may still run is Running; a dead one is Failed or Interrupted.
+pub(in crate::ops) fn standing_state(
+    graph: &crate::store::task_work::TaskGraphRow,
+    latest_attempt: Option<&Execution>,
+) -> (RunState, String) {
+    if let Some((cursor, carrier)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
-        let attempt_alive = saved.latest_attempt.as_ref().is_some_and(|attempt| {
+        let attempt_alive = latest_attempt.is_some_and(|attempt| {
             crate::process::RecordedProcess::from(attempt).evidence()
                 == crate::store::ProcessIdentityEvidence::Live
         });
@@ -312,9 +329,7 @@ fn project(
                 RunState::Running,
                 format!("Running {at} on {}.", graph.graph.name),
             )
-        } else if saved.latest_attempt.as_ref().map(Execution::result)
-            == Some(ExecutionResult::Failed)
-        {
+        } else if latest_attempt.map(Execution::result) == Some(ExecutionResult::Failed) {
             (
                 RunState::Failed,
                 format!("{} failed at {at}.", graph.graph.name),
@@ -335,15 +350,7 @@ fn project(
             RunState::Waiting,
             format!("Waiting at {} on {}.", graph.step, graph.graph.name),
         )
-    };
-    Ok(RunAdmitResult {
-        request_id: request.to_owned(),
-        work_id: WorkId::parse(task.as_str())?,
-        workspace: crate::ops::workspace::project(saved)?,
-        run_id: ids.run_id.clone(),
-        state,
-        sentence,
-    })
+    }
 }
 
 pub(super) fn initial_run(

@@ -3199,6 +3199,42 @@
       ],
       "type": "object"
     },
+    "FlowSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "named",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "compiled": true,
+            "kind": {
+              "const": "ephemeral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "compiled"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "GithubObservation": {
       "description": "The last attempt to refresh one persisted GitHub PR. This metadata lives on\n`TaskPr` beside the cached PR fields: it bounds repeated reads across `lf`\nprocesses without making GitHub the source of truth.",
       "properties": {
@@ -8521,6 +8557,84 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf machine run <run_id> --json`: one Run and every step it took or stopped at.",
+          "examples": [
+            {
+              "kind": "run.get",
+              "run_id": "run_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "run.get",
+              "type": "string"
+            },
+            "run_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run_id"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/Run"
+          },
+          "x-result-example": {
+            "flow": {
+              "kind": "named",
+              "name": "deliver"
+            },
+            "is_primary": true,
+            "position": {
+              "current_step_id": "step_00000000000000000000000000000001",
+              "id": "run_00000000000000000000000000000001",
+              "state": "waiting"
+            },
+            "sentence": "Waiting at review on deliver.",
+            "steps": [
+              {
+                "execution_ordinal": 1,
+                "id": "step_00000000000000000000000000000002",
+                "name": "verify",
+                "session_id": "session_00000000000000000000000000000001",
+                "state": "succeeded",
+                "stop": null
+              },
+              {
+                "execution_ordinal": 2,
+                "id": "step_00000000000000000000000000000001",
+                "name": "review",
+                "session_id": null,
+                "state": "waiting",
+                "stop": {
+                  "addressee": {
+                    "kind": "person"
+                  },
+                  "answered_at": null,
+                  "answered_from": null,
+                  "answered_value": null,
+                  "generation": 2,
+                  "options": [
+                    {
+                      "label": "Continue",
+                      "value": "continue"
+                    }
+                  ],
+                  "page_path": null,
+                  "question": "review",
+                  "run_step_id": "step_00000000000000000000000000000001",
+                  "stop_id": "stop_00000000000000000000000000000001"
+                }
+              }
+            ],
+            "work_id": "00000000-0000-4000-8000-000000000004",
+            "workspace_id": "ws_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf machine id`: this Machine's identity.",
           "properties": {
             "kind": {
@@ -10571,6 +10685,55 @@
       ],
       "type": "object"
     },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "$ref": "#/$defs/FlowSource"
+        },
+        "is_primary": {
+          "type": "boolean"
+        },
+        "position": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/RunStep"
+          },
+          "type": "array"
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "position",
+        "work_id",
+        "workspace_id",
+        "is_primary",
+        "flow",
+        "steps",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "RunAdmitResult": {
       "additionalProperties": false,
       "description": "Admission identity with the current reading of its Run, not a replayed snapshot.",
@@ -10630,6 +10793,87 @@
         "running",
         "waiting",
         "ended",
+        "failed",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "RunStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "current_step_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "current_step_id"
+      ],
+      "type": "object"
+    },
+    "RunStep": {
+      "additionalProperties": false,
+      "properties": {
+        "execution_ordinal": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/RunStepState"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Checkpoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "execution_ordinal",
+        "name",
+        "state",
+        "session_id",
+        "stop"
+      ],
+      "type": "object"
+    },
+    "RunStepState": {
+      "enum": [
+        "running",
+        "waiting",
+        "succeeded",
         "failed",
         "interrupted"
       ],

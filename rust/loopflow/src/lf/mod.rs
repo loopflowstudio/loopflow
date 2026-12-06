@@ -1563,6 +1563,7 @@ impl MachineCommand {
         match self {
             Self::Self_ { .. }
             | Self::Ready { .. }
+            | Self::Run { .. }
             | Self::Doctor { .. }
             | Self::List { .. }
             | Self::Status { .. }
@@ -3224,6 +3225,12 @@ pub enum MachineCommand {
     },
     /// List what waits for you on this Machine: checkpoints addressed to you
     Ready {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one Run and every step it took or stopped at
+    Run {
+        run_id: String,
         #[arg(long)]
         json: bool,
     },

@@ -1,0 +1,57 @@
+{
+  "type": "response",
+  "id": "run-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "position": {
+      "id": "run_00000000000000000000000000000001",
+      "state": "waiting",
+      "current_step_id": "step_00000000000000000000000000000001"
+    },
+    "work_id": "00000000-0000-4000-8000-000000000004",
+    "workspace_id": "ws_00000000000000000000000000000001",
+    "is_primary": true,
+    "flow": {
+      "kind": "named",
+      "name": "deliver"
+    },
+    "steps": [
+      {
+        "id": "step_00000000000000000000000000000002",
+        "execution_ordinal": 1,
+        "name": "verify",
+        "state": "succeeded",
+        "session_id": "session_00000000000000000000000000000001",
+        "stop": null
+      },
+      {
+        "id": "step_00000000000000000000000000000001",
+        "execution_ordinal": 2,
+        "name": "review",
+        "state": "waiting",
+        "session_id": null,
+        "stop": {
+          "stop_id": "stop_00000000000000000000000000000001",
+          "run_step_id": "step_00000000000000000000000000000001",
+          "generation": 2,
+          "question": "review",
+          "options": [
+            {
+              "value": "continue",
+              "label": "Continue"
+            }
+          ],
+          "page_path": null,
+          "answered_at": null,
+          "answered_value": null,
+          "answered_from": null,
+          "addressee": {
+            "kind": "person"
+          }
+        }
+      }
+    ],
+    "sentence": "Waiting at review on deliver."
+  },
+  "revisions": null
+}

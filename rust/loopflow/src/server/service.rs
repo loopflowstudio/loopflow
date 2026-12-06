@@ -4157,7 +4157,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plan_with_an_unknown_record_names_the_version_mismatch() {
+    async fn an_incompatible_plan_names_the_machine_to_upgrade_before_decoding_records() {
         use loopflow_model::durable::{MachineId, RepositoryId};
         use loopflow_model::plan::PLAN_PROTOCOL_VERSION;
 
@@ -4167,51 +4167,67 @@ mod tests {
             client.hello(REVISION, REVISION).await,
             ServerMessage::Welcome(_)
         ));
-        let request = serde_json::json!({
-            "type": "request",
-            "id": "plan",
-            "select": null,
-            "sender": null,
-            "request_id": null,
-            "operation": {
-                "kind": "plan.apply",
-                "protocol_version": PLAN_PROTOCOL_VERSION + 1,
-                "repository": RepositoryId::new(),
-                "sender_machine": MachineId::new(),
-                "sender_seq": 1,
-                "records": [{ "kind": "future_record", "id": "work", "fields": [] }]
+        let repository = RepositoryId::new();
+        for (version, record, upgrade) in [
+            (
+                2,
+                serde_json::json!({ "kind": "work", "id": &repository,
+                    "fields": [{ "field": "settings", "value": { "agent": "codex" } }]
+                }),
+                "upgrade this Machine",
+            ),
+            (
+                PLAN_PROTOCOL_VERSION + 1,
+                serde_json::json!({ "kind": "future_record", "id": "work", "fields": [] }),
+                "upgrade the hub",
+            ),
+        ] {
+            let request = serde_json::json!({
+                "type": "request",
+                "id": "plan",
+                "select": null,
+                "sender": null,
+                "request_id": null,
+                "operation": {
+                    "kind": "plan.apply",
+                    "protocol_version": version,
+                    "repository": &repository,
+                    "sender_machine": MachineId::new(),
+                    "sender_seq": 1,
+                    "records": [record]
+                }
+            });
+            let line = format!("{request}\n");
+            for upload in [false, true] {
+                if upload {
+                    client
+                        .send(&ClientMessage::Request {
+                            select: None,
+                            id: "upload".into(),
+                            operation: Operation::Server(ServerOperation::RequestUpload {
+                                bytes: line.len(),
+                            }),
+                            sender: None,
+                            request_id: None,
+                        })
+                        .await;
+                    let ticket = ticket_reply(&mut client, "upload").await;
+                    let mut uploaded = Client::redeem(&server, &ticket).await;
+                    uploaded.writer.write_all(line.as_bytes()).await.unwrap();
+                    uploaded.ended().await;
+                } else {
+                    client.writer.write_all(line.as_bytes()).await.unwrap();
+                }
+                let ServerMessage::Error {
+                    id, code, message, ..
+                } = client.receive().await.unwrap()
+                else {
+                    panic!("expected a version refusal");
+                };
+                assert_eq!(id.as_deref(), Some("plan"));
+                assert_eq!(code, ErrorCode::Incompatible);
+                assert!(message.contains(upgrade), "{message}");
             }
-        });
-        let line = format!("{request}\n");
-        for upload in [false, true] {
-            if upload {
-                client
-                    .send(&ClientMessage::Request {
-                        select: None,
-                        id: "upload".into(),
-                        operation: Operation::Server(ServerOperation::RequestUpload {
-                            bytes: line.len(),
-                        }),
-                        sender: None,
-                        request_id: None,
-                    })
-                    .await;
-                let ticket = ticket_reply(&mut client, "upload").await;
-                let mut uploaded = Client::redeem(&server, &ticket).await;
-                uploaded.writer.write_all(line.as_bytes()).await.unwrap();
-                uploaded.ended().await;
-            } else {
-                client.writer.write_all(line.as_bytes()).await.unwrap();
-            }
-            let ServerMessage::Error {
-                id, code, message, ..
-            } = client.receive().await.unwrap()
-            else {
-                panic!("expected a version refusal");
-            };
-            assert_eq!(id.as_deref(), Some("plan"));
-            assert_eq!(code, ErrorCode::Incompatible);
-            assert!(message.contains("upgrade the hub"), "{message}");
         }
     }
 

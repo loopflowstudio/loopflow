@@ -1910,11 +1910,23 @@ mod tests {
             id: "task_22222222222222222222222222222222".into(),
             fields: vec![PlanField::CommentTask(task.as_str().parse().unwrap())],
         };
+        let wrong_setting_id = PlanRecord {
+            kind: WorkSetting,
+            id: format!("{task}:skills..agent"),
+            fields: vec![PlanField::SettingValue(None)],
+        };
+        let wrong_rollup_id = PlanRecord {
+            kind: UsageDailyRollup,
+            id: task.to_string(),
+            fields: vec![PlanField::UsageRollup(Default::default())],
+        };
         let external = Connection::open(dir.path().join("store.db")).unwrap();
         let before = plan_state(&external);
         for (bad, reason) in [
             (wrong_fields, "carries a field of another kind"),
             (wrong_id, "has an invalid ID for its kind"),
+            (wrong_setting_id, "has an invalid ID for its kind"),
+            (wrong_rollup_id, "has an invalid ID for its kind"),
         ] {
             let expected = format!("{:?} {} {reason}", bad.kind, bad.id);
             let page = PlanChangesResponse {

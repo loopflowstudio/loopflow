@@ -1935,7 +1935,10 @@ mod tests {
                 VALUES(99,'/repo','tasks','repo_11111111111111111111111111111111');
              UPDATE sqlite_sequence SET seq=101 WHERE name='plan_changes';
              INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
-                VALUES('/repo','hub','hub',99,1);"#,
+                VALUES('/repo','hub','hub',99,1);
+             INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES
+                ('repo_11111111111111111111111111111111','spoke',7,
+                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');"#,
         )
         .unwrap();
         let frozen = json!({
@@ -1950,6 +1953,14 @@ mod tests {
         .unwrap();
         upgrade_from_migration(&observers(), &build(), &conn, slug);
         validate_foreign_keys(&conn).unwrap();
+        let receipt: (i64, String) = conn
+            .query_row(
+                "SELECT seq,not_taken FROM plan_received WHERE repository_id=?1 AND sender_machine='spoke'",
+                [repo],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(receipt, (7, "[]".into()));
         let local: Vec<String> = conn
             .prepare("SELECT key FROM local_work_settings ORDER BY key")
             .unwrap()
@@ -1960,6 +1971,10 @@ mod tests {
         assert_eq!(local, ["context.paste", "skills.implement.chrome"]);
         let store =
             crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        assert_eq!(
+            store.plan_carrier("/repo").unwrap().unwrap().seen_seq,
+            Some(99)
+        );
         let page = store
             .plan_records_since(
                 "/repo",

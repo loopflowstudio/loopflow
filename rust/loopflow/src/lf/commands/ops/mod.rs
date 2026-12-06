@@ -3,7 +3,7 @@ use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
-    diff_shortstats, list_worktrees, main_repo_root, sibling_worktree_name,
+    diff_shortstats, list_porcelain, main_repo_root, sibling_worktree_name,
     sibling_worktree_name_with_main, worktree_listing, Listing, PullRequestState,
     WorktreeOwnership, WorktreePruneReport, WorktreeState,
 };
@@ -34,12 +34,7 @@ impl DeliveryArgs {
         if path.exists() {
             return Ok(path.canonicalize()?);
         }
-        let path = loopflow_execution::git::worktrees::worktree_path(&main_repo_root(repo)?, name);
-        if path.exists() {
-            Ok(path)
-        } else {
-            Err(anyhow!("worktree not found: {name}"))
-        }
+        resolve_worktree_in(repo, name)
     }
 
     fn options(&self, agent: Option<&str>) -> LandOptions {
@@ -437,45 +432,33 @@ fn wt_switch(name: &str) -> Result<()> {
 }
 
 pub fn resolve_worktree(name: &str) -> Result<PathBuf> {
-    let repo_root = find_repo_root()?;
-    let main_repo = main_repo_root(&repo_root)?;
-    let worktrees = list_worktrees(&main_repo)?;
+    resolve_worktree_in(&find_repo_root()?, name)
+}
 
-    let path = if let Some(exact_branch_match) = worktrees
+fn resolve_worktree_in(repo: &Path, name: &str) -> Result<PathBuf> {
+    let main = main_repo_root(repo)?;
+    let worktrees = list_porcelain(&main)?;
+    if let Some((path, _)) = worktrees
         .iter()
-        .find(|wt| wt.branch.as_deref() == Some(name))
-        .map(|wt| wt.path.clone())
+        .find(|(_, branch)| branch.as_deref() == Some(name))
     {
-        exact_branch_match
-    } else {
-        let user = git_user(&main_repo).unwrap_or_else(|_| "user".to_string());
-        let mut matches = worktrees
-            .into_iter()
-            .filter(|wt| {
-                let wt_name = sibling_worktree_name_with_main(&wt.path, &main_repo);
-                let parsed = wt
-                    .branch
-                    .as_deref()
-                    .and_then(|branch| WorktreeName::parse(branch, &user));
-                wt_name.as_deref() == Some(name)
-                    || wt
-                        .path
-                        .file_name()
-                        .map(|n| n.to_string_lossy() == name)
-                        .unwrap_or(false)
-                    || parsed.as_ref().map(|id| id.name() == name).unwrap_or(false)
-            })
-            .collect::<Vec<_>>();
-        if matches.len() == 1 {
-            matches.remove(0).path
-        } else if matches.is_empty() {
-            return Err(anyhow!("no worktree found for '{}'", name));
-        } else {
-            return Err(anyhow!("multiple worktrees match '{}'", name));
-        }
-    };
+        return Ok(path.clone());
+    }
 
-    Ok(path)
+    let user = git_user(&main).unwrap_or_else(|_| "user".to_string());
+    let mut matches = worktrees.into_iter().filter(|(path, branch)| {
+        path.file_name().is_some_and(|leaf| leaf == name)
+            || sibling_worktree_name_with_main(path, &main).as_deref() == Some(name)
+            || branch
+                .as_deref()
+                .and_then(|b| WorktreeName::parse(b, &user))
+                .is_some_and(|parsed| parsed.name() == name)
+    });
+    match (matches.next(), matches.next()) {
+        (Some((path, _)), None) => Ok(path),
+        (None, _) => Err(anyhow!("no worktree found for '{name}'")),
+        _ => Err(anyhow!("multiple worktrees match '{name}'")),
+    }
 }
 
 fn cd_directive(path: &Path) -> Result<()> {

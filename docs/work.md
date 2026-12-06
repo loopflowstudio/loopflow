@@ -24,8 +24,8 @@ the same shared context: the Task's title, notes, thread, checkout, the scratch 
 
 A new Task branches from `origin/<default>` as of the
 last background fetch (its first `lf sync` catches up). Loopflow keeps one
-warm `ready` worktree in the repository's workspace directory so creation is
-instant, then replenishes it in the background. `lf wt prune` leaves it alone,
+warm worktree at `.ready` in the repository's workspace directory to speed up
+Task creation, then replenishes it in the background. `lf wt prune` leaves it alone,
 and deleting it is safe.
 
 To stack a dependent Task, pass `--stack-on LOO-12` when starting it, or

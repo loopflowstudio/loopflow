@@ -159,38 +159,18 @@ lf wt list --json                   # inspect worktrees and their workspace_id
 lf wt prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
 ```
 
-```text
-$ lf wt create spike
-Created worktree: /Users/you/.lf/workspaces/app-30115cfb/spike
-Branch: you/spike
-Base: origin/main
+With the default settings, `lf wt create spike` prints a path such as
+`~/.lf/workspaces/app-30115cfb/spike`. To choose another directory on this
+Machine, set [`workspaces_dir`](config.md#workspaces-directory).
 
-$ lf wt list --json
-[
-  {
-    "workspace_id": "ws_019a...",
-    "branch": "you/spike",
-    "path": "/Users/you/.lf/workspaces/app-30115cfb/spike",
-    "merged": false,
-    "dirty": false
-  }
-]
-```
+Existing Task checkouts keep their path and `workspace_id`. For a linked worktree
+created outside Loopflow, `lf wt list --json` shows a null `workspace_id`
+until a command such as `lf wt switch` adopts it in place.
 
-New worktrees land under `~/.lf/workspaces/<repo>/<slot>` (`$LF_HOME/workspaces`
-when `LF_HOME` is set). To place new worktrees elsewhere on this Machine, set
-[`workspaces_dir`](config.md#workspaces-directory) in `~/.lf/config.yaml`.
-
-- **Existing worktrees stay where they are.** Upgrading never bulk-moves
-  checkouts. Recorded Task checkouts keep their path and `workspace_id`; an
-  unowned worktree created earlier is adopted in place when you select it with
-  `lf wt switch` or run a checkout-changing command in it. Listing worktrees
-  leaves them as they are.
-- **Guardrails.** Creating or publishing from a detached HEAD or a bare
-  repository refuses with a plain hint (`git switch -c <branch>` or clone a
-  working checkout). An unregistered clone of a selected checkout or its
-  origin refuses placement and publication. The error names the selected
-  checkout, where you can run `lf repo path` or `lf wt create <name>`.
+Creation and publication require a branch in a working checkout. For a
+detached HEAD, run `git switch -c <branch>`. For a bare repository, enter a
+working checkout or clone one. If Loopflow detects a second clone, the error
+names the selected checkout where you can run `lf wt create <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes

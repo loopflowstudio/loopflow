@@ -2661,7 +2661,12 @@ for _ in sys.stdin:
             home.path(),
         );
 
-        let mut args = vec![mode, "--worktree", target.to_str().unwrap()];
+        let selector = if mode == "land" {
+            "feature"
+        } else {
+            target.to_str().unwrap()
+        };
+        let mut args = vec![mode, "--worktree", selector];
         if mode == "land" {
             args.push("--no-wait");
         }

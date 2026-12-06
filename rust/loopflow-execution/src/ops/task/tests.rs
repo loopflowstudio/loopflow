@@ -2491,11 +2491,11 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
         original
     );
 
-    let placement =
-        crate::git::worktrees::apply_placement_plan(repo.path(), &prepared.plan, false).unwrap();
-    let placed_head = crate::git::rev_parse(&placement.path, "HEAD").unwrap();
-    let has_later_file = placement.path.join("later.txt").exists();
-    std::fs::remove_dir_all(&placement.path).unwrap();
+    crate::git::worktrees::apply_placement_plan(repo.path(), &prepared.plan, false).unwrap();
+    let path = &prepared.plan.worktree_path;
+    let placed_head = crate::git::rev_parse(path, "HEAD").unwrap();
+    let has_later_file = path.join("later.txt").exists();
+    std::fs::remove_dir_all(path).unwrap();
 
     assert_eq!(placed_head, original);
     assert_eq!(placed_head, prepared.plan.base_ref);

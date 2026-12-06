@@ -503,16 +503,9 @@ lf set --global workspaces_dir /Volumes/fast/lf-workspaces
 lf unset --global workspaces_dir
 ```
 
-```yaml
-# ~/.lf/config.yaml
-workspaces_dir: /Volumes/fast/lf-workspaces
-```
-
-New worktrees land under `~/.lf/workspaces/<repo>/<slot>` (`$LF_HOME/workspaces`
-when `LF_HOME` is set). Set `workspaces_dir` in `~/.lf/config.yaml` to place
-new worktrees on another path or volume on this Machine. The setting is
-host-local (it never syncs across Machines or forwards to remote Machines) and
-leaves existing worktrees at their current paths.
+New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
+`~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
+Existing checkouts keep their paths, and remote Machines use their own settings.
 
 ## Remote work
 

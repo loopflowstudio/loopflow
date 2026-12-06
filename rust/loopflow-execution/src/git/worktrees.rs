@@ -239,6 +239,15 @@ pub struct Worktree {
     pub branch: String,
 }
 
+impl From<PlacementPlan> for Worktree {
+    fn from(plan: PlacementPlan) -> Self {
+        Self {
+            path: plan.worktree_path,
+            branch: plan.branch,
+        }
+    }
+}
+
 pub fn git_common_dir(repo: &Path) -> Result<PathBuf, GitError> {
     if let Some(layout) = crate::git::read_layout(repo) {
         return Ok(layout.common_dir);
@@ -326,62 +335,22 @@ pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
         })
 }
 
-fn dir_for_component(repo: &Path, component: &str) -> PathBuf {
-    let repo_root = main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());
-    let worktrees = list_porcelain(&repo_root).unwrap_or_default();
-    placement_dir(&repo_root, &worktrees, component)
-}
-
-fn placement_dir(main: &Path, worktrees: &[(PathBuf, Option<String>)], component: &str) -> PathBuf {
-    if let Some(path) = inferred_worktree_dir(main, worktrees, component) {
-        return path;
+/// Older installations kept a detached warm checkout alongside the named
+/// worktrees. Recognize it in listings after switching to managed placement.
+fn legacy_ready_path(main: &Path, worktrees: &[(PathBuf, Option<String>)]) -> PathBuf {
+    let mut parents = worktrees
+        .iter()
+        .filter(|(path, branch)| path != main && branch.is_some() && path.is_dir())
+        .filter_map(|(path, _)| path.parent());
+    if let (Some(first), Some(second)) = (parents.next(), parents.next()) {
+        if first == second && Some(first) != main.parent() && parents.all(|p| p == first) {
+            return first.join("ready");
+        }
     }
     let repo_name = main.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
     main.parent()
         .unwrap_or(main)
-        .join(format!("{repo_name}.{component}"))
-}
-
-fn inferred_worktree_dir(
-    repo: &Path,
-    worktrees: &[(PathBuf, Option<String>)],
-    component: &str,
-) -> Option<PathBuf> {
-    let mut directory = None;
-    let mut examples = 0;
-    for (path, branch) in worktrees {
-        if path == repo || !path.is_dir() {
-            continue;
-        }
-        if branch.is_none() {
-            continue;
-        }
-        // Directory names can outlive branch renames (for example, a host's
-        // city names). Infer placement without guessing a branch transformation.
-        let parent = path.parent()?;
-        // Siblings use the primary checkout's current name. Old prefixes after
-        // a rename do not establish a convention of dropping the repo name.
-        if Some(parent) == repo.parent() {
-            return None;
-        }
-        if directory.is_some_and(|existing| existing != parent) {
-            return None;
-        }
-        directory = Some(parent);
-        examples += 1;
-    }
-    let directory = directory.filter(|_| examples >= 2)?;
-    Some(directory.join(component))
-}
-
-/// The worktree directory for a branch or local name. Invalid flat names use a
-/// neutral fallback; callers that create worktrees validate the segment first.
-pub fn worktree_path(repo: &Path, name: &str) -> PathBuf {
-    let user = git_user(repo).unwrap_or_else(|_| "user".to_string());
-    let component = WorktreeName::parse(name, &user)
-        .map(|id| id.dir_component().to_string())
-        .unwrap_or_else(|| "worktree".to_string());
-    dir_for_component(repo, &component)
+        .join(format!("{repo_name}.ready"))
 }
 
 fn short_hash(value: &str, chars: usize) -> String {
@@ -461,12 +430,12 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
     }
 }
 
-pub(crate) fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
+pub fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
     let mut items = registered_worktrees(repo)?;
     // Git lists the main checkout first. The ready checkout belongs to no
     // Task, so no listing, placement or cleanup sees it.
     if let Some((main, _)) = items.first().cloned() {
-        let ready = placement_dir(&main, &items, READY);
+        let ready = legacy_ready_path(&main, &items);
         items.retain(|(path, branch)| {
             branch.is_some()
                 || (*path != ready && path.file_name().is_none_or(|name| name != ".ready"))
@@ -494,8 +463,6 @@ pub(super) fn registered_worktrees(
 }
 
 // ---- Ready checkout ----
-
-const READY: &str = "ready";
 
 /// Move the ready checkout to `destination` on a new `branch` at `base`, and
 /// start making the next; the cost is the diff since it was made. False when
@@ -1666,11 +1633,6 @@ pub fn prune_worktrees(
     Ok(report)
 }
 
-pub fn plan_placement(repo: &Path, segment: WorktreeSegment) -> Result<PlacementPlan, GitError> {
-    let path = worktree_path(repo, segment.as_str());
-    plan_branch_placement(repo, segment, None, path)
-}
-
 pub(crate) fn plan_branch_placement(
     repo: &Path,
     segment: WorktreeSegment,
@@ -1712,7 +1674,7 @@ pub(crate) fn apply_placement_plan(
     repo: &Path,
     plan: &PlacementPlan,
     publish_upstream: bool,
-) -> Result<Worktree, GitError> {
+) -> Result<(), GitError> {
     if plan.strategy != PlacementStrategy::UseExistingWorktree && plan.worktree_path.exists() {
         return Err(GitError::CommandFailed {
             command: "git worktree add".to_string(),
@@ -1752,10 +1714,7 @@ pub(crate) fn apply_placement_plan(
             }
         }
     }
-    Ok(Worktree {
-        path: plan.worktree_path.clone(),
-        branch: plan.branch.clone(),
-    })
+    Ok(())
 }
 
 /// Persistent branches keep their checkout and local plans after delivery.
@@ -1883,7 +1842,7 @@ mod tests {
     use super::{
         apply_network_enrichment, diff_shortstats, git_common_dir, head_pull_request,
         list_worktrees, parse_existing_branches, parse_graphql_budget, parse_pull_request_nodes,
-        plan_placement, remote_stdout, wave_agent_segment, whole_github_answer, worktree_path,
+        plan_branch_placement, remote_stdout, wave_agent_segment, whole_github_answer,
         GithubBranches, GraphqlBudget, PlacementError, PlacementStrategy, PullRequestNode,
         PullRequestState, RemoteFacts, RemoteFailure, WorktreePruneReason, WorktreeSegment,
         WorktreeState,
@@ -1983,18 +1942,6 @@ mod tests {
         git(&repo, &["push", "-u", "origin", "main"]);
         git(&origin, &["symbolic-ref", "HEAD", "refs/heads/main"]);
         (root, repo)
-    }
-
-    #[test]
-    fn worktree_path_sanitizes_segment_for_filesystem() {
-        let path = worktree_path(Path::new("/tmp/repo"), "new*wave");
-        assert_eq!(path, Path::new("/tmp/repo.new-wave"));
-    }
-
-    #[test]
-    fn worktree_path_uses_neutral_fallback_for_invalid_flat_name() {
-        let path = worktree_path(Path::new("/tmp/repo"), "../..");
-        assert_eq!(path, Path::new("/tmp/repo.worktree"));
     }
 
     #[test]
@@ -2387,7 +2334,8 @@ mod tests {
     fn main_placement_creates_flat_branch() {
         let repo = init_repo();
         let segment = WorktreeSegment::parse("child").unwrap();
-        let plan = plan_placement(repo.path(), segment).expect("plan task wt");
+        let plan =
+            plan_branch_placement(repo.path(), segment, None, repo.path().join("child")).unwrap();
 
         assert_eq!(plan.branch, "tester/child");
         assert_eq!(plan.base_ref, "main");

@@ -366,10 +366,11 @@ pub(super) fn plan_task_placement(
     };
     let segment = explicit_segment.unwrap_or(segment);
     let workspace_slug = segment.as_str().to_string();
-    require_selected(store, main_repo, &task.repository_id)?;
+    let main = main_repo.canonicalize()?;
+    require_selected(store, &main, &task.repository_id)?;
     let plan = managed_plan(
         &store.home_dir().map_err(task_error)?,
-        main_repo,
+        &main,
         Some(&task.repository_id),
         segment,
         Some(&branch),
@@ -616,10 +617,8 @@ fn ready_path(store: &SqliteStore, main: &Path, repo_id: &RepositoryId) -> OpsRe
 
 pub(crate) fn prepare_ready(repo: &Path) -> OpsResult<()> {
     let main = crate::git::worktrees::main_repo_root(repo)?.canonicalize()?;
-    let store =
-        crate::store::open_sqlite(&crate::store::database_path_from_env()?).map_err(task_error)?;
-    check_checkout_registration(&store, &main)?;
-    let id = register_checkout(&store, &main)?;
+    let store = placement_store()?;
+    let id = register_placement(&store, &main)?;
     let ready = ready_path(&store, &main, &id)?;
     if store.workspace_at(&ready).map_err(task_error)?.is_none() {
         crate::git::worktrees::prepare_ready_checkout(&main, &ready);
@@ -716,7 +715,7 @@ pub(crate) fn place(
     }
     let store = placement_store()?;
     let id = register_placement(&store, &main)?;
-    let (placed, plan) = place_unowned(
+    let plan = place_unowned(
         &store,
         &main,
         &id,
@@ -735,8 +734,8 @@ pub(crate) fn place(
         }),
     );
     Ok(crate::engine::checkout::Checkout {
-        path: placed.path,
-        branch: placed.branch,
+        path: plan.worktree_path,
+        branch: plan.branch,
         base: stacked_on
             .filter(|_| plan.strategy == PlacementStrategy::Create)
             .map(str::to_owned),
@@ -805,7 +804,7 @@ pub(super) fn place_scope(
 ) -> OpsResult<Worktree> {
     let main = crate::git::worktrees::main_repo_root(repo)?.canonicalize()?;
     let id = register_placement(store, &main)?;
-    let (worktree, _) = place_unowned(
+    let plan = place_unowned(
         store,
         &main,
         &id,
@@ -816,7 +815,7 @@ pub(super) fn place_scope(
         },
         &super::NullProgress,
     )?;
-    Ok(worktree)
+    Ok(plan.into())
 }
 
 /// Move a plain `lf` launch off the primary default branch without losing its changes.
@@ -855,7 +854,7 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> OpsResult<Option<Worktree>
     {
         segment = unique_agent_segment(&home, &main, &id)?;
     }
-    let (worktree, _) = place_unowned(
+    let plan = place_unowned(
         &store,
         &main,
         &id,
@@ -866,7 +865,7 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> OpsResult<Option<Worktree>
         },
         &super::NullProgress,
     )?;
-    Ok(Some(worktree))
+    Ok(Some(plan.into()))
 }
 
 fn unique_agent_segment(home: &Path, main: &Path, id: &RepositoryId) -> OpsResult<WorktreeSegment> {
@@ -904,7 +903,7 @@ pub(crate) fn place_moved(
         .unwrap_or(branch)
         .replace('.', "-");
     let segment = WorktreeSegment::parse(&leaf).map_err(task_error)?;
-    let (worktree, _) = place_unowned(
+    let plan = place_unowned(
         store,
         &main,
         id,
@@ -912,7 +911,7 @@ pub(crate) fn place_moved(
         PlacementSource::Moved { branch, commit },
         &super::NullProgress,
     )?;
-    Ok(worktree.path)
+    Ok(plan.worktree_path)
 }
 
 fn place_unowned(
@@ -922,7 +921,7 @@ fn place_unowned(
     segment: WorktreeSegment,
     source: PlacementSource<'_>,
     progress: &impl super::Progress,
-) -> OpsResult<(Worktree, PlacementPlan)> {
+) -> OpsResult<PlacementPlan> {
     use crate::git::worktrees::{
         agent_base_ref, apply_placement_plan, list_porcelain, main_repo_root, mark_persistent,
         record_stacked_base,
@@ -1045,7 +1044,7 @@ fn place_unowned(
     let stacked_on = stacked_on.filter(|_| plan.strategy == PlacementStrategy::Create);
     // A moved Session on the primary branch can reuse the primary checkout.
     if check_reservation(store, id, &plan, None)?.is_none() && path != main {
-        let base = placement_base(main, &plan, &plan.base_ref)?;
+        let base = placement_base(main, &plan)?;
         let parent = if plan.strategy == PlacementStrategy::UseExistingWorktree {
             crate::git::worktrees::stacked_base(&path)?
         } else {
@@ -1066,28 +1065,25 @@ fn place_unowned(
         matches!(source, PlacementSource::Worktree { .. }) && (!persistent || stacked_on.is_some());
     let stashed = matches!(source, PlacementSource::Default { .. })
         && crate::git::stash_including_untracked(main)?;
-    let applied = apply_placement_plan(main, &plan, publish).and_then(|result| {
+    let applied = apply_placement_plan(main, &plan, publish).and_then(|()| {
         if let PlacementSource::Default { reset_to, .. } = source {
             crate::git::git_stdout(main, &["reset", "--hard", reset_to])?;
         }
-        Ok(result)
+        Ok(())
     });
-    let result = match applied {
-        Ok(result) => result,
-        Err(error) => {
-            if stashed {
-                crate::git::stash_pop(main).map_err(|restore| task_error(format!(
+    if let Err(error) = applied {
+        if stashed {
+            crate::git::stash_pop(main).map_err(|restore| task_error(format!(
                     "{error}; restoring local changes in {} failed: {restore}. The changes remain in Git stash.",
                     main.display()
                 )))?;
-            }
-            return Err(error.into());
         }
-    };
+        return Err(error.into());
+    }
     if stashed {
-        crate::git::stash_pop(&result.path).map_err(|error| task_error(format!(
+        crate::git::stash_pop(&path).map_err(|error| task_error(format!(
             "canonical main is clean and the moved state remains recoverable in the latest stash, but applying it in {} failed: {error}",
-            result.path.display()
+            path.display()
         )))?;
     }
     if let PlacementSource::Moved { branch, commit } = source {
@@ -1103,17 +1099,17 @@ fn place_unowned(
         }
     }
     if let Some(base) = stacked_on {
-        record_stacked_base(main, &result.branch, base)?;
+        record_stacked_base(main, &plan.branch, base)?;
     }
     if persistent {
-        mark_persistent(main, &result.branch)?;
+        mark_persistent(main, &plan.branch)?;
     }
-    Ok((result, plan))
+    Ok(plan)
 }
 
-fn placement_base(main: &Path, plan: &PlacementPlan, base: &str) -> OpsResult<String> {
+fn placement_base(main: &Path, plan: &PlacementPlan) -> OpsResult<String> {
     if plan.strategy == PlacementStrategy::Create {
-        return Ok(rev_parse(main, base)?);
+        return Ok(rev_parse(main, &plan.base_ref)?);
     }
     let local = format!("refs/heads/{}", plan.branch);
     let branch = if ref_exists(main, &local)? {
@@ -1121,7 +1117,7 @@ fn placement_base(main: &Path, plan: &PlacementPlan, base: &str) -> OpsResult<St
     } else {
         format!("refs/remotes/origin/{}", plan.branch)
     };
-    Ok(merge_base(main, base, &branch)?)
+    Ok(merge_base(main, &plan.base_ref, &branch)?)
 }
 
 /// Take the identity of an existing linked worktree without moving it or
@@ -1472,8 +1468,7 @@ pub(super) fn require_landing_workspace(
 pub(super) fn end_removed_workspaces(ids: impl IntoIterator<Item = WorkspaceId>) -> OpsResult<()> {
     let mut ids = ids.into_iter().peekable();
     if ids.peek().is_some() {
-        let store = crate::store::open_sqlite(&crate::store::database_path_from_env()?)
-            .map_err(task_error)?;
+        let store = placement_store()?;
         for id in ids {
             store.end_unowned_workspace(&id).map_err(task_error)?;
         }

@@ -51,10 +51,17 @@ fn pi_turn(path: &Path, text: &str) {
     );
 }
 
-fn page(store: &SqliteStore, before: Option<&str>) -> SessionTranscriptPage {
+fn page(store: &SqliteStore, before: Option<&str>) -> TranscriptConversation {
     let page = session_transcript_page(store, SESSION, before).unwrap();
     assert!(serde_json::to_vec(&page).unwrap().len() <= PAGE_BYTES);
-    page
+    page.conversation.unwrap()
+}
+
+fn turns(conversation: &TranscriptConversation) -> &[loopflow_model::contract::TranscriptTurn] {
+    let TranscriptContent::Read { turns } = &conversation.content else {
+        panic!("expected provider turns");
+    };
+    turns
 }
 
 #[test]
@@ -65,10 +72,11 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
     let named = missing.downcast_ref::<Error>().unwrap();
     assert_eq!(named.code, ErrorCode::NotFound);
     assert_eq!(named.data, Some(json!({"id":"missing"})));
-    assert!(matches!(
-        page(&store, None).source_state,
-        TranscriptSourceState::NoConversation {}
-    ));
+    let empty = session_transcript_page(&store, SESSION, None).unwrap();
+    assert_eq!(
+        serde_json::to_value(empty).unwrap(),
+        json!({"session_id": SESSION, "conversation": null})
+    );
 
     let path = home.path().join("bad.jsonl");
     let thread = path.to_str().unwrap();
@@ -76,15 +84,33 @@ fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
     store.record_turn_start(SESSION, &thread.into(), "kept-turn", 10);
     let missing = page(&store, None);
     assert!(
-        matches!(missing.source_state, TranscriptSourceState::FactsOnly { facts, .. } if facts[0].turn == "kept-turn")
+        matches!(missing.content, TranscriptContent::FactsOnly { facts, .. } if facts[0].turn == "kept-turn")
     );
 
     fs::write(path, "not JSON\n").unwrap();
     let bad = page(&store, None);
     assert!(
-        matches!(bad.source_state, TranscriptSourceState::Unreadable { facts, .. } if facts[0].started_at == Some(10))
+        matches!(bad.content, TranscriptContent::Unreadable { facts, .. } if facts[0].started_at == Some(10))
     );
-    assert!(bad.turns.is_empty());
+}
+
+#[test]
+fn a_recorded_thread_without_a_provider_keeps_its_identity_and_turn_facts() {
+    let home = tempfile::tempdir().unwrap();
+    let store = store(home.path());
+    store.record_turn_start(SESSION, &NATIVE.into(), "kept-turn", 10);
+
+    let conversation = page(&store, None);
+    assert_eq!(conversation.harness, None);
+    assert_eq!(conversation.agent_session_id.as_str(), NATIVE);
+    assert!(!conversation.window.source_gen.is_empty());
+    let TranscriptContent::Unreadable { reason, facts } = conversation.content else {
+        panic!("a thread with no provider cannot be read");
+    };
+    assert_eq!(reason, "provider not recorded");
+    assert_eq!(facts.len(), 1);
+    assert_eq!(facts[0].turn, "kept-turn");
+    assert_eq!(facts[0].started_at, Some(10));
 }
 
 #[test]
@@ -103,7 +129,7 @@ fn bounded_facts_continue_without_losing_older_turns() {
     let mut before = None;
     loop {
         let page = page(&store, before.as_deref());
-        let TranscriptSourceState::FactsOnly { facts, .. } = page.source_state else {
+        let TranscriptContent::FactsOnly { facts, .. } = page.content else {
             panic!("a missing file must keep its recorded facts");
         };
         assert!(
@@ -165,7 +191,7 @@ fn a_moved_session_keeps_old_pages_and_chunks_reachable() {
     let cache = Arc::new(observe::Cache::default());
     let (codex_tail, _held) = cache.capture(|| page(&store, None));
     assert_eq!(codex_tail.harness.as_deref(), Some("codex"));
-    assert_eq!(codex_tail.turns[0].state, TranscriptTurnState::Running);
+    assert_eq!(turns(&codex_tail)[0].state, TranscriptTurnState::Running);
     store
         .record_answered_turn_end(
             capture,
@@ -176,7 +202,7 @@ fn a_moved_session_keeps_old_pages_and_chunks_reachable() {
         )
         .unwrap();
     assert_eq!(
-        cache.capture(|| page(&store, None)).0.turns[0].state,
+        turns(&cache.capture(|| page(&store, None)).0)[0].state,
         TranscriptTurnState::Interrupted
     );
 
@@ -185,21 +211,19 @@ fn a_moved_session_keeps_old_pages_and_chunks_reachable() {
     active(&store, "pi", pi.to_str().unwrap());
     let (tail, _held) = cache.capture(|| page(&store, None));
     assert_eq!(tail.harness.as_deref(), Some("pi"));
-    assert_eq!(
-        tail.agent_session_id.unwrap().as_str(),
-        pi.to_str().unwrap()
-    );
+    assert_eq!(tail.agent_session_id.as_str(), pi.to_str().unwrap());
     assert_ne!(tail.window.source_gen, codex_tail.window.source_gen);
     let previous = page(&store, tail.window.older.as_deref());
     assert_eq!(previous.harness.as_deref(), Some("codex"));
-    assert_eq!(previous.agent_session_id.unwrap().as_str(), NATIVE);
+    assert_eq!(previous.agent_session_id.as_str(), NATIVE);
     assert!(previous.window.older.is_none());
     assert_eq!(
-        previous.turns[0].items[0].key,
-        codex_tail.turns[0].items[0].key
+        turns(&previous)[0].items[0].key,
+        turns(&codex_tail)[0].items[0].key
     );
 
-    let TranscriptItemContent::Request { body: preview, .. } = &previous.turns[0].items[0].content
+    let TranscriptItemContent::Request { body: preview, .. } =
+        &turns(&previous)[0].items[0].content
     else {
         panic!("expected the first request");
     };
@@ -244,8 +268,7 @@ fn live_large_tools_fit_the_full_page_and_shortening_retires_the_generation() {
     let token = tail.window.older.as_deref().unwrap();
     let older = cache.read_once(|| page(&store, Some(token)));
     assert_eq!(older.window.source_gen, tail.window.source_gen);
-    assert!(older
-        .turns
+    assert!(turns(&older)
         .iter()
         .flat_map(|t| &t.items)
         .any(|item| matches!(
@@ -265,7 +288,7 @@ fn live_large_tools_fit_the_full_page_and_shortening_retires_the_generation() {
     assert!(held.changed());
     let (shortened, _held) = cache.capture(|| page(&store, None));
     assert_ne!(shortened.window.source_gen, tail.window.source_gen);
-    assert_eq!(shortened.turns[0].items.len(), 2);
+    assert_eq!(turns(&shortened)[0].items.len(), 2);
     assert!(cache
         .read_once(|| session_transcript_page(&store, SESSION, Some(token)))
         .unwrap_err()
@@ -283,8 +306,8 @@ fn a_bare_pi_thread_recovers_when_its_first_file_appears_without_a_hint() {
     let cache = Arc::new(observe::Cache::default());
     let (missing, held) = cache.capture(|| page(&store, None));
     assert!(matches!(
-        missing.source_state,
-        TranscriptSourceState::FactsOnly { .. }
+        missing.content,
+        TranscriptContent::FactsOnly { .. }
     ));
 
     let path = root.join("sessions/--fixture--/2026-12-05_early.jsonl");
@@ -293,9 +316,5 @@ fn a_bare_pi_thread_recovers_when_its_first_file_appears_without_a_hint() {
     cache.refresh_all();
     assert!(held.changed());
     let (written, _held) = cache.capture(|| page(&store, None));
-    assert!(matches!(
-        written.source_state,
-        TranscriptSourceState::Read {}
-    ));
-    assert_eq!(written.turns[0].items.len(), 2);
+    assert_eq!(turns(&written)[0].items.len(), 2);
 }

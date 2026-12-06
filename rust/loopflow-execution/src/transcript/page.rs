@@ -10,9 +10,9 @@ use loopflow_harness::transcript::{
 };
 use loopflow_harness::HarnessKind;
 use loopflow_model::contract::{
-    SessionTranscriptPage, TranscriptItemChunk, TranscriptItemContent, TranscriptRetention,
-    TranscriptRetentionPolicy, TranscriptSourceState, TranscriptTurnFact, TranscriptTurnState,
-    TranscriptWindow,
+    SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItemChunk,
+    TranscriptItemContent, TranscriptRetention, TranscriptRetentionPolicy, TranscriptTurnFact,
+    TranscriptTurnState, TranscriptWindow,
 };
 use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::sqlite::{CurrentConversation, SqliteStore};
@@ -58,7 +58,10 @@ pub fn session_transcript_page(
             let earlier = earlier.last().map(|thread| session.thread_key(thread));
             session.assemble(&reading, tail, Some(thread), earlier)?
         } else {
-            session.empty()
+            SessionTranscriptPage {
+                session_id: session.id,
+                conversation: None,
+            }
         }
     };
     ensure!(
@@ -122,28 +125,6 @@ impl<'a> Session<'a> {
         })
     }
 
-    fn empty(&self) -> SessionTranscriptPage {
-        SessionTranscriptPage {
-            session_id: self.id.clone(),
-            harness: None,
-            agent_session_id: None,
-            source_state: TranscriptSourceState::NoConversation {},
-            retention: TranscriptRetention {
-                path: None,
-                policy: TranscriptRetentionPolicy::Kept {},
-                expires_after: None,
-            },
-            window: TranscriptWindow {
-                source_gen: String::new(),
-                older: None,
-                trailing_partial: false,
-                source_bytes: None,
-                last_written_at: None,
-            },
-            turns: Vec::new(),
-        }
-    }
-
     fn key(&self, harness: Option<&str>, thread: &AgentSessionId) -> u64 {
         digest((&self.id, harness, thread))
     }
@@ -183,20 +164,23 @@ impl<'a> Session<'a> {
     }
 
     fn conversation(&self, name: Option<&str>, thread: &AgentSessionId) -> Result<Conversation> {
-        let name = name.unwrap_or_default();
-        let harness = HarnessKind::parse(name);
+        let name = name.filter(|name| !name.is_empty());
+        let harness = name.and_then(HarnessKind::parse);
         let located = match harness {
             Some(harness) => match locate(self.store, harness, thread, &self.cwd) {
                 Ok(located) => Ok(located),
                 Err(error) if error.is::<loopflow_storage::StoreError>() => return Err(error),
                 Err(error) => Err(format!("{error:#}")),
             },
-            None => Err(format!("no transcript reader for {name:?}")),
+            None => Err(match name {
+                Some(name) => format!("no transcript reader for {name:?}"),
+                None => "provider not recorded".into(),
+            }),
         };
         Ok(Conversation {
-            key: self.key((!name.is_empty()).then_some(name), thread),
+            key: self.key(name, thread),
             harness,
-            name: name.to_owned(),
+            name: name.map(str::to_owned),
             thread: thread.clone(),
             located,
         })
@@ -209,29 +193,36 @@ impl<'a> Session<'a> {
         facts: Option<&ThreadFacts>,
         earlier: Option<u64>,
     ) -> Result<SessionTranscriptPage> {
-        let mut page = self.empty();
-        page.harness = Some(conversation.name.clone());
-        page.agent_session_id = Some(conversation.thread.clone());
+        let assemble = |retention, window, content| SessionTranscriptPage {
+            session_id: self.id.clone(),
+            conversation: Some(TranscriptConversation {
+                harness: conversation.name.clone(),
+                agent_session_id: conversation.thread.clone(),
+                retention,
+                window,
+                content,
+            }),
+        };
         let previous = earlier.map(|key| Cursor::Tail.token(key));
-        match inner {
-            Page::Provider { page: raw, epoch } => {
-                page.source_state = TranscriptSourceState::Read {};
-                page.retention = conversation.retention(raw.window.last_written_at);
-                page.window = raw.window;
-                page.turns = raw.turns;
-                let generation = format!(
+        Ok(match inner {
+            Page::Provider { page, epoch } => {
+                let RawTranscriptPage {
+                    mut window,
+                    mut turns,
+                } = page;
+                let retention = conversation.retention(window.last_written_at);
+                window.source_gen = format!(
                     "gen_{:016x}",
-                    digest((conversation.key, &page.window.source_gen, epoch))
+                    digest((conversation.key, &window.source_gen, epoch))
                 );
-                page.window.source_gen.clone_from(&generation);
-                conversation.wrap(&mut page.window.older, epoch);
-                page.window.older = page.window.older.or(previous);
-                for turn in &mut page.turns {
+                conversation.wrap(&mut window.older, epoch);
+                window.older = window.older.or(previous);
+                for turn in &mut turns {
                     if let Some(key) = &mut turn.key {
-                        key.source_gen.clone_from(&generation);
+                        key.source_gen.clone_from(&window.source_gen);
                     }
                     for item in &mut turn.items {
-                        item.key.source_gen.clone_from(&generation);
+                        item.key.source_gen.clone_from(&window.source_gen);
                         match &mut item.content {
                             TranscriptItemContent::Request { body, .. }
                             | TranscriptItemContent::Message { body, .. }
@@ -247,7 +238,7 @@ impl<'a> Session<'a> {
                         }
                     }
                 }
-                if let Some(turn) = page.turns.last_mut() {
+                if let Some(turn) = turns.last_mut() {
                     if let (TranscriptTurnState::Running, Some(id)) = (turn.state, &turn.id) {
                         if let Some((at, status)) = self.store.recorded_turn_end(
                             self.id.as_str(),
@@ -264,45 +255,57 @@ impl<'a> Session<'a> {
                         }
                     }
                 }
+                assemble(retention, window, TranscriptContent::Read { turns })
             }
             Page::Facts { unreadable, before } => {
                 let turns = facts.map_or(&[][..], |facts| facts.turns.as_slice());
                 let written = facts.and_then(ThreadFacts::last_at);
-                page.retention = conversation.retention(written);
-                page.window.source_gen = format!("facts_{:016x}", conversation.key);
-                page.window.older = previous;
-                page.source_state = if let Some(reason) = unreadable {
-                    TranscriptSourceState::Unreadable {
+                let retention = conversation.retention(written);
+                let window = TranscriptWindow {
+                    source_gen: format!("facts_{:016x}", conversation.key),
+                    older: previous,
+                    trailing_partial: false,
+                    source_bytes: None,
+                    last_written_at: None,
+                };
+                let content = if let Some(reason) = unreadable {
+                    TranscriptContent::Unreadable {
                         reason: label(&reason),
                         facts: Vec::new(),
                     }
                 } else {
                     let reason = match (&conversation.located, conversation.harness) {
                         (Ok(Located::Gone(gap)), Some(harness)) => {
-                            let expired_at = page
-                                .retention
+                            let expired_at = retention
                                 .expires_after
                                 .filter(|at| at.checked_add(1).is_some_and(observe::deadline));
                             gone(harness, gap, expired_at)
                         }
-                        _ => format!("missing at {}", conversation.name),
+                        _ => {
+                            let name = conversation
+                                .name
+                                .as_deref()
+                                .expect("missing source has a known provider");
+                            format!("missing at {name}")
+                        }
                     };
-                    TranscriptSourceState::FactsOnly {
+                    TranscriptContent::FactsOnly {
                         reason,
                         facts: Vec::new(),
                     }
                 };
+                let mut page = assemble(retention, window, content);
                 page_facts(conversation.key, &mut page, turns, before)?;
+                page
             }
-        }
-        Ok(page)
+        })
     }
 }
 
 struct Conversation {
     key: u64,
     harness: Option<HarnessKind>,
-    name: String,
+    name: Option<String>,
     thread: AgentSessionId,
     located: Result<Located, String>,
 }
@@ -422,8 +425,12 @@ fn page_facts(
     };
     // Allow for the longest facts cursor replacing the cross-thread token.
     let mut remaining = PAGE_BYTES.saturating_sub(serde_json::to_vec(page)?.len() + 96);
-    let (TranscriptSourceState::FactsOnly { facts, .. }
-    | TranscriptSourceState::Unreadable { facts, .. }) = &mut page.source_state
+    let Some(TranscriptConversation {
+        window,
+        content:
+            TranscriptContent::FactsOnly { facts, .. } | TranscriptContent::Unreadable { facts, .. },
+        ..
+    }) = &mut page.conversation
     else {
         unreachable!("turn facts are only used when provider text is unavailable");
     };
@@ -449,7 +456,7 @@ fn page_facts(
     );
     facts.reverse();
     if start > 0 {
-        page.window.older = Some(
+        window.older = Some(
             Cursor::Facts {
                 index: start,
                 stamp: digest(&turns[start].turn),

@@ -46,10 +46,10 @@ public struct ChatTurn: Equatable, Sendable {
 }
 
 public struct ChatConversation: Hashable, Sendable {
-    public let harness: String
+    public let harness: String?
     public let agentSessionID: String
 
-    public init(harness: String, agentSessionID: String) {
+    public init(harness: String?, agentSessionID: String) {
         self.harness = harness
         self.agentSessionID = agentSessionID
     }

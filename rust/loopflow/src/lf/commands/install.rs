@@ -3002,13 +3002,57 @@ fn include_installed_app<'a>(
     artifacts
 }
 
+/// Reconcile through the newly selected CLI. A fenced switch has already
+/// removed the socket, so its receipt, not the path, says whether to start.
+fn refresh_after_promotion(was_running: Option<bool>) -> Result<()> {
+    use loopflow_execution::machine::{
+        client::{Connection, Status, HANDSHAKE},
+        socket_path_at,
+    };
+    let socket = socket_path_at(
+        store::production_database_path()
+            .parent()
+            .expect("the production database has a Machine home"),
+    )?;
+    if !was_running.unwrap_or_else(|| socket.exists()) {
+        return Ok(());
+    }
+    let mut command = Command::new(installation::installed_cli()?);
+    for (key, _) in std::env::vars_os() {
+        if key.as_encoded_bytes().starts_with(b"LF_") {
+            command.env_remove(key);
+        }
+    }
+    let output = command.args(["install", "server"]).output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    let ready: Status = serde_json::from_slice(&output.stdout)
+        .context("read readiness from the installed Loopflow CLI")?;
+    let mut connection = Connection::open_at(&socket)?;
+    anyhow::ensure!(
+        ready.ready
+            && ready.executable_sha256.as_deref() == Some(&connection.welcome().executable_sha256),
+        "another Loopflow server build answered after startup"
+    );
+    connection.set_read_timeout(Some(HANDSHAKE))?;
+    connection.request(crate::server::wire::Operation::Read(
+        super::read::Read::MachineSelf,
+    ))?;
+    Ok(())
+}
+
 fn promote(artifacts: PromotionArtifacts<'_>, sync_skills: bool, preview_only: bool) -> Result<()> {
     recover_switch(None)?;
     let current = fs::canonicalize(std::env::current_exe()?)?;
     let app_target = artifacts.app_target;
     let promoted = promote_from_installation(artifacts, &current, preview_only)?;
     if !preview_only {
-        loopflow_execution::installation::server::refresh_after_promotion();
+        if let Err(error) = refresh_after_promotion(None) {
+            eprintln!("warning: installed Loopflow server is unavailable ({error:#}); `lf server status` reports readiness");
+        }
     }
     if sync_skills && !preview_only {
         if promoted.is_some() {

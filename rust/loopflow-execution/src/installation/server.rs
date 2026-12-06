@@ -5,27 +5,25 @@ use anyhow::{Context, Result};
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::io;
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 mod detached;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+use linux::{supervisor_jobs, SupervisorJob};
 
 pub fn ensure() -> Result<crate::machine::client::Status> {
     let home = crate::store::lf_home_dir();
     fs::create_dir_all(&home).with_context(|| format!("create Machine home {}", home.display()))?;
     let home = home.canonicalize()?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(crate::machine::socket_path()?.with_extension("install-lock"))?;
-    lock.lock_exclusive()?;
+    let socket = crate::machine::socket_path_at(&home)?;
+    let _lock = install_lock(&socket)?;
     // A server that answers is ready for every client; only this command
     // also asks that it be the selected installation, replacing one left
     // running by the build before a promotion.
@@ -37,21 +35,26 @@ pub fn ensure() -> Result<crate::machine::client::Status> {
     if let Some(refusal) = super::server_start_refusal(&selected)? {
         anyhow::bail!("{refusal}");
     }
-    let installed = |status: &crate::machine::client::Status| {
-        status.ready && status.executable_sha256.as_ref() == Some(&selected)
-    };
-    let before = crate::machine::client::status()?;
-    if installed(&before) {
+    let before = crate::machine::client::status_at(&socket)?;
+    if ready_at_build(&before, &selected) {
         return Ok(before);
     }
     let executable = crate::os_process::resolve_lf_binary()?;
     register(&home, &executable, before.listening)?;
+    wait_until_ready(&socket, &selected)
+}
+
+fn ready_at_build(status: &crate::machine::client::Status, sha256: &str) -> bool {
+    status.ready && status.executable_sha256.as_deref() == Some(sha256)
+}
+
+fn wait_until_ready(socket: &Path, sha256: &str) -> Result<crate::machine::client::Status> {
     // The server does not listen until its login-shell probe finishes.
     let startup = crate::os_process::SHELL_DEADLINE + Duration::from_secs(10);
     let deadline = Instant::now() + startup;
     loop {
-        let status = crate::machine::client::status()?;
-        if installed(&status) {
+        let status = crate::machine::client::status_at(socket)?;
+        if ready_at_build(&status, sha256) {
             return Ok(status);
         }
         if Instant::now() >= deadline {
@@ -69,6 +72,192 @@ pub fn ensure() -> Result<crate::machine::client::Status> {
             }
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn open_lock(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+}
+
+fn install_lock(socket: &Path) -> Result<fs::File> {
+    let lock = open_lock(&socket.with_extension("install-lock"))?;
+    lock.lock_exclusive()?;
+    Ok(lock)
+}
+
+/// The released flock still gates admission. A separate kernel owner lock
+/// makes the serving PID discoverable even after the socket is gone. macOS
+/// does not allow both kinds of lock on the same inode.
+#[derive(Debug)]
+pub struct Admission {
+    _owner: fs::File,
+    _admission: fs::File,
+}
+
+pub fn admit(socket: &Path) -> Result<Admission> {
+    let admission = open_lock(&socket.with_extension("lock"))?;
+    admission
+        .try_lock_exclusive()
+        .context("Loopflow server is already running")?;
+    let owner = open_lock(&socket.with_extension("owner-lock"))?;
+    owner_lock(&owner, libc::F_SETLK).context("record the Machine server lock owner")?;
+    Ok(Admission {
+        _owner: owner,
+        _admission: admission,
+    })
+}
+
+fn owner_lock(lock: &fs::File, operation: libc::c_int) -> io::Result<Option<libc::pid_t>> {
+    let mut record = libc::flock {
+        l_type: libc::F_WRLCK as _,
+        l_whence: libc::SEEK_SET as _,
+        l_start: 0,
+        l_len: 1,
+        l_pid: 0,
+    };
+    // SAFETY: the fd is live and both commands take an initialized flock.
+    if unsafe { libc::fcntl(lock.as_raw_fd(), operation, &mut record) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok((record.l_pid > 0).then_some(record.l_pid))
+}
+
+fn serving_process(socket: &Path) -> Result<Option<detached::ServerProcess>> {
+    let owner = open_lock(&socket.with_extension("owner-lock"))?;
+    if let Some(pid) = owner_lock(&owner, libc::F_GETLK)? {
+        let process = detached::ServerProcess::server(pid)?;
+        if owner_lock(&owner, libc::F_GETLK)? == Some(pid) {
+            return Ok(process);
+        }
+    }
+    detached::ServerProcess::listening(socket)
+}
+
+/// Serializes service registration while recording and applying a promotion's
+/// fence. Keep this through selection commit so neither a registrar nor direct
+/// server startup can admit the prior executable against the advanced store.
+#[derive(Debug)]
+pub struct EpochFence {
+    home: PathBuf,
+    socket: PathBuf,
+    #[cfg(target_os = "macos")]
+    default_machine: bool,
+    prior_server: Option<detached::ServerProcess>,
+    admission: Option<fs::File>,
+    _install: fs::File,
+}
+
+impl EpochFence {
+    pub fn lock(home: &Path) -> Result<Self> {
+        let home = home.canonicalize()?;
+        let socket = crate::machine::socket_path_at(&home)?;
+        let install = install_lock(&socket)?;
+        let prior_server = serving_process(&socket)?;
+        #[cfg(target_os = "macos")]
+        let default_machine = crate::store::same_database_file(
+            &home.join("loopflow.db"),
+            &crate::store::production_database_path(),
+        )?;
+        Ok(Self {
+            home,
+            socket,
+            #[cfg(target_os = "macos")]
+            default_machine,
+            prior_server,
+            admission: None,
+            _install: install,
+        })
+    }
+
+    pub fn was_running(&self) -> Result<bool> {
+        Ok(self.prior_server.is_some() || self.supervisors()?.iter().any(|job| job.was_running()))
+    }
+
+    pub fn fence_for_epoch_change(&mut self) -> Result<()> {
+        let admission = open_lock(&self.socket.with_extension("lock"))?;
+        let server = serving_process(&self.socket)?;
+        let jobs = self
+            .supervisors()?
+            .into_iter()
+            .filter(SupervisorJob::was_running)
+            .collect::<Vec<_>>();
+        let mut processes: Vec<_> = self.prior_server.take().into_iter().collect();
+        if let Some(server) = server {
+            processes.push(server);
+        }
+        for job in &jobs {
+            if let Some(pid) = job.pid {
+                if !processes.iter().any(|process| process.pid() == pid) {
+                    processes.extend(detached::ServerProcess::server(pid)?);
+                }
+            }
+        }
+        for job in &jobs {
+            job.stop()?;
+        }
+        for process in processes {
+            process.retire()?;
+        }
+        #[cfg(target_os = "linux")]
+        for job in &jobs {
+            job.wait_stopped()?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match admission.try_lock_exclusive() {
+                Ok(()) => break,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error.into()),
+            }
+            if let Some(server) = serving_process(&self.socket)? {
+                server.retire()?;
+            }
+            anyhow::ensure!(
+                Instant::now() < deadline,
+                "previous Loopflow server did not release the Machine lock"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        match fs::remove_file(&self.socket) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        self.admission = Some(admission);
+        Ok(())
+    }
+
+    /// Call only after clearing the receipt and proving its store did not advance.
+    pub fn resume_prior(mut self, prior: &super::ArtifactIdentity) -> Result<()> {
+        prior.verify()?;
+        drop(self.admission.take());
+        #[cfg(target_os = "linux")]
+        if linux::restore_enablement(&self.home, true)? {
+            wait_until_ready(&self.socket, &prior.sha256)?;
+            return Ok(());
+        }
+        let before = crate::machine::client::status_at(&self.socket)?;
+        if ready_at_build(&before, &prior.sha256) {
+            return Ok(());
+        }
+        // A released macOS installer cannot restore an unloaded but still
+        // approved SMAppService. Resume the verified prior executable directly.
+        detached::start(&self.home, &prior.path, false)?;
+        wait_until_ready(&self.socket, &prior.sha256)?;
+        Ok(())
+    }
+
+    fn supervisors(&self) -> Result<Vec<SupervisorJob>> {
+        #[cfg(target_os = "macos")]
+        return supervisor_jobs(&self.home, self.default_machine);
+        #[cfg(target_os = "linux")]
+        supervisor_jobs(&self.home)
     }
 }
 
@@ -105,7 +294,72 @@ fn register_default(_home: &Path, _executable: &Path, _replace: bool) -> Result<
 
 #[cfg(target_os = "linux")]
 fn register_default(home: &Path, executable: &Path, replace: bool) -> Result<()> {
+    linux::restore_enablement(home, false)?;
     linux::register_default(home, executable, replace)
+}
+
+#[cfg(target_os = "macos")]
+struct SupervisorJob {
+    target: String,
+    pid: Option<libc::pid_t>,
+}
+
+#[cfg(target_os = "macos")]
+impl SupervisorJob {
+    fn was_running(&self) -> bool {
+        // A loaded job with KeepAlive can be between starts.
+        true
+    }
+
+    fn stop(&self) -> Result<()> {
+        let output = Command::new("/bin/launchctl")
+            .args(["bootout", &self.target])
+            .output()
+            .context("boot out Loopflow server launch agent")?;
+        if !output.status.success() && launchd_job(self.target.clone())?.is_some() {
+            anyhow::bail!(
+                "Server supervisor: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn launchd_job(target: String) -> Result<Option<SupervisorJob>> {
+    let output = Command::new("/bin/launchctl")
+        .args(["print", &target])
+        .output()
+        .context("inspect Loopflow server launch agent")?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        if error.contains("Could not find service") || error.contains("Could not find domain") {
+            return Ok(None);
+        }
+        anyhow::bail!("Server supervisor: {}", error.trim());
+    }
+    let pid = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("pid = "))
+        .map(str::parse)
+        .transpose()?;
+    Ok(Some(SupervisorJob { target, pid }))
+}
+
+#[cfg(target_os = "macos")]
+fn supervisor_jobs(home: &Path, default_machine: bool) -> Result<Vec<SupervisorJob>> {
+    // SAFETY: geteuid has no preconditions.
+    let domain = format!("gui/{}", unsafe { libc::geteuid() });
+    let mut jobs = Vec::new();
+    for namespace in ["server", "machine"] {
+        let custom = format!("{domain}/{}", label(home, namespace));
+        jobs.extend(launchd_job(custom)?);
+        if default_machine {
+            jobs.extend(launchd_job(format!("{domain}/com.loopflow.{namespace}"))?);
+        }
+    }
+    Ok(jobs)
 }
 
 /// Boot out any legacy hashed launchd job left for `home` by an earlier `lf`
@@ -116,26 +370,8 @@ fn retire_legacy_custom_home(home: &Path) -> Result<()> {
     let domain = format!("gui/{}", unsafe { libc::geteuid() });
     for namespace in ["server", "machine"] {
         let target = format!("{domain}/{}", label(home, namespace));
-        let loaded = Command::new("/bin/launchctl")
-            .args(["print", &target])
-            .output()
-            .is_ok_and(|output| output.status.success());
-        if loaded {
-            let bootout = Command::new("/bin/launchctl")
-                .args(["bootout", &target])
-                .output()
-                .context("retire legacy Loopflow launchd job")?;
-            if !bootout.status.success()
-                && Command::new("/bin/launchctl")
-                    .args(["print", &target])
-                    .output()
-                    .is_ok_and(|output| output.status.success())
-            {
-                anyhow::bail!(
-                    "Server supervisor: {}",
-                    String::from_utf8_lossy(&bootout.stderr)
-                );
-            }
+        if let Some(job) = launchd_job(target)? {
+            job.stop()?;
         }
     }
     for plist in ["server.plist", "machine-service.plist"] {
@@ -207,6 +443,7 @@ fn register_bundled() -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn checked(command: &mut Command) -> Result<()> {
     let output = command.output().context("start Server supervisor")?;
     anyhow::ensure!(
@@ -215,28 +452,6 @@ fn checked(command: &mut Command) -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     Ok(())
-}
-
-/// Reconcile an existing service through the newly selected CLI after the
-/// promotion lock is released. First installation remains demand-driven.
-pub fn refresh_after_promotion() {
-    let refresh = || -> Result<()> {
-        if !crate::machine::socket_path()?.exists() {
-            return Ok(());
-        }
-        let executable = crate::installation::installed_cli()?;
-        let mut command = Command::new(executable);
-        for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().starts_with("LF_") {
-                command.env_remove(key);
-            }
-        }
-        command.args(["install", "server"]);
-        checked(&mut command)
-    };
-    if let Err(error) = refresh() {
-        eprintln!("warning: installed Loopflow server is unavailable ({error:#}); `lf server status` reports readiness");
-    }
 }
 
 /// Default-Machine server registration always belongs to the promoted CLI.
@@ -268,7 +483,9 @@ pub(crate) fn readiness_command() -> Result<std::process::Command> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_legacy_custom_label, label};
+    use super::{is_legacy_custom_label, label, open_lock, EpochFence};
+    use fs2::FileExt;
+    use std::io::ErrorKind;
     use std::path::Path;
 
     #[test]
@@ -286,5 +503,30 @@ mod tests {
         assert!(!is_legacy_custom_label(
             "com.loopflow.server.zzzzzzzzzzzzzzzz"
         ));
+    }
+
+    #[test]
+    fn epoch_fence_holds_registration_and_admission_until_released() {
+        let home = tempfile::tempdir().unwrap();
+        let mut fence = EpochFence::lock(home.path()).unwrap();
+        assert!(!fence.was_running().unwrap());
+        let install = open_lock(&fence.socket.with_extension("install-lock")).unwrap();
+        let admission = open_lock(&fence.socket.with_extension("lock")).unwrap();
+        assert_eq!(
+            install.try_lock_exclusive().unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+        admission.try_lock_exclusive().unwrap();
+        FileExt::unlock(&admission).unwrap();
+        drop(std::os::unix::net::UnixListener::bind(&fence.socket).unwrap());
+        fence.fence_for_epoch_change().unwrap();
+        assert!(!fence.socket.exists());
+        assert_eq!(
+            admission.try_lock_exclusive().unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+        drop(fence);
+        install.try_lock_exclusive().unwrap();
+        admission.try_lock_exclusive().unwrap();
     }
 }

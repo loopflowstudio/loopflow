@@ -4320,6 +4320,34 @@ fn held_codex_keeps_its_app_server_across_server_restart() {
 }
 
 #[test]
+fn epoch_fence_retires_the_server_even_without_its_listener_path() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::installation::server::EpochFence;
+
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let mut client = service.connect();
+    client.request(Operation::Read(Read::MachineSelf)).unwrap();
+    std::fs::remove_file(fixture.endpoint("machine")).unwrap();
+    let mut fence = EpochFence::lock(fixture.home.path()).unwrap();
+    assert!(fence.was_running().unwrap());
+    fence.fence_for_epoch_change().unwrap();
+    assert!(service
+        .child
+        .as_mut()
+        .unwrap()
+        .try_wait()
+        .unwrap()
+        .is_some());
+    assert!(client.request(Operation::Read(Read::MachineSelf)).is_err());
+    assert!(!fixture.endpoint("machine").exists());
+    let competing = service.command(&["server", "run"]).output().unwrap();
+    assert!(!competing.status.success(), "{competing:?}");
+    assert!(String::from_utf8_lossy(&competing.stderr).contains("already running"));
+}
+
+#[test]
 fn held_session_survives_server_restart() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);

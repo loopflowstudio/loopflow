@@ -3,15 +3,14 @@
 //! All carriers dispatch through one server after their own admission. Only
 //! the private Unix socket grants local authority.
 use std::collections::HashMap;
-use std::fs::OpenOptions;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{ready, Poll};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use fs2::FileExt;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -337,26 +336,13 @@ fn connected(server: &Server) -> Vec<ConnectedClient> {
     rows
 }
 
-pub(super) async fn run() -> Result<ShutdownReason> {
+pub(super) async fn run(
+    home: PathBuf,
+    path: PathBuf,
+    custom_home: bool,
+    home_identity: Option<(u64, u64)>,
+) -> Result<ShutdownReason> {
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let home = loopflow_execution::store::lf_home_dir();
-    let custom_home = loopflow_execution::store::custom_home_selected();
-    let home_identity = loopflow_execution::store::home_identity(&home);
-    if custom_home && loopflow_execution::store::home_removed(&home, home_identity) {
-        loopflow_execution::installation::server::retire_self_if_registered();
-        tracing::info!(home = %home.display(), "Custom home is gone; server exiting");
-        return Ok(ShutdownReason::HomeRemoved);
-    }
-    let path = super::socket_path()?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .open(path.with_extension("lock"))?;
-    lock.try_lock_exclusive()
-        .context("Loopflow server is already running")?;
     let executable_sha256 = loopflow_execution::installation::ArtifactIdentity::capture(
         loopflow_execution::installation::ArtifactRole::Cli,
         &std::env::current_exe()?,

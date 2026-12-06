@@ -11,17 +11,9 @@ use std::time::{Duration, Instant};
 
 pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()> {
     if replace {
-        let socket = crate::machine::socket_path()?;
-        if let Err(error) = retire_server(&socket) {
-            // It may have exited between the readiness probe and replacement.
-            match UnixStream::connect(&socket) {
-                Err(io)
-                    if matches!(
-                        io.kind(),
-                        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
-                    ) => {}
-                _ => return Err(error),
-            }
+        let socket = crate::machine::socket_path_at(home)?;
+        if let Some(server) = ServerProcess::listening(&socket)? {
+            server.retire()?;
         }
     }
     let logs = home.join("logs");
@@ -84,247 +76,288 @@ fn open_descriptors_above_stderr() -> Vec<libc::c_int> {
         .collect()
 }
 
-/// Only the server accepting connections on this Machine's private socket.
-/// Pin the process before checking its arguments and socket again: a reused
-/// numeric pid must never receive the signal.
-#[cfg(target_os = "macos")]
-fn retire_server(path: &Path) -> Result<()> {
-    let peer = || -> io::Result<libc::pid_t> {
-        let socket = UnixStream::connect(path)?;
-        let mut pid: libc::pid_t = 0;
-        let mut size = std::mem::size_of_val(&pid) as libc::socklen_t;
-        // SAFETY: the connected socket and output buffer are live.
+/// A process reached through this Machine's private socket or named by its
+/// supervisor, with an exit watch installed before we ask anything to stop it.
+#[derive(Debug)]
+pub(super) struct ServerProcess {
+    pid: libc::pid_t,
+    exit: OwnedFd,
+    #[cfg(target_os = "macos")]
+    started_at: i64,
+}
+
+impl ServerProcess {
+    pub(super) fn listening(path: &Path) -> Result<Option<Self>> {
+        loop {
+            let Some(pid) = socket_peer(path)? else {
+                return Ok(None);
+            };
+            let process = Self::server(pid)?;
+            // Between connect and pin, a supervisor could have respawned.
+            if socket_peer(path)? == Some(pid) {
+                return Ok(process);
+            }
+        }
+    }
+
+    pub(super) fn server(pid: libc::pid_t) -> Result<Option<Self>> {
+        let Some(process) = Self::pin(pid)? else {
+            return Ok(None);
+        };
+        let args = crate::process::OsProcess::arguments(pid as u32)?;
+        if process.exited_within(Duration::ZERO)? {
+            return Ok(None);
+        }
+        ensure!(
+            args.is_some_and(|args| args.len() == 3 && args[1..] == ["server", "run"]),
+            "process {pid} is not a Loopflow server"
+        );
+        Ok(Some(process))
+    }
+
+    pub(super) fn pid(&self) -> libc::pid_t {
+        self.pid
+    }
+
+    pub(super) fn retire(&self) -> Result<()> {
+        self.retire_within(Duration::from_secs(10))
+    }
+
+    fn retire_within(&self, grace: Duration) -> Result<()> {
+        self.signal(libc::SIGTERM)?;
+        if !self.exited_within(grace)? {
+            self.signal(libc::SIGKILL)?;
+            ensure!(
+                self.exited_within(Duration::from_secs(2))?,
+                "previous Loopflow server (PID {}) did not exit after SIGKILL",
+                self.pid
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pin(pid: libc::pid_t) -> Result<Option<Self>> {
+        ensure!(pid > 0, "invalid Loopflow server PID {pid}");
+        let Some(before) = crate::process::OsProcess::observe(pid as u32)? else {
+            return Ok(None);
+        };
+        // SAFETY: kqueue returns a new descriptor or -1.
+        let exit = owned_fd(unsafe { libc::kqueue() })?;
+        // SAFETY: the descriptor is live and fcntl retains no pointer.
+        if unsafe { libc::fcntl(exit.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        let register = libc::kevent {
+            ident: pid as usize,
+            filter: libc::EVFILT_PROC,
+            flags: libc::EV_ADD | libc::EV_CLEAR,
+            fflags: libc::NOTE_EXIT,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        };
+        // SAFETY: register points to one initialized event; no output events requested.
         let result = unsafe {
-            libc::getsockopt(
-                socket.as_raw_fd(),
-                libc::SOL_LOCAL,
-                libc::LOCAL_PEERPID,
-                (&raw mut pid).cast(),
-                &mut size,
+            libc::kevent(
+                exit.as_raw_fd(),
+                &register,
+                1,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
             )
         };
         if result < 0 {
-            return Err(io::Error::last_os_error());
+            let error = io::Error::last_os_error();
+            return if error.raw_os_error() == Some(libc::ESRCH) {
+                Ok(None)
+            } else {
+                Err(error.into())
+            };
         }
-        Ok(pid)
-    };
-    let pid = peer()?;
-    ensure!(
-        pid > 0,
-        "another process is listening on {}",
-        path.display()
-    );
-    let Some(before) = crate::process::OsProcess::observe(pid as u32)? else {
-        return Ok(());
-    };
-    // Pin exit notification before re-verifying identity and signaling so we
-    // never miss an immediate exit after SIGTERM.
-    // SAFETY: kqueue takes no arguments and returns a new descriptor or -1.
-    let kq = unsafe { libc::kqueue() };
-    if kq < 0 {
-        return Err(io::Error::last_os_error().into());
+        if !crate::process::OsProcess::observe(pid as u32)?
+            .is_some_and(|now| now.matches_start(pid as u32, before.started_at))
+        {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            pid,
+            exit,
+            started_at: before.started_at,
+        }))
     }
-    // SAFETY: kq was just created and has no other owner.
-    let kq = unsafe { OwnedFd::from_raw_fd(kq) };
-    let register = libc::kevent {
-        ident: pid as usize,
-        filter: libc::EVFILT_PROC,
-        flags: libc::EV_ADD | libc::EV_ONESHOT,
-        fflags: libc::NOTE_EXIT,
-        data: 0,
-        udata: std::ptr::null_mut(),
-    };
-    let zero = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: register points to one initialized kevent; zero timeout returns immediately.
-    let registered =
-        unsafe { libc::kevent(kq.as_raw_fd(), &register, 1, std::ptr::null_mut(), 0, &zero) };
-    if registered < 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ESRCH) {
+
+    #[cfg(target_os = "linux")]
+    fn pin(pid: libc::pid_t) -> Result<Option<Self>> {
+        ensure!(pid > 0, "invalid Loopflow server PID {pid}");
+        // SAFETY: pidfd_open returns a new descriptor or -1.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+        match owned_fd(fd as i32) {
+            Ok(exit) => Ok(Some(Self { pid, exit })),
+            Err(error) if error.raw_os_error() == Some(libc::ESRCH) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn signal(&self, signal: libc::c_int) -> Result<()> {
+        // kqueue follows the original process, not its recycled PID. Recheck
+        // the birth identity and pending exit at each signal, including KILL.
+        if !crate::process::OsProcess::observe(self.pid as u32)?
+            .is_some_and(|now| now.matches_start(self.pid as u32, self.started_at))
+            || self.exited_within(Duration::ZERO)?
+        {
             return Ok(());
         }
-        return Err(error.into());
+        // SAFETY: a positive PID addresses one process, verified above.
+        let result = unsafe { libc::kill(self.pid, signal) };
+        signal_result(result)
     }
-    let args = crate::process::OsProcess::arguments(pid as u32)?;
-    let still_same = crate::process::OsProcess::observe(pid as u32)?
-        .is_some_and(|now| now.matches_start(pid as u32, before.started_at));
-    if !still_same {
-        return Ok(());
-    }
-    ensure!(
-        args.is_some_and(|args| args.len() == 3 && args[1..] == ["server", "run"])
-            && peer()? == pid,
-        "another process is listening on {}",
-        path.display()
-    );
-    // SAFETY: pid was just verified as this socket's `lf server run` process with matching start time.
-    if unsafe { libc::kill(pid, libc::SIGTERM) } < 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ESRCH) {
-            return Ok(());
-        }
-        return Err(error.into());
-    }
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            anyhow::bail!("previous Loopflow server did not exit within 10s");
-        }
-        let timeout = libc::timespec {
-            tv_sec: remaining.as_secs() as libc::time_t,
-            tv_nsec: remaining.subsec_nanos() as libc::c_long,
-        };
-        let mut event = std::mem::MaybeUninit::<libc::kevent>::zeroed();
-        // SAFETY: event points to valid storage for one kevent; timeout is live.
-        let ready = unsafe {
-            libc::kevent(
-                kq.as_raw_fd(),
-                std::ptr::null(),
+
+    #[cfg(target_os = "linux")]
+    fn signal(&self, signal: libc::c_int) -> Result<()> {
+        // SAFETY: the live pidfd addresses only the process pinned above.
+        let result = unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                self.exit.as_raw_fd(),
+                signal,
+                std::ptr::null::<libc::siginfo_t>(),
                 0,
-                event.as_mut_ptr(),
-                1,
-                &timeout,
             )
         };
-        if ready > 0 {
-            return Ok(());
-        }
-        if ready == 0 {
-            anyhow::bail!("previous Loopflow server did not exit within 10s");
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return Err(error.into());
+        signal_result(result as i32)
+    }
+
+    fn exited_within(&self, budget: Duration) -> Result<bool> {
+        // On macOS the exit event is consumed by kevent; cache it by keeping
+        // it queued and poll the kqueue descriptor instead.
+        let deadline = Instant::now() + budget;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let mut poll = libc::pollfd {
+                fd: self.exit.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let ms = remaining.as_nanos().div_ceil(1_000_000);
+            // SAFETY: poll points to one live descriptor entry.
+            let result = unsafe { libc::poll(&mut poll, 1, ms as libc::c_int) };
+            if result == 0 {
+                return Ok(false);
+            }
+            if result > 0 {
+                ensure!(poll.revents & libc::POLLIN != 0, "server exit watch failed");
+                return Ok(true);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error.into());
+            }
         }
     }
 }
 
-/// Only the server accepting connections on this Machine's private socket.
-/// Pin the process before checking its arguments and socket again: a reused
-/// numeric pid must never receive the signal.
-#[cfg(target_os = "linux")]
-fn retire_server(path: &Path) -> Result<()> {
-    let peer = || -> io::Result<i32> {
-        let socket = UnixStream::connect(path)?;
-        let mut cred = libc::ucred {
-            pid: 0,
-            uid: 0,
-            gid: 0,
-        };
-        let mut size = std::mem::size_of_val(&cred) as libc::socklen_t;
-        // SAFETY: the connected socket and the credential output buffer are live.
-        let result = unsafe {
-            libc::getsockopt(
-                socket.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_PEERCRED,
-                (&raw mut cred).cast(),
-                &mut size,
-            )
-        };
-        if result < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(cred.pid)
-    };
-    let pid = peer()?;
-    // SAFETY: pidfd_open returns a new descriptor or an error.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+fn owned_fd(fd: libc::c_int) -> io::Result<OwnedFd> {
     if fd < 0 {
-        return Err(io::Error::last_os_error().into());
+        return Err(io::Error::last_os_error());
     }
-    // SAFETY: the descriptor was just created and has no other owner.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-    let args = crate::process::OsProcess::arguments(pid as u32)?;
-    ensure!(
-        args.is_some_and(|args| args.len() == 3 && args[1..] == ["server", "run"])
-            && peer()? == pid,
-        "another process is listening on {}",
-        path.display()
-    );
-    // SAFETY: the signal addresses only this pinned process, without siginfo.
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            fd.as_raw_fd(),
-            libc::SIGTERM,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        )
-    };
+    // SAFETY: the caller just created this descriptor and it has no other owner.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+fn signal_result(result: libc::c_int) -> Result<()> {
     if result < 0 {
-        return Err(io::Error::last_os_error().into());
-    }
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            anyhow::bail!("previous Loopflow server did not exit within 10s");
-        }
-        let mut poll = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let timeout_ms = remaining.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
-        // SAFETY: poll has one initialized descriptor and a bounded wait.
-        let result = unsafe { libc::poll(&raw mut poll, 1, timeout_ms) };
-        if result > 0 {
-            return Ok(());
-        }
-        if result == 0 {
-            anyhow::bail!("previous Loopflow server did not exit within 10s");
-        }
         let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
+        if error.raw_os_error() != Some(libc::ESRCH) {
             return Err(error.into());
         }
     }
+    Ok(())
+}
+
+fn socket_peer(path: &Path) -> io::Result<Option<libc::pid_t>> {
+    let socket = match UnixStream::connect(path) {
+        Ok(socket) => socket,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    #[cfg(target_os = "macos")]
+    let (level, name, mut credentials) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID, 0);
+    #[cfg(target_os = "linux")]
+    let (level, name, mut credentials) = (
+        libc::SOL_SOCKET,
+        libc::SO_PEERCRED,
+        libc::ucred {
+            pid: 0,
+            uid: 0,
+            gid: 0,
+        },
+    );
+    let mut size = std::mem::size_of_val(&credentials) as libc::socklen_t;
+    // SAFETY: the socket and output buffers are live.
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            level,
+            name,
+            (&raw mut credentials).cast(),
+            &mut size,
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    #[cfg(target_os = "linux")]
+    let credentials = credentials.pid;
+    Ok(Some(credentials))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, Instant};
-
-    use super::start;
-    use crate::terminal_host::HOST_CONTEXT;
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Stdio;
 
     #[test]
-    fn detached_server_keeps_its_execution_home_without_host_context() {
-        let _environment = loopflow_test_support::env_lock().lock().unwrap();
-        let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
-        for name in HOST_CONTEXT {
-            std::env::set_var(name, "caller");
-        }
-        let home = tempfile::tempdir().unwrap();
-        let path = home.path().canonicalize().unwrap();
-        let executable = path.join("lf");
-        std::fs::write(
-            &executable,
-            format!(
-                "#!/bin/sh\n\
-                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
-                 [ \"$LF_HOME\" = \"$PWD\" ] && [ \"$LF_BIN\" = \"$0\" ] && echo ready\n",
-                HOST_CONTEXT.join(" ")
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
-        start(&path, &executable, false).unwrap();
-
-        let log = path.join("logs/server.log");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !std::fs::read_to_string(&log).unwrap().contains("ready") {
-            assert!(
-                Instant::now() < deadline,
-                "detached server did not report ready"
+    fn retirement_waits_for_kernel_exit_even_when_sigterm_is_ignored() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "trap '' TERM; echo ready; exec sleep 60"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        let result = (|| -> Result<()> {
+            ensure!(ready.trim() == "ready", "fixture did not start");
+            let server = ServerProcess::pin(child.id() as libc::pid_t)?.unwrap();
+            ensure!(
+                !server.exited_within(Duration::ZERO)?,
+                "fixture already exited"
             );
-            std::thread::sleep(Duration::from_millis(20));
+            server.retire_within(Duration::from_millis(50))?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = child.kill();
         }
+        let status = child.try_wait().unwrap();
+        let reaped = status.unwrap_or_else(|| {
+            let _ = child.kill();
+            child.wait().unwrap()
+        });
+        result.unwrap();
+        assert!(status.is_some(), "fence returned before the kernel exit");
+        assert_eq!(reaped.signal(), Some(libc::SIGKILL));
     }
 }

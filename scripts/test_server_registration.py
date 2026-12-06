@@ -1,6 +1,8 @@
 """Exercise signed service registration, optionally hosting a disposable Work proof."""
 
 import argparse
+import hashlib
+import json
 import os
 import plistlib
 import shutil
@@ -176,16 +178,66 @@ def _probe_bootout(executable: Path, plist: str, target: str, pid_file: Path, pr
     return current
 
 
+def _ready(executable: Path, env: dict[str, str]) -> str:
+    with executable.open("rb") as file:
+        sha = hashlib.file_digest(file, "sha256").hexdigest()
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        result = subprocess.run(
+            [executable, "server", "status"], env=env, check=True, capture_output=True, text=True
+        )
+        status = json.loads(result.stdout)
+        if status["ready"] and status["executable_sha256"] == sha:
+            return status["instance"]
+        time.sleep(0.05)
+    raise RuntimeError("Prior executable did not answer ready")
+
+
+def _probe_rollback(executable: Path, helper: Path, plist: str, target: str, home: Path) -> None:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LF_")}
+    env.update(LF_HOME=str(home), LF_BIN=str(helper))
+    first = _ready(helper, env)
+    _bootout(target)
+    assert _probe(executable, "status", plist) == "Enabled"
+    _probe(executable, "register", plist)
+    assert not _job_loaded(target), "Unexpectedly restored the job without replacement"
+    with (home / "detached-helper.log").open("wb") as log:
+        with subprocess.Popen(
+            [helper, "server", "run"],
+            cwd=home,
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+        ) as child:
+            try:
+                assert _ready(helper, env) != first
+                assert child.poll() is None and not _job_loaded(target)
+                assert _probe(executable, "status", plist) == "Enabled"
+                print("Prior build answered ready detached after bootout, with approval unchanged.")
+            finally:
+                if child.poll() is None:
+                    child.kill()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--lf", type=Path)
     parser.add_argument("--home", type=Path)
+    parser.add_argument("--rollback-lf", type=Path)
     args = parser.parse_args()
     if bool(args.lf) != bool(args.home):
         parser.error("--lf and --home must be supplied together")
+    if args.rollback_lf and args.lf:
+        parser.error("--rollback-lf uses a disposable Home instead of --lf and --home")
     label = "com.loopflow.server-proof." + uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="lf-service-package-") as temporary:
         root = Path(temporary)
+        if args.rollback_lf:
+            args.lf = args.rollback_lf
+            args.home = root / "home"
+            args.home.mkdir()
         contents = root / "ServerProof.app/Contents"
         executable = contents / "MacOS/probe"
         agents = contents / "Library/LaunchAgents"
@@ -265,6 +317,11 @@ def main() -> None:
         replaced = False
         try:
             _probe(executable, "register", plist_name)
+            if args.rollback_lf:
+                _probe_rollback(
+                    executable, helper, plist_name, f"gui/{os.getuid()}/{label}", args.home
+                )
+                return
             if args.lf:
                 print(str(helper), flush=True)
                 for line in sys.stdin:

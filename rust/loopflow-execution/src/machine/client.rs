@@ -48,8 +48,12 @@ pub struct Status {
 }
 
 pub fn status() -> Result<Status> {
+    status_at(&super::socket_path()?)
+}
+
+pub(crate) fn status_at(path: &Path) -> Result<Status> {
     let mut status = Status {
-        socket: super::socket_path()?,
+        socket: path.to_path_buf(),
         ready: false,
         listening: false,
         instance: None,

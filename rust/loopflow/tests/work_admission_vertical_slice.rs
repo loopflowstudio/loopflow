@@ -441,8 +441,7 @@ fn unplaced_task_runs_use_the_fetched_revision_without_updating_the_default_chec
             &[
                 "--request-id",
                 "coverage-inline",
-                "--flow",
-                "- graph: coverage\n",
+                "--flow=- graph: coverage\n",
             ],
         ),
     ] {

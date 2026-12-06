@@ -50,12 +50,14 @@ public struct MobileTask: Hashable {
     public let identifier: String?
     public let title: String
     public let primarySession: String?
+    public let workspace: WorkspaceIdentity?
 
     public init(_ row: WorkViewPlan.Content) {
         id = row.work.id
         identifier = row.identifier
         title = row.title
         primarySession = row.primarySession
+        workspace = row.location.map { WorkspaceIdentity(machineId: $0.machineID, worktree: $0.cwd) }
     }
 
     init(_ created: TaskCreated) {
@@ -63,6 +65,7 @@ public struct MobileTask: Hashable {
         identifier = created.receipt.task.identifier
         title = created.receipt.task.title
         primarySession = created.session?.id ?? created.receipt.sessionId
+        workspace = created.row?.reference.workspace?.identity
     }
 }
 

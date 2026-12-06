@@ -14,6 +14,7 @@ private actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
+    private(set) var terminalOperations: [String] = []
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
     private var refusal: String?
@@ -41,6 +42,10 @@ private actor HeldServer: ServerCarrier {
     func send(_ message: Data) async throws {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: message) as? [String: Any])
         let id = json["id"] as? String
+        if let kind = (json["operation"] as? [String: Any])?["kind"] as? String,
+           ["session.attach", "session.open"].contains(kind) {
+            terminalOperations.append(kind)
+        }
         switch json["type"] as? String {
         case "hello":
             deliver(["type": "welcome", "client_id": "phone", "revision": ServerProtocol.revision,
@@ -124,7 +129,7 @@ final class TaskFeedTests: XCTestCase {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
         let feed = TaskFeed(client: client(server, machineID: machineID), notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         let expression = await server.expression
@@ -142,18 +147,41 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
-    func testOpeningAPausedTaskShowsItsSessionTerminal() async throws {
+    func testOpeningAPausedTaskShowsChatWithoutATerminal() async throws {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = client(server, machineID: id)
         let feed = TaskFeed(client: client, notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let row = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
-        let workspace = TaskWorkspaceView(client: client, feed: feed, task: MobileTask(row), draft: .constant(""))
+        let workspace = TaskWorkspaceView(client: client, feed: feed, task: MobileTask(row))
+        XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
+        XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
+
+        try workspace.inspect().find(button: "Use terminal here").tap()
+        XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
+        let confirmation = try workspace.inspect().find(ViewType.ConfirmationDialog.self)
+        XCTAssertEqual(try confirmation.title().string(), "Use terminal here?")
+        try confirmation.find(button: "Cancel").tap()
+        XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
+        let before = await server.terminalOperations
+        XCTAssertEqual(before, [])
+
+        try workspace.inspect().find(button: "Use terminal here").tap()
+        try workspace.inspect().find(ViewType.ConfirmationDialog.self).find(button: "Open terminal").tap()
         let terminal = try workspace.inspect().find(SessionTerminal.self).actualView()
         XCTAssertEqual(terminal.link.target, .session(try XCTUnwrap(row.primarySession)))
+        terminal.link.fit(columns: 46, rows: 40)
+        try await until { terminal.link.state == .notRunning }
+        let after = await server.terminalOperations
+        XCTAssertEqual(after, ["session.attach"])
+        terminal.link.close()
+
+        try workspace.inspect().find(button: "Back to Chat").tap()
+        XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
+        XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
     }
 
     func testTaskRowShowsItsCurrentGraphStep() async throws {
@@ -161,7 +189,7 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: id)
         let client = client(server, machineID: id)
         let feed = TaskFeed(client: client, notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
@@ -173,7 +201,7 @@ final class TaskFeedTests: XCTestCase {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)
         let feed = TaskFeed(client: client(server, machineID: machineID), notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         feed.complete(feed.shownRepositories[0].tasks[1]) {}
@@ -190,7 +218,7 @@ final class TaskFeedTests: XCTestCase {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
         let feed = TaskFeed(client: client(server, machineID: machineID), notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let parent = feed.shownRepositories[0].tasks[1]
@@ -222,7 +250,7 @@ final class TaskFeedTests: XCTestCase {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
         let feed = TaskFeed(client: client(server, machineID: machineID), notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         feed.complete(feed.shownRepositories[0].tasks[0]) {}
@@ -237,7 +265,7 @@ final class TaskFeedTests: XCTestCase {
         let server = try HeldServer(machineID: machineID)
         await server.refuse("its PR #12 is open")
         let feed = TaskFeed(client: client(server, machineID: machineID), notices: NoticeCenter())
-        defer { feed.forget() }
+        defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         var shown = false

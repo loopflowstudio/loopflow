@@ -536,7 +536,12 @@ mod tests {
         }
         let read = SteerDeliveryContext::Server(None);
         let saved = store
-            .save_repository_steer(&repo, "Fixture", "Look here")
+            .save_repository_steer(
+                &repo,
+                "Fixture",
+                "Look here",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         store
             .conn
@@ -586,7 +591,12 @@ mod tests {
             )
             .unwrap();
         let steer = store
-            .save_session_steer("finished-batch", "Fixture", "Direction")
+            .save_session_steer(
+                "finished-batch",
+                "Fixture",
+                "Direction",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let read = SteerDeliveryContext::Server(None);
         let receipt = read.read(store, &steer.id).unwrap();
@@ -1045,7 +1055,12 @@ mod tests {
             .unwrap();
         store.record_first_boundary(&fixture.adapter).unwrap();
         let steer = store
-            .save_session_steer(session, "Fixture author", "use the other table")
+            .save_session_steer(
+                session,
+                "Fixture author",
+                "use the other table",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
 
         let receipt = SteerDeliveryContext::Server(Some(&registry))
@@ -1254,7 +1269,12 @@ mod tests {
         let event = |name| serde_json::json!({"hook_event_name":name, "session_id":thread});
         let steer = || {
             store
-                .save_session_steer(session, "Fixture author", "use the other table")
+                .save_session_steer(
+                    session,
+                    "Fixture author",
+                    "use the other table",
+                    loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                )
                 .unwrap()
         };
         if wake_at == WakeAt::Reopen {
@@ -1916,7 +1936,12 @@ mod tests {
         };
         let running = fixture
             .store
-            .save_session_steer("wake-stopped", "jack", "while running")
+            .save_session_steer(
+                "wake-stopped",
+                "jack",
+                "while running",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         assert!(
             started(&fixture.store).is_empty(),
@@ -1934,11 +1959,21 @@ mod tests {
             .unwrap();
         let first = fixture
             .store
-            .save_session_steer("wake-stopped", "jack", "what word did I give you?")
+            .save_session_steer(
+                "wake-stopped",
+                "jack",
+                "what word did I give you?",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         fixture
             .store
-            .save_session_steer("wake-stopped", "jack", "and spell it backwards")
+            .save_session_steer(
+                "wake-stopped",
+                "jack",
+                "and spell it backwards",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         assert_eq!(
             started(&fixture.store),
@@ -1987,7 +2022,7 @@ mod tests {
             let shared = std::sync::Arc::new(loopflow_execution::store::Store {
                 sqlite: fixture.store.clone(),
             });
-            loopflow_execution::ops::human_session::listed(&shared, "wake-denied")
+            loopflow_execution::ops::session::listed(&shared, "wake-denied")
                 .unwrap()
                 .unwrap()
                 .status_line
@@ -2015,7 +2050,12 @@ mod tests {
 
         fixture
             .store
-            .save_session_steer("wake-denied", "jack", "are you there?")
+            .save_session_steer(
+                "wake-denied",
+                "jack",
+                "are you there?",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         read(Some(login), &mut starts);
         assert!(starts.is_empty(), "an unavailable harness is not spawned");
@@ -2035,7 +2075,12 @@ mod tests {
         assert!(starts.is_empty());
         let next = fixture
             .store
-            .save_session_steer("wake-denied", "jack", "logged in now")
+            .save_session_steer(
+                "wake-denied",
+                "jack",
+                "logged in now",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let receipt = delivery.read(store, &next.id).unwrap();
         assert_eq!(
@@ -2069,7 +2114,7 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET breakpoint=NULL,lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 rusqlite::params![fixture.task.as_str(), carrier.as_str()],
             )
             .unwrap();

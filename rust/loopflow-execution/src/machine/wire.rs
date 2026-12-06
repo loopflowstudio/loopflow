@@ -307,6 +307,32 @@ pub enum ServerOperation {
     #[serde(rename = "session.boundary")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionBoundaryAnswer>()))]
     SessionBoundary(SessionBoundary),
+    /// One saved steer: its owner, its cross-Machine origin, whether it can
+    /// still be retracted, and each Session's receipt. Null when the
+    /// Machine that answers never saved it.
+    #[serde(rename = "steer.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Steer>>()))]
+    SteerGet {
+        steer: loopflow_model::id::SteerId,
+        /// The steer's Task: the server reads it wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+    },
+    /// Who would read a steer sent now to `target`, by the resolver
+    /// delivery uses: nothing is saved. Null when the target is not here.
+    #[serde(rename = "steer.preview")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<crate::engine::steer::SteerReaders>>()))]
+    SteerPreview {
+        target: loopflow_model::contract::SteerTarget,
+    },
+    /// One Session: its presence, owner Work and Workspace, current provider
+    /// thread, live views here, and reported usage. Null when this Machine
+    /// never recorded it.
+    #[serde(rename = "session.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Session>>()))]
+    SessionGet {
+        session: loopflow_model::id::LfSessionId,
+    },
     /// A page of the steers a Session can read or has read, with why any are waiting.
     #[serde(rename = "session.steers")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]

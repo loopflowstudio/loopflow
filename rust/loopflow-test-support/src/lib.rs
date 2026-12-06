@@ -64,8 +64,8 @@ impl RunningParent {
 /// Owner rows keep a pid only while their process runs.
 const RUNNING_OWNERS: &str = "SELECT pid,1 FROM (
     SELECT agent_pid pid FROM agent_sessions UNION SELECT attached_pid FROM agent_sessions
-    UNION SELECT pid FROM graph_processes UNION SELECT pid FROM graph_process_steps
-    UNION SELECT run_pid FROM task_graphs UNION SELECT repair_pid FROM ci_incidents
+    UNION SELECT pid FROM run_attempts UNION SELECT pid FROM run_steps
+    UNION SELECT run_pid FROM standing_runs UNION SELECT repair_pid FROM ci_incidents
 ) WHERE pid IS NOT NULL";
 /// Rows a released lf or a fixture wrote, finished ones included.
 const PROCESS_ROWS: &str = "SELECT pid,completed_at IS NULL FROM processes WHERE pid IS NOT NULL";

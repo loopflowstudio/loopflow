@@ -87,8 +87,6 @@ pub struct SessionEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionEventKind {
-    /// An input, kept in the store as Session state.
-    Captured,
     /// Session history; provider turns are in `history.turns`.
     Observed,
 }
@@ -107,7 +105,6 @@ pub struct SessionObservation {
 impl SessionEventKind {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Captured => "captured",
             Self::Observed => "observed",
         }
     }

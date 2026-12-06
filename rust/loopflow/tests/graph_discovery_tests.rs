@@ -314,7 +314,7 @@ async fn a_killed_graph_run_lists_as_stopped_and_a_live_one_as_current() {
             .unwrap()
             .unwrap();
         db.execute(
-            "UPDATE graph_processes SET ended_at=NULL,exit_code=NULL,error=NULL,pid=?2,
+            "UPDATE run_attempts SET ended_at=NULL,exit_code=NULL,error=NULL,pid=?2,
                 os_started_at=?3 WHERE lf_process_id=?1",
             rusqlite::params![id, child.id(), birth],
         )

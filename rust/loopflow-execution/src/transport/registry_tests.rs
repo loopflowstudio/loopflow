@@ -1118,7 +1118,12 @@ fn editing_after_a_turn_blocks_a_cycle_until_the_next_boundary() {
         "a draft typed during Stop handling is protected"
     );
     let steer = store
-        .save_session_steer(&session.id, "Fixture", "Read after submit")
+        .save_session_steer(
+            &session.id,
+            "Fixture",
+            "Read after submit",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let receipts = crate::engine::steer::SteerDeliveryContext::Server(Some(&registry));
     let reading = receipts.read(&store, &steer.id).unwrap();

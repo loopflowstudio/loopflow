@@ -33,7 +33,12 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
         &crate::session_record::new_artifact_key(),
     );
     let steer = store
-        .save_session_steer(&session.id, "Fixture", "Keep this pending")
+        .save_session_steer(
+            &session.id,
+            "Fixture",
+            "Keep this pending",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let history = store.session_history(&session.id, 0, 100).unwrap();
     let files = tempfile::tempdir().unwrap();
@@ -147,7 +152,7 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
     let connection = Connection::open(&database).unwrap();
     let attributed: i64 = connection
         .query_row(
-            "SELECT count(*) FROM graph_processes WHERE graph='entry-proof' AND caller_session_id=?1",
+            "SELECT count(*) FROM run_attempts WHERE graph='entry-proof' AND caller_session_id=?1",
             [&session.id],
             |row| row.get(0),
         )
@@ -158,7 +163,7 @@ fn running_provider_uses_updated_install_for_commands_hooks_and_graph() {
     );
     let steps: i64 = connection
         .query_row(
-            "SELECT count(*) FROM graph_process_steps WHERE exit_code=0",
+            "SELECT count(*) FROM run_steps WHERE exit_code=0",
             [],
             |row| row.get(0),
         )
@@ -290,11 +295,11 @@ fn graph_live_across_switch_runs_next_step_on_selected_install() {
 
     let connection = Connection::open(&database).unwrap();
     let graphs: i64 = connection
-        .query_row("SELECT count(*) FROM graph_processes", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM run_attempts", [], |row| row.get(0))
         .unwrap();
     assert_eq!(graphs, 1, "one Graph, no relaunch");
     let steps = connection
-        .prepare("SELECT node, exit_code FROM graph_process_steps ORDER BY seq")
+        .prepare("SELECT node, exit_code FROM run_steps ORDER BY seq")
         .unwrap()
         .query_map([], |row| {
             Ok((row.get::<_, u32>(0)?, row.get::<_, Option<i64>>(1)?))

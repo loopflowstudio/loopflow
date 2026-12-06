@@ -140,6 +140,7 @@ struct SessionTranscriptStreamTests {
         #expect(firstWrite["operation"] == .object([
             "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "task": .string(taskID),
             "message": .string("please keep it wide"), "directory": .string("/original/worktree"),
+            "delivery": .string("immediate"),
         ]))
         stream.suspend()
 
@@ -205,7 +206,7 @@ struct SessionTranscriptStreamTests {
         #expect(resend["request_id"] == .string("legacy"))
         #expect(resend["operation"] == .object([
             "kind": .string("session.steer"), "directory": .string("/original"), "session": .string(sessionID),
-            "task": .null, "wave": .null, "message": .string("Old local steer"),
+            "task": .null, "wave": .null, "message": .string("Old local steer"), "delivery": .string("immediate"),
         ]))
         let sentence = try await peer.deliveryReading()
         try await eventually("delivery of the old local steer", timeout: .seconds(2)) {

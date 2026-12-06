@@ -695,6 +695,208 @@
       ],
       "type": "object"
     },
+    "Checkpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "addressee": {
+          "$ref": "#/$defs/CheckpointParty"
+        },
+        "answered_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "answered_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckpointParty"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answered_from": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/CheckpointOption"
+          },
+          "type": "array"
+        },
+        "page_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "run_step_id": {
+          "type": "string"
+        },
+        "stop_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stop_id",
+        "run_step_id",
+        "generation",
+        "question",
+        "options",
+        "page_path",
+        "answered_at",
+        "answered_value",
+        "answered_from",
+        "answered_by",
+        "addressee"
+      ],
+      "type": "object"
+    },
+    "CheckpointAnswer": {
+      "additionalProperties": false,
+      "description": "The winning answer, also returned to a second device that lost the race.",
+      "properties": {
+        "answered_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "answered_by": {
+          "$ref": "#/$defs/CheckpointParty"
+        },
+        "answered_from": {
+          "type": "string"
+        },
+        "answered_value": {
+          "type": "string"
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_step_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_step_id",
+        "generation",
+        "answered_at",
+        "answered_value",
+        "answered_from",
+        "answered_by"
+      ],
+      "type": "object"
+    },
+    "CheckpointOption": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
+      ],
+      "type": "object"
+    },
+    "CheckpointParty": {
+      "description": "Who a checkpoint is for or who answered it. A waiting checkpoint's\naddressee is derived at read time from whether its Work is open and which\nopen ancestor has a Session here; only the answerer is stored.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "person",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CheckpointReplyResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/CheckpointAnswer"
+            },
+            "kind": {
+              "const": "accepted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "answer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/CheckpointAnswer"
+            },
+            "kind": {
+              "const": "already_answered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "answer"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ChildBodyHandoff": {
       "description": "Typed audit record for a body handoff. Work and Run identity are intentionally\nabsent: they do not change during this transition.",
       "properties": {
@@ -3012,6 +3214,42 @@
       ],
       "type": "object"
     },
+    "FlowSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "named",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "compiled": true,
+            "kind": {
+              "const": "ephemeral",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "compiled"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "GithubObservation": {
       "description": "The last attempt to refresh one persisted GitHub PR. This metadata lives on\n`TaskPr` beside the cached PR fields: it bounds repeated reads across `lf`\nprocesses without making GitHub the source of truth.",
       "properties": {
@@ -4618,6 +4856,45 @@
         "cost_usd",
         "input_tokens",
         "output_tokens"
+      ],
+      "type": "object"
+    },
+    "MachineState": {
+      "additionalProperties": false,
+      "description": "One Machine's execution side of the planning/execution join. Subscription\nframes own revisions; readers wrap this body in Remote when needed.",
+      "properties": {
+        "machine": {
+          "$ref": "#/$defs/MachineRef"
+        },
+        "observed_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "unbound_sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionStatus"
+          },
+          "type": "array"
+        },
+        "unbound_workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        },
+        "works": {
+          "items": {
+            "$ref": "#/$defs/WorkState"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "machine",
+        "observed_at",
+        "works",
+        "unbound_workspaces",
+        "unbound_sessions"
       ],
       "type": "object"
     },
@@ -8325,6 +8602,288 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf machine ready --json`: what waits for the person on this Machine.",
+          "examples": [
+            {
+              "kind": "ready.list"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "ready.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/ReadyList"
+          },
+          "x-result-example": {
+            "items": [
+              {
+                "key": "checkpoint:stop_00000000000000000000000000000001:2",
+                "kind": {
+                  "checkpoint": {
+                    "addressee": {
+                      "kind": "person"
+                    },
+                    "answered_at": null,
+                    "answered_by": null,
+                    "answered_from": null,
+                    "answered_value": null,
+                    "generation": 2,
+                    "options": [
+                      {
+                        "label": "Continue",
+                        "value": "continue"
+                      }
+                    ],
+                    "page_path": null,
+                    "question": "review",
+                    "run_step_id": "step_00000000000000000000000000000001",
+                    "stop_id": "stop_00000000000000000000000000000001"
+                  },
+                  "kind": "checkpoint"
+                },
+                "sentence": "review is waiting for your answer.",
+                "work_id": "00000000-0000-4000-8000-000000000004"
+              }
+            ],
+            "machine": {
+              "id": "home_00000000000000000000000000000002",
+              "label": "Laptop"
+            },
+            "observed_at": 1796507000
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine state --json`: this Machine's Works, Workspaces and Sessions.",
+          "examples": [
+            {
+              "kind": "machine.state"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machine.state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/MachineState"
+          },
+          "x-result-example": {
+            "machine": {
+              "id": "home_00000000000000000000000000000002",
+              "label": "Laptop"
+            },
+            "observed_at": 1796507000,
+            "unbound_sessions": [
+              {
+                "availability": null,
+                "id": "session_00000000000000000000000000000002",
+                "state": "active",
+                "title": "Explore the fixture"
+              }
+            ],
+            "unbound_workspaces": [
+              {
+                "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "branch": "experiment",
+                "ci_incident": null,
+                "ended_at": null,
+                "id": "ws_00000000000000000000000000000002",
+                "landing": null,
+                "path": "/checkout/studio-experiment",
+                "primary_run_id": null,
+                "pull_request": {
+                  "head_sha": null,
+                  "id": "pr_00000000000000000000000000000002",
+                  "number": null,
+                  "phase": "publishing",
+                  "url": null
+                },
+                "repository_id": "repo_00000000000000000000000000000002",
+                "stack_parent_branch": null,
+                "stack_parent_work_id": null,
+                "work_id": null
+              }
+            ],
+            "works": [
+              {
+                "checkpoints": [
+                  {
+                    "addressee": {
+                      "kind": "session",
+                      "session_id": "session_00000000000000000000000000000001"
+                    },
+                    "answered_at": null,
+                    "answered_by": null,
+                    "answered_from": null,
+                    "answered_value": null,
+                    "generation": 2,
+                    "options": [
+                      {
+                        "label": "Land",
+                        "value": "land"
+                      },
+                      {
+                        "label": "Keep open",
+                        "value": "hold"
+                      }
+                    ],
+                    "page_path": ".lf/scratch/review.html",
+                    "question": "Land the checked head?",
+                    "run_step_id": "step_00000000000000000000000000000001",
+                    "stop_id": "stop_00000000000000000000000000000001"
+                  }
+                ],
+                "open": false,
+                "primary_run": {
+                  "current_step_id": "step_00000000000000000000000000000001",
+                  "id": "run_00000000000000000000000000000001",
+                  "state": "waiting"
+                },
+                "sentence": "Waiting for review.",
+                "sessions": [
+                  {
+                    "availability": "available",
+                    "id": "session_00000000000000000000000000000001",
+                    "state": "detached",
+                    "title": "Record one Run"
+                  }
+                ],
+                "work_id": "00000000-0000-4000-8000-000000000004",
+                "workspaces": [
+                  {
+                    "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "branch": "record-run",
+                    "ci_incident": {
+                      "failed_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "failing_checks": [
+                        "contract fixtures"
+                      ],
+                      "identity": "checks-42",
+                      "landing_generation": 3,
+                      "landing_id": "landing_00000000000000000000000000000001"
+                    },
+                    "ended_at": null,
+                    "id": "ws_00000000000000000000000000000001",
+                    "landing": {
+                      "generation": 3,
+                      "id": "landing_00000000000000000000000000000001",
+                      "requested_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "sentence": "Required checks did not pass.",
+                      "state": "blocked"
+                    },
+                    "path": "/checkout/studio-record-run",
+                    "primary_run_id": "run_00000000000000000000000000000001",
+                    "pull_request": {
+                      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "id": "pr_00000000000000000000000000000001",
+                      "number": 42,
+                      "phase": "open",
+                      "url": "https://example.com/studio/pull/42"
+                    },
+                    "repository_id": "repo_00000000000000000000000000000002",
+                    "stack_parent_branch": "delivery",
+                    "stack_parent_work_id": "00000000-0000-4000-8000-000000000003",
+                    "work_id": "00000000-0000-4000-8000-000000000004"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine run <run_id> --json`: one Run and every step it took or stopped at.",
+          "examples": [
+            {
+              "kind": "run.get",
+              "run_id": "run_00000000000000000000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "run.get",
+              "type": "string"
+            },
+            "run_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "run_id"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/Run"
+          },
+          "x-result-example": {
+            "flow": {
+              "kind": "named",
+              "name": "deliver"
+            },
+            "is_primary": true,
+            "position": {
+              "current_step_id": "step_00000000000000000000000000000001",
+              "id": "run_00000000000000000000000000000001",
+              "state": "waiting"
+            },
+            "sentence": "Waiting at review on deliver.",
+            "steps": [
+              {
+                "execution_ordinal": 1,
+                "id": "step_00000000000000000000000000000002",
+                "name": "verify",
+                "session_id": "session_00000000000000000000000000000001",
+                "state": "succeeded",
+                "stop": null
+              },
+              {
+                "execution_ordinal": 2,
+                "id": "step_00000000000000000000000000000001",
+                "name": "review",
+                "session_id": null,
+                "state": "waiting",
+                "stop": {
+                  "addressee": {
+                    "kind": "person"
+                  },
+                  "answered_at": null,
+                  "answered_by": null,
+                  "answered_from": null,
+                  "answered_value": null,
+                  "generation": 2,
+                  "options": [
+                    {
+                      "label": "Continue",
+                      "value": "continue"
+                    }
+                  ],
+                  "page_path": null,
+                  "question": "review",
+                  "run_step_id": "step_00000000000000000000000000000001",
+                  "stop_id": "stop_00000000000000000000000000000001"
+                }
+              }
+            ],
+            "work_id": "00000000-0000-4000-8000-000000000004",
+            "workspace_id": "ws_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf machine id`: this Machine's identity.",
           "properties": {
             "kind": {
@@ -9374,6 +9933,134 @@
         }
       ]
     },
+    "ReadyItem": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "Stable for the target's lifetime and generation. Quota keys are\naccount-scoped so readers can fold the same limit across Machines.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ReadyItemKind"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "work_id",
+        "kind",
+        "sentence"
+      ],
+      "type": "object"
+    },
+    "ReadyItemKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint": {
+              "$ref": "#/$defs/Checkpoint"
+            },
+            "kind": {
+              "const": "checkpoint",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "checkpoint"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "landing_blocked",
+              "type": "string"
+            },
+            "landing": {
+              "$ref": "#/$defs/Landing"
+            },
+            "workspace_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "workspace_id",
+            "landing"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "quota_limit",
+              "type": "string"
+            },
+            "limit": {
+              "type": "string"
+            },
+            "resets_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "account_id",
+            "limit",
+            "resets_at"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ReadyList": {
+      "additionalProperties": false,
+      "description": "Flow-driven readiness derived from this Machine's evidence, never a\nseparately stored queue. Driven by Run checkpoints, blocked landings, and\naccount quota limits — never Session turn completions (those stay on\n`SessionStatus`).",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ReadyItem"
+          },
+          "type": "array"
+        },
+        "machine": {
+          "$ref": "#/$defs/MachineRef"
+        },
+        "observed_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "machine",
+        "observed_at",
+        "items"
+      ],
+      "type": "object"
+    },
     "Receipt": {
       "properties": {
         "receiving": {
@@ -10247,6 +10934,55 @@
       ],
       "type": "object"
     },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "flow": {
+          "$ref": "#/$defs/FlowSource"
+        },
+        "is_primary": {
+          "type": "boolean"
+        },
+        "position": {
+          "$ref": "#/$defs/RunStatus"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/RunStep"
+          },
+          "type": "array"
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "position",
+        "work_id",
+        "workspace_id",
+        "is_primary",
+        "flow",
+        "steps",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "RunAdmitResult": {
       "additionalProperties": false,
       "description": "Admission identity with the current reading of its Run, not a replayed snapshot.",
@@ -10306,6 +11042,87 @@
         "running",
         "waiting",
         "ended",
+        "failed",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "RunStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "current_step_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/RunState"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "current_step_id"
+      ],
+      "type": "object"
+    },
+    "RunStep": {
+      "additionalProperties": false,
+      "properties": {
+        "execution_ordinal": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/RunStepState"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Checkpoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "execution_ordinal",
+        "name",
+        "state",
+        "session_id",
+        "stop"
+      ],
+      "type": "object"
+    },
+    "RunStepState": {
+      "enum": [
+        "running",
+        "waiting",
+        "succeeded",
         "failed",
         "interrupted"
       ],
@@ -11723,6 +12540,171 @@
         },
         {
           "additionalProperties": false,
+          "description": "One saved steer: its owner, its cross-Machine origin, whether it can\nstill be retracted, and each Session's receipt. Null when the\nMachine that answers never saved it.",
+          "examples": [
+            {
+              "kind": "steer.get",
+              "steer": "11111111-1111-4111-8111-111111111111",
+              "task": "MTG-419"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "steer.get",
+              "type": "string"
+            },
+            "steer": {
+              "$ref": "#/$defs/SteerId"
+            },
+            "task": {
+              "description": "The steer's Task: the server reads it wherever the Task runs.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "steer",
+            "task"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Steer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "body": "Keep the public API small",
+            "deliveries": [
+              {
+                "sentence": "Task conversation \"MTG-419 parser\" already received it",
+                "session": "session_5e55105e000040008000000000000001"
+              }
+            ],
+            "id": "11111111-1111-4111-8111-111111111111",
+            "origin_id": "origin_6a270ff8848254c89ba623d2786d9769",
+            "retractable": false,
+            "retracted_at": null,
+            "target": {
+              "kind": "work",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Who would read a steer sent now to `target`, by the resolver\ndelivery uses: nothing is saved. Null when the target is not here.",
+          "examples": [
+            {
+              "kind": "steer.preview",
+              "target": {
+                "kind": "work",
+                "work_id": "task_00000000000040008000000000000001"
+              }
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "steer.preview",
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/SteerTarget"
+            }
+          },
+          "required": [
+            "kind",
+            "target"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/SteerReaders"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "sessions": [
+              {
+                "sentence": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn",
+                "session": "session_5e55105e000040008000000000000001"
+              }
+            ],
+            "summary": "Task conversation \"MTG-419 parser\" will read it after a tool call or on its next turn"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "One Session: its presence, owner Work and Workspace, current provider\nthread, live views here, and reported usage. Null when this Machine\nnever recorded it.",
+          "examples": [
+            {
+              "kind": "session.get",
+              "session": "session_5e55105e000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.get",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Session"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "actual_agent": "claude",
+            "agent_session_id": "0f9c2d4e-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
+            "fallback_reason": null,
+            "interactive": true,
+            "presence": {
+              "availability": "available",
+              "id": "session_5e55105e000040008000000000000001",
+              "state": "active",
+              "title": "MTG-419 parser"
+            },
+            "routed_agent": null,
+            "usage": {
+              "cost_usd": null,
+              "input_tokens": 182400,
+              "output_tokens": 9150
+            },
+            "viewers": {
+              "size_owner": "4f2a9c1e7b3d",
+              "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
+              "viewer_count": 2
+            },
+            "work_id": "task_00000000000040008000000000000001",
+            "workspace_id": "ws_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "A page of the steers a Session can read or has read, with why any are waiting.",
           "examples": [
             {
@@ -12225,6 +13207,87 @@
           }
         }
       ]
+    },
+    "Session": {
+      "additionalProperties": false,
+      "properties": {
+        "actual_agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent_session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "presence": {
+          "$ref": "#/$defs/SessionStatus"
+        },
+        "routed_agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "viewers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Viewers"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "presence",
+        "work_id",
+        "workspace_id",
+        "interactive",
+        "agent_session_id",
+        "routed_agent",
+        "actual_agent",
+        "fallback_reason",
+        "viewers",
+        "usage"
+      ],
+      "type": "object"
     },
     "SessionAction": {
       "description": "What opening a Session does here, as a person reads it. Every opening is\n`lf resume`: it adds a view, resumes saved history, or takes the\nconversation over from a client lf can't share.",
@@ -13146,6 +14209,37 @@
         }
       ]
     },
+    "SessionStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "availability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionAvailability"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/LfSessionId"
+        },
+        "state": {
+          "$ref": "#/$defs/SessionState"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "state",
+        "availability"
+      ],
+      "type": "object"
+    },
     "SessionSteerPage": {
       "description": "A bounded page of the steers that apply to a Session or that it read.",
       "properties": {
@@ -13194,7 +14288,7 @@
           ]
         },
         "steer": {
-          "$ref": "#/$defs/Steer"
+          "$ref": "#/$defs/SteerRecord"
         }
       },
       "required": [
@@ -13916,34 +15010,45 @@
       "type": "object"
     },
     "Steer": {
+      "additionalProperties": false,
       "properties": {
-        "author": {
-          "$ref": "#/$defs/Author"
+        "body": {
+          "type": "string"
+        },
+        "deliveries": {
+          "items": {
+            "$ref": "#/$defs/SessionDelivery"
+          },
+          "type": "array"
         },
         "id": {
           "$ref": "#/$defs/SteerId"
         },
-        "revision": {
+        "origin_id": {
           "type": "string"
         },
-        "sequence": {
+        "retractable": {
+          "type": "boolean"
+        },
+        "retracted_at": {
           "format": "int64",
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
-        "source": {
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
+        "target": {
+          "$ref": "#/$defs/SteerTarget"
         }
       },
       "required": [
         "id",
-        "sequence",
-        "source",
-        "revision",
-        "author",
-        "text"
+        "origin_id",
+        "target",
+        "body",
+        "retracted_at",
+        "retractable",
+        "deliveries"
       ],
       "type": "object"
     },
@@ -14002,6 +15107,14 @@
       ],
       "type": "object"
     },
+    "SteerDeliveryMode": {
+      "description": "When a steer reaches a running conversation: at its next hook, or only\nonce its turn has ended.",
+      "enum": [
+        "immediate",
+        "after_turn"
+      ],
+      "type": "string"
+    },
     "SteerId": {
       "type": "string"
     },
@@ -14013,6 +15126,28 @@
         "here"
       ],
       "type": "string"
+    },
+    "SteerReaders": {
+      "description": "Who would read a steer that has not been saved yet.",
+      "properties": {
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionDelivery"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "sessions",
+        "summary"
+      ],
+      "type": "object"
     },
     "SteerReceipt": {
       "properties": {
@@ -14036,6 +15171,131 @@
         "delivery"
       ],
       "type": "object"
+    },
+    "SteerRecord": {
+      "description": "The saved row; the wire's `Steer` is the contract's.",
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "id": {
+          "$ref": "#/$defs/SteerId"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "sequence": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sequence",
+        "source",
+        "revision",
+        "author",
+        "text"
+      ],
+      "type": "object"
+    },
+    "SteerRetraction": {
+      "description": "What asking to retract a steer did.",
+      "oneOf": [
+        {
+          "description": "No Session had claimed it; none will.",
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "outcome": {
+              "const": "retracted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It was retracted earlier, at `at`.",
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "outcome": {
+              "const": "already_retracted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "at"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A Session already claimed or read it.",
+          "properties": {
+            "outcome": {
+              "const": "claimed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SteerTarget": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "work",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "StepContext": {
       "properties": {
@@ -14230,7 +15490,7 @@
               "type": "string"
             },
             "steer": {
-              "$ref": "#/$defs/Steer"
+              "$ref": "#/$defs/SteerRecord"
             },
             "task_id": {
               "$ref": "#/$defs/TaskId"
@@ -18973,6 +20233,40 @@
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
     },
+    "Usage": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "cost_usd"
+      ],
+      "type": "object"
+    },
     "UsageRollupState": {
       "additionalProperties": false,
       "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
@@ -19229,6 +20523,32 @@
         "slots",
         "contents",
         "viewer"
+      ],
+      "type": "object"
+    },
+    "Viewers": {
+      "additionalProperties": false,
+      "properties": {
+        "size_owner": {
+          "description": "The view currently allowed to set the terminal size, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "terminal_id": {
+          "$ref": "#/$defs/TerminalId"
+        },
+        "viewer_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "terminal_id",
+        "viewer_count",
+        "size_owner"
       ],
       "type": "object"
     },
@@ -20244,6 +21564,59 @@
       ],
       "type": "object"
     },
+    "WorkState": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          },
+          "type": "array"
+        },
+        "open": {
+          "description": "A person has this Work open on this Machine, so its checkpoints are theirs.",
+          "type": "boolean"
+        },
+        "primary_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "#/$defs/SessionStatus"
+          },
+          "type": "array"
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "workspaces": {
+          "items": {
+            "$ref": "#/$defs/Workspace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "work_id",
+        "open",
+        "primary_run",
+        "checkpoints",
+        "workspaces",
+        "sessions",
+        "sentence"
+      ],
+      "type": "object"
+    },
     "WorkStatus": {
       "enum": [
         "ready",
@@ -20924,6 +22297,7 @@
               "agent": null,
               "approve": false,
               "directory": "/repo",
+              "flow": null,
               "from": null,
               "graph": null,
               "kind": "run.admit",
@@ -20943,6 +22317,13 @@
             },
             "directory": {
               "type": "string"
+            },
+            "flow": {
+              "description": "An ephemeral Flow: Graph YAML frozen into this Run alone. Admission\nrefuses it beside `graph`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "from": {
               "type": [
@@ -20973,6 +22354,7 @@
             "request_id",
             "work",
             "graph",
+            "flow",
             "from",
             "agent",
             "approve"
@@ -21023,6 +22405,118 @@
               "work_id": "00000000-0000-4000-8000-000000000004"
             }
           }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Answer a waiting checkpoint once, by its exact step and generation:\nthe winner advances the Run, a late or concurrent reply reads the\nwinning answer, and a stale generation is a `conflict`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "generation": 2,
+              "kind": "checkpoint.reply",
+              "run_step_id": "step_00000000000000000000000000000001",
+              "session": null,
+              "value": "continue"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "generation": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "checkpoint.reply",
+              "type": "string"
+            },
+            "run_step_id": {
+              "type": "string"
+            },
+            "session": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LfSessionId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Session answering, accepted only while the checkpoint is\naddressed to it; `null` is the person, who may always answer."
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "run_step_id",
+            "generation",
+            "value",
+            "session"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/CheckpointReplyResult"
+          },
+          "x-result-example": {
+            "answer": {
+              "answered_at": 1796507000,
+              "answered_by": {
+                "kind": "person"
+              },
+              "answered_from": "home_00000000000000000000000000000002",
+              "answered_value": "continue",
+              "generation": 2,
+              "run_step_id": "step_00000000000000000000000000000001"
+            },
+            "kind": "already_answered"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Open the Work to the person on this Machine, or close it: its\ncheckpoints then address the person, or an open ancestor's Session.\nOne Machine-local fact; nothing else changes. Answers when it was\nopened here, `null` once closed.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "work.open",
+              "open": true,
+              "work": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "work.open",
+              "type": "string"
+            },
+            "open": {
+              "type": "boolean"
+            },
+            "work": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "work",
+            "open"
+          ],
+          "type": "object",
+          "x-result": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "x-result-example": 1796507000
         },
         {
           "additionalProperties": false,
@@ -21468,6 +22962,7 @@
           "description": "`lf [--wave <wave>] steer [<id>] <message> --json`: save a steer for\none Session, a Wave's Sessions or a repository's Sessions and return\nits delivery receipt.",
           "examples": [
             {
+              "delivery": "immediate",
               "directory": "/repo",
               "kind": "session.steer",
               "message": "Ship the smallest slice first",
@@ -21477,6 +22972,10 @@
             }
           ],
           "properties": {
+            "delivery": {
+              "$ref": "#/$defs/SteerDeliveryMode",
+              "description": "`after_turn` holds the steer until its reader's turn ends."
+            },
             "directory": {
               "type": "string"
             },
@@ -21513,7 +23012,8 @@
             "session",
             "wave",
             "task",
-            "message"
+            "message",
+            "delivery"
           ],
           "type": "object",
           "x-result": {
@@ -21533,6 +23033,42 @@
             },
             "identifier": null,
             "steer_id": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Withdraw a steer saved on this Machine before any Session claims it,\nso none ever reads it; a claimed steer stays delivered.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "steer.retract",
+              "steer": "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "steer.retract",
+              "type": "string"
+            },
+            "steer": {
+              "$ref": "#/$defs/SteerId"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "steer"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SteerRetraction"
+          },
+          "x-result-example": {
+            "at": 1796515200,
+            "outcome": "retracted"
           }
         },
         {

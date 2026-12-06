@@ -8,9 +8,9 @@ pub mod context;
 mod error;
 pub(crate) mod git_operation;
 pub mod graph_process;
-pub mod human_session;
 pub mod land;
 pub mod linear;
+pub mod machine_state;
 pub mod memory;
 pub mod plan_hub;
 pub mod planning_sync;
@@ -20,6 +20,7 @@ mod progress;
 mod read_retry;
 pub mod recovery;
 pub mod run;
+pub mod session;
 pub use run::WORK_DECLARATION_ENV;
 mod sync;
 pub(crate) mod sync_execution;
@@ -64,4 +65,4 @@ pub use sync::{
 pub use trace::{hash_prompt, trace_enabled, MockResponses, OpTrace, Tracer};
 pub use workspace::publish as create_or_update_pr;
 
-pub mod session_move;
+pub mod work_move;

@@ -45,8 +45,9 @@ struct ServerProtocolTests {
         #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
 
         let described = try schema()
-        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message"])
+        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message", "delivery"])
         #expect(try arms("Read", tag: "kind", of: described)["steer.delivery"] == ["steer", "task"])
+        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == nil)
         let read = ServedRead.steerDelivery(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
         #expect(read.argv == nil)
         #expect(try encoded(.request(id: "delivery-1", operation: .read(read), select: nil, requestID: nil))
@@ -93,7 +94,7 @@ struct ServerProtocolTests {
     private func encodedOperations(in protocolSource: String) throws
         -> (tagged: [(name: String, kind: String, fields: Set<String>)], direct: Set<String>) {
         let operations = try source("swift/Loopflow/Services/RegistryQuery.swift") + protocolSource
-        let call = #"case \.(\w+)(?:\([^)]*\))?:\s*TaggedFields\("([a-z_.]+)"(?:,\s*\[((?:[^\[\]]|\[[^\]]*\])*)\])?\s*\)"#
+        let call = #"case \.(\w+)(?:\([^)]*\))?:\s*(?://[^\n]*\n\s*)*TaggedFields\("([a-z_.]+)"(?:,\s*\[((?:[^\[\]]|\[[^\]]*\])*)\])?\s*\)"#
         let calls = try matches(call, in: operations)
         #expect(calls.count == operations.components(separatedBy: "TaggedFields(").count - 1, "A TaggedFields call has a shape this test cannot read")
         let tagged = try calls.map { groups in
@@ -342,11 +343,15 @@ struct ServerProtocolTests {
         let read = ServerClientMessage.request(id: "wg-1", operation: .read(
             .workGet(directory: "/repo", work: "record-run")), select: nil, requestID: nil)
         let request = RunAdmitRequest(directory: "/repo", requestId: "req-1", work: "LOO-12",
-                                      graph: nil, from: nil, agent: nil, approve: false)
+                                      graph: nil, flow: nil, from: nil, agent: nil, approve: false)
         let write = ServerClientMessage.request(id: "run-1", operation: .command(.runAdmit(request)),
                                                 select: nil, requestID: nil)
         #expect(try encoded(read) == value("work_get"))
         #expect(try encoded(write) == value("run_admit"))
+        let flow = "- cmd: help task\n- checkpoint: review\n"
+        let ephemeral = ServedWrite.runAdmit(RunAdmitRequest(directory: "/repo", requestId: "req-2", work: "LOO-12",
+            graph: nil, flow: flow, from: nil, agent: nil, approve: false))
+        #expect(ephemeral.argv?.contains("--flow=\(flow)") == true)
     }
 
     @Test func taskCompletionNamesWhatHappensToOpenChildren() throws {

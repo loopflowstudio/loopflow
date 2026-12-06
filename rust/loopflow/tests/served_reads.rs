@@ -541,8 +541,10 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
 #[test]
 fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
     use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::steer::SteerReceipt;
     use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SteerTarget;
 
     let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
@@ -570,6 +572,14 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
     connection
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
+    let preview = connection
+        .query(ServerOperation::SteerPreview {
+            target: SteerTarget::Session {
+                session_id: session.into(),
+            },
+        })
+        .unwrap()
+        .result;
     let receipt: SteerReceipt = serde_json::from_value(
         connection
             .request(Write::SessionSteer {
@@ -578,6 +588,7 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
                 wave: None,
                 task: None,
                 message: "Keep it readable".into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
             })
             .unwrap()
             .result,
@@ -588,6 +599,15 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
         task: None,
     };
     let saved = serde_json::to_value(&receipt.delivery).unwrap();
+    assert_eq!(preview["sessions"], saved["sessions"]);
+    assert_eq!(
+        saved["sentence"],
+        format!(
+            "Saved {} · {}",
+            receipt.steer_id,
+            preview["summary"].as_str().unwrap()
+        )
+    );
     assert_eq!(server_read(query.clone()), saved);
     let id = connection.subscribe(query, None).unwrap();
     let initial = connection.reading(&id).unwrap().unwrap();
@@ -607,6 +627,14 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
         received["body"]["sentence"],
         format!("Saved {} · {sentence}", receipt.steer_id)
     );
+    let steer = connection
+        .query(ServerOperation::SteerGet {
+            steer: receipt.steer_id,
+            task: None,
+        })
+        .unwrap()
+        .result;
+    assert_eq!(steer["deliveries"], received["body"]["sessions"]);
 }
 
 #[test]
@@ -1057,7 +1085,7 @@ fn served_session_adoption_matches_cli_without_new_execution() {
         );
         assert_eq!(
             connection
-                .query_row("SELECT count(*) FROM task_graphs", [], |row| row
+                .query_row("SELECT count(*) FROM standing_runs", [], |row| row
                     .get::<_, i64>(0))
                 .unwrap(),
             0
@@ -1754,6 +1782,11 @@ fn server_operations_match_their_lf_commands() {
         | Read::TaskFiles { .. }
         | Read::TaskFilesWatch { .. }
         | Read::MachineSelf
+        | Read::ReadyList
+        // The step 4 demo compares a served Run with the store it reads.
+        | Read::RunGet { .. }
+        // The step 4 demo reads machine.state; Sessions carry live process evidence.
+        | Read::MachineStateGet
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }
@@ -1849,6 +1882,7 @@ fn server_operations_match_their_lf_commands() {
                     show_ignored: false,
                 },
                 Read::MachineSelf,
+                Read::ReadyList,
                 Read::DesktopPortfolio,
                 Read::ConfigSettings {
                     directory: repo.path().to_owned(),
@@ -2155,6 +2189,12 @@ fn server_operations_match_their_lf_commands() {
         | Write::TaskInterrupt { .. }
         | Write::TaskSave { .. }
         | Write::SessionSteer { .. }
+        // Retracting answers from the steer row; sqlite::steers pins it.
+        | Write::SteerRetract { .. }
+        // step4_single_writer_e2e answers a migrated checkpoint and races two replies.
+        | Write::CheckpointReply { .. }
+        // Opening answers from work_local; sqlite::work_local pins it.
+        | Write::WorkOpen { .. }
         | Write::SessionRename { .. }
         | Write::SessionBind { .. }
         // program_status_cli_observes_available_without_completing_work drives its spelling.
@@ -2838,10 +2878,8 @@ fn first_frame(repo: &Path, home: &Path, args: &[String]) -> Value {
 fn without_clock(mut value: Value) -> Value {
     match &mut value {
         Value::Object(fields) => {
-            fields.retain(|key, field| {
-                !(key == "evidence_age_secs"
-                    || key == "generated_at"
-                    || (key == "observed_at" && field.is_string()))
+            fields.retain(|key, _| {
+                !(key == "evidence_age_secs" || key == "generated_at" || key == "observed_at")
             });
             for field in fields.values_mut() {
                 *field = without_clock(field.take());
@@ -3111,6 +3149,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             session,
             wave,
             message,
+            delivery,
             ..
         } => {
             let mut spelled = Vec::new();
@@ -3120,6 +3159,9 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
             spelled.extend(words(&["steer"]));
             spelled.extend(session.clone());
             spelled.extend(words(&[message, "--json"]));
+            if *delivery == loopflow_storage::steer::SteerDeliveryMode::AfterTurn {
+                spelled.extend(words(&["--after-turn"]));
+            }
             (path(directory), spelled)
         }
         Write::SessionRename {
@@ -3234,7 +3276,10 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WaveCreate { .. }
         | Write::WaveSync { .. }
         | Write::WavePlanConnect { .. }
-        | Write::WavePlanReteam { .. } => unreachable!("Desktop-only write"),
+        | Write::WavePlanReteam { .. }
+        | Write::SteerRetract { .. }
+        | Write::CheckpointReply { .. }
+        | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),
             words(&["graph", "customize", name, "--json"]),
@@ -3742,7 +3787,7 @@ fn served_task_create_survives_a_dropped_connection_and_server_restart() {
         "Task created; start unconfirmed"
     );
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'demo',1)",
         rusqlite::params![
             first["task"]["id"].as_str().unwrap(),
             r#"{"name":"unrelated","nodes":[]}"#
@@ -3822,7 +3867,7 @@ fn served_session_new_recovers_its_input_after_a_lost_reply_and_restart() {
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     let captures = || {
         conn.query_row(
-            "SELECT count(*) FROM session_events WHERE session_id=?1 AND kind='captured'",
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1",
             [id],
             |row| row.get::<_, i64>(0),
         )

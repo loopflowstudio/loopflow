@@ -4,7 +4,7 @@ use crate::durable::{OwningMachineSource, TaskExecutionSource};
 use crate::store::ownership::local_label;
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 use loopflow_model::durable::{MachineId, OwnershipKind, RepositoryId, TaskId};
-use loopflow_storage::sqlite::task_moves::MoveStage;
+use loopflow_storage::sqlite::work_moves::MoveStage;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::NewTask;
 use loopflow_test_support::TestRepo;
@@ -172,7 +172,7 @@ fn a_move_leaves_from_its_claim_until_it_is_sent_or_handed_back() {
         .lock()
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM task_moves WHERE task_id=?1 AND state='sent'",
+            "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='sent'",
             [task.as_str()],
             |row| row.get(0),
         )

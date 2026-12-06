@@ -73,8 +73,8 @@ impl Drop for Service {
         while let Ok(db) = rusqlite::Connection::open(self.home.join("loopflow.db")) {
             let running: i64 = db
                 .query_row(
-                    "SELECT (SELECT count(*) FROM graph_processes WHERE ended_at IS NULL)
-                        + (SELECT count(*) FROM task_graphs WHERE run_pid IS NOT NULL)",
+                    "SELECT (SELECT count(*) FROM run_attempts WHERE ended_at IS NULL)
+                        + (SELECT count(*) FROM standing_runs WHERE run_pid IS NOT NULL)",
                     [],
                     |row| row.get(0),
                 )
@@ -199,7 +199,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let counts: (i64, i64, i64) = db
         .query_row(
             "SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id),
-        (SELECT count(*) FROM graph_processes),(SELECT count(*) FROM agent_sessions)",
+        (SELECT count(*) FROM run_attempts),(SELECT count(*) FROM agent_sessions)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -255,13 +255,13 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     assert_eq!(answer["row"]["section"], "working");
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let graphs = || -> i64 {
-        db.query_row("SELECT count(*) FROM graph_processes", [], |row| row.get(0))
+        db.query_row("SELECT count(*) FROM run_attempts", [], |row| row.get(0))
             .unwrap()
     };
     // The admission took up the Graph.
     assert!(db
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM task_graphs WHERE task_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM standing_runs WHERE task_id=?1)",
             [answer["task"]["id"].as_str().unwrap()],
             |row| row.get::<_, bool>(0),
         )
@@ -716,7 +716,7 @@ impl CreationFixture {
     fn start(&self, request: &str) -> String {
         let before: i64 = rusqlite::Connection::open(self.home.path().join("loopflow.db"))
             .unwrap()
-            .query_row("SELECT count(*) FROM graph_processes", [], |row| row.get(0))
+            .query_row("SELECT count(*) FROM run_attempts", [], |row| row.get(0))
             .unwrap();
         let output = self.run(&[
             "task", "create", request, "--run", "--graph", "feature", "--json",
@@ -730,7 +730,7 @@ impl CreationFixture {
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         while db
-            .query_row("SELECT count(*) FROM graph_processes", [], |row| {
+            .query_row("SELECT count(*) FROM run_attempts", [], |row| {
                 row.get::<_, i64>(0)
             })
             .unwrap()
@@ -795,7 +795,7 @@ impl CreationFixture {
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         while db
-            .query_row("SELECT count(*) FROM graph_processes", [], |row| {
+            .query_row("SELECT count(*) FROM run_attempts", [], |row| {
                 row.get::<_, i64>(0)
             })
             .unwrap()
@@ -815,7 +815,7 @@ impl CreationFixture {
         loop {
             let active: i64 = db
                 .query_row(
-                    "SELECT count(*) FROM graph_processes WHERE ended_at IS NULL",
+                    "SELECT count(*) FROM run_attempts WHERE ended_at IS NULL",
                     [],
                     |row| row.get(0),
                 )
@@ -860,7 +860,7 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
     task.wait_for_graph_start();
     task.wait_for_graphs();
     let counts = || -> (i64, i64, i64) {
-        db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id), (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+        db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id), (SELECT count(*) FROM run_attempts), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
     };
     let after = counts();
     let retry = task.run(&args);
@@ -1235,7 +1235,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
         rusqlite::params![parent_id, r#"{"name":"feature","steps":[]}"#],
     )
     .unwrap();

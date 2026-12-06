@@ -197,6 +197,16 @@ impl Hosted {
         self.draft = self.draft.filter(|edited| *edited > at);
     }
 
+    /// Its live views and the one sizing the terminal.
+    pub fn viewers(&self) -> loopflow_model::contract::Viewers {
+        loopflow_model::contract::Viewers {
+            terminal_id: self.id.clone(),
+            viewer_count: u32::try_from(self.viewers.iter().filter(|v| v.live()).count())
+                .expect("fewer than u32::MAX views"),
+            size_owner: self.sizing.id().map(str::to_owned),
+        }
+    }
+
     pub fn cycle_readiness(&self) -> CycleReadiness {
         if self.draft.is_some() || self.pending_input.in_paste() {
             CycleReadiness::Draft

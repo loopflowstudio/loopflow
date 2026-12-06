@@ -1,0 +1,28 @@
+Read when the change touches Run admission, checkpoints and replies, `machine.state`, `ready.list` or ephemeral Flows.
+
+# Runs and checkpoints on a private Machine
+
+Use the private Machine and git-planning repository from [graph-breakpoints.md](graph-breakpoints.md).
+Clear inherited `LF_*`/`CLAUDE_CODE*` in a wrapper so every command lands on the private Home:
+
+```bash
+cat > $QA/lf <<EOF
+#!/bin/zsh
+exec env \$(env | grep -E '^(LF_|CLAUDE_CODE|CLAUDECODE)' | cut -d= -f1 | sed 's/^/-u /') LF_HOME=$QA/home $PWD/target/debug/lf "\$@"
+EOF
+chmod +x $QA/lf
+```
+
+An ephemeral Flow of command steps needs no Graph file and no provider:
+
+```bash
+$QA/lf work admit <work> --request-id r1 --flow "$(printf -- '- cmd: help task\n- checkpoint: review\n- cmd: help graph\n')"
+$QA/lf machine ready          # prints the `lf work reply …` command for each checkpoint
+$QA/lf machine run <run_id>
+```
+
+- A Run that reaches its end completes its Work; admit the next Flow on a fresh Task.
+- `lf work pin` / `unpin` set the Machine-local `open` state.
+- `--subscribe` ends when stdin closes. Hold it open from a FIFO: `mkfifo $QA/in; sleep 600 > $QA/in &`, then `$QA/lf machine ready --json --subscribe < $QA/in`.
+- `lf work reply` works with the server stopped; a reply launches the next step, so never answer a checkpoint on a copy of the live store.
+- The live-store copy ([server.md](server.md)) is where `machine.state` volume shows: ~1,150 Works on an 860 MB store. Read it, never write it.

@@ -515,11 +515,11 @@ fn commit_skill_step(repo_root: &Path, skill: &str) {
 /// would in the conversation's directory with its agent and Work. This process
 /// stays the provider's launcher and its one LfProcess.
 fn launch_conversation(
-    launch: loopflow_execution::ops::human_session::ConversationLaunch,
+    launch: loopflow_execution::ops::session::ConversationLaunch,
     args: &[String],
 ) -> anyhow::Result<()> {
     use loopflow_execution::durable::WorkRef;
-    let loopflow_execution::ops::human_session::ConversationLaunch {
+    let loopflow_execution::ops::session::ConversationLaunch {
         agent,
         cwd,
         work,
@@ -1038,7 +1038,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             println!("{status}");
             Ok(())
         }
-        TaskCommand::List {
+        TaskCommand::List(loopflow::lf::TaskListArgs {
             query,
             named,
             pinned,
@@ -1052,7 +1052,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             limit,
             subscribe,
             ..
-        } => {
+        }) => {
             use loopflow::lf::commands::waves::{
                 list_work, subscribe_tasks, ClosedWorkArgs, TaskListArgs,
             };
@@ -1082,19 +1082,42 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Admit {
             issue,
             graph,
+            flow,
             from,
             request_id,
             json,
         } => loopflow::lf::commands::graph::admit_task_run(
             cli,
-            repo,
-            issue,
-            graph.as_deref(),
-            from.as_deref(),
-            request_id,
+            loopflow_model::contract::RunAdmitRequest {
+                directory: repo.to_path_buf(),
+                request_id: request_id.clone(),
+                work: issue.clone(),
+                graph: graph.clone(),
+                flow: flow.clone(),
+                from: from.clone(),
+                agent: cli.agent.clone(),
+                approve: cli.batch,
+            },
             *json,
         ),
-        TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),
+        TaskCommand::Reply {
+            step,
+            generation,
+            value,
+            session,
+            json,
+        } => loopflow::lf::commands::graph::reply_checkpoint(
+            cli,
+            repo,
+            loopflow_model::contract::CheckpointReplyRequest {
+                run_step_id: step.clone(),
+                generation: *generation,
+                value: value.clone(),
+            },
+            session.clone(),
+            *json,
+        ),
+        TaskCommand::Run(_) => unreachable!("task run dispatches as an ordinary run"),
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
         }
@@ -1147,7 +1170,7 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }
-        TaskCommand::Create { .. } => {
+        TaskCommand::Create(_) => {
             let mut stdin = std::io::stdin();
             let mut empty = std::io::empty();
             loopflow::lf::commands::task_create::create(
@@ -2096,7 +2119,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
     }
     if let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 graph,
                 from,
                 at_arrival,
@@ -2106,7 +2129,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                 directive,
                 reason,
                 ..
-            },
+            }),
     }) = &cli.command
     {
         let report = loopflow::lf::commands::context::explain_task_run(
@@ -2116,6 +2139,7 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
                 reason: reason.clone(),
                 name: name.clone(),
                 graph: graph.clone(),
+                flow: None,
                 from: from.clone(),
                 at_arrival: at_arrival.clone(),
                 decision: *decision,
@@ -2177,14 +2201,14 @@ fn preview_invocation(cli: &Cli, args: &[String]) -> anyhow::Result<()> {
     let planning = match &cli.command {
         Some(Commands::Task {
             cmd:
-                TaskCommand::Create {
+                TaskCommand::Create(loopflow::lf::TaskCreateArgs {
                     request,
                     title,
                     notes,
                     wave,
                     no_wave,
                     ..
-                },
+                }),
         }) => {
             piped_notes = match request {
                 Some(request) => Some(request.clone()),
@@ -2358,12 +2382,12 @@ struct TaskRunOpen {
 fn task_run_open_args(cli: &Cli) -> Option<TaskRunOpen> {
     let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 open: true,
                 quote: false,
                 json,
                 ..
-            },
+            }),
     }) = &cli.command
     else {
         return None;
@@ -2475,7 +2499,7 @@ fn dispatch(cli: Cli, args: &[String]) -> anyhow::Result<()> {
     if (matches!(
         cli.command,
         Some(Commands::Task {
-            cmd: TaskCommand::Run { .. }
+            cmd: TaskCommand::Run(_)
         })
     ) || cli.turns_auto_on())
         && loopflow_execution::transport::detach_current()?
@@ -2509,7 +2533,7 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. } | TaskCommand::Admit { .. }
+                cmd: TaskCommand::Run(_) | TaskCommand::Admit { .. } | TaskCommand::Reply { .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
             }) | Some(Commands::Skill {
@@ -2547,7 +2571,7 @@ fn dispatch_here(
             && matches!(
                 cli.command,
                 Some(Commands::Task {
-                    cmd: TaskCommand::Create { .. }
+                    cmd: TaskCommand::Create(_)
                 })
             );
         return loopflow::lf::commands::mutation::run(
@@ -2635,7 +2659,7 @@ fn dispatch_here(
         || matches!(
             &cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { issue: None, .. }
+                cmd: TaskCommand::Run(loopflow::lf::TaskRunArgs { issue: None, .. })
                     | TaskCommand::Checkout { issue: None, .. }
             })
         ))
@@ -2664,7 +2688,7 @@ fn dispatch_here(
     // then forwards the run to its new owner.
     let placed = if let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 issue,
                 pool,
                 rent,
@@ -2672,7 +2696,7 @@ fn dispatch_here(
                 graph,
                 from,
                 ..
-            },
+            }),
     }) = &cli.command
     {
         use loopflow::lf::commands::rental::{self, Placement, PlacementOutcome};
@@ -2764,7 +2788,7 @@ fn dispatch_here(
     // `lf --task ISSUE graph GRAPH`.
     if let Some(Commands::Task {
         cmd:
-            TaskCommand::Run {
+            TaskCommand::Run(loopflow::lf::TaskRunArgs {
                 issue,
                 graph,
                 from,
@@ -2776,7 +2800,7 @@ fn dispatch_here(
                 reason,
                 json,
                 ..
-            },
+            }),
     }) = &cli.command
     {
         journal::admit_process(&std::env::current_dir()?, args);
@@ -2795,6 +2819,7 @@ fn dispatch_here(
                 reason: reason.clone(),
                 name: name.clone(),
                 graph: graph.clone(),
+                flow: None,
                 from: from.clone(),
                 at_arrival: at_arrival.clone(),
                 decision: *decision,
@@ -2833,6 +2858,7 @@ fn dispatch_here(
             loopflow_execution::ops::task::TaskProcessOptions {
                 wave: cli.wave.clone(),
                 graph: graph.clone(),
+                flow: None,
                 reason: reason.clone(),
                 auto_on: true,
                 ..Default::default()
@@ -2857,11 +2883,22 @@ fn dispatch_here(
     if let Some(Commands::Steer {
         target,
         message,
+        after_turn,
         json,
     }) = &cli.command
     {
         journal::admit_process(&std::env::current_dir()?, args);
-        return loopflow::lf::commands::session::steer(&cli, target.as_deref(), message, *json);
+        let delivery = match after_turn {
+            true => loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+            false => loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        };
+        return loopflow::lf::commands::session::steer(
+            &cli,
+            target.as_deref(),
+            message,
+            delivery,
+            *json,
+        );
     }
     if let Some(Commands::Config { cmd }) = &cli.command {
         if cmd.is_declaration() {
@@ -3710,7 +3747,7 @@ mod tests {
         assert!(matches!(
             Cli::try_parse_from(reordered).unwrap().command,
             Some(Commands::Task {
-                cmd: TaskCommand::Create { .. }
+                cmd: TaskCommand::Create(_)
             })
         ));
 

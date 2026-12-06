@@ -11,12 +11,15 @@ use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryT
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
+use loopflow_execution::engine::launch;
 use loopflow_execution::engine::steer::{
     SteerDelivery, SteerDeliveryContext, SteerReached, SteerReceipt,
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult};
+use loopflow_model::contract::{
+    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult,
+};
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -242,6 +245,47 @@ writes! {
         None => task::admit(request, environment)?,
     },
 
+    /// Answer a waiting checkpoint once, by its exact step and generation:
+    /// the winner advances the Run, a late or concurrent reply reads the
+    /// winning answer, and a stale generation is a `conflict`.
+    #[serde(rename = "checkpoint.reply")]
+    CheckpointReply {
+        directory: PathBuf,
+        #[serde(flatten)]
+        reply: CheckpointReplyRequest,
+        /// The Session answering, accepted only while the checkpoint is
+        /// addressed to it; `null` is the person, who may always answer.
+        #[serde(deserialize_with = "Option::deserialize")]
+        session: Option<loopflow_model::id::LfSessionId>,
+    } => CheckpointReplyResult;
+    { reply, session, .. } => launch::start_with(directory, &[
+        "task".into(),
+        "reply".into(),
+        "--json".into(),
+        format!("--generation={}", reply.generation),
+    ].into_iter().chain(session.iter().map(|session| format!("--session={session}"))).chain([
+        "--".into(),
+        reply.run_step_id.to_string(),
+        reply.value.clone(),
+    ]).collect::<Vec<String>>(), environment)?,
+
+    /// Open the Work to the person on this Machine, or close it: its
+    /// checkpoints then address the person, or an open ancestor's Session.
+    /// One Machine-local fact; nothing else changes. Answers when it was
+    /// opened here, `null` once closed.
+    #[serde(rename = "work.open")]
+    WorkOpen {
+        directory: PathBuf,
+        work: loopflow_model::id::WorkId,
+        open: bool,
+    } => Option<i64>;
+    { work, open, .. } => loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        store.sqlite.set_work_open(work, *open)?;
+        let task = loopflow_model::durable::TaskId::from_raw(work.as_str().to_owned());
+        anyhow::Ok(store.sqlite.task_open_at(&task)?)
+    })?,
+
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
     /// detached: the Graph process it started, or where the Task now waits.
     /// `approve` is `-b`: every step headless to `end`; it writes no auto.
@@ -331,7 +375,7 @@ writes! {
         machine: Option<String>,
     } => TaskMoveResult;
     { issue, wave, machine, .. } => match machine {
-        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::session_move::move_task(issue, machine, None, run_task)?)),
+        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::work_move::move_task(issue, machine, None, run_task)?)),
         None => TaskMoveResult::Wave(Box::new(loopflow_execution::ops::task::task_move_membership(
             &task_repo(issue)?, issue, wave.as_deref(),
         )?)),
@@ -370,11 +414,14 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
         message: String,
+        /// `after_turn` holds the steer until its reader's turn ends.
+        delivery: loopflow_storage::steer::SteerDeliveryMode,
     } => SteerReceipt;
     {
         session,
         wave,
         message,
+        delivery,
         ..
     } => {
         use loopflow_execution::engine::session::SteerScope;
@@ -386,12 +433,37 @@ writes! {
         let participant = origin.and_then(|sender| sender.selection.participant.as_deref());
         loopflow_execution::runtime::block_on(async {
             let store = super::session::open_shared_store().await?;
-            anyhow::Ok(loopflow_execution::engine::session::steer(
-                &store, directory, scope, message, participant,
-                |store, steer| Ok(steering.read(store, steer)?),
-            ).await?)
+            anyhow::Ok(
+                loopflow_execution::engine::session::steer(
+                    &store,
+                    directory,
+                    scope,
+                    message,
+                    *delivery,
+                    participant,
+                    |store, steer| Ok(steering.read(store, steer)?),
+                )
+                .await?,
+            )
         })?
     },
+
+    /// Withdraw a steer saved on this Machine before any Session claims it,
+    /// so none ever reads it; a claimed steer stays delivered.
+    #[serde(rename = "steer.retract")]
+    SteerRetract {
+        directory: PathBuf,
+        steer: loopflow_model::id::SteerId,
+    } => loopflow_storage::steer::SteerRetraction;
+    { steer, .. } => loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        store.sqlite.retract_steer(steer)?.ok_or_else(|| {
+            anyhow::Error::from(loopflow_execution::engine::Error::new(
+                loopflow_execution::engine::ErrorCode::NotFound,
+                format!("steer {steer} was not saved on this Machine"),
+            ))
+        })
+    })?,
 
     /// `lf session rename --json -- <id> <name>`.
     #[serde(rename = "session.rename")]
@@ -399,7 +471,7 @@ writes! {
         directory: PathBuf,
         id: String,
         name: String,
-    } => loopflow_execution::ops::human_session::SessionRecord;
+    } => loopflow_execution::ops::session::SessionRecord;
     { id, name, .. } => super::session::renamed(id, name)?,
 
     /// `lf session observe-status --json <id> --terminal <terminal> --stream
@@ -449,7 +521,7 @@ writes! {
         task: Option<String>,
         wave: Option<String>,
         agent: Option<String>,
-    } => loopflow_execution::ops::human_session::SessionRecord;
+    } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
     /// `lf [--agent <agent>] session new <id> --prepare --json`: the
@@ -463,7 +535,7 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
         agent: Option<String>,
-    } => loopflow_execution::ops::human_session::SessionRecord;
+    } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
     #[serde(rename = "wave.rename")]
@@ -508,7 +580,7 @@ writes! {
         directory: PathBuf,
         on: Option<String>,
         agent: String,
-    } => loopflow_execution::ops::human_session::moves_bulk::MoveReport;
+    } => loopflow_execution::ops::session::moves_bulk::MoveReport;
     {
         on, agent, ..
     } => super::session::moved(on.as_deref(), agent)?,
@@ -958,6 +1030,9 @@ macro_rules! directory_of {
             | Write::TaskMove { directory, .. }
             | Write::TaskSave { directory, .. }
             | Write::SessionSteer { directory, .. }
+            | Write::SteerRetract { directory, .. }
+            | Write::CheckpointReply { directory, .. }
+            | Write::WorkOpen { directory, .. }
             | Write::SessionRename { directory, .. }
             | Write::SessionBind { directory, .. }
             | Write::SessionStatus { directory, .. }
@@ -1177,14 +1252,14 @@ impl Write {
     fn prepare_session(
         &self,
         remote: Option<Remote>,
-    ) -> anyhow::Result<loopflow_execution::ops::human_session::SessionRecord> {
+    ) -> anyhow::Result<loopflow_execution::ops::session::SessionRecord> {
         let Some(remote) = remote else {
             let (cli, _) = self.session_spelling()?;
             return super::session::prepared(&cli, self.directory());
         };
         if let Self::SessionResume { id: Some(id), .. } = self {
             // A Session resumes on the Machine it moved to, carried there first.
-            loopflow_execution::ops::session_move::move_session(
+            loopflow_execution::ops::work_move::move_session(
                 id,
                 remote.machine.id.as_str(),
                 run_task,
@@ -1575,7 +1650,10 @@ mod tests {
             r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday"}"#,
+            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
+            r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
+            r#"{"kind":"checkpoint.reply","directory":"/r","run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
+            r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","open":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,

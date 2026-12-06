@@ -146,7 +146,7 @@ pub enum Read {
     /// one page (`--page --limit <limit> [--after <after>]`). Only the whole
     /// list has a subscription.
     #[serde(rename = "session.list")]
-    #[schemars(extend("x-result" = (crate::server::schema::either::<Vec<loopflow_execution::ops::human_session::SessionRecord>, loopflow_execution::ops::human_session::SessionPage>(generator))))]
+    #[schemars(extend("x-result" = (crate::server::schema::either::<Vec<loopflow_execution::ops::session::SessionRecord>, loopflow_execution::ops::session::SessionPage>(generator))))]
     SessionList {
         directory: PathBuf,
         headless: bool,
@@ -267,6 +267,18 @@ pub enum Read {
     #[serde(rename = "wave.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
     WaveList,
+    /// `lf machine ready --json`: what waits for the person on this Machine.
+    #[serde(rename = "ready.list")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ReadyList>()))]
+    ReadyList,
+    /// `lf machine state --json`: this Machine's Works, Workspaces and Sessions.
+    #[serde(rename = "machine.state")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
+    MachineStateGet,
+    /// `lf machine run <run_id> --json`: one Run and every step it took or stopped at.
+    #[serde(rename = "run.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::Run>()))]
+    RunGet { run_id: loopflow_model::id::RunId },
     /// `lf machine id`: this Machine's identity.
     #[serde(rename = "machine.self")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::durable::Machine>()))]
@@ -620,6 +632,9 @@ impl Read {
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
+            Self::ReadyList => words(&["machine", "ready", "--json"]),
+            Self::MachineStateGet => words(&["machine", "state", "--json"]),
+            Self::RunGet { run_id } => words(&["machine", "run", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
             Self::ConfigCatalog => words(&["config", "catalog", "--json"]),
             Self::ConfigScope {
@@ -1092,6 +1107,9 @@ impl Read {
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
+            Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
+            Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
+            Self::RunGet { run_id } => value(&loopflow_execution::ops::machine_state::run(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,
@@ -1314,6 +1332,9 @@ impl Read {
             | Self::TaskFiles { .. }
             | Self::WaveList
             | Self::MachineSelf
+            | Self::ReadyList
+            | Self::RunGet { .. }
+            | Self::MachineStateGet
             | Self::DesktopPortfolio
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }
@@ -1425,6 +1446,8 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }
+            Self::ReadyList => super::machine::subscribe_ready(transport),
+            Self::MachineStateGet => super::machine::subscribe_state(transport),
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,
                 transport,

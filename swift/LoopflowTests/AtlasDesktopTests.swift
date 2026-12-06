@@ -193,7 +193,7 @@ struct AtlasDesktopTests {
             await losingDraft.submit(to: store)
             let lost = try #require(losingDraft.receipt)
             _ = try AtlasInputReceiptView(receipt: lost, canRetract: true, retract: {})
-                .inspect().find(text: "Already answered · hold from \(machine)")
+                .inspect().find(text: "Already answered · hold by you from \(machine)")
             #expect(losingDraft.steer == nil)
             #expect(losingDraft.draft.isEmpty)
             let invalidGeneration = CheckpointReplyRequest(runStepId: report.value.runStepId,

@@ -242,17 +242,13 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert!(!dir.join("events.jsonl").exists());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs'",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
+        db.query_row("SELECT count(*) FROM runs", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
         0
     );
     assert_eq!(
         db.query_row(
-            "SELECT count(*) FROM session_events WHERE kind='captured' AND session_id=?1",
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1",
             [&id],
             |row| row.get::<_, i64>(0)
         )
@@ -290,8 +286,8 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
             )
             .unwrap();
             db.execute(
-                "UPDATE session_events SET provider_thread='ses_resume-proof',provider_account=NULL
-                 WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+                "UPDATE session_inputs SET provider_thread='ses_resume-proof',provider_account=NULL
+                 WHERE session_id=?1 AND receipt_key=?2",
                 [id, run_id],
             )
             .unwrap();
@@ -389,7 +385,7 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
         let reopened: serde_json::Value = serde_json::from_slice(&reopened.stdout).unwrap();
         assert!(reopened.get("run_id").is_none());
         let selected: String = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap()
-            .query_row("SELECT receipt_key FROM session_events WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)", [id], |row| row.get(0)).unwrap();
+            .query_row("SELECT receipt_key FROM session_inputs WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)", [id], |row| row.get(0)).unwrap();
         assert_eq!(std::fs::read_to_string(evidence).unwrap(), selected);
         let caller: loopflow_execution::process::AgentCaller =
             serde_json::from_slice(&std::fs::read(home.path().join("resumed.caller")).unwrap())
@@ -856,7 +852,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     assert_ne!(status["lifecycle"], "done");
     let written: (Option<i64>, i64) = database
         .query_row(
-            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1),
+            "SELECT (SELECT completion_request FROM work_local WHERE work_id=?1),
                     (SELECT COUNT(*) FROM task_events WHERE task_id=?1
                          AND json_extract(kind_json,'$.kind') LIKE '%complet%')",
             [&parent_id],
@@ -953,7 +949,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let (_, follow_up) = file("Cache responses per host", Some(&planned));
     database
         .execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
             rusqlite::params![
                 planned_id,
                 serde_json::json!({"name": "code", "steps": []}).to_string()
@@ -1044,7 +1040,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     }
     let request: Option<i64> = database
         .query_row(
-            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1)",
+            "SELECT (SELECT completion_request FROM work_local WHERE work_id=?1)",
             [&unmerged_id],
             |row| row.get(0),
         )
@@ -1933,8 +1929,8 @@ fn terminal_first_launch_and_failed_startup_reopen_the_same_conversation() {
     // Every start continues the one native conversation lf named.
     let native: Option<String> = db
         .query_row(
-            "SELECT max(provider_thread) FROM session_events
-             WHERE session_id=?1 AND kind='captured'",
+            "SELECT max(provider_thread) FROM session_inputs
+             WHERE session_id=?1",
             [id.as_str()],
             |row| row.get(0),
         )
@@ -2056,8 +2052,8 @@ fn session_new_restarts_the_same_conversation_on_a_seeded_thread() {
         .lock()
         .unwrap()
         .query_row(
-            "SELECT provider_thread FROM session_events
-             WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+            "SELECT provider_thread FROM session_inputs
+             WHERE session_id=?1 AND receipt_key=?2",
             [id.as_str(), input.as_str()],
             |row| row.get(0),
         )
@@ -2250,7 +2246,7 @@ fn resume_admits_native_claude_and_codex_ids_and_keeps_their_identity() {
         let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
         let count: i64 = db
             .query_row(
-                "SELECT count(DISTINCT session_id) FROM session_events WHERE kind='captured' AND provider_thread=?1",
+                "SELECT count(DISTINCT session_id) FROM session_inputs WHERE provider_thread=?1",
                 [&id],
                 |row| row.get(0),
             )

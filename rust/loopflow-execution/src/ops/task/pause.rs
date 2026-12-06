@@ -26,7 +26,7 @@ pub(crate) fn admit_launch(store: &SqliteStore, task: &TaskId) -> OpsResult<File
 }
 
 /// Explicit runs can take the saved stop once cleanup has drained.
-pub(super) fn admit_run(store: &SqliteStore, task: &Task) -> OpsResult<File> {
+pub(in crate::ops) fn admit_run(store: &SqliteStore, task: &Task) -> OpsResult<File> {
     let lock = admission(&task.id)?;
     if store.is_task_held(&task.id).map_err(task_error)? {
         settle_if_idle(store, task)?;

@@ -2610,7 +2610,7 @@ esac
     let graphs: (i64, String) = rusqlite::Connection::open(rental.join("loopflow.db"))
         .unwrap()
         .query_row(
-            "SELECT count(*), min(graph) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*), min(graph) FROM run_attempts WHERE task_id=?1",
             [parent.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -4348,7 +4348,7 @@ fn at_explore(db: &Path, task: &loopflow_execution::durable::TaskId) {
     let graph = serde_json::json!({"name": "feature", "steps": [{"Skill": {"skill": {"name": "explore"}, "id": null, "interactive": true, "returns": null, "sources": []}}]});
     let db = rusqlite::Connection::open(db).unwrap();
     db.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
         rusqlite::params![task.as_str(), graph.to_string()],
     )
     .unwrap();
@@ -4365,6 +4365,21 @@ fn task_move_carries_ownership_graph_and_session() {
     at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
     let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a55");
     fs::write(worktree.join("notes.txt"), "uncommitted\n").unwrap();
+    // Open to a person, with a steer no Session has read yet.
+    plan.local
+        .set_work_open(
+            &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            true,
+        )
+        .unwrap();
+    let opened = plan.local.task_open_at(&task).unwrap();
+    plan.local
+        .save_steer(
+            &loopflow_model::durable::WorkRef::Task(task.clone()),
+            &loopflow_model::durable::Author::Named("Jack".into()),
+            "keep existing session keys valid",
+        )
+        .unwrap();
 
     let output = fixture
         .command(&["task", "move", task.as_str(), "--machine", "mini", "--json"])
@@ -4397,12 +4412,19 @@ fn task_move_carries_ownership_graph_and_session() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
     let step: String = remote_db
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
+            "SELECT step FROM standing_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
         .unwrap();
     assert_eq!(step, "explore");
+    // It stays open to the person and still has the unread steer to read.
+    assert_eq!(plan.remote.task_open_at(&task).unwrap(), opened);
+    assert_eq!(
+        plan.remote.pending_task_steers(&task).unwrap(),
+        plan.local.pending_task_steers(&task).unwrap()
+    );
+    assert_eq!(plan.remote.pending_task_steers(&task).unwrap().len(), 1);
     // Its conversation came along as the Task's Session, in the Task's checkout.
     let moved = plan.remote.session(&session).unwrap().unwrap();
     assert!(moved.completed_at.is_none());
@@ -4427,6 +4449,189 @@ fn task_move_carries_ownership_graph_and_session() {
     let resumed: Value = serde_json::from_slice(&resumed.stdout).unwrap();
     assert_eq!(resumed["id"], session.as_str());
     assert_eq!(resumed["workspace"]["machine_id"], mini.as_str());
+}
+
+/// Step 4 demo step 4: a steer retracted before any Session claimed it stays
+/// behind, and a move whose arrival answer was lost delivers again under the
+/// same move ID. Mini hands back the receipt it issued the first time, and
+/// nothing it holds for the Work is doubled.
+#[test]
+fn a_retried_move_after_a_lost_arrival_answer_returns_the_first_receipt() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let (task, worktree) = placed_task(&plan, "lost-receipt");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
+    let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a61");
+    let work = loopflow_model::durable::WorkRef::Task(task.clone());
+    let author = loopflow_model::durable::Author::Named("Jack".into());
+    plan.local
+        .save_steer(&work, &author, "keep existing session keys valid")
+        .unwrap();
+    let withdrawn = plan
+        .local
+        .save_steer(&work, &author, "rotate every key tonight")
+        .unwrap();
+    assert!(matches!(
+        plan.local.retract_steer(&withdrawn.id).unwrap(),
+        Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+    ));
+
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    let args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let command = || {
+        fixture
+            .command(&args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    assert!(!command().status.success());
+    let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    assert!(matches!(
+        sent.stage,
+        loopflow_storage::sqlite::work_moves::MoveStage::Sent { .. }
+    ));
+    let first = plan.remote.task_arrival_on(&task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+
+    executable(&remote_lf, &working);
+    assert_success(&command());
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone()),
+        "the retry settles the laptop with mini's first receipt"
+    );
+    assert_eq!(
+        plan.remote.task_arrival_on(&task, &mini).unwrap(),
+        Some(first)
+    );
+    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
+
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    let count = |sql: &str, key: &str| -> i64 {
+        remote_db.query_row(sql, [key], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM work_moves WHERE work_id=?1",
+            task.as_str()
+        ),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str()
+        ),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM agent_sessions WHERE id=?1", &session),
+        1
+    );
+    let pending = plan.remote.pending_task_steers(&task).unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|steer| steer.text.as_str())
+            .collect::<Vec<_>>(),
+        ["keep existing session keys valid"],
+        "the retracted steer stays behind, the other arrives once"
+    );
+}
+
+/// Antigravity keeps no transcript another Machine's `agy` can resume: its
+/// Task's conversation arrives as a fresh conversation seeded with its log.
+#[test]
+fn an_antigravity_tasks_conversation_arrives_seeded_from_its_log() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let (task, worktree) = placed_task(&plan, "agy-move");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a62";
+    let session = claude_conversation(&fixture, &worktree, thread);
+    // The same Session, on agy: its thread's transcript is Antigravity's own.
+    let local_db =
+        rusqlite::Connection::open(fixture.root.path().join("local/loopflow.db")).unwrap();
+    local_db
+        .execute(
+            "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+            [&session],
+        )
+        .unwrap();
+    local_db
+        .execute(
+            "UPDATE session_threads SET provider='agy' WHERE session_id=?1",
+            [&session],
+        )
+        .unwrap();
+    let transcript = loopflow_harness::transcript::antigravity::file(
+        &fixture.root.path().join("local/.gemini/antigravity-cli"),
+        thread,
+    );
+    fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    fs::write(
+        &transcript,
+        [
+            serde_json::json!({"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-12-06T08:41:18Z","source":"USER_EXPLICIT","content":"<USER_REQUEST>\nRotate the session keys.\n</USER_REQUEST>"}),
+            serde_json::json!({"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-06T08:41:22Z","source":"MODEL","model":"gemini-3.8-flash-high","content":"Keys rotate at the next login."}),
+        ]
+        .map(|row| row.to_string() + "\n")
+        .concat(),
+    )
+    .unwrap();
+
+    let output = fixture
+        .command(&["task", "move", task.as_str(), "--machine", "mini"])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&output);
+
+    let arrived = plan.remote.session(&session).unwrap().unwrap();
+    assert_eq!(arrived.provider.as_deref(), Some("agy"));
+    assert_eq!(arrived.task_id.as_ref(), Some(&task));
+    let seed = arrived.request.expect("the arrived Session's first turn");
+    assert!(
+        seed.contains("continues a conversation that began in agy"),
+        "{seed}"
+    );
+    assert!(seed.contains("Rotate the session keys."), "{seed}");
+    assert!(seed.contains("Keys rotate at the next login."), "{seed}");
+    // A fresh conversation: no provider thread carried over, no transcript written.
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    let thread_here: Option<String> = remote_db
+        .query_row(
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 ORDER BY seq DESC LIMIT 1",
+            [&session],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(thread_here, None);
+    assert!(!loopflow_harness::transcript::antigravity::file(
+        &fixture.root.path().join("remote/.gemini/antigravity-cli"),
+        thread,
+    )
+    .exists());
 }
 
 #[test]
@@ -4482,7 +4687,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert_success(&status);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(status.contains("Moving to mini since"), "{status}");
-    assert!(status.contains("sent, not arrived"), "{status}");
+    assert!(status.contains("sent, arrival unknown"), "{status}");
     assert!(status.contains(&format!("retry: {retry}")), "{status}");
     assert!(status.contains(&take_back), "{status}");
     // The lists read the move the same way, not as a Task that runs on mini.
@@ -4499,7 +4704,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
             .find(|line| line.contains(&name))
             .unwrap_or_else(|| panic!("{name} missing from:\n{listed}"));
         assert!(row.contains("Moving to mini since"), "{row}");
-        assert!(row.contains("sent, not arrived"), "{row}");
+        assert!(row.contains("sent, arrival unknown"), "{row}");
     }
 
     // The retry delivers what was sent: nothing is committed or pushed again.
@@ -4574,7 +4779,7 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .unwrap();
     assert!(!failed.status.success());
     assert!(plan.remote.task(&task).unwrap().unwrap().worktree.is_some());
-    assert!(!plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert_eq!(plan.remote.task_arrival_on(&task, &mini).unwrap(), None);
 
     fs::remove_file(&blocked).unwrap();
     let retried = fixture
@@ -4583,7 +4788,7 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .output()
         .unwrap();
     assert_success(&retried);
-    assert!(plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
     let arrived = plan.remote.session(&session).unwrap().unwrap();
     let project = fixture
         .root
@@ -4679,7 +4884,7 @@ fn retrying_a_move_after_a_run_keeps_the_destination_running() {
         &remote_lf,
         &working.replacen(
             "exec ",
-            r#"case "$*" in *'session receive') "$LF_BIN" "$@" >/dev/null || exit 1; exit 255;; esac
+            r#"case "$*" in *'session receive --receipt') "$LF_BIN" "$@" >/dev/null || exit 1; exit 255;; esac
 exec "#,
             1,
         ),
@@ -4712,7 +4917,7 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         &remote_lf,
         &working.replacen(
             "exec ",
-            "case \"$*\" in *'session receive') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
             1,
         ),
     );
@@ -4722,7 +4927,7 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         .output()
         .unwrap();
     assert!(!failed.status.success());
-    assert!(plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
     assert!(plan.local.task_move_in_flight(&task).unwrap().is_some());
 
     executable(&remote_lf, &working);
@@ -5259,7 +5464,7 @@ fn resume_task_on_another_machine_moves_the_task_there() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db"))
             .unwrap()
             .query_row(
-                "SELECT step FROM task_graphs WHERE task_id=?1",
+                "SELECT step FROM standing_runs WHERE task_id=?1",
                 [task.as_str()],
                 |row| row.get(0),
             )
@@ -5586,7 +5791,7 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     let ships: i64 = rusqlite::Connection::open(&remote_db)
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -6144,7 +6349,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT lf_process_id FROM task_graphs WHERE task_id=?1 AND run_pid IS NOT NULL",
+            "SELECT lf_process_id FROM standing_runs WHERE task_id=?1 AND run_pid IS NOT NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -6156,8 +6361,8 @@ fn first_steps_run(db: &Path, task: &loopflow_execution::durable::TaskId) -> i64
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM graph_process_steps s
-             JOIN graph_processes g ON g.lf_process_id=s.graph_lf_process_id
+            "SELECT count(*) FROM run_steps s
+             JOIN run_attempts g ON g.lf_process_id=s.graph_lf_process_id
              WHERE g.task_id=?1 AND s.node=0",
             [task.as_str()],
             |row| row.get(0),
@@ -6173,7 +6378,7 @@ fn wait_step_live(db: &Path) -> bool {
         let waiting: i64 = rusqlite::Connection::open(db)
             .and_then(|sql| {
                 sql.query_row(
-                    "SELECT count(*) FROM graph_process_steps
+                    "SELECT count(*) FROM run_steps
                      WHERE node=1 AND pid IS NOT NULL AND ended_at IS NULL",
                     [],
                     |row| row.get(0),
@@ -6252,7 +6457,7 @@ fn resuming_a_task_conversation_on_mini_moves_its_task() {
             rusqlite::Connection::open(fixture.root.path().join(db))
                 .unwrap()
                 .prepare(
-                    "SELECT from_machine_id,to_machine_id,state FROM task_moves WHERE task_id=?1",
+                    "SELECT from_machine_id,to_machine_id,state FROM work_moves WHERE work_id=?1",
                 )
                 .unwrap()
                 .query_map([task.as_str()], |row| {
@@ -7019,6 +7224,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         wave: None,
         task,
         message: message.into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
     };
     let mut steer_there = |message, request_id| {
         phone.request_frame(
@@ -10351,6 +10557,19 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         );
         assert_eq!(captured_input["usage"]["cost_usd"], Value::Null);
     }
+    // An earlier collector may already hold the input under its legacy key.
+    let mut legacy_input = pod
+        .export_session_records(id)
+        .unwrap()
+        .into_iter()
+        .find(|record| record.key == format!("input:{captured}"))
+        .unwrap();
+    legacy_input.key = captured.to_string();
+    let scope = ["--task", task.identifier.as_str()];
+    let usage = scoped_usage(&scope);
+    local.import_records(&origin, &[legacy_input]).unwrap();
+    assert_eq!(scoped_usage(&scope), usage);
+
     let mut connection =
         loopflow_execution::machine::client::Connection::open_at(Path::new(&socket)).unwrap();
     let desktop = connection

@@ -248,11 +248,7 @@ impl Fixture {
 
     fn captures(&self) -> i64 {
         self.db()
-            .query_row(
-                "SELECT count(*) FROM session_events WHERE kind='captured'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT count(*) FROM session_inputs", [], |row| row.get(0))
             .unwrap()
     }
 
@@ -269,12 +265,10 @@ impl Fixture {
         self.db()
             .query_row(
                 "SELECT s.id, s.title, s.title_source, s.completed_at IS NOT NULL
-                 FROM agent_sessions s JOIN session_events i ON i.session_id=s.id AND i.kind='captured'
+                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  WHERE i.receipt_key=?1",
                 [run_id],
-                |row| {
-Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap_or_else(|error| panic!("Capture {run_id} has no Session: {error}"))
     }
@@ -291,7 +285,7 @@ Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                          ELSE coalesce(json_extract(m.payload,'$.evidence.subjects[0].source'),
                             CASE WHEN m.task_id IS s.task_id AND m.wave_id IS s.wave_id THEN s.work_source END)
                     END
-                 FROM agent_sessions s JOIN session_events i ON i.session_id=s.id AND i.kind='captured'
+                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  LEFT JOIN history.session_history m ON m.session_id=s.id
                     AND m.receipt_key=i.receipt_key||':manifest.json'
                  WHERE i.receipt_key=?1",
@@ -429,7 +423,7 @@ fn task_checkout_prepares_the_conversation_and_manual_launch_reuses_it() {
         );
         assert_eq!(fixture.captures(), 1);
         let native: String = db.query_row(
-            "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
             [&session], |row| row.get(0)).unwrap();
         assert!(
             !native.is_empty(),
@@ -557,7 +551,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         "roadmap": fixture.json(&["desktop", "plan", "--all", "--json"]),
     });
     assert_eq!(fixture.count("agent_sessions"), 3);
-    assert_eq!(fixture.count("graph_processes"), 0);
+    assert_eq!(fixture.count("run_attempts"), 0);
     assert!(task.task.worktree.is_some());
     assert_work_first_capture(&population);
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -665,7 +659,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let native: String = fixture
         .db()
         .query_row(
-            "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
             [&session],
             |row| row.get(0),
         )
@@ -681,7 +675,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
         fixture
             .db()
             .query_row(
-                "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+                "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
                 [&session],
                 |row| row.get::<_, String>(0)
             )
@@ -1528,7 +1522,7 @@ fn provider_parentage_does_not_assign_work_outside_its_checkout() {
     let origin: String = fixture
         .db()
         .query_row(
-            "SELECT lf_process_id FROM session_events WHERE kind='captured' ORDER BY rowid LIMIT 1",
+            "SELECT lf_process_id FROM session_inputs ORDER BY rowid LIMIT 1",
             [],
             |row| row.get(0),
         )
@@ -1753,7 +1747,7 @@ fn declared_agent_can_start_another_tasks_graph() {
         fixture
             .db()
             .query_row(
-                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM graph_processes g
+                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM run_attempts g
              JOIN agent_sessions s ON s.id=g.caller_session_id
              JOIN task_primary_sessions p ON p.task_id=g.task_id
              WHERE g.task_id=?1",
@@ -2115,7 +2109,7 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
     assert_eq!(stopped["iterations"], serde_json::json!([[0]]));
     let error: String = fixture
         .db()
-        .query_row("SELECT error FROM graph_processes", [], |row| row.get(0))
+        .query_row("SELECT error FROM run_attempts", [], |row| row.get(0))
         .unwrap();
     assert!(error.contains("Release target is missing"), "{error}");
     assert!(fixture.sessions().is_empty());
@@ -2205,7 +2199,7 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
     fixture
         .db()
         .execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
             rusqlite::params![
                 task,
                 serde_json::json!({"name": "code", "steps": []}).to_string()
@@ -2449,7 +2443,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
         .unwrap();
     let native = || {
         fixture.db().query_row(
-        "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+        "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
         [&session], |row| row.get::<_, String>(0)).unwrap()
     };
     let before = native();
@@ -2769,7 +2763,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         assert_eq!(status["sessions"][0]["cwd"], after["cwd"]);
         assert_eq!(fixture.captures(), captures);
         assert_eq!(fixture.launches().len(), 1);
-        assert_eq!(fixture.count("task_graphs"), 0);
+        assert_eq!(fixture.count("standing_runs"), 0);
         id
     });
     let native_before: Value = serde_json::from_str(

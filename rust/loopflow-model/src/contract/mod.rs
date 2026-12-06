@@ -13,8 +13,9 @@ mod workspace;
 pub use machine_state::{MachineState, WorkState};
 pub use ready::{ReadyItem, ReadyItemKind, ReadyList};
 pub use run::{
-    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointReplyRequest, CheckpointReplyResult,
-    FlowSource, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStatus, RunStep, RunStepState,
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
+    CheckpointReplyResult, FlowSource, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStatus,
+    RunStep, RunStepState,
 };
 pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
 pub use session_transcript::{

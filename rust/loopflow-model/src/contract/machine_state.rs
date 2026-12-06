@@ -22,6 +22,8 @@ pub struct MachineState {
 #[serde(deny_unknown_fields)]
 pub struct WorkState {
     pub work_id: WorkId,
+    /// A person has this Work open on this Machine, so its checkpoints are theirs.
+    pub open: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
     pub checkpoints: Vec<Checkpoint>,

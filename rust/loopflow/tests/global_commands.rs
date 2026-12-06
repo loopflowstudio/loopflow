@@ -1192,7 +1192,7 @@ fn task_run_explain_explicit_and_checkout_inferred_actions_preserve_all_state() 
     let path = home.path().join(".lf/loopflow.db");
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'review',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'review',1)",
         rusqlite::params![registered.task.id.as_str(), graph.to_string()],
     )
     .unwrap();
@@ -1325,8 +1325,8 @@ fn connection_history(db: &rusqlite::Connection, session: &loopflow_execution::s
     // The input resumes the native conversation its captured row names.
     let named = db
         .execute(
-            "UPDATE session_events SET provider_thread='native-proof',provider_account=NULL
-             WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+            "UPDATE session_inputs SET provider_thread='native-proof',provider_account=NULL
+             WHERE session_id=?1 AND receipt_key=?2",
             rusqlite::params![session.id, session.artifact_key.as_ref().unwrap()],
         )
         .unwrap();

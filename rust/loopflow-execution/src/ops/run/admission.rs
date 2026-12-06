@@ -68,6 +68,7 @@ pub(in crate::ops) async fn admit(
         request_id,
         work,
         graph,
+        flow,
         from,
         agent,
         approve,
@@ -104,7 +105,7 @@ pub(in crate::ops) async fn admit(
     let identity = creation::identity(
         KIND,
         request_id,
-        &(repo, &task.id, graph, from, agent, approve),
+        &(repo, &task.id, graph, flow, from, agent, approve),
         true,
     )?;
 
@@ -155,17 +156,24 @@ pub(in crate::ops) async fn admit(
         let revision =
             workspace::checkout_commit(store, repo, &task, placement.as_ref(), false).await?;
         let definitions =
-            || DefinitionRoot::for_task(repo, &task, placement.as_ref(), revision.as_deref());
-        let selection = task::select_task_run(
+            DefinitionRoot::for_task(repo, &task, placement.as_ref(), revision.as_deref())?;
+        let flow = flow
+            .as_deref()
+            .map(|yaml| definitions.compile_inline(yaml))
+            .transpose()
+            .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+        let selection = task::select_task_run_at(
             store,
             &task,
-            definitions,
+            || Ok(definitions),
             &TaskProcessOptions {
                 graph: graph.clone(),
+                flow,
                 from: from.clone(),
                 ..opts.clone()
             },
             merges,
+            None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
         let configured = selection.configured_auto.as_ref();
@@ -301,12 +309,30 @@ fn project(
 ) -> Result<RunAdmitResult> {
     let saved = sqlite.admitted_workspace(task, ids)?.ok_or_else(replaced)?;
     let graph = decode_row(saved.graph.clone())?;
-    let (state, sentence) = if let Some((cursor, carrier)) = &graph.run {
+    let (state, sentence) = standing_state(&graph, saved.latest_attempt.as_ref());
+    Ok(RunAdmitResult {
+        request_id: request.to_owned(),
+        work_id: WorkId::parse(task.as_str())?,
+        workspace: crate::ops::workspace::project(saved.workspace)?,
+        run_id: ids.run_id.clone(),
+        state,
+        sentence,
+    })
+}
+
+/// Where a standing primary Run stands and the sentence saying so. A carrier
+/// that may still run is Running; a dead one is Failed or Interrupted. Only a
+/// Run parked at a stop someone can answer is Waiting.
+pub(in crate::ops) fn standing_state(
+    graph: &crate::store::task_work::TaskGraphRow,
+    latest_attempt: Option<&Execution>,
+) -> (RunState, String) {
+    if let Some((cursor, carrier)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
-        let attempt_alive = saved.latest_attempt.as_ref().is_some_and(|attempt| {
+        let attempt_alive = latest_attempt.is_some_and(|attempt| {
             crate::process::RecordedProcess::from(attempt).evidence()
                 == crate::store::ProcessIdentityEvidence::Live
         });
@@ -315,9 +341,7 @@ fn project(
                 RunState::Running,
                 format!("Running {at} on {}.", graph.graph.name),
             )
-        } else if saved.latest_attempt.as_ref().map(Execution::result)
-            == Some(ExecutionResult::Failed)
-        {
+        } else if latest_attempt.map(Execution::result) == Some(ExecutionResult::Failed) {
             (
                 RunState::Failed,
                 format!("{} failed at {at}.", graph.graph.name),
@@ -333,20 +357,18 @@ fn project(
             RunState::Ended,
             format!("Reached the end of {}.", graph.graph.name),
         )
-    } else {
+    } else if graph.breakpoint.is_some() || graph.released_wait.is_some() {
         (
             RunState::Waiting,
             format!("Waiting at {} on {}.", graph.step, graph.graph.name),
         )
-    };
-    Ok(RunAdmitResult {
-        request_id: request.to_owned(),
-        work_id: WorkId::parse(task.as_str())?,
-        workspace: crate::ops::workspace::project(saved)?,
-        run_id: ids.run_id.clone(),
-        state,
-        sentence,
-    })
+    } else {
+        // Parked with nothing to answer: no client should look for a stop.
+        (
+            RunState::Interrupted,
+            format!("{} stopped at {}.", graph.graph.name, graph.step),
+        )
+    }
 }
 
 pub(super) fn initial_run(

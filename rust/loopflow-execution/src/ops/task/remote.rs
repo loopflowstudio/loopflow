@@ -73,7 +73,8 @@ pub fn launch_scratch(
     };
     if store
         .sqlite
-        .task_move_arrived_on(&route.task_id, &route.machine_id)?
+        .task_arrival_on(&route.task_id, &route.machine_id)?
+        .is_some()
     {
         return Ok(Vec::new());
     }

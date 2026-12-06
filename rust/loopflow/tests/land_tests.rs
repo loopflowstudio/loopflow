@@ -1695,9 +1695,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         let conn = rusqlite::Connection::open(&database).unwrap();
         if graph {
             let exit_code: i64 = conn
-                .query_row("SELECT exit_code FROM graph_processes", [], |row| {
-                    row.get(0)
-                })
+                .query_row("SELECT exit_code FROM run_attempts", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(exit_code, 0);
         }
@@ -1927,8 +1925,8 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             };
             let pids: Vec<i64> = db
                 .prepare(
-                    "SELECT pid FROM graph_processes WHERE ended_at IS NULL AND pid IS NOT NULL
-                     UNION SELECT pid FROM graph_process_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
+                    "SELECT pid FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
+                     UNION SELECT pid FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
                 )
                 .and_then(|mut rows| rows.query_map([], |row| row.get(0))?.collect())
                 .unwrap_or_default();
@@ -1987,7 +1985,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     let carrier_exit = || -> Option<i64> {
         let graph = printed("running as Graph run ")?;
         db.query_row(
-            "SELECT exit_code FROM graph_processes WHERE lf_process_id=?1 AND ended_at IS NOT NULL",
+            "SELECT exit_code FROM run_attempts WHERE lf_process_id=?1 AND ended_at IS NOT NULL",
             [graph],
             |row| row.get(0),
         )
@@ -2086,7 +2084,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     );
     let step: String = db
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
+            "SELECT step FROM standing_runs WHERE task_id=?1",
             [fixture.task.id.as_str()],
             |row| row.get(0),
         )

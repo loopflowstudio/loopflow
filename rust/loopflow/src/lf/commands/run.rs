@@ -145,7 +145,7 @@ pub fn resume(
         && session.provider.as_deref() != Some(resolved.agent.harness.as_str())
     {
         let request =
-            loopflow_execution::ops::human_session::conversation_log::continuation(store, session)?;
+            loopflow_execution::ops::session::conversation_log::continuation(store, session)?;
         format!("{request}\n\n{message}")
     } else {
         message.to_owned()
@@ -213,8 +213,7 @@ pub fn run_bound(
     let binding = if let Some(scope) = operator_scope(skill, cli, &binding.cwd, Some(binding))? {
         scoped = binding.clone();
         scoped.cwd =
-            loopflow_execution::ops::human_session::ensure_scope_worktree(&binding.cwd, &scope)?
-                .path;
+            loopflow_execution::ops::session::ensure_scope_worktree(&binding.cwd, &scope)?.path;
         &scoped
     } else {
         binding
@@ -329,7 +328,7 @@ fn build_prompt(
     let start = Instant::now();
     let repo_root = match operator_scope(skill, cli, repo_root, None)? {
         Some(scope) => {
-            loopflow_execution::ops::human_session::ensure_scope_worktree(repo_root, &scope)?.path
+            loopflow_execution::ops::session::ensure_scope_worktree(repo_root, &scope)?.path
         }
         None => repo_root.to_path_buf(),
     };
@@ -640,10 +639,10 @@ pub(crate) fn prepare_held_first_turn(
     store: &loopflow_execution::store::SharedStore,
     session: &loopflow_execution::session::LfSession,
 ) -> Result<(AgentConfig, String)> {
-    use loopflow_execution::ops::human_session;
+    use loopflow_execution::ops::session;
 
     let (work, named_work) =
-        loopflow_execution::runtime::block_on(human_session::launch_work(store, session))?;
+        loopflow_execution::runtime::block_on(session::launch_work(store, session))?;
     let config = loopflow_execution::agent::resolve_session_config(
         session,
         serde_yaml_ng::Value::Null,
@@ -656,7 +655,7 @@ pub(crate) fn prepare_held_first_turn(
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
     };
-    let message = human_session::first_turn(session.request.as_deref());
+    let message = session::first_turn(session.request.as_deref());
     let skill = session.skill.as_deref();
     let mut built = match work.as_ref() {
         Some(binding) => {
@@ -1171,18 +1170,19 @@ from pathlib import Path
 if '--version' in sys.argv:
     print('fixture')
     sys.exit(0)
+thread = 'fixture-' + Path(os.environ['LF_TEST_RUN_EVIDENCE']).name
 for line in sys.stdin:
     message = json.loads(line)
-    message['session_id'] = 'fixture-thread'
+    message['session_id'] = thread
     print(json.dumps(message), flush=True)
-    print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'fixture-thread'}), flush=True)
+    print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': thread}), flush=True)
     with open(os.environ['LF_TEST_RUN_EVIDENCE'], 'a') as evidence:
         evidence.write('|'.join(os.environ.get(key, 'unset') for key in ['LF_CAPTURE_KEY', 'LF_RUN_DIR', 'LF_TRACE_ID', 'LF_PROCESS_ID']) + '\n')
     attempt = os.environ.get('LF_TEST_ATTEMPT_FILE')
     failed = attempt is not None and not Path(attempt).exists()
     if failed:
         Path(attempt).touch()
-    print(json.dumps({'type': 'result', 'uuid': 'fixture-result', 'session_id': 'fixture-thread', 'subtype': 'error_during_execution' if failed else 'success', 'is_error': failed, 'result': 'service unavailable' if failed else 'done', 'usage': {'input_tokens': 7, 'output_tokens': 3}}), flush=True)
+    print(json.dumps({'type': 'result', 'uuid': 'fixture-result', 'session_id': thread, 'subtype': 'error_during_execution' if failed else 'success', 'is_error': failed, 'result': 'service unavailable' if failed else 'done', 'usage': {'input_tokens': 7, 'output_tokens': 3}}), flush=True)
 "#,
         )
         .unwrap();

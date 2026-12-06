@@ -1802,6 +1802,215 @@ mod tests {
     }
 
     #[test]
+    fn work_local_backfills_overlapping_and_independent_machine_facts() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',1),
+                ('task_33333333333333333333333333333333','repo_11111111111111111111111111111111','PROOF-3',1);
+            INSERT INTO work_pins(work_id,pinned_at) VALUES
+                ('task_11111111111111111111111111111111',10);
+            INSERT INTO task_pauses(task_id,paused_at,paused_by,stopping_sessions) VALUES
+                ('task_11111111111111111111111111111111',20,'{"kind":"person","name":"Ada"}','[{"session":123,"members":[[123,456]]}]');
+            INSERT INTO task_completion_requests(task_id,request,error) VALUES
+                ('task_11111111111111111111111111111111',30,'Merge required'),
+                ('task_22222222222222222222222222222222',31,NULL);
+        "#).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let facts: Vec<serde_json::Value> = conn
+            .prepare("SELECT json_array(open_at,paused_at,json_extract(paused_by,'$.name'),
+                       json_extract(stopping_sessions,'$[0].session'),completion_request,completion_error)
+                      FROM work_local ORDER BY work_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                serde_json::json!([10, 20, "Ada", 123, 30, "Merge required"]),
+                serde_json::json!([null, null, null, null, 31, null]),
+            ],
+        );
+    }
+
+    #[test]
+    fn work_moves_name_each_move_and_carry_its_id_in_the_sent_packet() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1);
+            INSERT INTO task_moves(task_id,from_machine_id,to_machine_id,state,at,claim_id,payload) VALUES
+                ('task_11111111111111111111111111111111','home_a','home_b','arrived',5,NULL,NULL),
+                ('task_11111111111111111111111111111111','home_b','home_c','sent',9,'own_1','{"task":{"task_id":"t"}}');
+        "#).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let rows: Vec<(String, String, Option<String>, Option<String>)> = conn
+            .prepare(
+                "SELECT move_id,state,packet_json,arrival_receipt_json FROM work_moves ORDER BY id",
+            )
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let [(arrived, _, None, Some(receipt)), (sent, state, Some(packet), None)] = &rows[..]
+        else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(state, "sent");
+        assert_ne!(arrived, sent);
+        loopflow_model::durable::MoveId::parse(sent).unwrap();
+        let receipt: serde_json::Value = serde_json::from_str(receipt).unwrap();
+        assert_eq!(receipt["move_id"], arrived.as_str());
+        assert_eq!(receipt["to_machine_id"], "home_b");
+        let packet: serde_json::Value = serde_json::from_str(packet).unwrap();
+        assert_eq!(packet["task"]["move_id"], sent.as_str());
+    }
+
+    #[test]
+    fn session_threads_backfill_to_earliest_session_and_refuse_a_second_owner() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at,provider,provider_thread) VALUES
+                ('late','t','generated',0,'/',20,'claude','shared'),('early','t','generated',0,'/',10,'claude','shared'),('solo','t','generated',0,'/',30,'codex','own');",
+        ).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let owner = |thread: &str| -> String {
+            conn.query_row(
+                "SELECT session_id FROM session_threads WHERE provider_thread=?1",
+                [thread],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            (owner("shared"), owner("own")),
+            ("early".into(), "solo".into())
+        );
+        let stolen = conn.execute(
+            "UPDATE agent_sessions SET provider='codex',provider_thread='own' WHERE id='early'",
+            [],
+        );
+        assert!(stolen.unwrap_err().to_string().contains("another Session"));
+        conn.execute(
+            "UPDATE agent_sessions SET provider_thread='next' WHERE id='early'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET provider_thread='shared' WHERE id='early'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(owner("next"), "early");
+    }
+
+    #[test]
+    fn session_inputs_take_the_captures_and_keep_every_reference_to_them() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            r#"INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at) VALUES
+                ('session','t','generated',1,'/',1);
+            INSERT INTO session_events(seq,session_id,kind,receipt_key,observed_at,payload,provider_thread,turn_status) VALUES
+                (7,'session','captured','input-1',1,'{"artifact_key":"input-1"}','thread-1','completed');
+            INSERT INTO session_events(seq,session_id,kind,receipt_key,observed_at,payload,captured_event,provider_thread,provider_turn) VALUES
+                (8,'session','started','',2,'{}',7,'thread-1','turn-1'),
+                (9,'session','observed','input-1:manifest.json',3,'{}',7,NULL,NULL);
+            UPDATE agent_sessions SET current_capture=7 WHERE id='session';
+            INSERT INTO machines(id,created_at,observed_at) VALUES('peer',1,1);
+            INSERT INTO machine_records(origin_machine_id,kind,key,row,observed_at) VALUES
+                ('peer','session_event','7','{"kind":"captured","session_id":"remote","receipt_key":"remote-input"}',1),
+                ('peer','session_event','8','{"kind":"started","session_id":"remote"}',1);"#,
+        )
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let input: (i64, String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT seq,receipt_key,provider_thread,turn_status FROM session_inputs",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            input,
+            (
+                7,
+                "input-1".into(),
+                Some("thread-1".into()),
+                Some("completed".into())
+            )
+        );
+        let events: Vec<(i64, String, Option<i64>)> = conn
+            .prepare("SELECT seq,kind,captured_event FROM session_events ORDER BY seq")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            events,
+            [
+                (8, "started".into(), Some(7)),
+                (9, "observed".into(), Some(7))
+            ]
+        );
+        let current: String = conn
+            .query_row(
+                "SELECT i.receipt_key FROM agent_sessions s JOIN session_inputs i ON i.seq=s.current_capture",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(current, "input-1");
+        assert!(conn
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .unwrap()
+            .is_none());
+        let copies: Vec<String> = conn
+            .prepare("SELECT key FROM machine_records ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(copies, ["8", "input:7"]);
+        // Nothing records an input as an event any more, and an input never changes.
+        assert!(conn
+            .execute(
+                "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES('session','captured','input-2',4,'{}')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute("UPDATE session_inputs SET payload='{}' WHERE seq=7", [])
+            .unwrap_err()
+            .to_string()
+            .contains("immutable"));
+    }
+
+    #[test]
     fn run_admission_backfills_ids_and_mints_for_released_writers() {
         use loopflow_model::id::{RunId, WorkspaceId};
 
@@ -2247,17 +2456,6 @@ mod tests {
             [&wave],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO task_events(id,task_id,kind_json,created_at)
-             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',9)",
-            [task.as_str()],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE tasks SET completion_request=42,completion_error='Pending in a released lf' WHERE id=?1",
-            [task.as_str()],
-        )
-        .unwrap();
 
         conn.execute(
             "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
@@ -2284,14 +2482,6 @@ mod tests {
                 .iter()
                 .any(|note| note.body == body && note.owner == wave_work));
         }
-        let saved = store.task(&task).unwrap().unwrap();
-        assert_eq!(
-            store.task_completion_pending(&task).unwrap(),
-            Some((42, "Pending in a released lf".into()))
-        );
-        store.complete_task(&saved, 42).unwrap();
-        assert!(store.task_completed_since(&task, 9).unwrap());
-        assert_eq!(store.task_completion_pending(&task).unwrap(), None);
     }
 
     #[test]
@@ -2867,7 +3057,7 @@ mod tests {
         .unwrap();
         conn.execute("UPDATE agent_sessions SET task_id='task_promotion',bound_at=2,work_source='bound' WHERE id='primary'", []).unwrap();
         let history: (String, String) = conn.query_row(
-            "SELECT s.cwd,e.wave_id FROM agent_sessions s JOIN session_events e ON e.session_id=s.id WHERE s.id='primary' AND e.kind='captured'",
+            "SELECT s.cwd,e.wave_id FROM agent_sessions s JOIN session_inputs e ON e.session_id=s.id WHERE s.id='primary'",
             [], |row| Ok((row.get(0)?, row.get(1)?)),
         ).unwrap();
         assert_eq!(history, ("/repo/wave".into(), "wave-promotion".into()));
@@ -2915,7 +3105,7 @@ mod tests {
     }
 
     #[test]
-    fn run_owners_carry_their_process_lifecycle_after_upgrade() {
+    fn run_steps_settle_from_a_released_runners_process_end() {
         let conn = open();
         apply_before_migration(&observers(), &build(), &conn, "process_rows_on_owners");
         conn.execute_batch(include_str!(concat!(
@@ -2924,6 +3114,39 @@ mod tests {
         )))
         .unwrap();
         apply_pending_migrations(&observers(), &build(), &conn);
+        let step = || -> (Option<i64>, Option<i64>, Option<i64>, Option<String>) {
+            conn.query_row(
+                "SELECT ended_at,pid,exit_code,error FROM run_steps WHERE lf_process_id='step-live'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(step(), (None, Some(4002), None, None));
+        conn.execute(
+            "UPDATE processes SET completed_at=60,outcome='failed',exit_code=1,error='boom' WHERE id='step-live'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(step(), (Some(60), None, Some(1), Some("boom".into())));
+    }
+
+    #[test]
+    fn run_owners_carry_their_process_lifecycle_after_upgrade() {
+        let conn = open();
+        apply_before_migration(&observers(), &build(), &conn, "process_rows_on_owners");
+        conn.execute_batch(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/migrations/process_rows_on_owners_released.sql"
+        )))
+        .unwrap();
+        // These bridges served released runners until runs took the Run rows;
+        // run_steps_settle_from_a_released_runners_process_end covers after.
+        super::_migration_transaction(&conn, |conn, guards| {
+            let prefix = prefix_before("single_writer_run_session_steer_move");
+            apply_set(&observers(), &build(), conn, prefix, guards)
+        })
+        .unwrap();
 
         type Run = (
             String,

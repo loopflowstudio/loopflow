@@ -2776,8 +2776,14 @@ if '--version' not in args:
                     r#"
 [ "$CODEX_HOME" = "$HOME/.codex" ] || exit 35
 [ -z "$LF_PROVIDER_ACCOUNT_ID" ] || exit 36
-[ -f "$CODEX_HOME/auth.json" ] || { echo 'native login required' >&2; exit 34; }
 [ -z "${OPENAI_API_KEY+set}" ] || exit 37
+if [ ! -f "$CODEX_HOME/auth.json" ]; then
+    # A socket close would model a transport failure, not a rejected login.
+    read -r initialize
+    printf 'initialize\n' >> "$HOME/signed-out-launches"
+    echo '{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"native login required"}}'
+    exit 0
+fi
 cp "$CODEX_HOME/auth.json" "$HOME/auth-seen.json"
 "#,
                 )
@@ -2858,6 +2864,12 @@ cp "$CODEX_HOME/auth.json" "$HOME/auth-seen.json"
                 "{provider}, Task={task_owned}: {}",
                 String::from_utf8_lossy(&failed.stderr)
             );
+            if provider == "codex" {
+                assert_eq!(
+                    fs::read_to_string(fixture.home.path().join("signed-out-launches")).unwrap(),
+                    "initialize\n"
+                );
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ pub mod opencode_decode;
 mod pi;
 pub mod pi_decode;
 mod redact;
+pub use redact::sanitize_error_message;
 pub mod transcript;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,6 +1,8 @@
 mod support;
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::process::Command;
 use std::time::Duration;
 
 use loopflow_execution::agent::{run_agent, AgentConfig, AgentFailure, ProcessConfig};
@@ -14,6 +16,9 @@ const HEADLESS: LaunchKind = LaunchKind::Batch;
 fn claude_script(body: &str) -> String {
     r#"#!/usr/bin/python3
 import json, os, sys, time
+if sys.argv[1:3] == ['auth', 'status']:
+    print(json.dumps({'loggedIn': True}))
+    sys.exit(0)
 if '--version' in sys.argv:
     print('fixture')
     sys.exit(0)
@@ -368,6 +373,136 @@ while read -r line; do :; done
             let result = result.unwrap();
             assert_eq!(result.exit_code, 0, "{}", result.stderr);
             assert_eq!(result.stdout, "finished on Codex");
+        }
+    }
+}
+
+#[test]
+fn codex_graph_retries_disconnects_without_recording_a_usage_refusal() {
+    let codex = support::codex_socket_script(
+        r#"#!/bin/sh
+read -r initialize
+echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r initialized
+read -r thread_request
+case "$thread_request" in
+    *'"thread/start"'*) method=start ;;
+    *'"thread/resume"'*) method=resume ;;
+    *) exit 1 ;;
+esac
+echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"0197f00d-aaaa-7000-8000-000000000001"}}}'
+read -r turn_start
+printf 'codex %s\n' "$method" >> "$LF_HOME/launches"
+echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
+echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"inProgress"}}}'
+if [ -e "$LF_HOME/refusal" ]; then
+    echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"failed","error":{"message":"You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.","codexErrorInfo":"usageLimitExceeded"}}}}'
+elif [ -e "$LF_HOME/persistent" ]; then
+    echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"failed","error":{"message":"stream disconnected before completion","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}}}}}}'
+elif [ "$method" = start ]; then
+    exit 0
+else
+    echo '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"turn","itemId":"message","delta":"finished on Codex"}}'
+    echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"completed"}}}'
+fi
+while read -r line; do :; done
+"#,
+    );
+    let claude = claude_script(
+        "with open(os.path.join(os.environ['LF_HOME'], 'launches'), 'a') as launches:\n    launches.write('claude\\n')\ntext = 'finished on Claude'",
+    );
+    for (case, retries, answer, evidence, move_line) in [
+        (
+            "refusal",
+            0,
+            "finished on Claude",
+            "provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.",
+            Some("provider usage limit"),
+        ),
+        (
+            "recovers",
+            1,
+            "finished on Codex",
+            "codex_disconnected: codex app-server disconnected",
+            None,
+        ),
+        (
+            "persistent",
+            4,
+            "finished on Claude",
+            "provider_transport: stream disconnected before completion",
+            Some("provider transport after 4 retries"),
+        ),
+    ] {
+        let home = TempDir::new().unwrap();
+        let _env = EnvGuard::with_lf_home(&[("codex", &codex), ("claude", &claude)], home.path());
+        let repo = loopflow_test_support::TestRepo::new();
+        repo.create_file(".lf/graphs/recover.yaml", "- recover-turn\n");
+        repo.create_file(".lf/skills/recover-turn.md", "Finish the fixture turn.\n");
+        repo.stage_all();
+        repo.commit("Define the recovery fixture Graph");
+        fs::write(
+            home.path().join("config.yaml"),
+            "agents: [codex:gpt-6.2-astra, claude:fable]\n",
+        )
+        .unwrap();
+        fs::write(home.path().join(case), "").unwrap();
+
+        let output = Command::new(loopflow_test_support::lf_binary())
+            .current_dir(repo.path())
+            .args(["graph", "recover", "--batch"])
+            .env_remove("RUST_LOG")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{case}: {stdout}\n{stderr}");
+        assert!(stdout.contains(answer), "{case}: {stdout}\n{stderr}");
+        let mut launches = format!("codex start\n{}", "codex resume\n".repeat(retries));
+        if let Some(move_line) = move_line {
+            launches.push_str("claude\n");
+            assert!(
+                stderr.contains(&format!(
+                    "codex:gpt-6.2-astra: {move_line} ({evidence}); continuing on claude:fable"
+                )),
+                "{stderr}"
+            );
+        } else {
+            assert!(!stderr.contains("continuing on"), "{stderr}");
+        }
+        assert_eq!(
+            fs::read_to_string(home.path().join("launches")).unwrap(),
+            launches
+        );
+        assert_eq!(stderr.contains("provider usage limit"), case == "refusal", "{stderr}");
+
+        let log = fs::read_to_string(home.path().join("logs/lf.log")).unwrap();
+        let retry_lines = log
+            .lines()
+            .filter(|line| line.contains("retrying the same agent"));
+        let mut attempts = 0;
+        for line in retry_lines {
+            assert!(line.contains("agent=codex:gpt-6.2-astra"), "{line}");
+            assert!(
+                line.contains("failure=provider transport") && line.contains(evidence),
+                "{line}"
+            );
+            attempts += 1;
+        }
+        assert_eq!(attempts, retries, "{log}");
+        if move_line.is_some() {
+            let moved = log.lines().find(|line| line.contains("moving to the next agent"));
+            assert!(moved.is_some_and(|line| {
+                line.contains(evidence) && line.contains("next=claude:fable")
+            }), "{log}");
+        }
+        let store =
+            loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+        let refusal = store.unanswered_refusal("codex").unwrap();
+        if case == "refusal" {
+            assert_eq!(refusal.unwrap().0, format!("{evidence}; continuing on claude:fable"));
+        } else {
+            assert!(refusal.is_none(), "{refusal:?}");
         }
     }
 }

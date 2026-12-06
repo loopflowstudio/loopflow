@@ -52,10 +52,9 @@ skill:
 When headless work (Graph steps, `lf -b <skill>`, commit messages, PR titles,
 or sync conflict resolution) hits a refusal (usage limit, revoked login, or
 unavailable model), Loopflow moves to the next entry in `agents` and prints the
-provider's error beside the classification. Transient failures (request rate
-limits, overload, temporary 5xx errors, disconnects, and startup timeouts)
-retry the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next
-entry:
+provider's error beside the classification. When Loopflow handles a transient
+failure (such as a request rate limit, overload, or disconnect), it retries
+the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next entry:
 
 ```text
 codex: provider usage limit (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable

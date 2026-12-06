@@ -142,6 +142,9 @@ entry in `agents` (without entering the usage-limit wait). Classified refusals
 `agents`; once all entries are spent on a usage limit, Graph steps wait 5, 15,
 30, then 60 minutes before stopping.
 
+Pi, OpenCode, and Antigravity handle their own upstream retries. Loopflow
+retries if their event stream closes.
+
 Every retry, fallback, wait, and stop logs the sanitized raw provider error
 beside its classification in `~/.lf/logs/lf.log`, and every fallback prints it
 to the step log:
@@ -163,7 +166,7 @@ Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
 | `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries same agent 4 times (2–30 s), then moves to next `agents` entry (no usage-limit wait) |
 | `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
 | `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
-| `provider_transport:`, `codex_disconnected:` | Connection dropped, event stream closed, or startup/RPC timeout | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
+| `provider_transport:`, `codex_disconnected:` | Connection dropped or event stream closed. Startup and initialize timeouts are also transport failures and show their own diagnostic. | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
 | `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
 | `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
 

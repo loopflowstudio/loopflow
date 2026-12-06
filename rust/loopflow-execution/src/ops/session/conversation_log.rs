@@ -73,7 +73,7 @@ pub fn continuation_of_work(store: &SqliteStore, session: &LfSession) -> Result<
 
 /// Save `log`, a conversation that began in `from`, with the Session's
 /// input and return the first turn that picks it up.
-pub(super) fn continue_from(session: &LfSession, from: &str, log: &str) -> Result<String> {
+pub(crate) fn continue_from(session: &LfSession, from: &str, log: &str) -> Result<String> {
     let id = &session.id;
     let path = super::local_capture_dir(session.input_key()?)
         .ok_or_else(|| anyhow!("Session {id} has an invalid capture reference"))?

@@ -470,7 +470,7 @@ fn require_writer_in(
     let (writer, _) = writer_in(conn, task, me)?;
     // Until a move this Machine began arrives, its target has not taken the
     // Task: the next entry, which ends the move, is written here.
-    if writer != local && super::task_moves::move_in_flight_in(conn, task)?.is_none() {
+    if writer != local && super::work_moves::move_in_flight_in(conn, task)?.is_none() {
         return Err(StoreError::InvalidAuthority(format!(
             "Task {task} ownership is written on Machine {writer}; run the command there"
         )));
@@ -843,6 +843,7 @@ fn notify_superseded_in(
         "local",
         &loopflow_model::durable::Author::Named("Loopflow".into()),
         &text,
+        crate::steer::SteerDeliveryMode::Immediate,
     )?;
     super::children::insert_task_event_in(
         conn,
@@ -1050,18 +1051,19 @@ impl SqliteStore {
         super::task_pause::require_settled_in(&tx, task)?;
         let entry = move_in(&tx, task, target, me)?;
         tx.execute(
-            "DELETE FROM task_moves WHERE task_id=?1 AND state IN ('leaving','sent')",
+            "DELETE FROM work_moves WHERE work_id=?1 AND state IN ('leaving','sent')",
             [task.as_str()],
         )?;
         tx.execute(
-            "INSERT INTO task_moves(task_id,from_machine_id,to_machine_id,state,at,claim_id)
-             VALUES(?1,?2,?3,'leaving',?4,?5)",
+            "INSERT INTO work_moves(move_id,work_id,from_machine_id,to_machine_id,state,at,claim_id)
+             VALUES(?6,?1,?2,?3,'leaving',?4,?5)",
             params![
                 task.as_str(),
                 local_machine_in(&tx)?.as_str(),
                 target.as_str(),
                 crate::rows::now_unix(),
-                entry.id.as_str()
+                entry.id.as_str(),
+                loopflow_model::durable::MoveId::new().as_str()
             ],
         )?;
         tx.commit()?;
@@ -1096,7 +1098,7 @@ impl SqliteStore {
             )));
         };
         let leaving = tx.execute(
-            "DELETE FROM task_moves WHERE task_id=?1 AND state='leaving' AND claim_id=?2",
+            "DELETE FROM work_moves WHERE work_id=?1 AND state='leaving' AND claim_id=?2",
             params![task.as_str(), sent.id.as_str()],
         )? > 0;
         let (kind, owner) = match read_log(before, &local).owner {

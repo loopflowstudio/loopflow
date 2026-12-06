@@ -27,6 +27,7 @@ use loopflow_execution::process::launch_log::{release_launcher, PendingLog};
 use loopflow_execution::process::GraphHeld;
 use loopflow_execution::store::SharedStore;
 use loopflow_execution::task_graph::CapturedGraph;
+use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkRef;
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::graph_process::{GraphContinuation, RunOwner};
@@ -438,25 +439,8 @@ fn stopped_step(store: &SqliteStore, task: &Task) -> Result<Option<String>> {
 }
 
 /// Both adapters use the same detached CLI carrier and typed answer.
-pub fn admit_task_run(
-    cli: &Cli,
-    directory: &Path,
-    issue: &str,
-    graph: Option<&str>,
-    from: Option<&str>,
-    request_id: &str,
-    json: bool,
-) -> Result<()> {
+pub fn admit_task_run(cli: &Cli, request: RunAdmitRequest, json: bool) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
-    let request = loopflow_model::contract::RunAdmitRequest {
-        directory: directory.to_path_buf(),
-        request_id: request_id.to_owned(),
-        work: issue.to_owned(),
-        graph: graph.map(str::to_owned),
-        from: from.map(str::to_owned),
-        agent: cli.agent.clone(),
-        approve: cli.batch,
-    };
     if !launch::expected() {
         let super::write::WriteResult::RunAdmit(reply) =
             super::write::Write::RunAdmit(request).run()?
@@ -480,6 +464,61 @@ pub fn admit_task_run(
     run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
         let admission = pending.take().expect("one first Graph registration");
         launch::report(Ok(&admission.registered()?));
+        Ok(())
+    })?;
+    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+}
+
+/// `checkpoint.reply` answers through this process so an advanced run has
+/// its carrier: the winning reply is reported once its Graph registers.
+pub fn reply_checkpoint(
+    cli: &Cli,
+    directory: &Path,
+    request: loopflow_model::contract::CheckpointReplyRequest,
+    session: Option<loopflow_model::id::LfSessionId>,
+    json: bool,
+) -> Result<()> {
+    use loopflow_execution::{engine::launch, ops::task};
+    if !launch::expected() {
+        // Asked from inside an agent's conversation, that Session answers.
+        let session = session.or_else(loopflow_execution::journal::caller_session_id);
+        let super::write::WriteResult::CheckpointReply(reply) =
+            super::write::Write::CheckpointReply {
+                directory: directory.to_path_buf(),
+                reply: request,
+                session,
+            }
+            .run()?
+        else {
+            unreachable!("checkpoint.reply answers with a CheckpointReplyResult")
+        };
+        if json {
+            println!("{}", serde_json::to_string(&reply)?);
+        } else {
+            use loopflow_model::contract::CheckpointReplyResult::*;
+            match &*reply {
+                Accepted { answer } => println!("Answered {}.", answer.answered_value),
+                AlreadyAnswered { answer } => {
+                    println!("Already answered {}.", answer.answered_value)
+                }
+                _ => println!("{}", serde_json::to_string(&reply)?),
+            }
+        }
+        return Ok(());
+    }
+    let reply = task::reply_checkpoint(
+        &request,
+        session.as_ref(),
+        crate::lf::navigation::command_merges,
+    )?;
+    let Some((task, label, cursor)) = reply.start else {
+        launch::report(Ok(&reply.result));
+        return Ok(());
+    };
+    let mut pending = Some(reply.result);
+    run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
+        let result = pending.take().expect("one first Graph registration");
+        launch::report(Ok(&result));
         Ok(())
     })?;
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
@@ -1578,6 +1617,7 @@ impl SkillExecutor for &RunningGraph<'_> {
             graph: CapturedGraph {
                 name: self.graph.to_owned(),
                 steps: self.steps.to_vec(),
+                ephemeral: false,
             },
             cursor: cursor.clone(),
             message: self.message.map(str::to_owned),

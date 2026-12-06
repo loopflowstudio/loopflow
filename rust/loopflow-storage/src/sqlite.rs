@@ -39,10 +39,12 @@ mod processes;
 mod usage_rollups;
 pub mod work_context;
 pub mod work_detail;
+mod work_local;
 mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
 pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
+pub mod machine_state;
 mod program_status;
 #[cfg(test)]
 mod project_content_tests;
@@ -52,6 +54,7 @@ pub mod repositories;
 pub mod retention;
 mod revisions;
 pub mod run_admission;
+pub mod runs;
 pub mod scope_defaults;
 pub mod selections;
 mod session_events;
@@ -67,9 +70,9 @@ mod task_comments;
 pub use task_comments::TaskCommentThread;
 mod task_content;
 mod task_details;
-pub mod task_moves;
 mod task_retirement;
 mod transport;
+pub mod work_moves;
 pub use task_retirement::{TaskRetirement, ViewerHold, WORKSPACE_GRACE};
 pub mod task_pause;
 mod task_state;
@@ -693,22 +696,6 @@ fn read_provider_account(row: &rusqlite::Row) -> StoreResult<ProviderAccount> {
 }
 
 impl SqliteStore {
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn assert_no_historical_runs(&self) {
-        let conn = self.conn.lock().unwrap();
-        let count: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            count, 0,
-            "current execution must not recreate the retired Run table"
-        );
-    }
-
     /// Revalidate a connection after a child executable may have upgraded it.
     pub fn validate_current_schema(
         &self,

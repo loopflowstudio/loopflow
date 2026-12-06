@@ -642,20 +642,35 @@ impl SqliteStore {
         if !crate::migration_runner::migration_is_applied(&conn, "process_rows_on_owners")? {
             return Ok(Vec::new());
         }
-        let mut query = conn.prepare_cached(
-            "SELECT 'Graph run',lf_process_id,pid,os_started_at,started_at FROM graph_processes
-                 WHERE ended_at IS NULL AND pid IS NOT NULL
+        // Inspection before promotion can see the owner schema from before
+        // Run cutover. A current store never consults the retired ledger.
+        let owners = if crate::migration_runner::migration_is_applied(
+            &conn,
+            "single_writer_run_session_steer_move",
+        )? {
+            "SELECT 'Graph run',lf_process_id,pid,os_started_at,started_at
+                 FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
+             UNION ALL SELECT 'Graph step',lf_process_id,pid,os_started_at,started_at
+                 FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL
+             UNION ALL SELECT 'Task run',lf_process_id,run_pid,run_os_started_at,NULL
+                 FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL"
+        } else {
+            "SELECT 'Graph run',lf_process_id,pid,os_started_at,started_at
+                 FROM graph_processes WHERE ended_at IS NULL AND pid IS NOT NULL
              UNION ALL SELECT 'Graph step',lf_process_id,pid,os_started_at,started_at
                  FROM graph_process_steps WHERE ended_at IS NULL AND pid IS NOT NULL
              UNION ALL SELECT 'Task run',lf_process_id,run_pid,run_os_started_at,NULL
-                 FROM task_graphs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL
+                 FROM task_graphs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL"
+        };
+        let mut query = conn.prepare_cached(&format!(
+            "{owners}
              UNION ALL SELECT 'CI repair',repair_lf_process_id,repair_pid,repair_os_started_at,
                  repair_started_at FROM ci_incidents
                  WHERE repair_lf_process_id IS NOT NULL AND repair_finished_at IS NULL AND repair_pid IS NOT NULL
              UNION ALL SELECT 'Session',attached_lf_process_id,attached_pid,attached_os_started_at,
                  NULL FROM agent_sessions INDEXED BY agent_sessions_attached
                  WHERE attached_lf_process_id IS NOT NULL AND attached_pid IS NOT NULL",
-        )?;
+        ))?;
         let rows = query.query_map([], |row| {
             Ok(RecordedLf {
                 what: row.get(0)?,
@@ -672,9 +687,9 @@ impl SqliteStore {
     pub fn has_unfinished_execution(&self) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM graph_processes WHERE ended_at IS NULL)
-                 OR EXISTS(SELECT 1 FROM graph_process_steps WHERE ended_at IS NULL)
-                 OR EXISTS(SELECT 1 FROM task_graphs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL)
+            "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE ended_at IS NULL)
+                 OR EXISTS(SELECT 1 FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL)
+                 OR EXISTS(SELECT 1 FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL)
                  OR EXISTS(SELECT 1 FROM agent_sessions WHERE agent_process_id IS NOT NULL AND agent_ended_at IS NULL)",
         )?;
         Ok(query.query_row([], |row| row.get::<_, bool>(0))?)
@@ -735,7 +750,7 @@ impl SqliteStore {
         }
         {
             let mut stmt = conn.prepare_cached(
-                "SELECT lf_process_id, cwd FROM graph_processes WHERE ended_at IS NULL",
+                "SELECT lf_process_id, cwd FROM run_attempts WHERE ended_at IS NULL",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
@@ -749,7 +764,7 @@ impl SqliteStore {
         }
         {
             let mut stmt = conn.prepare_cached(
-                "SELECT lf_process_id FROM graph_process_steps WHERE ended_at IS NULL",
+                "SELECT lf_process_id FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
@@ -758,7 +773,7 @@ impl SqliteStore {
         }
         {
             let mut stmt = conn.prepare_cached(
-                "SELECT lf_process_id FROM task_graphs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL",
+                "SELECT lf_process_id FROM standing_runs WHERE lf_process_id IS NOT NULL AND run_pid IS NOT NULL",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
@@ -1311,7 +1326,7 @@ impl SqliteStore {
             "{AGENT_STATE} INDEXED BY agent_sessions_unended_agent WHERE {UNENDED_AGENT}
              AND s.agent_started_at IS NOT NULL AND s.completed_at IS NULL
              AND NOT COALESCE(s.agent_interactive,s.interactive)
-             AND (SELECT g.task_id FROM graph_processes g WHERE g.lf_process_id={})=?1",
+             AND (SELECT g.task_id FROM run_attempts g WHERE g.lf_process_id={})=?1",
             super::sessions::SESSION_GRAPH
         ))?;
         let rows = query.query_map([task.as_str()], read_agent_state)?;
@@ -2058,7 +2073,7 @@ mod attachment_tests {
 
 /// A released lf still running after install writes only `processes`; the
 /// expand migration's bridge copies what it writes onto the owner rows this
-/// lf reads. The statements below are 0.16.0's, verbatim.
+/// lf reads. Process statements use the released writer's SQL.
 #[cfg(test)]
 mod bridge_tests {
     use rusqlite::params;
@@ -2075,9 +2090,6 @@ mod bridge_tests {
          ON CONFLICT(id) DO UPDATE SET completed_at=excluded.completed_at,
             outcome=excluded.outcome,exit_code=excluded.exit_code,signal=excluded.signal,error=excluded.error
          WHERE processes.completed_at IS NULL AND excluded.completed_at IS NOT NULL";
-    /// 0.16.0 `record_graph`.
-    const RELEASED_RECORD_GRAPH: &str =
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,?4)";
     /// 0.16.0 `record_agent_endpoint`.
     const RELEASED_RECORD_ENDPOINT: &str = "UPDATE processes SET endpoint=?2 WHERE id=?1";
 
@@ -2120,20 +2132,46 @@ mod bridge_tests {
 
     #[test]
     fn a_released_graph_runners_end_ends_its_graph_run() {
+        use crate::migration_runner::{apply_before_migration, upgrade_from_migration};
+        use crate::test_fixture;
+
         let home = tempfile::tempdir().unwrap();
-        let store = crate::test_fixture::open(&home.path().join("store.db")).unwrap();
-        let conn = store.conn.lock().unwrap();
+        let database = home.path().join("store.db");
+        let conn = rusqlite::Connection::open(&database).unwrap();
+        let cutover = "single_writer_run_session_steer_move";
+        apply_before_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            cutover,
+        );
         let run = LfProcessId::new();
         let trace = TraceId::new();
         record_process(&conn, &run, &trace, 100, None, None, None, None);
         conn.execute(
-            RELEASED_RECORD_GRAPH,
-            params![run, "code", "{}", None::<String>],
+            "INSERT INTO graph_processes(lf_process_id,graph,compiled) VALUES(?1,'code','{}')",
+            [&run],
         )
         .unwrap();
+        let inspect = || {
+            let reader = super::SqliteStore::open_read_only(&database, test_fixture::key).unwrap();
+            let records = reader.recorded_lfs().unwrap();
+            assert_eq!((records.len(), records[0].id.as_str()), (1, run.as_str()));
+        };
+        inspect();
+        upgrade_from_migration(
+            &test_fixture::observers(),
+            &test_fixture::build(),
+            &conn,
+            cutover,
+        );
+        inspect();
+        drop(conn);
+        let store = test_fixture::open(&database).unwrap();
+        let conn = store.conn.lock().unwrap();
         let row = |conn: &rusqlite::Connection| {
             conn.query_row(
-                "SELECT started_at,ended_at,pid,exit_code,error FROM graph_processes
+                "SELECT started_at,ended_at,pid,exit_code,error FROM run_attempts
                  WHERE lf_process_id=?1",
                 [&run],
                 |row| {
@@ -2212,7 +2250,7 @@ mod bridge_tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO graph_processes(lf_process_id,graph,compiled,repo,cwd,started_at)
+                "INSERT INTO run_attempts(lf_process_id,graph,compiled,repo,cwd,started_at)
                  VALUES('gp-1','code','{}','/repo','/repo',1)",
                 [],
             )
@@ -2222,7 +2260,7 @@ mod bridge_tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "UPDATE graph_processes SET ended_at=2 WHERE lf_process_id='gp-1'",
+                "UPDATE run_attempts SET ended_at=2 WHERE lf_process_id='gp-1'",
                 [],
             )
             .unwrap();

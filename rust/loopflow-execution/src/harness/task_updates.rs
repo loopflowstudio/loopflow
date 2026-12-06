@@ -184,6 +184,7 @@ pub fn write(store: &SqliteStore, session_id: &str) -> StoreResult<()> {
     if !session.interactive || session.completed_at.is_some() {
         return Ok(());
     }
+    store.save_checkpoint_notices(&session.id)?;
     let revision = store.task_update_revision()?;
     if let Some(task) = store.session_task(session_id)? {
         let quiet = quiet_key(store, &task);
@@ -484,7 +485,7 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "UPDATE graph_processes SET started_at=1 WHERE lf_process_id=?1",
+                "UPDATE run_attempts SET started_at=1 WHERE lf_process_id=?1",
                 [&run],
             )
             .unwrap();
@@ -499,6 +500,7 @@ mod tests {
         let graph = crate::task_graph::CapturedGraph {
             name: "feature".into(),
             steps: Vec::new(),
+            ephemeral: false,
         };
         crate::store::task_work::take_up_task_graph(&store, &task, &graph).unwrap();
         let start = loopflow_storage::graph_process::ExecutionStart {
@@ -557,6 +559,7 @@ mod tests {
             &crate::task_graph::CapturedGraph {
                 name: "feature".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
         )
         .unwrap();
@@ -697,6 +700,7 @@ mod tests {
             &crate::task_graph::CapturedGraph {
                 name: "feature".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
         )
         .unwrap();
@@ -1067,6 +1071,7 @@ mod tests {
             &crate::task_graph::CapturedGraph {
                 name: "feature".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
         )
         .unwrap();
@@ -1079,7 +1084,7 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 rusqlite::params![child.as_str(), carrier.as_str()],
             )
             .unwrap();

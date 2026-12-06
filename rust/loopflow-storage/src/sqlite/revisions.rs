@@ -89,6 +89,8 @@ mod tests {
     const NEVER_DISPLAYED: &[&str] = &[
         // Request-ID memory for served commands; the commands' own rows move domains.
         "command_answers",
+        // Thread ownership moves with the owning `agent_sessions` row.
+        "session_threads",
         "creation_receipts",
         "access_profiles",
         "planning_user",
@@ -219,7 +221,12 @@ mod tests {
         session(&store, "conversation");
         let before = store.revisions().unwrap();
         store
-            .save_session_steer("conversation", "Fixture author", "Keep the public name")
+            .save_session_steer(
+                "conversation",
+                "Fixture author",
+                "Keep the public name",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let after = store.revisions().unwrap();
         assert_eq!(after.planning, before.planning + 1);
@@ -233,16 +240,16 @@ mod tests {
         let (_dir, store) = store();
         let conn = store.conn.lock().unwrap();
         for (table, domain) in [
-            ("graph_processes", "graphs"),
-            ("graph_process_steps", "graphs"),
-            ("task_graphs", "planning"),
+            ("run_attempts", "runs"),
+            ("run_steps", "runs"),
+            ("runs", "runs"),
             ("session_activity", "sessions"),
         ] {
             let moved: i64 = conn
                 .query_row(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name=?1
                      AND name LIKE 'store_revision_%' AND sql LIKE ?2",
-                    params![table, format!("%domain = '{domain}'%")],
+                    params![table, format!("%'{domain}'%")],
                     |row| row.get(0),
                 )
                 .unwrap();
@@ -597,7 +604,8 @@ mod tests {
             "tracker_projects",
             "projects",
             "tasks",
-            "task_completion_requests",
+            "work_local",
+            "runs",
             "workspaces",
             "pull_requests",
             "task_changes",

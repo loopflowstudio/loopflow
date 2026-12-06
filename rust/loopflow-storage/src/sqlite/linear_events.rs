@@ -8,7 +8,7 @@ use crate::planning::{
 };
 use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::ProjectId;
+use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, LinkBinding, PlanField, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
@@ -564,13 +564,17 @@ fn put_item(
                  WHERE t.external_issue_id=?1 AND w.repo=?2 AND t.planning_state IS NOT 'completed'",
                 params![item.id,repo,observed_at])?;
         }
-        conn.execute(
-            "DELETE FROM task_completion_requests WHERE task_id=(
-                 SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
-                 WHERE t.external_issue_id=?1 AND r.repo=?2
-             )",
-            params![item.id, repo],
-        )?;
+        let task: Option<TaskId> = conn
+            .query_row(
+                "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
+             WHERE t.external_issue_id=?1 AND r.repo=?2",
+                params![item.id, repo],
+                |row| row.get::<_, String>(0).map(TaskId::from_raw),
+            )
+            .optional()?;
+        if let Some(task) = task {
+            super::work_local::clear_completion_in(conn, &task)?;
+        }
     }
     Ok(true)
 }

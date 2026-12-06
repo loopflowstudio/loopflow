@@ -95,7 +95,7 @@ pub fn step<T>(name: &'static str, run: impl FnOnce() -> T) -> T {
 #[derive(Debug)]
 pub struct Created {
     pub receipt: TaskCreateReceipt,
-    pub session: Option<crate::ops::human_session::SessionRecord>,
+    pub session: Option<crate::ops::session::SessionRecord>,
     pub after: Option<After>,
 }
 
@@ -105,7 +105,7 @@ fn answered(store: &crate::store::SharedStore, receipt: TaskCreateReceipt) -> Re
             .session_id
             .as_ref()
             .map(|id| {
-                crate::runtime::block_on(crate::ops::human_session::primary::admitted_record(
+                crate::runtime::block_on(crate::ops::session::primary::admitted_record(
                     store,
                     id.as_str(),
                 ))
@@ -268,7 +268,7 @@ fn start_conversation(
         .context("admitted conversation is missing")?;
     // A conversation that does not start here starts, and sets up, when opened.
     step("hold_conversation", || {
-        match crate::runtime::block_on(crate::ops::human_session::primary::hold_task_conversation(
+        match crate::runtime::block_on(crate::ops::session::primary::hold_task_conversation(
             store,
             &session,
             input.agent.as_deref(),

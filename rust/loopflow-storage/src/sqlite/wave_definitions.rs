@@ -211,13 +211,11 @@ pub(super) fn supersede_work_in(
     for sql in [
         "UPDATE legacy_wave_imports SET work_id=?2 WHERE work_id=?1",
         "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
-        "INSERT OR IGNORE INTO work_pins(work_id,pinned_at)
-         SELECT ?2,pinned_at FROM work_pins WHERE work_id=?1",
-        "DELETE FROM work_pins WHERE work_id=?1 AND ?1<>?2",
     ] {
         conn.prepare_cached(sql)?
             .execute(params![previous, winner])?;
     }
+    super::work_local::transfer_open_in(conn, previous, winner)?;
     let mut movement = conn.prepare_cached(
         "UPDATE work_links AS previous SET work_id=?2,
              unlinked_at=COALESCE(previous.unlinked_at,CASE WHEN previous.domain='tracker' AND EXISTS(

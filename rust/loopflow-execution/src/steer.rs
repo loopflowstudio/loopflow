@@ -390,7 +390,10 @@ pub async fn save_steer(
     wave: &str,
     author: &str,
     message: &str,
+    delivery: SteerDeliveryMode,
 ) -> anyhow::Result<crate::steer::Steer> {
     let wave = crate::work::wave::context::resolve_in(store, directory, Some(wave)).await?;
-    Ok(store.sqlite.save_wave_steer(wave.id(), author, message)?)
+    Ok(store
+        .sqlite
+        .save_wave_steer(wave.id(), author, message, delivery)?)
 }

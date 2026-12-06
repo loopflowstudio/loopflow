@@ -26,7 +26,6 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
 pub mod conversation_log;
-pub mod moves;
 pub mod moves_bulk;
 pub mod primary;
 pub use primary::ensure_scope_worktree;
@@ -145,10 +144,7 @@ pub async fn connection_scope(
 
 /// The conversation last opened in a linked checkout no Task, Wave or
 /// repository owns. Such a checkout has no primary to resolve or create.
-pub(super) async fn checkout_conversation(
-    store: &SharedStore,
-    cwd: &Path,
-) -> Result<Option<String>> {
+async fn checkout_conversation(store: &SharedStore, cwd: &Path) -> Result<Option<String>> {
     let root = crate::git::worktree_root(cwd)?;
     Ok(store
         .sqlite
@@ -156,7 +152,7 @@ pub(super) async fn checkout_conversation(
         .map(|session| session.id.into()))
 }
 
-pub(super) fn unassociated_checkout(cwd: &Path) -> Result<anyhow::Error> {
+fn unassociated_checkout(cwd: &Path) -> Result<anyhow::Error> {
     let path = crate::repository::discover(cwd)?.to_string();
     let command = shlex::try_join(["lf", "--repo", path.as_str(), "resume"])?;
     Ok(anyhow!("This worktree has no associated work conversation.\n  lf                         Start a new conversation in this worktree\n  {command}  Open the repository's ongoing conversation\n  lf resume SESSION          Continue a particular conversation"))
@@ -234,6 +230,27 @@ pub struct Selected {
     pub started: bool,
 }
 
+/// What `target` names from `cwd`: an exact conversation, or a scope whose
+/// primary conversation may or may not exist yet.
+enum Located {
+    Session(String),
+    Scope(crate::session::PrimaryScope),
+}
+
+async fn locate(store: &SharedStore, cwd: &Path, target: SessionTarget<'_>) -> Result<Located> {
+    let target = resolve_target(store, target).await?;
+    if let SessionTarget::Session(id) = target {
+        return Ok(Located::Session(id.to_owned()));
+    }
+    if let Some(scope) = checkout_scope(store, cwd, target).await? {
+        return Ok(Located::Scope(scope));
+    }
+    match checkout_conversation(store, cwd).await? {
+        Some(id) => Ok(Located::Session(id)),
+        None => Err(unassociated_checkout(cwd)?),
+    }
+}
+
 /// The scope `target` names from `cwd`, and its conversation if one exists.
 /// Reading creates nothing: `lf open --focus` and `lf resume --explain` use it.
 pub async fn existing_connection(
@@ -242,15 +259,9 @@ pub async fn existing_connection(
     target: SessionTarget<'_>,
 ) -> Result<(Option<crate::session::PrimaryScope>, Option<String>)> {
     use crate::session::PrimaryScope;
-    let target = resolve_target(store, target).await?;
-    if let SessionTarget::Session(id) = target {
-        return Ok((None, Some(id.to_string())));
-    }
-    let Some(scope) = checkout_scope(store, cwd, target).await? else {
-        if let Some(id) = checkout_conversation(store, cwd).await? {
-            return Ok((None, Some(id)));
-        }
-        return Err(unassociated_checkout(cwd)?);
+    let scope = match locate(store, cwd, target).await? {
+        Located::Session(id) => return Ok((None, Some(id))),
+        Located::Scope(scope) => scope,
     };
     let session = match &scope {
         PrimaryScope::Task(task) => primary::task_conversation(store, task).await?,
@@ -269,16 +280,9 @@ pub async fn select_connection(
     person_starting: bool,
 ) -> Result<Selected> {
     use crate::session::PrimaryScope;
-    let target = resolve_target(store, target).await?;
-    let existing = |id: String| Selected { id, started: false };
-    if let SessionTarget::Session(id) = target {
-        return Ok(existing(id.to_owned()));
-    }
-    let Some(scope) = checkout_scope(store, cwd, target).await? else {
-        if let Some(id) = checkout_conversation(store, cwd).await? {
-            return Ok(existing(id));
-        }
-        return Err(unassociated_checkout(cwd)?);
+    let scope = match locate(store, cwd, target).await? {
+        Located::Session(id) => return Ok(Selected { id, started: false }),
+        Located::Scope(scope) => scope,
     };
     let (session, started) = match scope {
         PrimaryScope::Repository(repo) => primary::ensure(store, repo.as_path(), None).await?,
@@ -780,7 +784,9 @@ fn is_running(state: SessionState) -> bool {
     matches!(state, SessionState::Active | SessionState::Detached)
 }
 
-fn session_availability(session: &crate::session::SessionSummary) -> Option<SessionAvailability> {
+pub(crate) fn session_availability(
+    session: &crate::session::SessionSummary,
+) -> Option<SessionAvailability> {
     session.available.then_some(SessionAvailability::Available)
 }
 
@@ -1011,7 +1017,7 @@ fn summary_surface(
         status_line,
     } = ending;
     // Without a command that opens it, nothing here can open it.
-    let (action, open_argv) = match human_session_argv(&session.id) {
+    let (action, open_argv) = match session_argv(&session.id) {
         Ok(argv) => (session_action(session), argv),
         Err(error) => {
             tracing::warn!(%error, session = %session.id, "Session connection unavailable");
@@ -1457,7 +1463,7 @@ pub fn run_refusal(store: &SqliteStore, session: &LfSession) -> Result<Option<St
 /// not start here leaves the running provider alone.
 pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> {
     let launch = lock_session_process(&session.id)?;
-    if let Some(owner) = moves::other_machine(store, &session.id)? {
+    if let Some(owner) = crate::ops::work_move::packet::other_machine(store, &session.id)? {
         bail!("Session {} is on {owner}", session.id);
     }
     if let Some(reason) = run_refusal(store, session)? {
@@ -1897,6 +1903,43 @@ pub(crate) fn viewed_summary(
     Ok(Some(summary))
 }
 
+/// One Session as `session.get` serves it: who it is, where it works, its
+/// current provider thread, who watches it here, and its reported usage.
+/// Routing and fallback are not recorded, so they stay null.
+pub fn session_get(
+    store: &SqliteStore,
+    id: &str,
+    terminals: Option<&crate::transport::registry::Registry>,
+) -> Result<Option<loopflow_model::contract::Session>> {
+    let now = loopflow_storage::rows::now_unix();
+    let Some(summary) = session_projection::session_summary(store, id, now)? else {
+        return Ok(None);
+    };
+    let root = crate::git::worktree_root(&summary.cwd).unwrap_or_else(|_| summary.cwd.clone());
+    let workspace_id = store.workspace_at(&root)?.map(|workspace| workspace.id);
+    let viewers = terminals
+        .map(|registry| registry.viewers(&summary.id))
+        .transpose()?
+        .flatten();
+    Ok(Some(loopflow_model::contract::Session {
+        presence: loopflow_model::contract::SessionStatus {
+            id: summary.id.clone(),
+            title: summary.title.clone(),
+            state: session_state(&summary),
+            availability: session_availability(&summary),
+        },
+        work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
+        workspace_id,
+        interactive: summary.interactive,
+        agent_session_id: store.session_thread(&summary.id)?,
+        routed_agent: None,
+        actual_agent: summary.provider.clone(),
+        fallback_reason: None,
+        viewers,
+        usage: store.session_usage(&summary.id)?,
+    }))
+}
+
 fn session_work_id(
     task: Option<&loopflow_model::durable::TaskId>,
     wave: Option<&loopflow_model::id::WaveId>,
@@ -1923,7 +1966,7 @@ pub async fn surface(store: &SharedStore, session: &LfSession) -> Result<Session
         time::OffsetDateTime::now_utc().unix_timestamp(),
     );
     let action = session_action(&metadata);
-    let open_argv = human_session_argv(&session.id)?;
+    let open_argv = session_argv(&session.id)?;
     let graph_membership = match (&session.graph_lf_process_id, &metadata.graph) {
         (None, _) if metadata.independent => SessionGraphMembership::Independent,
         (None, _) => SessionGraphMembership::Unknown {
@@ -2112,7 +2155,7 @@ pub async fn session_by_id(store: &SharedStore, id: &str) -> Result<Option<LfSes
     provider_conversation::recorded(store, id).await
 }
 
-fn session_not_found(id: &str) -> anyhow::Error {
+pub(crate) fn session_not_found(id: &str) -> anyhow::Error {
     anyhow!("Session {id} was not found")
 }
 
@@ -2121,7 +2164,7 @@ fn resume_diagnostic(line: String) {
 }
 
 /// The `lf session resume` command that opens this Session in a new terminal.
-pub(crate) fn human_session_argv(id: &str) -> Result<Vec<String>> {
+pub(crate) fn session_argv(id: &str) -> Result<Vec<String>> {
     let context = crate::os_process::execution_context()?;
     // A fresh terminal does not inherit the listing process's data selection.
     // Carry its Machine and stable entry so opening picks up the current install.

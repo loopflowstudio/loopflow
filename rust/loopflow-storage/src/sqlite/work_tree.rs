@@ -42,7 +42,7 @@ pub struct WorkLink {
 const COLUMNS: &str = "w.id,w.parent_task_id,w.short_name,
     COALESCE(w.issue_identifier,w.id),COALESCE(w.issue_title,w.issue_identifier,w.id),
     w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
-    EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=w.id),w.abandon_reason";
+    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason";
 
 fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
@@ -243,20 +243,6 @@ impl SqliteStore {
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         transaction.commit()?;
         Ok(work)
-    }
-
-    pub fn set_work_pin(&self, id: &WorkId, pinned: bool) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if pinned {
-            conn.prepare_cached(
-                "INSERT OR IGNORE INTO work_pins(work_id,pinned_at) VALUES(?1,unixepoch())",
-            )?
-            .execute([id])?;
-        } else {
-            conn.prepare_cached("DELETE FROM work_pins WHERE work_id=?1")?
-                .execute([id])?;
-        }
-        Ok(())
     }
 
     /// The live Work that owns a tracker Project in the selected repository.

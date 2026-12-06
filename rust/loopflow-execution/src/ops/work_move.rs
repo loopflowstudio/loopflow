@@ -9,11 +9,14 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ops::human_session::moves::{self, Move};
+pub mod packet;
+
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
+use loopflow_storage::sqlite::work_moves::ArrivalReceipt;
 use loopflow_storage::work::task::Task;
+use packet::Move;
 
 /// `lf --machine M resume <session>`: move the Session, if this Machine knows
 /// it, to `target` unless it is already there. A Task's conversation moves only
@@ -25,11 +28,11 @@ pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
             return Ok(None);
         };
         let store: SharedStore = std::sync::Arc::new(store);
-        let Some(session) = crate::ops::human_session::session_by_id(&store, id).await? else {
+        let Some(session) = crate::ops::session::session_by_id(&store, id).await? else {
             return Ok(None);
         };
         let target = crate::machine::connection::find_registered_machine(target).await?;
-        if let Some(task) = moves::conversation_task(&store.sqlite, &session.id)? {
+        if let Some(task) = packet::conversation_task(&store.sqlite, &session.id)? {
             let route = store.task_execution_route(&task).await?;
             return Ok((route.machine_id != target.id).then_some((task, session.id)));
         }
@@ -66,7 +69,7 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
             .await?;
             Move::decode(&bytes).context("read the moved Session")?
         }
-        None => moves::send(store, &id, &target.id).await?,
+        None => packet::send(store, &id, &target.id).await?,
     };
     receive(store, &moved, Some(target))
         .await
@@ -268,20 +271,25 @@ async fn relay_task(
             &moved_task.ownership_marker,
         )?;
     }
-    receive(store, &moved, target.as_ref())
+    let receipt = receive(store, &moved, target.as_ref())
         .await
         .map_err(|error| match &target {
             Some(target) => retry_task(error, name, target),
             None => error,
-        })?;
+        })?
+        .ok_or_else(|| anyhow!("{name} arrived on {place} without a receipt"))?;
     // A Task received here recorded its arrival as it was taken in.
     if target.is_some() {
-        store
-            .sqlite
-            .record_move_arrived(&task.id, &moved.from_machine_id, &to)?;
+        store.sqlite.record_move_arrived(&receipt)?;
     }
     if moved.from_machine_id != local {
-        tell_arrived(&moved.from_machine_id, &route.repository_id, &task, &to).await;
+        tell_arrived(
+            &moved.from_machine_id,
+            &route.repository_id,
+            &task,
+            &receipt,
+        )
+        .await;
     }
     let at = step
         .map(|step| format!(" (Graph at `{step}`)"))
@@ -318,7 +326,7 @@ fn sender(
     if let Some(check) = store.task_move_check(task)? {
         return Ok(Some(check.from_machine_id));
     }
-    if store.task_move_arrived_on(task, to)? {
+    if store.task_arrival_on(task, to)?.is_some() {
         return Ok(None);
     }
     Ok(crate::store::ownership::task_ownership(store, task)?
@@ -333,34 +341,61 @@ fn sender(
         .filter(|writer| writer != to))
 }
 
-/// Whether `to` says the Task's last move arrived there; if so, this Machine
-/// records the arrival. Best-effort: a Machine out of reach, or one that
-/// cannot tell, answers no.
-pub fn arrived_on(task: &loopflow_model::durable::TaskId, to: &MachineId) -> Result<bool> {
+/// Whether `moving`'s target holds the receipt for exactly that move; if so,
+/// this Machine records it and the move settles. Best-effort: a Machine out of
+/// reach, one that cannot tell, or one whose last arrival was another move
+/// answers no.
+pub fn arrived_on(
+    task: &loopflow_model::durable::TaskId,
+    moving: &loopflow_storage::sqlite::work_moves::MoveInFlight,
+) -> Result<bool> {
+    let to = &moving.to_machine_id;
     crate::runtime::block_on(async {
         let asked = async {
             let target = crate::machine::connection::find_registered_machine(to.as_str()).await?;
             let args = ["session", "receive", "--arrived", task.as_str()].map(String::from);
-            crate::machine::ssh::request(&target, &args, None).await
+            let bytes = crate::machine::ssh::request(&target, &args, None).await?;
+            Ok::<ArrivalReceipt, anyhow::Error>(serde_json::from_slice(&bytes)?)
         };
-        if let Err(error) = asked.await {
-            tracing::info!("{to} did not say Task {task} arrived there: {error:#}");
+        let receipt = match asked.await {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                tracing::info!("{to} did not say Task {task} arrived there: {error:#}");
+                return Ok(false);
+            }
+        };
+        if receipt.move_id != moving.move_id || receipt.to_machine_id != *to {
             return Ok(false);
         }
         let store = crate::store::open_existing_store()
             .await?
             .context("machine commands need an initialized local store")?;
-        let here = crate::store::machines::local_machine(&store.sqlite)?.id;
-        store.sqlite.record_move_arrived(task, &here, to)?;
-        Ok(true)
+        Ok(store.sqlite.record_move_arrived(&receipt)?)
     })
 }
 
-/// The Machine the Task left keeps its move as sent until it hears it
-/// arrived. The move already happened, so a Machine out of reach only leaves
-/// that record stale, which its next arrival there clears.
-async fn tell_arrived(source: &MachineId, repository: &RepositoryId, task: &Task, to: &MachineId) {
-    if let Err(error) = send_from(source, repository, task, to, Some("--arrived")).await {
+/// The Machine the Task left keeps its move as sent until it gets the
+/// receipt for that move. The move already happened, so a Machine out of
+/// reach only leaves that record stale, which asking the target later clears.
+async fn tell_arrived(
+    source: &MachineId,
+    repository: &RepositoryId,
+    task: &Task,
+    receipt: &ArrivalReceipt,
+) {
+    let sent = async {
+        let input = serde_json::to_vec(receipt)?;
+        send_from(
+            source,
+            repository,
+            task,
+            &receipt.to_machine_id,
+            Some("--arrived"),
+            Some(&input),
+        )
+        .await
+    };
+    if let Err(error) = sent.await {
         tracing::warn!(
             "{} arrived, but {source} still records it as sent: {error:#}",
             task.identifier
@@ -378,9 +413,9 @@ async fn send_task(
     conversation: Option<&str>,
 ) -> Result<Move> {
     if *source == crate::store::machines::local_machine(&store.sqlite)?.id {
-        return moves::send_task(store, task.id.as_str(), to, conversation).await;
+        return packet::send_task(store, task.id.as_str(), to, conversation).await;
     }
-    let bytes = send_from(source, repository, task, to, conversation).await?;
+    let bytes = send_from(source, repository, task, to, conversation, None).await?;
     Move::decode(&bytes).context("read the moved Task")
 }
 
@@ -391,6 +426,7 @@ async fn send_from(
     task: &Task,
     to: &MachineId,
     last: Option<&str>,
+    input: Option<&[u8]>,
 ) -> Result<Vec<u8>> {
     let source = crate::machine::connection::find_registered_machine(source.as_str()).await?;
     let mut args = vec![
@@ -404,7 +440,7 @@ async fn send_from(
         to.to_string(),
     ];
     args.extend(last.map(str::to_string));
-    crate::machine::ssh::request(&source, &args, None).await
+    crate::machine::ssh::request(&source, &args, input).await
 }
 
 /// Before anything is committed, pushed, stopped or handed off, `target`
@@ -466,25 +502,35 @@ async fn ready(
 
 /// Receive on `target`, over SSH unless it is this Machine (`None`). Either
 /// way `lf session receive` is its own Process: a Graph it carries in arrives
-/// stopped, so this move can continue it.
-async fn receive(store: &SharedStore, moved: &Move, target: Option<&Machine>) -> Result<()> {
-    let args = ["session".to_string(), "receive".to_string()];
+/// stopped, so this move can continue it. Returns the target's receipt for a
+/// moved Task.
+async fn receive(
+    store: &SharedStore,
+    moved: &Move,
+    target: Option<&Machine>,
+) -> Result<Option<ArrivalReceipt>> {
+    let args = ["session", "receive", "--receipt"].map(String::from);
     let input = serde_json::to_vec(moved)?;
-    match target {
+    let output = match target {
         Some(target) if target.id != crate::store::machines::local_machine(&store.sqlite)?.id => {
-            crate::machine::ssh::request(target, &args, Some(&input)).await?;
+            crate::machine::ssh::request(target, &args, Some(&input)).await?
         }
         _ => receive_here(&args, &input).await?,
+    };
+    if moved.task.is_none() {
+        return Ok(None);
     }
-    Ok(())
+    serde_json::from_slice(&output)
+        .map(Some)
+        .context("read the arrival receipt")
 }
 
-async fn receive_here(args: &[String], input: &[u8]) -> Result<()> {
+async fn receive_here(args: &[String], input: &[u8]) -> Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let mut child = tokio::process::Command::new(crate::os_process::resolve_lf_binary()?)
         .args(args)
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true)
         .spawn()
@@ -498,7 +544,7 @@ async fn receive_here(args: &[String], input: &[u8]) -> Result<()> {
         "{}",
         String::from_utf8_lossy(&output.stderr).trim()
     );
-    Ok(())
+    Ok(output.stdout)
 }
 
 /// A Session sent by hand is received by hand.

@@ -312,7 +312,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             "ORDER BY seq DESC LIMIT 1",
             (local_id,),
         ).fetchone()[0]
-        task_graphs = db.execute("SELECT * FROM task_graphs ORDER BY task_id").fetchall()
+        standing_runs = db.execute("SELECT * FROM standing_runs ORDER BY task_id").fetchall()
         _await(
             lambda: db.execute(
                 "SELECT error FROM tracker_actions WHERE id=?", (receipt,)
@@ -362,7 +362,9 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             # step resolve the lost write replies using their retained identities.
             with server.lock:
                 requests = server.state["requests"]
-            attempted = db.execute("SELECT max(attempted_at) FROM planning_scope_checks").fetchone()[0]
+            attempted = db.execute(
+                "SELECT max(attempted_at) FROM planning_scope_checks"
+            ).fetchone()[0]
             _await(lambda: time.time() >= attempted + 11, "team freshness never expired")
             with server.lock:
                 assert server.state["requests"] == requests, "idle agent polled Linear"
@@ -373,8 +375,12 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         else:
             # Refresh and uncertain-write settlement may need separate refreshes.
             refresh_until(caught_up, "planning refresh did not catch up after reconnect")
-        assert db.execute("SELECT * FROM task_graphs ORDER BY task_id").fetchall() == task_graphs
-        assert db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall() == prs
+        assert (
+            db.execute("SELECT * FROM standing_runs ORDER BY task_id").fetchall() == standing_runs
+        )
+        assert (
+            db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall() == prs
+        )
         assert db.execute("SELECT worktree FROM tasks WHERE id=?", (remote_id,)).fetchone() == (
             None,
         )
@@ -420,7 +426,12 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert not delivered(), "a planning reader delivered a pending save"
             refresh_until(delivered, "planning refresh did not deliver a pending save")
         else:
-            assert db.execute("SELECT count(*) FROM graph_process_steps").fetchone()[0] == 2
+            steps = db.execute(
+                "SELECT count(*) FROM run_steps s JOIN run_attempts a "
+                "ON a.lf_process_id=s.graph_lf_process_id WHERE a.graph=? AND a.task_id=?",
+                ("reconnect", fixture["task"]),
+            ).fetchone()[0]
+            assert steps == 2, f"Reconnect Graph recorded {steps} steps"
     finally:
         (root / "provider-stop").touch()
         if watch:

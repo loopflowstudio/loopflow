@@ -9,7 +9,7 @@ use loopflow_execution::engine::Error;
 use loopflow_execution::harness::native_session;
 use loopflow_execution::harness::provider_launch::LaunchContext;
 use loopflow_execution::harness::LaunchKind;
-use loopflow_execution::ops::human_session::{self, SessionInput};
+use loopflow_execution::ops::session::{self, SessionInput};
 use loopflow_execution::steer::{self, ClaimedSteers, SteerAdapter};
 use loopflow_execution::transport::registry::{CycleReadiness, KeptTerminal, Registry};
 use loopflow_model::id::{LfSessionId, TerminalId};
@@ -43,7 +43,7 @@ pub(super) fn start(
     start: Start,
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<TerminalId> {
-    let _launch = human_session::lock_session_process(&start.session)?;
+    let _launch = session::lock_session_process(&start.session)?;
     start_locked(terminals, start, progress, None)
 }
 
@@ -56,7 +56,7 @@ pub(super) fn wake(
     pid: u32,
 ) -> Result<()> {
     let session = LfSessionId::from(adapter.session.as_str());
-    let _launch = human_session::lock_session_process(&session)?;
+    let _launch = session::lock_session_process(&session)?;
     if terminals.cycle_readiness(terminal, pid)? != CycleReadiness::Ready {
         return Ok(());
     }
@@ -139,7 +139,7 @@ fn start_locked(
         .and_then(serde_yaml_ng::Value::as_str)
         .map(str::to_owned);
     let _settings = loopflow_execution::config::settings::select_invocation(settings);
-    if kept.is_none() && human_session::handoff_agent(&snapshot).is_none() {
+    if kept.is_none() && session::handoff_agent(&snapshot).is_none() {
         if let Some(terminal) = store.sqlite.session_terminal(&start.session)? {
             if terminals.session_terminal_for(&start.session, Some(&terminal))
                 == Some(terminal.clone())
@@ -150,7 +150,7 @@ fn start_locked(
     }
     let machine = loopflow_execution::os_process::execution_context()?;
     let env = terminals.machine_environment(&machine);
-    let input = loopflow_execution::runtime::block_on(human_session::prepare_held_input(
+    let input = loopflow_execution::runtime::block_on(session::prepare_held_input(
         &store,
         snapshot,
         &start.request,

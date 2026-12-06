@@ -141,35 +141,18 @@ LEAVING_REFERENCES = {
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/session_events.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/sessions.rs"),
+    # Read-only binary inspection before promotion also accepts the previous owner schema.
+    ("graph_processes", "rust/loopflow-storage/src/sqlite/processes.rs"),
+    ("graph_process_steps", "rust/loopflow-storage/src/sqlite/processes.rs"),
+    ("task_graphs", "rust/loopflow-storage/src/sqlite/processes.rs"),
     # Prune reads older registries without claiming or migrating them.
     ("task_checkouts", "rust/loopflow-storage/src/sqlite.rs"),
 }
 # Delete entries when producers import these DTOs.
 UNPRODUCED_CONTRACTS = {
-    "Checkpoint",
-    "CheckpointAnswer",
-    "CheckpointOption",
-    "CheckpointReplyRequest",
-    "CheckpointReplyResult",
-    "FlowSource",
-    "MachineState",
-    "ReadyItem",
-    "ReadyItemKind",
-    "ReadyList",
-    "Run",
-    "RunStatus",
-    "RunStep",
-    "RunStepState",
-    "Session",
-    "SessionStatus",
     "SkillUsage",
-    "Steer",
-    "SteerTarget",
     "TaskSpend",
-    "Usage",
     "UsageReport",
-    "Viewers",
-    "WorkState",
     "WorkspaceList",
 }
 

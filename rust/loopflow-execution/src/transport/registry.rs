@@ -350,6 +350,10 @@ enum Command {
     },
     ResetDraft(TerminalId, u32, Instant),
     CycleTarget(TerminalId, u32, mpsc::Sender<Option<CycleTarget>>),
+    Viewers(
+        TerminalId,
+        mpsc::Sender<Option<loopflow_model::contract::Viewers>>,
+    ),
     /// Worker finished a settlement attempt; `retry` is `Some` when SQLite was
     /// unavailable and the exit must be retried later.
     Settled {
@@ -434,6 +438,7 @@ impl std::fmt::Debug for Command {
             Self::Resolved { place, .. } => write!(f, "Resolved({})", place.socket.display()),
             Self::ResetDraft(terminal, _, _) => write!(f, "ResetDraft({terminal})"),
             Self::CycleTarget(terminal, _, _) => write!(f, "CycleTarget({terminal})"),
+            Self::Viewers(terminal, _) => write!(f, "Viewers({terminal})"),
             Self::Settled { terminal, .. } => write!(f, "Settled({terminal})"),
             #[cfg(any(test, feature = "test-support"))]
             Self::Stop => f.write_str("Stop"),
@@ -537,6 +542,21 @@ impl Registry {
         live.iter()
             .find(|(_, held)| held.as_ref() == Some(session))
             .map(|(terminal, _)| terminal.clone())
+    }
+
+    /// Who is watching `session`'s running terminal; none when it has none here.
+    pub fn viewers(
+        &self,
+        session: &LfSessionId,
+    ) -> Result<Option<loopflow_model::contract::Viewers>> {
+        let Some(terminal) = self.session_terminal(session) else {
+            return Ok(None);
+        };
+        let (reply, viewers) = mpsc::channel();
+        self.send(Command::Viewers(terminal, reply))?;
+        viewers
+            .recv_timeout(CYCLE_TARGET_TIMEOUT)
+            .context("held terminal did not answer the viewer check")
     }
 
     /// A provider turn began or ended. Earlier input belongs to that turn.
@@ -1344,6 +1364,10 @@ fn run(
                 }
                 Command::CycleTarget(terminal, pid, reply) => {
                     cycle_checks.push((terminal, pid, reply));
+                }
+                Command::Viewers(terminal, reply) => {
+                    let _ =
+                        reply.send(terminals.get(&terminal).map(|entry| entry.hosted.viewers()));
                 }
                 Command::Settled { terminal, retry } => {
                     settling.remove(&terminal);

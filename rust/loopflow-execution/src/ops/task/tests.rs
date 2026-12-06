@@ -54,16 +54,21 @@ fn task_wait_condition_releases_terminal_tasks() {
         .take_up_task_graph(&fixture.task.id, "{}")
         .unwrap();
     let park = |breakpoint: Option<&str>| {
-        store
-            .sqlite
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE task_graphs SET breakpoint=?2 WHERE task_id=?1",
-                rusqlite::params![fixture.task.id.as_str(), breakpoint],
+        let conn = store.sqlite.conn.lock().unwrap();
+        if let Some(payload) = breakpoint {
+            conn.execute(
+                "INSERT INTO run_steps(run_id,stop_kind,stop_generation,stop_payload)
+                 SELECT run_id,'checkpoint',1,?2 FROM standing_runs WHERE task_id=?1",
+                rusqlite::params![fixture.task.id.as_str(), payload],
             )
             .unwrap();
+        } else {
+            conn.execute(
+                "UPDATE run_steps SET ended_at=2
+                 WHERE run_id=(SELECT run_id FROM standing_runs WHERE task_id=?1) AND stop_kind='checkpoint'",
+                [fixture.task.id.as_str()],
+            ).unwrap();
+        }
     };
     park(Some(r#"{"id":"arrival"}"#));
     assert!(read(TaskWaitUntil::Breakpoint).1);
@@ -239,7 +244,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute("UPDATE agent_sessions SET cwd=?1,task_id=?2,wave_id=?3,input_published=0,interactive=0 WHERE id=?4",
             rusqlite::params![fixture.task.worktree.as_ref().unwrap().to_str().unwrap(), fixture.task.id.as_str(), fixture.task.wave_id.as_ref().unwrap().as_str(), session.id]).unwrap();
-    conn.execute("INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES(?1,'captured',?2,1,'{}')",
+    conn.execute("INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES(?1,?2,1,'{}')",
             rusqlite::params![session.id, crate::session_record::new_artifact_key()]).unwrap();
     conn.execute(
         "UPDATE agent_sessions SET current_capture=?1 WHERE id=?2",
@@ -273,7 +278,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     rusqlite::Connection::open(&fixture.database_path)
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
             rusqlite::params![
                 graph,
                 pid,
@@ -577,12 +582,12 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
         graph
     ];
     conn.execute(
-        "UPDATE graph_processes SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
+        "UPDATE run_attempts SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
         live,
     )
     .unwrap();
     conn.execute(
-        "UPDATE graph_process_steps SET pid=?1,os_started_at=?2 WHERE graph_lf_process_id=?3",
+        "UPDATE run_steps SET pid=?1,os_started_at=?2 WHERE graph_lf_process_id=?3",
         live,
     )
     .unwrap();
@@ -629,7 +634,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     };
     assert_running(crate::ops::task_execution::TaskExecutionState::Running);
     conn.execute(
-        "UPDATE graph_processes SET pid=NULL,os_started_at=NULL WHERE lf_process_id=?1",
+        "UPDATE run_attempts SET pid=NULL,os_started_at=NULL WHERE lf_process_id=?1",
         [&graph],
     )
     .unwrap();
@@ -637,7 +642,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     // The Graph run's end is the end of its execution in the Task's work; a
     // step still running is a Session of its own.
     conn.execute(
-        "UPDATE graph_processes SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
+        "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
         [&graph],
     )
     .unwrap();
@@ -698,7 +703,7 @@ fn a_dead_graph_is_history_while_a_live_graph_process_retains_the_checkout() {
         .any(|reason| reason.contains(live.as_str())));
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "UPDATE graph_processes SET ended_at=started_at,exit_code=130 WHERE ended_at IS NULL",
+        "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE ended_at IS NULL",
         [],
     )
     .unwrap();
@@ -3256,7 +3261,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET breakpoint=NULL,lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -3508,7 +3513,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         "{blocked}"
     );
     conn.execute(
-        "UPDATE graph_processes SET ended_at=started_at,exit_code=0 WHERE ended_at IS NULL",
+        "UPDATE run_attempts SET ended_at=started_at,exit_code=0 WHERE ended_at IS NULL",
         [],
     )
     .unwrap();
@@ -3588,7 +3593,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'ship-review',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'ship-review',1)",
         rusqlite::params![
             fixture.task.id.as_str(),
             serde_json::json!({"name":"code","steps":[]}).to_string()
@@ -3670,7 +3675,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2, run_start='{}', breakpoint=NULL WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
                 rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -3834,7 +3839,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2, run_start='{}', breakpoint=NULL WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
                 rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
             )
             .unwrap();

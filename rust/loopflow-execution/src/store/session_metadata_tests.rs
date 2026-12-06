@@ -281,8 +281,8 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .unwrap();
         // The step Process captured this conversation's input.
         conn.execute(
-            "INSERT INTO session_events(session_id,kind,receipt_key,lf_process_id,observed_at,payload)
-             VALUES('session','captured',?1,(SELECT id FROM processes WHERE parent_lf_process_id=?2),1,
+            "INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,observed_at,payload)
+             VALUES('session',?1,(SELECT id FROM processes WHERE parent_lf_process_id=?2),1,
                 json_object('artifact_key',?1))",
             params![input, graph_process],
         )
@@ -344,7 +344,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
             params![graph_process, pid, started + 60],
         )
         .unwrap();
@@ -355,7 +355,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET os_started_at=?2 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET os_started_at=?2 WHERE lf_process_id=?1",
             params![graph_process, started],
         )
         .unwrap();
@@ -365,7 +365,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET ended_at=2,exit_code=0,pid=NULL,os_started_at=NULL
+            "UPDATE run_attempts SET ended_at=2,exit_code=0,pid=NULL,os_started_at=NULL
              WHERE lf_process_id=?1",
             params![graph_process],
         )
@@ -381,7 +381,7 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         .lock()
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET continued_by=?2 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET continued_by=?2 WHERE lf_process_id=?1",
             params![graph_process, successor],
         )
         .unwrap();
@@ -465,7 +465,7 @@ fn session_metadata_filters_and_preserves_explicit_membership() {
             loopflow_storage::sqlite::sessions::test_capture(&conn, id, &input);
             if membership.is_some() {
                 conn.execute(
-                    "UPDATE session_events SET independent=1
+                    "UPDATE session_inputs SET independent=1
                      WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
                     [id],
                 )

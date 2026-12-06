@@ -68,7 +68,12 @@ fn a_hook_reading_its_steers_and_task_updates_plans_by_index() {
         )
         .unwrap();
     store
-        .save_session_steer("hooked", "person", "Look here")
+        .save_session_steer(
+            "hooked",
+            "person",
+            "Look here",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     let traced = statements(&store, || {
         // The first reading writes the Task's baseline; the next update

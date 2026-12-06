@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context, Result};
 
+use crate::error::LoadError;
 use crate::git::read::blobs;
 use crate::ops::error::OpsResult;
 use crate::ops::workspace::TaskPlacement;
@@ -70,11 +71,18 @@ impl<'a> DefinitionRoot<'a> {
     }
 
     pub(in crate::ops) fn load(&self, name: &str, source: &str) -> OpsResult<CapturedGraph> {
-        let mut graph = load_graph(name, source, self.path())?;
+        Ok(self.with_checkout_sources(load_graph(name, source, self.path())?))
+    }
+
+    pub(in crate::ops) fn compile_inline(&self, yaml: &str) -> Result<CapturedGraph, LoadError> {
+        Ok(self.with_checkout_sources(CapturedGraph::compile_inline(yaml, self.path())?))
+    }
+
+    fn with_checkout_sources(&self, mut graph: CapturedGraph) -> CapturedGraph {
         if let Self::Revision { tree, checkout } = self {
             graph.rebase_sources(tree.path(), checkout);
         }
-        Ok(graph)
+        graph
     }
 }
 

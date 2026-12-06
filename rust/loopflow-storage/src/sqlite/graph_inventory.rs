@@ -22,7 +22,7 @@ use super::SqliteStore;
 
 pub(super) const WAITING_AT_BREAKPOINT: &str = "g.parked IS NOT NULL AND g.continued_by IS NULL
     AND (json_type(g.parked,'$.graph') IS NOT NULL OR EXISTS(
-        SELECT 1 FROM task_graphs tg WHERE tg.task_id=g.task_id
+        SELECT 1 FROM standing_runs tg WHERE tg.task_id=g.task_id
           AND json_extract(tg.breakpoint,'$.graph_process')=g.lf_process_id))";
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
@@ -81,7 +81,7 @@ pub(super) fn graphs_in(
                     g.parked IS NOT NULL AS parked,g.continued_by,
                     json_extract(g.parked,'$.position') AS position,
                     ({WAITING_AT_BREAKPOINT}) AS waiting_at_breakpoint
-             FROM graph_processes g
+             FROM run_attempts g
              WHERE ({scope}) ORDER BY g.rowid",
             run_columns("g")
         ))?
@@ -118,7 +118,7 @@ pub(super) fn graphs_in(
         .collect();
     let ids = super::children::ids_json(steps.keys().copied());
     let mut query = conn.prepare(&format!(
-        "SELECT {},gs.graph_lf_process_id,gs.node,gs.iterations FROM graph_process_steps gs
+        "SELECT {},gs.graph_lf_process_id,gs.node,gs.iterations FROM run_steps gs
          WHERE gs.graph_lf_process_id IN (SELECT value FROM json_each(?1)) ORDER BY gs.seq",
         run_columns("gs")
     ))?;
@@ -142,9 +142,9 @@ pub(super) fn entry_in(
         Some(task) => super::durable::task_wave_in(conn, task)?,
         None => conn
             .query_row(
-                "SELECT c.wave_id FROM graph_process_steps gs
-                 JOIN session_events c ON c.lf_process_id=gs.lf_process_id
-                 WHERE gs.graph_lf_process_id=?1 AND c.kind='captured' AND c.wave_id IS NOT NULL
+                "SELECT c.wave_id FROM run_steps gs
+                 JOIN session_inputs c ON c.lf_process_id=gs.lf_process_id
+                 WHERE gs.graph_lf_process_id=?1 AND c.wave_id IS NOT NULL
                  ORDER BY c.seq DESC LIMIT 1",
                 [graph.id()],
                 |row| row.get::<_, String>(0),
@@ -207,10 +207,10 @@ fn unrun_graphs_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, 
         .prepare_cached(
             "SELECT t.task_id,json_extract(t.graph,'$.name'),
                 (SELECT e.kind_json FROM task_events e WHERE e.task_id=t.task_id ORDER BY e.id DESC LIMIT 1)
-             FROM task_graphs t
+             FROM standing_runs t
              WHERE t.task_id IN (SELECT value FROM json_each(?1)) AND t.step='start'
                AND t.run_start IS NULL
-               AND NOT EXISTS(SELECT 1 FROM graph_processes g WHERE g.task_id=t.task_id)",
+               AND NOT EXISTS(SELECT 1 FROM run_attempts g WHERE g.task_id=t.task_id)",
         )?
         .query_map([ids], |row| {
             Ok((
@@ -284,8 +284,8 @@ fn process_inputs(
     let ids = super::children::ids_json(processes.iter().map(|id| id.as_str()));
     let rows = conn
         .prepare_cached(
-            "SELECT lf_process_id,session_id,receipt_key,MAX(seq) FROM session_events
-             WHERE lf_process_id IN (SELECT value FROM json_each(?1)) AND kind='captured'
+            "SELECT lf_process_id,session_id,receipt_key,MAX(seq) FROM session_inputs
+             WHERE lf_process_id IN (SELECT value FROM json_each(?1))
              GROUP BY lf_process_id",
         )?
         .query_map([&ids], |row| {
@@ -301,7 +301,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT graph_lf_process_id FROM graph_process_steps WHERE lf_process_id=?1",
+                "SELECT graph_lf_process_id FROM run_steps WHERE lf_process_id=?1",
                 [step],
                 |row| row.get(0),
             )
@@ -330,7 +330,7 @@ impl SqliteStore {
             // Only a Graph step waits out a limit; any other lf has nothing to note.
             "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,agent,updated_at)
              SELECT ?1,?2,?3,?4,?5,?6
-             WHERE EXISTS(SELECT 1 FROM graph_process_steps WHERE lf_process_id=?1)
+             WHERE EXISTS(SELECT 1 FROM run_steps WHERE lf_process_id=?1)
              ON CONFLICT(lf_process_id) DO UPDATE SET provider=excluded.provider,
                 reason=excluded.reason,retry_at=excluded.retry_at,agent=excluded.agent,
                 updated_at=excluded.updated_at",
@@ -386,8 +386,8 @@ impl SqliteStore {
         for step in waits {
             let task = conn
                 .query_row(
-                    "SELECT g.task_id FROM graph_process_steps gs
-                     JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
+                    "SELECT g.task_id FROM run_steps gs
+                     JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
                      WHERE gs.lf_process_id=?1 AND g.task_id IS NOT NULL",
                     [&step],
                     |row| row.get::<_, String>(0),
@@ -489,7 +489,7 @@ impl SqliteStore {
     pub fn park_graph(&self, id: &LfProcessId, checkpoint: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let written = conn.execute(
-            "UPDATE graph_processes SET parked=?2 WHERE lf_process_id=?1 AND parked IS NULL",
+            "UPDATE run_attempts SET parked=?2 WHERE lf_process_id=?1 AND parked IS NULL",
             params![id, checkpoint],
         )?;
         if written == 0 {
@@ -504,7 +504,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT cwd,parked,continued_by FROM graph_processes
+                "SELECT cwd,parked,continued_by FROM run_attempts
                  WHERE lf_process_id=?1 AND json_type(parked,'$.graph') IS NOT NULL",
                 [id],
                 |row| {
@@ -551,8 +551,8 @@ impl SqliteStore {
             Some(GraphContinuation::Standalone(previous)) => Some(previous.clone()),
             Some(GraphContinuation::TaskCarrier(carrier)) => tx
                 .query_row(
-                    "SELECT continuing_from FROM task_graphs
-                     WHERE task_id=?1 AND lf_process_id=?2",
+                    "SELECT continuing_from FROM standing_runs
+                     WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
                     params![task.as_ref().map(TaskId::as_str), carrier],
                     |row| row.get::<_, Option<LfProcessId>>(0),
                 )
@@ -560,9 +560,9 @@ impl SqliteStore {
                 .flatten(),
             None => None,
         };
-        if let Some(previous) = previous {
+        if let Some(previous) = &previous {
             let claimed = tx.execute(
-                "UPDATE graph_processes SET continued_by=?2
+                "UPDATE run_attempts SET continued_by=?2
                  WHERE lf_process_id=?1 AND parked IS NOT NULL AND continued_by IS NULL",
                 params![previous, graph_process],
             )?;
@@ -573,16 +573,20 @@ impl SqliteStore {
             }
             if let Some(GraphContinuation::TaskCarrier(carrier)) = continuation {
                 tx.execute(
-                    "UPDATE task_graphs SET continuing_from=NULL WHERE task_id=?1 AND lf_process_id=?2",
+                    "UPDATE runs SET continuing_from=NULL WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL AND lf_process_id=?2",
                     params![task.as_ref().map(TaskId::as_str), carrier],
                 )?;
             }
         }
         let written = tx.execute(
-            "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id,task_carrier_id)
-             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12
+            "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at,repo,cwd,held_terminal_id,caller_session_id,task_carrier_id,run_id)
+             SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,
+                 coalesce(
+                   (SELECT run_id FROM standing_runs WHERE task_id=?4 AND lf_process_id=?12),
+                   (SELECT run_id FROM run_attempts WHERE lf_process_id=?13),
+                   'run_' || lower(hex(randomblob(16))))
              WHERE ?12 IS NULL OR EXISTS(
-                 SELECT 1 FROM task_graphs WHERE task_id=?4 AND lf_process_id=?12
+                 SELECT 1 FROM standing_runs WHERE task_id=?4 AND lf_process_id=?12
              )",
             params![
                 graph_process,
@@ -597,6 +601,7 @@ impl SqliteStore {
                 held_terminal,
                 start.caller_session.as_ref(),
                 carrier,
+                previous.as_ref().filter(|_| carrier.is_none()),
             ],
         )?;
         if written == 0 {
@@ -619,8 +624,8 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at,pid,os_started_at)
-             VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at,pid,os_started_at)
+             VALUES((SELECT run_id FROM run_attempts WHERE lf_process_id=?1),?1,?2,?3,?4,?5,?6,?7)",
             params![
                 graph_process,
                 step,
@@ -658,7 +663,7 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE graph_process_steps SET pid=?2,os_started_at=?3
+            "UPDATE run_steps SET pid=?2,os_started_at=?3
              WHERE lf_process_id=?1 AND ended_at IS NULL",
             params![step, pid, os_started_at],
         )?;
@@ -668,8 +673,9 @@ impl SqliteStore {
     /// Count Graph steps currently running on this Machine (reserved or active, not ended).
     pub fn running_graph_step_count(&self) -> StoreResult<usize> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut query =
-            conn.prepare_cached("SELECT COUNT(*) FROM graph_process_steps WHERE ended_at IS NULL")?;
+        let mut query = conn.prepare_cached(
+            "SELECT COUNT(*) FROM run_steps WHERE ended_at IS NULL AND lf_process_id IS NOT NULL",
+        )?;
         let count: i64 = query.query_row([], |row| row.get(0))?;
         Ok(usize::try_from(count).unwrap_or(0))
     }
@@ -678,7 +684,7 @@ impl SqliteStore {
     pub fn graph_run_recorded(&self, id: &LfProcessId) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM graph_processes WHERE lf_process_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=?1)",
             [id],
             |row| row.get(0),
         )?)
@@ -766,8 +772,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
             "SELECT {},gs.graph_lf_process_id,gs.node,gs.iterations,g.compiled
-             FROM graph_process_steps gs
-             JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
+             FROM run_steps gs
+             JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
              WHERE gs.lf_process_id=?1",
             run_columns("gs")
         ))?;
@@ -800,7 +806,7 @@ impl SqliteStore {
         let mut open_graphs = HashMap::<TaskId, Vec<Execution>>::new();
         let mut query = conn.prepare(&format!(
             "SELECT {},pairs.task_id FROM ({}) pairs
-             JOIN graph_processes g ON g.lf_process_id=pairs.graph
+             JOIN run_attempts g ON g.lf_process_id=pairs.graph
              ORDER BY g.started_at DESC,g.lf_process_id",
             run_columns("g"),
             super::task_work::task_open_graph_pairs("SELECT value FROM json_each(?1)")
@@ -815,7 +821,7 @@ impl SqliteStore {
         let limit_recoveries = limit_recoveries(&conn, &steps)?;
         let unrun = unrun_graphs_in(&conn, &ids)?;
         let mut carriers = conn.prepare_cached(
-            "SELECT task_id FROM task_graphs WHERE task_id IN (SELECT value FROM json_each(?1))
+            "SELECT task_id FROM standing_runs WHERE task_id IN (SELECT value FROM json_each(?1))
              AND (run_pid IS NOT NULL OR run_died_at IS NOT NULL)",
         )?;
         let tasks_with_carrier_records = carriers
@@ -948,18 +954,18 @@ pub(super) fn finish_run_in(
         // process and keeps its id, where the next run sets out from.
         RunOwner::TaskCarrier => {
             conn.execute(
-                "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL
+                "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL
                  WHERE lf_process_id=?1 AND run_pid IS NOT NULL",
                 [id],
             )?;
             return Ok(());
         }
         RunOwner::GraphRun => {
-            "UPDATE graph_processes SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
+            "UPDATE run_attempts SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
              WHERE lf_process_id=?1 AND ended_at IS NULL"
         }
         RunOwner::GraphStep => {
-            "UPDATE graph_process_steps SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
+            "UPDATE run_steps SET ended_at=?2,exit_code=?3,error=?4,pid=NULL,os_started_at=NULL
              WHERE lf_process_id=?1 AND ended_at IS NULL"
         }
     };
@@ -1167,8 +1173,8 @@ mod tests {
                 ("nested-session", "nested-input", &nested),
             ] {
                 conn.execute(
-                    "INSERT INTO session_events(session_id,kind,receipt_key,lf_process_id,observed_at,payload)
-                     VALUES(?1,'captured',?2,?3,1,'{}')",
+                    "INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,observed_at,payload)
+                     VALUES(?1,?2,?3,1,'{}')",
                     rusqlite::params![session, key, process],
                 )
                 .unwrap();
@@ -1240,11 +1246,9 @@ mod tests {
         // What a run launched with is immutable; only its lifecycle moves.
         let conn = store.conn.lock().unwrap();
         assert!(conn
-            .execute("UPDATE graph_processes SET graph='other'", [])
+            .execute("UPDATE run_attempts SET graph='other'", [])
             .is_err());
-        assert!(conn
-            .execute("UPDATE graph_process_steps SET node=9", [])
-            .is_err());
+        assert!(conn.execute("UPDATE run_steps SET node=9", []).is_err());
         drop(conn);
         let repo = store
             .graph_inventory(
@@ -1348,7 +1352,7 @@ mod tests {
         // that remains names its Graphs as `flow`.
         let conn = store.conn.lock().unwrap();
         let stored: Option<String> = rusqlite::OptionalExtension::optional(conn.query_row(
-            "SELECT graph FROM task_graphs WHERE task_id=?1",
+            "SELECT graph FROM standing_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         ))

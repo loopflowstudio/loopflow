@@ -80,6 +80,17 @@ impl SteerDelivery {
     }
 }
 
+/// Every Machine derives one steer's rows from the same source (a Task
+/// comment travels as `comment:<id>`; a moved steer keeps its source), so
+/// the source names the steer across Machines.
+fn origin_id(source: &str) -> loopflow_model::id::SteerOriginId {
+    let origin = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("loopflow/steer/{source}").as_bytes(),
+    );
+    loopflow_model::id::SteerOriginId::from_raw(format!("origin_{}", origin.simple()))
+}
+
 /// The next reader when no current worker takes the steer.
 fn next_reader(task: Option<&SteerTask>, no_readers: bool) -> Option<String> {
     let Some(task) = task else {
@@ -111,7 +122,27 @@ impl SteerDeliveryContext<'_> {
         store: &SqliteStore,
         steer: &SteerId,
     ) -> loopflow_storage::StoreResult<SteerReaders> {
-        let SteerRecipients { readers, task } = store.steer_recipients(steer)?;
+        self.readers(store, store.steer_recipients(steer)?)
+    }
+
+    /// Who would read a steer sent now to `target`, by the same resolver and
+    /// sentences as [`Self::read`]. `None` when the target is not here.
+    pub fn preview(
+        self,
+        store: &SqliteStore,
+        target: &loopflow_model::contract::SteerTarget,
+    ) -> loopflow_storage::StoreResult<Option<SteerReaders>> {
+        store
+            .preview_steer_recipients(target)?
+            .map(|recipients| self.readers(store, recipients))
+            .transpose()
+    }
+
+    fn readers(
+        self,
+        store: &SqliteStore,
+        SteerRecipients { readers, task }: SteerRecipients,
+    ) -> loopflow_storage::StoreResult<SteerReaders> {
         let mut read = Vec::with_capacity(readers.len());
         for reader in &readers {
             let process = ReaderProcess::observe(reader);
@@ -169,6 +200,37 @@ impl SteerDeliveryContext<'_> {
             sessions,
             summary: Some(clauses.join(" · ")),
         })
+    }
+
+    /// The saved steer with each Session's receipt from the same resolver
+    /// as [`Self::read`]. `None` when it was never saved here.
+    pub fn steer(
+        self,
+        store: &SqliteStore,
+        steer: &SteerId,
+    ) -> anyhow::Result<Option<loopflow_model::contract::Steer>> {
+        use loopflow_model::contract::{Steer, SteerTarget};
+        let Some(saved) = store.saved_steer(steer)? else {
+            return Ok(None);
+        };
+        let target = match (saved.session, saved.work) {
+            (Some(session), _) => SteerTarget::Session {
+                session_id: session.into(),
+            },
+            (None, Some(work)) => SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(&work)?,
+            },
+            (None, None) => anyhow::bail!("steer {steer} has no Work or Session here"),
+        };
+        Ok(Some(Steer {
+            id: saved.steer.id,
+            origin_id: origin_id(&saved.steer.source),
+            target,
+            body: saved.steer.text,
+            retracted_at: saved.retracted_at,
+            retractable: saved.retracted_at.is_none() && !saved.claimed,
+            deliveries: self.read(store, steer)?.sessions,
+        }))
     }
 
     /// Read a page and explain the pending input even when it is off this page.
@@ -433,7 +495,7 @@ mod tests {
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::test_fixture;
 
-    /// A store holding Task `task` (T-1) on Graph `code` with conversation
+    /// A store holding Task T-1 on Graph `code` with conversation
     /// `primary`.
     fn task() -> (tempfile::TempDir, SqliteStore) {
         let home = tempfile::tempdir().unwrap();
@@ -449,12 +511,12 @@ mod tests {
             .execute_batch(
                 "INSERT INTO repository_plans(id,repo,selected) VALUES('repo_00000000000040008000000000000001','/repo',1);
                  INSERT INTO tasks(repository_id,id,issue_identifier,created_at)
-                 VALUES('repo_00000000000040008000000000000001','task','T-1',1);
-                 INSERT INTO workspaces(work_id,path,repo_id) VALUES('task','/task',(SELECT repository_id FROM tasks WHERE id='task'));
-                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task','primary');
-                 INSERT INTO task_graphs(task_id,graph,step,updated_at)
-                 VALUES('task','{\"name\":\"code\",\"steps\":[]}','start',1);
-                 UPDATE agent_sessions SET cwd='/task',task_id='task',title='T-1 memory store'
+                 VALUES('repo_00000000000040008000000000000001','task_00000000000040008000000000000001','T-1',1);
+                 INSERT INTO workspaces(work_id,path,repo_id) VALUES('task_00000000000040008000000000000001','/task',(SELECT repository_id FROM tasks WHERE id='task_00000000000040008000000000000001'));
+                 INSERT INTO task_primary_sessions(task_id,session_id) VALUES('task_00000000000040008000000000000001','primary');
+                 INSERT INTO runs(task_id,graph,step,updated_at)
+                 VALUES('task_00000000000040008000000000000001','{\"name\":\"code\",\"steps\":[]}','start',1);
+                 UPDATE agent_sessions SET cwd='/task',task_id='task_00000000000040008000000000000001',title='T-1 memory store'
                  WHERE id='primary';",
             )
             .unwrap();
@@ -473,7 +535,7 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "UPDATE agent_sessions SET cwd='/task',task_id='task',agent_os_started_at=?2
+                "UPDATE agent_sessions SET cwd='/task',task_id='task_00000000000040008000000000000001',agent_os_started_at=?2
                  WHERE id=?1",
                 rusqlite::params![session, if live { started } else { 1 }],
             )
@@ -481,7 +543,7 @@ mod tests {
     }
 
     fn summary(store: &SqliteStore) -> (Vec<String>, String) {
-        let task = WorkRef::Task(TaskId::from_raw("task"));
+        let task = WorkRef::Task(TaskId::from_raw("task_00000000000040008000000000000001"));
         let steer = store
             .save_steer(&task, &Author::Named("Author".into()), "Keep the API small")
             .unwrap();
@@ -496,6 +558,155 @@ mod tests {
                 .collect(),
             readers.summary.unwrap(),
         )
+    }
+
+    #[test]
+    fn a_saved_steer_reads_as_its_owner_with_a_source_origin_until_retracted() {
+        use loopflow_model::contract::SteerTarget;
+        use loopflow_model::id::WorkId;
+        use loopflow_storage::steer::SteerDeliveryMode;
+
+        let (_home, store) = task();
+        let named = store
+            .save_session_steer(
+                "primary",
+                "Author",
+                "Keep it small",
+                SteerDeliveryMode::Immediate,
+            )
+            .unwrap();
+        let read = SteerDeliveryContext::Offline
+            .steer(&store, &named.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            read.target,
+            SteerTarget::Session {
+                session_id: "primary".into()
+            }
+        );
+        assert_eq!(read.body, "Keep it small");
+        assert!(read.retractable && read.retracted_at.is_none());
+        assert_eq!(
+            read.deliveries
+                .iter()
+                .map(|delivery| delivery.session.to_string())
+                .collect::<Vec<_>>(),
+            ["primary"]
+        );
+        store.retract_steer(&named.id).unwrap();
+        let retracted = SteerDeliveryContext::Offline
+            .steer(&store, &named.id)
+            .unwrap()
+            .unwrap();
+        assert!(!retracted.retractable && retracted.retracted_at.is_some());
+        assert_eq!(retracted.origin_id, read.origin_id);
+
+        // A Task comment's steer is the same steer on every Machine that
+        // derives it, and a repository steer belongs to the repository's Work.
+        let author = serde_json::to_string(&Author::Named("Author".into())).unwrap();
+        let mut origins = Vec::new();
+        for (id, source) in [
+            ("11111111-1111-4111-8111-111111111111", "comment:42"),
+            ("22222222-2222-4222-8222-222222222222", "comment:42"),
+        ] {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO steers(id,repo,source,revision,author,text,created_at,delivery_mode)
+                     VALUES(?1,'/repo',?2,?1,?3,'Hold merges',1,'immediate')",
+                    rusqlite::params![id, source, author],
+                )
+                .unwrap();
+            let read = SteerDeliveryContext::Offline
+                .steer(&store, &id.parse().unwrap())
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                read.target,
+                SteerTarget::Work {
+                    work_id: WorkId::parse("repo_00000000000040008000000000000001").unwrap()
+                }
+            );
+            origins.push(read.origin_id);
+        }
+        assert_eq!(origins[0], origins[1]);
+        assert_ne!(origins[0], read.origin_id);
+        assert!(SteerDeliveryContext::Offline
+            .steer(
+                &store,
+                &"33333333-3333-4333-8333-333333333333".parse().unwrap()
+            )
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_preview_names_the_readers_delivery_would_and_saves_nothing() {
+        use loopflow_model::contract::SteerTarget;
+        use loopflow_model::id::WorkId;
+
+        let (_home, store) = task();
+        member(&store, "worker", true);
+        test_fixture::capture_as_graph_step(&store.conn.lock().unwrap(), "worker");
+        let steers = |store: &SqliteStore| -> i64 {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT count(*) FROM steers", [], |row| row.get(0))
+                .unwrap()
+        };
+        let preview = SteerDeliveryContext::Offline
+            .preview(
+                &store,
+                &SteerTarget::Work {
+                    work_id: WorkId::parse("task_00000000000040008000000000000001").unwrap(),
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(steers(&store), 0);
+        let previewed = (
+            preview
+                .sessions
+                .iter()
+                .map(|reader| reader.session.to_string())
+                .collect::<Vec<_>>(),
+            preview.summary.unwrap(),
+        );
+        assert_eq!(previewed.0, ["worker", "primary"]);
+        assert_eq!(previewed, summary(&store));
+
+        let session = SteerDeliveryContext::Offline
+            .preview(
+                &store,
+                &SteerTarget::Session {
+                    session_id: "primary".into(),
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            session
+                .sessions
+                .iter()
+                .map(|reader| reader.session.to_string())
+                .collect::<Vec<_>>(),
+            ["primary"]
+        );
+        assert_eq!(steers(&store), 1);
+        assert!(SteerDeliveryContext::Offline
+            .preview(
+                &store,
+                &SteerTarget::Work {
+                    work_id: WorkId::parse("task_00000000000040008000000000000009").unwrap(),
+                },
+            )
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -539,7 +750,7 @@ mod tests {
             .unwrap()
             .execute_batch(
                 "UPDATE agent_sessions SET agent_ended_at=2 WHERE id IN ('worker','chat-a','chat-b');
-                 UPDATE graph_processes SET ended_at=2;",
+                 UPDATE run_attempts SET ended_at=2;",
             )
             .unwrap();
         let conversation =
@@ -549,21 +760,21 @@ mod tests {
             summary(&store).1
         };
         assert_eq!(
-            next("UPDATE task_graphs SET run_pid=1,run_os_started_at=1"),
+            next("UPDATE runs SET run_pid=1,run_os_started_at=1"),
             format!("the code Graph's next step reads it when it starts · {conversation}")
         );
         // A stopped Graph: nothing runs until someone runs the Task.
         assert_eq!(
             next(
-                "UPDATE task_graphs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
-                   lf_process_id=(SELECT lf_process_id FROM graph_processes)"
+                "UPDATE runs SET run_pid=NULL,run_os_started_at=NULL,run_start=1,
+                   lf_process_id=(SELECT lf_process_id FROM run_attempts)"
             ),
             format!("the code Graph's next step reads it when T-1 runs · {conversation}")
         );
         assert_eq!(
             next(
-                "INSERT INTO task_pauses(task_id,paused_at,paused_by)
-                 VALUES('task',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
+                "INSERT INTO work_local(work_id,paused_at,paused_by)
+                 VALUES('task_00000000000040008000000000000001',1,'{\"kind\":\"person\",\"name\":\"Author\"}')"
             ),
             format!("the code Graph's next step reads it when T-1 runs · {conversation}")
         );
@@ -583,14 +794,14 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute_batch(
-                "UPDATE agent_sessions SET cwd='/task',task_id='task',interactive=0,
+                "UPDATE agent_sessions SET cwd='/task',task_id='task_00000000000040008000000000000001',interactive=0,
                    skill='implement',title='T-1 implement' WHERE id='worker';
-                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
             )
             .unwrap();
             test_fixture::capture_as_graph_step(&conn, "worker");
             conn.execute(
-                "UPDATE graph_process_steps SET pid=?1,os_started_at=?2",
+                "UPDATE run_steps SET pid=?1,os_started_at=?2",
                 rusqlite::params![pid, started],
             )
             .unwrap();
@@ -609,8 +820,8 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations,started_at)
-                 SELECT lf_process_id,?1,1,'[]',2 FROM graph_processes",
+                "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations,started_at)
+                 SELECT run_id,lf_process_id,?1,1,'[]',2 FROM run_attempts",
                 [loopflow_model::id::LfProcessId::new()],
             )
             .unwrap();
@@ -635,7 +846,7 @@ mod tests {
             .execute_batch(
                 "UPDATE agent_sessions SET interactive=1,skill='debug',title='T-1 debug'
                  WHERE id='debugger';
-                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
             )
             .unwrap();
         let (sessions, text) = summary(&store);
@@ -663,7 +874,12 @@ mod tests {
             .unwrap();
         }
         let steer = store
-            .save_session_steer("worker", "Author", "Check the title")
+            .save_session_steer(
+                "worker",
+                "Author",
+                "Check the title",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let readers = SteerDeliveryContext::Offline
             .read(&store, &steer.id)
@@ -688,7 +904,7 @@ mod tests {
             .execute_batch(
                 "UPDATE agent_sessions SET interactive=0,skill='implement',title='T-1 implement'
                  WHERE id='batch';
-                 UPDATE task_graphs SET run_pid=1,run_os_started_at=1;",
+                 UPDATE runs SET run_pid=1,run_os_started_at=1;",
             )
             .unwrap();
         let (sessions, text) = summary(&store);
@@ -738,7 +954,7 @@ mod tests {
         assert_eq!(
             next(
                 "DELETE FROM task_primary_sessions;
-                 DELETE FROM task_graphs;"
+                 DELETE FROM runs;"
             ),
             "nothing reads it until T-1 runs"
         );

@@ -159,32 +159,28 @@ mod tests {
 
         let cases = [
             ("", PlanningState::Available),
-            ("UPDATE pm_items SET needs_refresh=1 WHERE id='issue'", PlanningState::Invalid),
+            ("UPDATE pm_items SET needs_refresh=1 WHERE id='issue-{case}'", PlanningState::Invalid),
             // Initiative membership no longer decides a Task's Project.
-            ("UPDATE pm_projects SET membership_unresolved=1 WHERE id='project'", PlanningState::Available),
-            ("UPDATE pm_projects SET archived=1 WHERE id='project'", PlanningState::Invalid),
-            ("UPDATE pm_items SET project_id='unmapped' WHERE id='issue'", PlanningState::Invalid),
-            ("UPDATE pm_items SET body=json_set(body,'$.project_id','unmapped') WHERE id='issue'", PlanningState::Invalid),
-            ("UPDATE pm_items SET body=json_set(body,'$.team_id','foreign') WHERE id='issue'", PlanningState::Invalid),
-            ("UPDATE pm_items SET body=json_remove(body,'$.team_id') WHERE id='issue'", PlanningState::Invalid),
-            ("UPDATE pm_items SET body=json_remove(body,'$.project_id') WHERE id='issue'", PlanningState::Invalid),
-            ("UPDATE pm_projects SET body=json_set(body,'$.team_ids',json('[\"foreign\"]')) WHERE id='project'", PlanningState::Invalid),
-            ("INSERT INTO pm_issue_changes(issue_id,removed) VALUES('issue',1)", PlanningState::Removed),
-            ("DELETE FROM pm_items WHERE id='issue'", PlanningState::Unavailable),
-            ("DELETE FROM pm_items WHERE id='issue'; UPDATE pm_projects SET archived=1 WHERE id='project'", PlanningState::Invalid),
-            ("DELETE FROM pm_items WHERE id='issue'; INSERT INTO pm_issue_changes(issue_id,removed) VALUES('issue',0)", PlanningState::Invalid),
-            ("DELETE FROM pm_items WHERE id='issue'; INSERT INTO pm_issue_changes(issue_id,removed) VALUES('issue',1)", PlanningState::Removed),
+            ("UPDATE pm_projects SET membership_unresolved=1 WHERE id='project-{case}'", PlanningState::Available),
+            ("UPDATE pm_projects SET archived=1 WHERE id='project-{case}'", PlanningState::Invalid),
+            ("UPDATE pm_items SET project_id='unmapped-{case}' WHERE id='issue-{case}'", PlanningState::Invalid),
+            ("UPDATE pm_items SET body=json_set(body,'$.project_id','unmapped-{case}') WHERE id='issue-{case}'", PlanningState::Invalid),
+            ("UPDATE pm_items SET body=json_set(body,'$.team_id','foreign') WHERE id='issue-{case}'", PlanningState::Invalid),
+            ("UPDATE pm_items SET body=json_remove(body,'$.team_id') WHERE id='issue-{case}'", PlanningState::Invalid),
+            ("UPDATE pm_items SET body=json_remove(body,'$.project_id') WHERE id='issue-{case}'", PlanningState::Invalid),
+            ("UPDATE pm_projects SET body=json_set(body,'$.team_ids',json('[\"foreign\"]')) WHERE id='project-{case}'", PlanningState::Invalid),
+            ("INSERT INTO pm_issue_changes(issue_id,removed) VALUES('issue-{case}',1)", PlanningState::Removed),
+            ("DELETE FROM pm_items WHERE id='issue-{case}'", PlanningState::Unavailable),
+            ("DELETE FROM pm_items WHERE id='issue-{case}'; UPDATE pm_projects SET archived=1 WHERE id='project-{case}'", PlanningState::Invalid),
+            ("DELETE FROM pm_items WHERE id='issue-{case}'; INSERT INTO pm_issue_changes(issue_id,removed) VALUES('issue-{case}',0)", PlanningState::Invalid),
+            ("DELETE FROM pm_items WHERE id='issue-{case}'; INSERT INTO pm_issue_changes(issue_id,removed) VALUES('issue-{case}',1)", PlanningState::Removed),
         ];
-        let released = Connection::open_in_memory().unwrap();
-        apply_before_migration(&released, "planning_peers");
-        for (sql, expected) in cases {
-            let mut conn = Connection::open_in_memory().unwrap();
-            // Each case upgrades its own released data; the empty historical
-            // schema is identical and need only be constructed once.
-            rusqlite::backup::Backup::new(&released, &mut conn)
-                .unwrap()
-                .run_to_completion(256, std::time::Duration::ZERO, None)
-                .unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        apply_before_migration(&conn, "planning_peers");
+        // Give each case its own repository and tracker identities, then run the
+        // catalogue once over all released rows instead of once per case.
+        let mut tasks = Vec::new();
+        for (case, (sql, expected)) in cases.into_iter().enumerate() {
             let wave = WaveId::new();
             let project = ProjectId::new();
             let task = TaskId::new();
@@ -195,20 +191,27 @@ mod tests {
                 ))
                 .replace("{wave}", wave.as_str())
                 .replace("{project}", project.as_str())
-                .replace("{task}", task.as_str()),
+                .replace("{task}", task.as_str())
+                .replace("{case}", &case.to_string()),
             )
             .unwrap();
-            conn.execute_batch(sql).unwrap();
-            let retained: Vec<(String, String, i64)> = conn
-                .prepare("SELECT 'issue:'||id,json_array(json_extract(body,'$.team_id'),json_extract(body,'$.project_id'),needs_refresh),observed_at FROM pm_items UNION ALL SELECT 'project:'||id,json_array(json_extract(body,'$.team_ids'),archived,membership_unresolved),observed_at FROM pm_projects ORDER BY 1")
+            conn.execute_batch(&sql.replace("{case}", &case.to_string()))
+                .unwrap();
+            tasks.push((project, task, sql, expected));
+        }
+        let evidence = |conn: &Connection, sql: &str| {
+            conn.prepare(sql)
                 .unwrap()
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
                 .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
-            upgrade_from_migration(&conn, "planning_peers");
-            let store =
-                SqliteStore::from_fixture_connection(conn, crate::store::token_key::encryption_key);
+                .collect::<Result<Vec<(String, String, i64)>, _>>()
+                .unwrap()
+        };
+        let retained = evidence(&conn, "SELECT 'issue:'||id,json_array(json_extract(body,'$.team_id'),json_extract(body,'$.project_id'),needs_refresh),observed_at FROM pm_items UNION ALL SELECT 'project:'||id,json_array(json_extract(body,'$.team_ids'),archived,membership_unresolved),observed_at FROM pm_projects ORDER BY 1");
+        upgrade_from_migration(&conn, "planning_peers");
+        let store =
+            SqliteStore::from_fixture_connection(conn, crate::store::token_key::encryption_key);
+        for (case, (project, task, sql, expected)) in tasks.into_iter().enumerate() {
             let saved = store.task(&task).unwrap().unwrap();
             assert_eq!(saved.title, "Saved Task");
             assert_eq!(saved.description, "Saved brief");
@@ -218,9 +221,12 @@ mod tests {
             );
             assert_eq!(
                 saved.worktree.as_deref(),
-                Some(std::path::Path::new("/retained/checkout"))
+                Some(std::path::Path::new(&format!("/retained/checkout-{case}")))
             );
-            assert!(store.task_by_issue("OTHER-2").unwrap().is_none());
+            assert!(store
+                .task_by_issue(&format!("OTHER-{case}"))
+                .unwrap()
+                .is_none());
             let state = store.task_tracker_state(&task).unwrap();
             assert_eq!(state.state, expected, "{sql}");
             assert_eq!(
@@ -234,17 +240,10 @@ mod tests {
                 "{sql}"
             );
             assert_eq!(store.task(&task).unwrap().unwrap(), saved);
-            let conn = store.conn.lock().unwrap();
-            let after: Vec<(String, String, i64)> = conn
-                .prepare("SELECT 'issue:'||id,json_array(team_id,claimed_project_id,needs_refresh),observed_at FROM tracker_items UNION ALL SELECT 'project:'||id,json_array(json(team_ids),archived,membership_unresolved),observed_at FROM tracker_projects ORDER BY 1")
-                .unwrap()
-                .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
-            assert_eq!(after, retained);
-            drop(conn);
         }
+        let conn = store.conn.lock().unwrap();
+        let after = evidence(&conn, "SELECT 'issue:'||id,json_array(team_id,claimed_project_id,needs_refresh),observed_at FROM tracker_items UNION ALL SELECT 'project:'||id,json_array(json(team_ids),archived,membership_unresolved),observed_at FROM tracker_projects ORDER BY 1");
+        assert_eq!(after, retained);
     }
 
     #[test]

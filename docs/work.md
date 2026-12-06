@@ -239,7 +239,9 @@ that same directory.
 - When a Task already has a different checkout, `lf session bind` notes both
   paths and leaves the conversation where it is. Graph workers,
   `lf work changes`, PR delivery, and `lf work move` still act on the Task's
-  checkout. Closed or headless Sessions cannot become primary.
+  checkout. Closed or headless Sessions cannot become primary, and binding a
+  Session to a Work is bind-once: once bound, it cannot be rebound to another
+  Work.
 - In Loopflow Desktop, use **Create Task from this conversation**, **Bind to
   Task**, or **Make primary Task conversation** from the Task menu or command
   palette. The conversation and its files stay in their current directory.
@@ -286,11 +288,15 @@ Loopflow refuses cycles. A parent says who conducts the
 work, a stack says which branch it starts from, and neither sets the other: add
 `--stack-on LOO-12` when a child needs LOO-12's unmerged code.
 
-LOO-12's conversation conducts its children. It is told, and woken if idle,
-when a child reaches a breakpoint, a child's run fails or stops, a
-child's PR merges, or a child is completed or abandoned. Steps passing inside
-a child's run tell it nothing. A steer goes only to the Task it names:
-`lf steer LOO-14 "…"` reaches LOO-14's agents, not LOO-12's conversation.
+LOO-12's conversation conducts its children. When a child is `closed` under an
+`open` parent that has a live Session on the same Machine, its checkpoints route
+to that parent Session (sent as a one-time notice steer and kept off
+`ready.list`); opening the child (`work.open`) redirects any waiting checkpoint
+to you immediately and refuses a late reply from the parent Session with
+`conflict`. The parent is also told, and woken if idle, when a child's run fails
+or stops, a child's PR merges, or a child is completed or abandoned. Steps
+passing inside a child's run tell it nothing. A steer goes only to the Task it
+names: `lf steer LOO-14 "…"` reaches LOO-14's agents, not LOO-12's conversation.
 
 ```text
 loopflow: LOO-15 "Log each retry", which this conversation conducts, stopped
@@ -726,7 +732,7 @@ including open children of ended Work. Combine `--named`, `--pinned`, `--state`,
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
 Use `lf work list --named` for areas, and `lf work links platform/sync` to see
-the nearest tracker link of each kind. A pin is saved in `work_pins` on this Machine. Use
+the nearest tracker link of each kind. A pin opens the Work on this Machine. Use
 `lf work pin platform/sync`, `lf work list --pinned`, and
 `lf work unpin platform/sync` to manage it.
 

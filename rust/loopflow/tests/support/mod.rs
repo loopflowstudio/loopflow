@@ -218,8 +218,8 @@ pub fn record_native(home: &std::path::Path, id: &str, input: &str, native: &str
     .unwrap();
     // The input resumes the native conversation its captured row names.
     db.execute(
-        "UPDATE session_events SET provider_thread=?3,provider_account=NULL
-         WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+        "UPDATE session_inputs SET provider_thread=?3,provider_account=NULL
+         WHERE session_id=?1 AND receipt_key=?2",
         [id, input, native],
     )
     .unwrap();

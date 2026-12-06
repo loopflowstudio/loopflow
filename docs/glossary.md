@@ -9,7 +9,8 @@ Every term the docs use, in one plain sentence.
 | **Skill** | One step: Markdown instructions for an agent in `.lf/skills/` (or a builtin). |
 | **Graph** | A YAML workflow of Skills, commands, loops, and branches in `.lf/graphs/` (or a builtin). |
 | **Workflow** | The Graph a Task took up and the step it currently stands at. |
-| **Breakpoint** | A `- breakpoint` or `- breakpoint: <name>` in a Graph. A Task stops there with the preceding step’s result ready to discuss in its conversation. Auto and `-b` follow the proposed continuation. |
+| **Checkpoint** | A `- checkpoint` (or `- checkpoint: <name>`) step in a Flow where a Run waits for a reply from you or from an `open` parent Work's live Session on the same Machine. |
+| **Breakpoint** | Compatible alias for `- checkpoint` in a Graph. A Task stops there with the preceding step’s result ready to discuss in its conversation. Auto and `-b` follow the proposed continuation. |
 | **Loopflow** | A graph that can go back and try again. Exactly: a graph with at least one backward edge. |
 | **Deciding step** | The final Skill of a `loop:` block, returning `advance`, `iterate`, or `blocked`. |
 | **Work** | A node with an immutable ID, title, and direct parent in one recursive tree rooted at `My Work` (your Personal Root), above optional Org Areas, repositories (`repo_…`), areas, and Tasks. |

@@ -13,18 +13,22 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 20] = [
+const GROWING: [&str; 24] = [
     "agent_sessions",
     "processes",
+    "run_attempts",
+    "run_steps",
+    "runs",
     "session_activity",
     "session_events",
+    "session_inputs",
+    "session_threads",
     "steer_delivered",
     "steers",
     "workspaces",
-    "task_completion_requests",
     "task_events",
-    "task_moves",
-    "task_pauses",
+    "work_local",
+    "work_moves",
     "task_ownership",
     "task_primary_sessions",
     "task_retirements",
@@ -51,25 +55,50 @@ const GROWING: [&str; 20] = [
 /// `agent_sessions_attached` and `agent_sessions_unended_agent` count
 /// November 17's 117 attached Sessions and 17 unended agents of 22,221;
 /// `agent_sessions_agent_ended` takes the rest of that store's 17,171 agents.
-/// `session_capture_provider_thread` counts the 21,078 inputs with a resume
-/// reference on November 16's store. `session_capture_turn` is estimated from
+/// `session_input_provider_thread` counts the 21,078 inputs with a resume
+/// reference on November 16's store. `session_input_turn` is estimated from
 /// that store's 28,791 `completed` rows over 21,601 inputs: about 19,000
-/// inputs with an ended turn, rarely two per Session thread.
+/// inputs with an ended turn, rarely two per Session thread. The other
+/// `session_inputs` indexes take November 13's 17,723 inputs over 17,536
+/// Sessions; Task and Wave attribution are estimated at the event table's
+/// 81 per Task and 201 per Wave.
 /// `session_activity` counts November 18's 20,732 readings, one per Session
 /// of 22,643, on a store where 37 agents had not ended.
 /// The Work name indexes count 58 open names and 14 retired names after the
 /// December 4 upgrade.
 /// Daily rollup index statistics come from the laptop's December 5 history
 /// rehearsal (12,724 buckets).
+/// Run statistics are from the December 6 execution-only replay of 1,023
+/// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
+/// predates durable breakpoint payloads; the migration test supplies a parked one.
 /// Work memory statistics count 271 stored notes on December 6.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
-         'agent_sessions','processes','session_events','tasks','steer_delivered',
+         'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
-         'work_memories');
+         'run_attempts','run_steps','runs','work_memories');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('run_attempts','run_attempts_carrier','0 0 0 0 0'),
+         ('run_attempts','run_attempts_run','4186 1'),
+         ('run_attempts','run_attempts_task','3968 5'),
+         ('run_attempts','run_attempts_unended','10 2'),
+         ('run_attempts','run_attempts_waiting','0 0'),
+         ('run_attempts','sqlite_autoindex_run_attempts_1','4186 1'),
+         ('run_steps','run_steps_graph','33879 9 1'),
+         ('run_steps','run_steps_open_stops','0 0'),
+         ('run_steps','run_steps_run','33879 9 1'),
+         ('run_steps','run_steps_unended','10 1'),
+         ('run_steps','sqlite_autoindex_run_steps_1','33879 1'),
+         ('run_steps','sqlite_autoindex_run_steps_2','33879 1'),
+         ('runs','runs_carrier','65 1'),
+         ('runs','runs_live_primary_unplaced','1 1'),
+         ('runs','runs_live_primary_workspace','250 1'),
+         ('runs','runs_standing_work','1023 1'),
+         ('runs','runs_work','4991 5'),
+         ('runs','runs_workspace','1022 1'),
+         ('runs','sqlite_autoindex_runs_1','5209 1'),
          ('usage_daily_rollups','usage_daily_rollups','12724 12724 196 7 2 1'),
          ('usage_daily_rollups','usage_daily_rollups_day_skill_agent','12724 196 11 7'),
          ('usage_daily_rollups','usage_daily_rollups_work_day','12724 13 7'),
@@ -110,11 +139,15 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('repository_plans','repository_selected_plan','53 1'),
          ('repository_plans','sqlite_autoindex_repository_plans_1','53 1'),
          ('session_activity','sqlite_autoindex_session_activity_1','20732 1'),
-         ('session_events','session_capture_caller','17360 15'),
-         ('session_events','session_capture_key','17360 1'),
-         ('session_events','session_capture_provider_thread','21078 1'),
-         ('session_events','session_capture_turn','19000 2 1 1'),
-         ('session_events','session_capture_window','17723 1'),
+         ('session_inputs','session_input_caller','17360 15'),
+         ('session_inputs','sqlite_autoindex_session_inputs_1','17723 1'),
+         ('session_inputs','session_input_provider_thread','21078 1'),
+         ('session_inputs','session_input_turn','19000 2 1 1'),
+         ('session_inputs','session_input_window','17723 1'),
+         ('session_inputs','session_input_session','17723 1 1'),
+         ('session_inputs','session_input_task','17723 81'),
+         ('session_inputs','session_input_wave','17723 201'),
+         ('session_inputs','session_input_process','17723 1 1'),
          ('session_events','session_event_input','20942 15 14'),
          ('session_events','session_event_receipt','278035 51 37 20 7 1'),
          ('session_events','session_events_captured_event','197461 8'),
@@ -506,7 +539,12 @@ mod tests {
             )
             .unwrap();
         let steer = store
-            .save_session_steer("viewed", "person", "Look here")
+            .save_session_steer(
+                "viewed",
+                "person",
+                "Look here",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
@@ -649,7 +687,16 @@ mod tests {
             assert!(store.task_is_leaving(&task).unwrap());
             store.record_move_sent(&task, "{}").unwrap();
             assert!(!store.task_is_leaving(&task).unwrap());
-            assert!(store.task_move_in_flight(&task).unwrap().is_some());
+            let moving = store.task_move_in_flight(&task).unwrap().unwrap();
+            let receipt = crate::sqlite::work_moves::ArrivalReceipt {
+                move_id: moving.move_id,
+                work_id: task.clone(),
+                from_machine_id: store.saved_local_machine().unwrap().id,
+                to_machine_id: mini.clone(),
+                at: 1,
+            };
+            assert!(store.record_move_arrived(&receipt).unwrap());
+            assert_eq!(store.task_arrival_on(&task, &mini).unwrap(), Some(receipt));
         });
         let scans = growing_scans(&store, &traced);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
@@ -659,7 +706,12 @@ mod tests {
     fn a_steer_read_does_not_wait_for_another_write() {
         let (home, store, _task, _viewer) = fixture();
         let steer = store
-            .save_session_steer("viewed", "person", "Look here")
+            .save_session_steer(
+                "viewed",
+                "person",
+                "Look here",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         store
             .conn
@@ -855,14 +907,14 @@ mod tests {
     fn a_walk_of_a_large_partial_index_is_a_scan() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
-        let inputs = "SELECT session_id FROM session_events WHERE kind='captured'
+        let turns = "SELECT session_id FROM session_events
+             WHERE kind IN ('started','usage','completed','output')
              AND json_extract(payload,'$.cwd')='/fixture'";
-        let scans = growing_scans(&store, &[inputs.to_owned()]);
+        let scans = growing_scans(&store, &[turns.to_owned()]);
         assert!(
             scans
                 .iter()
-                .any(|scan| scan.contains("session_capture_window (")
-                    && scan.contains(" rows measured)")),
+                .any(|scan| scan.contains("session_turn_") && scan.contains(" rows measured)")),
             "{}",
             scans.join("\n")
         );

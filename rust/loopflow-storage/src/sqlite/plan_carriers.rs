@@ -3330,13 +3330,13 @@ mod tests {
                 credential_type: CredentialType::ApiKey,
             })
             .unwrap();
-        store.set_work_pin(&work, true).unwrap();
+        store.set_work_open(&work, true).unwrap();
         let encrypted: String = {
             let conn = store.conn.lock().unwrap();
             // The pin API supplies its own clock. Give this row a distinct marker.
             assert_eq!(
                 conn.execute(
-                    "UPDATE work_pins SET pinned_at=?1 WHERE work_id=?2",
+                    "UPDATE work_local SET open_at=?1 WHERE work_id=?2",
                     rusqlite::params![PIN_TIME, work]
                 )
                 .unwrap(),

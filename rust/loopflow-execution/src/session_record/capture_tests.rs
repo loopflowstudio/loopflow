@@ -1190,21 +1190,22 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
     crate::journal::with_runtime(home, &["lf".into(), "skill".into()], || {
         // Exercise failure in the event log and in the saved thread, including
         // a stale persisted thread after a provider-side switch.
-        for (source, failover) in ["events.jsonl:%", "provider-session:%"]
+        for (case, (source, failover)) in ["events.jsonl:%", "provider-session:%"]
             .into_iter()
             .flat_map(|source| [false, true].map(|failover| (source, failover)))
+            .enumerate()
         {
             let capture = crate::session_record::SessionRecorder::begin_at(home, spec(home))
                 .map(crate::process::LfProcessRuntime::new)?;
             capture.claim_session_attachment()?;
-            let thread = loopflow_model::id::AgentSessionId::from("observed-thread");
+            let thread = loopflow_model::id::AgentSessionId::from(format!("observed-thread-{case}"));
             let sql = rusqlite::Connection::open(crate::session_record::row_database(
                 &capture.artifact_dir(),
             )?)?;
             let (session, original) = capture.session_attachment().unwrap();
             sql.execute(
-                "UPDATE agent_sessions SET provider_thread='previous-thread' WHERE id=?1",
-                [&session],
+                "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
+                rusqlite::params![session, format!("previous-thread-{case}")],
             )?;
             // A resume reference is state on the input's captured row; every
             // other provider fact is history in the history file.
@@ -1214,7 +1215,7 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
             let (target, trigger) = if source.starts_with("provider-session") {
                 (
                     &sql,
-                    "CREATE TRIGGER reject_observation BEFORE UPDATE OF provider_thread ON session_events
+                    "CREATE TRIGGER reject_observation BEFORE UPDATE OF provider_thread ON session_inputs
                      BEGIN SELECT RAISE(FAIL, 'observation unavailable'); END;"
                         .to_owned(),
                 )

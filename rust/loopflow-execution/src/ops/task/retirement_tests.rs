@@ -291,7 +291,7 @@ fn cleanup_ends_a_done_tasks_held_conversation() {
 
 #[test]
 fn a_closed_tasks_conversations_reopen_in_the_main_checkout() {
-    use crate::ops::human_session::{admit_workspace, select_connection, SessionTarget};
+    use crate::ops::session::{admit_workspace, select_connection, SessionTarget};
     let _ledger = crate::journal::TestLedgerGuard::new();
     let executable = std::env::current_exe().unwrap();
     let _bin = crate::config::environment::EnvVarGuard::set("LF_BIN", executable.to_str().unwrap());
@@ -799,7 +799,7 @@ fn conversation_cleanup_owns_grace_membership_and_work() {
     assert_eq!(request(), Some(false));
     let graph = store.test_lf_process();
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
+        "INSERT INTO runs(task_id,graph,step,run_start,lf_process_id,run_pid,run_os_started_at,updated_at)
         VALUES(?1,'{\"name\":\"test\",\"steps\":[]}','start','{\"index\":0}',?2,?3,?4,1)",
         params![task.as_str(), graph, live.pid, live.started_at],
     )

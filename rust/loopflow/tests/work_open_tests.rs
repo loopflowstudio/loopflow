@@ -190,12 +190,22 @@ fn named_work_without_checkout_keeps_its_primary_after_rename() {
     )
     .unwrap();
     store
-        .save_wave_steer(&parent, "Fixture", "Remember the parent decision")
+        .save_wave_steer(
+            &parent,
+            "Fixture",
+            "Remember the parent decision",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     assert!(store.has_undelivered_steers(session_id).unwrap());
     assert!(!store.has_steers_to_wake(session_id, true).unwrap());
     store
-        .save_session_steer(session_id, "Fixture", "Pick up the next decision")
+        .save_session_steer(
+            session_id,
+            "Fixture",
+            "Pick up the next decision",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
         .unwrap();
     assert!(store.has_steers_to_wake(session_id, true).unwrap());
 
@@ -207,7 +217,7 @@ fn named_work_without_checkout_keeps_its_primary_after_rename() {
         .unwrap();
     let captured: (String, Option<String>) = db
         .query_row(
-            "SELECT task_id,wave_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
+            "SELECT task_id,wave_id FROM session_inputs WHERE receipt_key=?1",
             [&artifact],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

@@ -8,7 +8,7 @@ use loopflow_model::plan::{PublishedPrPhase, PublishedPullRequest, WorkValue as 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
-use super::children::{clear_completion_request, invalid_column, task_on};
+use super::children::{invalid_column, task_on};
 use super::{planning_write, SqliteStore};
 use crate::rows::now_unix;
 use crate::work::edit::WorkEdit;
@@ -57,6 +57,18 @@ pub(super) fn live_workspace_in(
             row,
         )
         .optional()?)
+}
+
+/// Live Workspaces of `work`, or the unowned ones when `work` is `None`.
+pub(super) fn live_workspaces_in(
+    conn: &Connection,
+    work: Option<&TaskId>,
+) -> StoreResult<Vec<WorkspaceRecord>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL AND work_id IS ?1 ORDER BY id"
+    ))?;
+    let rows = query.query_map([work.map(TaskId::as_str)], row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 impl SqliteStore {
@@ -418,7 +430,7 @@ impl SqliteStore {
                     "UPDATE pull_requests SET historical=1 WHERE id=?1",
                     [previous.id.as_str()],
                 )?;
-                clear_completion_request(&tx, &pr.task_id)?;
+                super::work_local::clear_completion_in(&tx, &pr.task_id)?;
                 // A new PR respects completion; only `lf task reopen` uncompletes.
             }
         }

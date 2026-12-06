@@ -438,7 +438,7 @@ fn running_graphs_belong_to_the_target_checkout_and_retain_their_caller() {
         let graph_process = graphs[0]["id"].as_str().unwrap();
         let recorded: String = db
             .query_row(
-                "SELECT cwd FROM graph_processes WHERE lf_process_id=?1",
+                "SELECT cwd FROM run_attempts WHERE lf_process_id=?1",
                 [graph_process],
                 |row| row.get(0),
             )
@@ -866,7 +866,7 @@ fn task_run_returns_while_its_graph_keeps_running() {
     let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
     let steps: i64 = db
         .query_row(
-            "SELECT count(*) FROM graph_process_steps WHERE graph_lf_process_id=?1",
+            "SELECT count(*) FROM run_steps WHERE graph_lf_process_id=?1",
             [&graph],
             |row| row.get(0),
         )
@@ -1097,7 +1097,7 @@ if sys.argv[1:3] == ['session', 'resume']:
         sys.exit(0)
     # Capture completion at attachment, not after the caller exits.
     with sqlite3.connect(home / 'loopflow.db') as db:
-        outcomes = [row[0] for row in db.execute("SELECT CASE WHEN ended_at IS NULL THEN NULL WHEN exit_code=0 THEN 'succeeded' ELSE 'failed' END FROM graph_processes")]
+        outcomes = [row[0] for row in db.execute("SELECT CASE WHEN ended_at IS NULL THEN NULL WHEN exit_code=0 THEN 'succeeded' ELSE 'failed' END FROM run_attempts")]
     (home / 'opened-graphs.json').write_text(json.dumps(outcomes))
     with (home / 'opened').open('a') as opened:
         opened.write(sys.argv[3] + '\n')
@@ -1347,7 +1347,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
         let task: String = db
             .query_row(
-                "SELECT task_id FROM graph_processes WHERE lf_process_id=?1",
+                "SELECT task_id FROM run_attempts WHERE lf_process_id=?1",
                 [&graph],
                 |row| row.get(0),
             )
@@ -1358,8 +1358,8 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         loop {
             let (pid, graphs): (Option<u32>, bool) = db
                 .query_row(
-                    "SELECT (SELECT run_pid FROM task_graphs WHERE task_id=?1),
-                        EXISTS(SELECT 1 FROM graph_processes WHERE task_id=?1 AND ended_at IS NULL)",
+                    "SELECT (SELECT run_pid FROM standing_runs WHERE task_id=?1),
+                        EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1 AND ended_at IS NULL)",
                     [&task],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
@@ -1379,7 +1379,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         }
         let code: Option<i32> = db
             .query_row(
-                "SELECT exit_code FROM graph_processes WHERE task_id=?1
+                "SELECT exit_code FROM run_attempts WHERE task_id=?1
                  ORDER BY started_at DESC,rowid DESC LIMIT 1",
                 [&task],
                 |row| row.get(0),
@@ -1759,7 +1759,7 @@ fn last_graph(home: &Path) -> i64 {
     rusqlite::Connection::open(home.join("loopflow.db"))
         .unwrap()
         .query_row(
-            "SELECT COALESCE(MAX(rowid),0) FROM graph_processes",
+            "SELECT COALESCE(MAX(rowid),0) FROM run_attempts",
             [],
             |row| row.get(0),
         )
@@ -1773,7 +1773,7 @@ fn attempts(home: &Path, mark: i64) -> Vec<String> {
         .prepare(
             "SELECT CASE WHEN ended_at IS NULL THEN 'running' WHEN exit_code=0 THEN 'succeeded'
                  WHEN exit_code=130 AND error IS NULL THEN 'interrupted' ELSE 'failed' END
-             FROM graph_processes WHERE rowid>?1 ORDER BY rowid",
+             FROM run_attempts WHERE rowid>?1 ORDER BY rowid",
         )
         .unwrap();
     let outcomes = rows
@@ -1795,8 +1795,8 @@ fn a_run_that_ended_waiting_on_a_limit_starts_again_at_that_step_without_replayi
         db.prepare(
             "SELECT (SELECT json_extract(n.value,'$.label') FROM json_each(g.compiled,'$.steps') n
                      WHERE json_extract(n.value,'$.key')=s.node)
-             FROM graph_process_steps s JOIN graph_processes g ON g.lf_process_id=s.graph_lf_process_id
-             WHERE g.rowid=(SELECT MAX(rowid) FROM graph_processes) ORDER BY s.seq",
+             FROM run_steps s JOIN run_attempts g ON g.lf_process_id=s.graph_lf_process_id
+             WHERE g.rowid=(SELECT MAX(rowid) FROM run_attempts) ORDER BY s.seq",
         )
         .unwrap()
         .query_map([], |row| row.get(0))
@@ -1810,8 +1810,8 @@ fn a_run_that_ended_waiting_on_a_limit_starts_again_at_that_step_without_replayi
     // The step ended waiting on a limit; the wait is over.
     let waiting: String = db
         .query_row(
-            "SELECT lf_process_id FROM graph_process_steps WHERE graph_lf_process_id=
-                (SELECT lf_process_id FROM graph_processes ORDER BY rowid DESC LIMIT 1)
+            "SELECT lf_process_id FROM run_steps WHERE graph_lf_process_id=
+                (SELECT lf_process_id FROM run_attempts ORDER BY rowid DESC LIMIT 1)
              ORDER BY seq DESC LIMIT 1",
             [],
             |row| row.get(0),
@@ -1907,8 +1907,8 @@ fn restart_of_a_finished_wait(graph: &str, recorded: Option<&str>) -> String {
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let waiting: String = db
         .query_row(
-            "SELECT lf_process_id FROM graph_process_steps WHERE graph_lf_process_id=
-                (SELECT lf_process_id FROM graph_processes ORDER BY rowid DESC LIMIT 1)
+            "SELECT lf_process_id FROM run_steps WHERE graph_lf_process_id=
+                (SELECT lf_process_id FROM run_attempts ORDER BY rowid DESC LIMIT 1)
              ORDER BY seq DESC LIMIT 1",
             [],
             |row| row.get(0),
@@ -1998,8 +1998,8 @@ db = sqlite3.connect(os.path.join(os.environ['LF_HOME'], 'loopflow.db'), timeout
 with db:
     db.execute(
         "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,updated_at) "
-        "SELECT s.lf_process_id,'codex',?,1 FROM graph_process_steps s WHERE s.graph_lf_process_id="
-        "(SELECT lf_process_id FROM graph_processes ORDER BY rowid DESC LIMIT 1) "
+        "SELECT s.lf_process_id,'codex',?,1 FROM run_steps s WHERE s.graph_lf_process_id="
+        "(SELECT lf_process_id FROM run_attempts ORDER BY rowid DESC LIMIT 1) "
         "ORDER BY s.seq DESC LIMIT 1",
         [{reason}],
     )
@@ -2846,7 +2846,7 @@ if (home / 'hold-turn').exists():
             os.setpgrp()
             def on_term(*_):
                 with sqlite3.connect(home / 'loopflow.db') as db:
-                    rows = db.execute('SELECT stopping_sessions FROM task_pauses WHERE stopping_sessions IS NOT NULL')
+                    rows = db.execute('SELECT stopping_sessions FROM work_local WHERE stopping_sessions IS NOT NULL')
                     if any(pid == os.getpid() for row, in rows for group in json.loads(row)
                            for pid, birth in group['members']):
                         Path('pause-observed').touch()
@@ -3046,8 +3046,8 @@ fn a_worker_stops_on_interrupt_and_the_next_run_starts_its_step_again() {
             db.query_row(
                 &format!(
                     "SELECT s.id, s.provider_thread,
-                        (SELECT turn_status FROM session_events
-                          WHERE session_id=s.id AND kind='captured'
+                        (SELECT turn_status FROM session_inputs
+                          WHERE session_id=s.id
                           ORDER BY rowid DESC LIMIT 1)
                      FROM agent_sessions s
                      WHERE s.task_id=?1 AND s.provider=?2 AND s.skill='implement'
@@ -3263,8 +3263,8 @@ fn a_run_that_failed_after_moving_agents_starts_again_at_the_step_that_failed() 
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     db.execute(
         "INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,updated_at)
-         SELECT s.lf_process_id,'codex',?1,1 FROM graph_process_steps s WHERE s.graph_lf_process_id=
-             (SELECT lf_process_id FROM graph_processes ORDER BY rowid DESC LIMIT 1)
+         SELECT s.lf_process_id,'codex',?1,1 FROM run_steps s WHERE s.graph_lf_process_id=
+             (SELECT lf_process_id FROM run_attempts ORDER BY rowid DESC LIMIT 1)
          ORDER BY s.seq DESC LIMIT 1",
         [format!(
             "codex_error: You’ve hit your usage limit{}claude",
@@ -3634,7 +3634,7 @@ fn completion_preserves_retained_session_input_and_unknown_process_history() {
     db.execute("INSERT INTO agent_sessions(id,title,title_source,created_at,input_published,interactive,task_id,wave_id,cwd)
         VALUES('retained-input','retained input','generated',?1,0,0,?2,?3,?4)",
         rusqlite::params![now, task.registered.task.id.as_str(), task.registered.task.wave_id.as_ref().unwrap().as_str(), task.repo.path().to_str().unwrap()]).unwrap();
-    db.execute("INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES('retained-input','captured',?1,1,'{}')", [uuid::Uuid::new_v4().simple().to_string()]).unwrap();
+    db.execute("INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES('retained-input',?1,1,'{}')", [uuid::Uuid::new_v4().simple().to_string()]).unwrap();
     db.execute(
         "UPDATE agent_sessions SET current_capture=?1 WHERE id='retained-input'",
         [db.last_insert_rowid()],
@@ -4451,9 +4451,9 @@ fn debug_run(task: &GraphTask) -> String {
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let mut out = String::new();
     for sql in [
-        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM task_graphs",
-        "SELECT json_array(lf_process_id,graph,started_at,ended_at,pid,exit_code) FROM graph_processes",
-        "SELECT json_array(task_id,auto) FROM task_graphs",
+        "SELECT json_array(step,run_start,lf_process_id,run_pid,restarts,restarted_at) FROM standing_runs",
+        "SELECT json_array(lf_process_id,graph,started_at,ended_at,pid,exit_code) FROM run_attempts",
+        "SELECT json_array(task_id,auto) FROM standing_runs",
     ] {
         let mut query = db.prepare(sql).unwrap();
         for row in query.query_map([], |row| row.get::<_, String>(0)).unwrap() {
@@ -4490,9 +4490,9 @@ fn kill_a_carried_run(task: &GraphTask, args: &[&str], carrier: bool, before: im
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let pids: Vec<i32> = db
         .prepare(
-            "SELECT run_pid FROM task_graphs WHERE run_pid IS NOT NULL AND ?1
-             UNION ALL SELECT pid FROM graph_processes WHERE ended_at IS NULL AND pid IS NOT NULL
-             UNION ALL SELECT pid FROM graph_process_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
+            "SELECT run_pid FROM standing_runs WHERE run_pid IS NOT NULL AND ?1
+             UNION ALL SELECT pid FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
+             UNION ALL SELECT pid FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
         )
         .unwrap()
         .query_map([carrier], |row| row.get(0))
@@ -4552,7 +4552,7 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     kill_a_carried_run(&task, &["--from", "demo"], true, || {
         let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
         db.execute(
-            "UPDATE task_graphs SET restarts=5,restarted_at=unixepoch() WHERE task_id=?1",
+            "UPDATE runs SET restarts=5,restarted_at=unixepoch() WHERE task_id=?1",
             [task.registered.task.id.as_str()],
         )
         .unwrap();

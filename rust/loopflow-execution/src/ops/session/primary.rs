@@ -473,7 +473,7 @@ async fn lock_scope(scope: &PrimaryScope) -> Result<std::fs::File> {
 #[cfg(test)]
 mod tests {
     use super::ensure;
-    use crate::ops::human_session::tests::SessionHome;
+    use crate::ops::session::tests::SessionHome;
 
     async fn wave(
         store: &crate::store::SharedStore,
@@ -624,19 +624,19 @@ mod tests {
             let (_opened_repo, opened_checkout, opened) = make_task("Opened by person");
             let (_prepared_repo, prepared_checkout, prepared) = make_task("Prepared without start");
 
-            let opened_session = crate::ops::human_session::select_connection(
+            let opened_session = crate::ops::session::select_connection(
                 &store,
                 &opened_checkout,
-                crate::ops::human_session::SessionTarget::Task(opened.as_str()),
+                crate::ops::session::SessionTarget::Task(opened.as_str()),
                 true,
             )
             .await
             .unwrap();
             assert!(opened_session.started);
-            let prepared_session = crate::ops::human_session::select_connection(
+            let prepared_session = crate::ops::session::select_connection(
                 &store,
                 &prepared_checkout,
-                crate::ops::human_session::SessionTarget::Task(prepared.as_str()),
+                crate::ops::session::SessionTarget::Task(prepared.as_str()),
                 false,
             )
             .await

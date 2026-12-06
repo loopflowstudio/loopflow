@@ -454,7 +454,7 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
 
 #[test]
 fn a_died_run_carries_where_it_died_and_the_conversations_outlook() {
-    use loopflow_execution::ops::human_session::SessionOutlookKind;
+    use loopflow_execution::ops::session::SessionOutlookKind;
     use loopflow_execution::ops::task_execution::TaskExecutionSnapshot;
     let json = include_str!("../../../tests/fixtures/dto/task_execution_died.json");
     let execution: TaskExecutionSnapshot = serde_json::from_str(json).unwrap();

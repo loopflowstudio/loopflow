@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: pooled placement, built review (pass 1)</title>
+<title>Concept review: pooled placement, built review (pass 2)</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -847,249 +847,247 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: pooled placement, built review (pass 1)</h1>
-<p><strong>Area:</strong> how <code>lf task run --pool</code> takes a Task from a laptop to an owned Mac mini — resolving its Graph and config from the commit its checkout will hold, releasing the claim when a remote launch fails before a Graph starts, and admitting several unfinished Tasks per machine. <strong>Setup:</strong> one laptop that places, one always-on Mac mini (<code>mini</code>) in pool <code>minis</code> (with either Linear or <code>mini</code> as the plan hub), repository <code>manabot</code>. Reviewed against <code>HEAD</code> (<code>713905547e</code>, three implementation passes plus docs over base <code>e7966415a2</code>).</p>
-<p><strong>Review targets:</strong> <code>.lf/scratch/plan.md</code> had no prior <code>## Review targets</code> (the four plan-pass conceptual fixes were applied directly to the plan before implementation). All three built passes landed cleanly in structure, but the built review found <strong>two blockers</strong> that meet the <code>## Review targets</code> bar — a split-brain release deadlock on locally-claimed Tasks paired with an asymmetric missing hub sync on pool placement, and a <code>#[serde(default)]</code> violation on the <code>Ownership</code> wire DTO.</p>
+<h1>Concept review: pooled placement, built review (pass 2)</h1>
+<p><strong>Area:</strong> how <code>lf task run --pool</code> takes a Task from a laptop to an owned Mac mini — resolving its Graph and config from the commit its checkout will hold, releasing the claim when a remote launch fails before a Graph starts, and admitting several unfinished Tasks per machine. <strong>Setup:</strong> one laptop that places, one always-on Mac mini (<code>mini</code>) in pool <code>minis</code> (with either Linear or <code>mini</code> as the plan hub), repository <code>manabot</code>. Reviewed against <code>HEAD</code> (<code>b5be59f3bb</code>, pass 2 comparing pass 1 at <code>713905547e</code> with fixes <code>d74dd31ace</code> and <code>b5be59f3bb</code> over base <code>e7966415a2</code>).</p>
 
-<h2>Domain vs code concepts</h2>
+<h2>Review targets</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>Built code at <code>713905547e</code></th><th>Verdict</th></tr></thead>
+<thead><tr><th>Pass 1 target</th><th>Status at <code>b5be59f3bb</code></th><th>Evidence</th></tr></thead>
 <tbody>
-<tr><td>The Task's tree: its checkout on disk, or before one exists the commit the checkout will hold</td><td><code>TaskPlacement::checkout_rev</code> is the single owner for new Tasks; <code>workspace::checkout_commit</code> feeds both <code>DefinitionRoot</code> (9 committed roots extracted via <code>ls-tree</code> + <code>cat-file --batch</code>) and <code>CheckoutSource::Prepared</code> in <code>restore_task_checkout</code>. <code>auto::configured_mark</code> reads the same <code>ResolvedSettings</code>.</td><td>Aligned</td></tr>
-<tr><td>Taking back a failed placement so both Machines converge</td><td><code>hand_back_prepared</code> restores the prior owner before <code>sent</code> (local <code>Claim</code> or <code>Unassign</code>) without a separate write or flag; <code>read_log</code> closes an incoming claim only for its writer's immediately following take-back.</td><td>Aligned</td></tr>
-<tr><td>Delivering a placement and confirming the destination started nothing</td><td><code>release</code> syncs to the hub, but pool placement (<code>place</code> &rarr; <code>place_in_pool</code>) never does. And when <code>mini</code> still sees the laptop as owner, <code>Read::TaskStatus</code> blanks local state into <code>TaskReading::Unobserved</code>, which <code>release</code> treats as "keep the claim" &mdash; deadlocking locally-claimed Tasks.</td><td><strong>Mismatch (Target 1)</strong></td></tr>
-<tr><td>How many unfinished Tasks a pool machine holds</td><td><code>pool_machines.slots</code> (<code>CHECK (slots &gt;= 1)</code>), one <code>OwnershipUpdate</code> merge path for <code>lf machine add</code> and <code>lf pool slots</code>, least-loaded <code>free_machine</code> inside one immediate SQLite transaction (<code>place_in_pool_prepared</code>).</td><td>Aligned</td></tr>
-<tr><td><code>Ownership</code> wire shape (<code>lf pool list --json</code>)</td><td><code>Ownership.slots</code> carries <code>#[serde(default = "default_slots")]</code>, allowing omitted <code>slots</code> to deserialize silently as <code>1</code> in contradiction of the zero-defaults wire DTO rule in <code>AGENTS.md</code>.</td><td><strong>Mismatch (Target 2)</strong></td></tr>
+<tr><td>1. Sync pool claims to the hub before SSH and restore prior local claims when the destination never received the handoff</td><td><strong>Met</strong> (<code>b5be59f3bb</code>)</td><td><code>place</code> in <code>rust/loopflow/src/lf/commands/rental.rs</code> now calls <code>plan_hub::sync</code> best-effort before returning <code>PlacedTask</code>, matching <code>release</code> and <code>place_on_rental</code>. <code>release</code> now treats <code>TaskReading::Unobserved</code> whose <code>evidence.runs_on</code> names the placing Machine (and <code>!graph_started</code>) as proof the destination never took ownership, restoring local ownership cleanly. Covered by <code>pooled_tasks_reach_the_hub_before_launch</code> and <code>pooled_tasks_restore_a_local_claim_when_the_launch_never_arrived</code>.</td></tr>
+<tr><td>2. Remove <code>#[serde(default)]</code> from <code>Ownership.slots</code> and assert missing-key rejection</td><td><strong>Met</strong> (<code>d74dd31ace</code>)</td><td><code>Ownership.slots</code> in <code>rust/loopflow-storage/src/rental.rs</code> no longer carries <code>#[serde(default = "default_slots")]</code>; all four wire fields reject absent keys. Covered by <code>pool_machine_ownership_wire_includes_slots</code> in <code>rust/loopflow-storage/src/rental_tests.rs</code>.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: pool placement and failed-launch release break on locally-claimed Tasks and hub-backed pools</h2>
-<p>Outcome 2 promises that when a remote launch fails before any Graph starts, Loopflow confirms with the remote server and restores unowned <em>or prior local</em> ownership. The SQLite unit test (<code>a_failed_placement_restores_the_previous_owner_on_both_machines</code>) tests <code>hand_back</code> directly, while every end-to-end CLI test placed an <em>unowned</em> Task. Trace what happens on a Task already claimed on the laptop (known to <code>mini</code> as owned by the laptop):</p>
-<ol>
-<li><code>place</code> calls <code>task_ownership::place_in_pool</code>, which writes <code>Claim(mini, writer=laptop)</code> locally and drains to Linear — it never calls <code>plan_hub::sync</code>, unlike <code>release</code> (<code>rental.rs:1087</code>) and <code>place_on_rental</code> (<code>drain_rental</code>, <code>rental.rs:1036</code>), and <code>ssh.rs:209</code> skips <code>sync_for_hub_launch</code> whenever <code>--machine</code> is unset.</li>
-<li><code>work_route::dispatch</code> forwards <code>lf task run</code> to <code>mini</code> over SSH. Because <code>mini</code> still sees the laptop as owner, <code>work_route::forward</code> refuses immediately with <code>(no work was started)</code>.</li>
-<li>Back on the laptop, <code>release</code> calls <code>owner_detail</code> (<code>Read::TaskStatus</code> with <code>ask_owner = false</code> on <code>mini</code>).</li>
-<li>On <code>mini</code>, <code>task_detail</code> sees <code>runs_on == Some(laptop)</code> and turns the reply into <code>TaskReading::Unobserved</code>:</li>
-</ol>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/waves.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/waves.rs:1644-1671</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1644"><td class="lf-ln lf-ln-single">1644</td><td>    if let Some(runs_on) =</td></tr>
-<tr class="lf-code-row" data-line="1645"><td class="lf-ln lf-ln-single">1645</td><td>        detail.evidence.runs_on.as_ref().filter(|_| {</td></tr>
-<tr class="lf-code-row" data-line="1646"><td class="lf-ln lf-ln-single">1646</td><td>            detail.evidence.lifecycle != Some(TaskState::Moving) || unanswered.is_some()</td></tr>
-<tr class="lf-code-row" data-line="1647"><td class="lf-ln lf-ln-single">1647</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="1648"><td class="lf-ln lf-ln-single">1648</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="1649"><td class="lf-ln lf-ln-single">1649</td><td>        let reason = match unanswered {</td></tr>
-<tr class="lf-code-row" data-line="1650"><td class="lf-ln lf-ln-single">1650</td><td>            Some(reason) =&gt; reason,</td></tr>
-<tr class="lf-code-row" data-line="1651"><td class="lf-ln lf-ln-single">1651</td><td>            None =&gt; unasked(&amp;store.sqlite, runs_on)?,</td></tr>
-<tr class="lf-code-row" data-line="1652"><td class="lf-ln lf-ln-single">1652</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="1653"><td class="lf-ln lf-ln-single">1653</td><td>        if detail</td></tr>
-<tr class="lf-code-row" data-line="1654"><td class="lf-ln lf-ln-single">1654</td><td>            .evidence</td></tr>
-<tr class="lf-code-row" data-line="1655"><td class="lf-ln lf-ln-single">1655</td><td>            .lifecycle</td></tr>
-<tr class="lf-code-row" data-line="1656"><td class="lf-ln lf-ln-single">1656</td><td>            .is_none_or(|state| !state.is_terminal())</td></tr>
-<tr class="lf-code-row" data-line="1657"><td class="lf-ln lf-ln-single">1657</td><td>        {</td></tr>
-<tr class="lf-code-row" data-line="1658"><td class="lf-ln lf-ln-single">1658</td><td>            detail.evidence.reason = super::task_row::unobserved_reason(runs_on, &amp;reason);</td></tr>
-<tr class="lf-code-row" data-line="1659"><td class="lf-ln lf-ln-single">1659</td><td>            detail.evidence.lifecycle = None;</td></tr>
-<tr class="lf-code-row" data-line="1660"><td class="lf-ln lf-ln-single">1660</td><td>            detail.evidence.position = None;</td></tr>
-<tr class="lf-code-row" data-line="1661"><td class="lf-ln lf-ln-single">1661</td><td>            detail.worktree = None;</td></tr>
-<tr class="lf-code-row" data-line="1662"><td class="lf-ln lf-ln-single">1662</td><td>            detail.branch = None;</td></tr>
-<tr class="lf-code-row" data-line="1663"><td class="lf-ln lf-ln-single">1663</td><td>            detail.graph = None;</td></tr>
-<tr class="lf-code-row" data-line="1664"><td class="lf-ln lf-ln-single">1664</td><td>            detail.runtime = None;</td></tr>
-<tr class="lf-code-row" data-line="1665"><td class="lf-ln lf-ln-single">1665</td><td>            detail.graph_processes.clear();</td></tr>
-<tr class="lf-code-row" data-line="1666"><td class="lf-ln lf-ln-single">1666</td><td>            detail.sessions.clear();</td></tr>
-<tr class="lf-code-row" data-line="1667"><td class="lf-ln lf-ln-single">1667</td><td>            detail.conversation = None;</td></tr>
-<tr class="lf-code-row" data-line="1668"><td class="lf-ln lf-ln-single">1668</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1669"><td class="lf-ln lf-ln-single">1669</td><td>        detail.reading = TaskReading::Unobserved { reason };</td></tr>
-<tr class="lf-code-row" data-line="1670"><td class="lf-ln lf-ln-single">1670</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="1671"><td class="lf-ln lf-ln-single">1671</td><td>    Ok(detail)</td></tr>
-</tbody></table></div></div>
-<ol start="5">
-<li><code>owner_detail</code> only promotes <code>TaskReading::Here</code> to <code>TaskReading::Owner</code>; <code>Unobserved</code> stays <code>Unobserved</code>. <code>release</code> drops into <code>Ok(_) =&gt; return Ok(())</code> and leaves <code>mini</code> holding the slot:</li>
-</ol>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/rental.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/rental.rs:990-1091</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -929,27 +981,42 @@ pub fn place(</td></tr>
-<tr class="lf-add lf-code-row" data-line="990"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">990</td><td class="lf-sign">+</td><td>    if let Some(pool) = placement.pool {</td></tr>
-<tr class="lf-add lf-code-row" data-line="991"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">991</td><td class="lf-sign">+</td><td>        let choice = task_ownership::place_in_pool(&amp;store, &amp;task, pool);</td></tr>
-<tr class="lf-add lf-code-row" data-line="992"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">992</td><td class="lf-sign">+</td><td>        if let Some((machine, sent)) = pool_or_rent(choice, placement)? {</td></tr>
-<tr class="lf-add lf-code-row" data-line="993"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">993</td><td class="lf-sign">+</td><td>            let placed = PlacedTask::new(repo, machine, sent);</td></tr>
-<tr class="lf-add lf-code-row" data-line="994"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">994</td><td class="lf-sign">+</td><td>            return Ok(PlacementOutcome::Placed(Box::new(placed)));</td></tr>
-<tr class="lf-add lf-code-row" data-line="995"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">995</td><td class="lf-sign">+</td><td>        }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="941" data-line="996"><td class="lf-ln lf-ln-old">941</td><td class="lf-ln lf-ln-new">996</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="942" data-line="997"><td class="lf-ln lf-ln-old">942</td><td class="lf-ln lf-ln-new">997</td><td class="lf-sign"> </td><td>    let name = placement.rent.expect(&quot;checked: a pool or an on-demand&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="943" data-line="998"><td class="lf-ln lf-ln-old">943</td><td class="lf-ln lf-ln-new">998</td><td class="lf-sign"> </td><td>    let hub = plan_hub::hub(sqlite)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="944" data-line="999"><td class="lf-ln lf-ln-old">944</td><td class="lf-ln lf-ln-new">999</td><td class="lf-sign"> </td><td>    if !hub.is_local() {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="945" data-line="1000"><td class="lf-ln lf-ln-old">945</td><td class="lf-ln lf-ln-new">1000</td><td class="lf-sign"> </td><td>        drop(store);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="946" data-line="1001"><td class="lf-ln lf-ln-old">946</td><td class="lf-ln lf-ln-new">1001</td><td class="lf-sign"> </td><td>        place_on_hub(&amp;hub, repo, &amp;task, name, launch)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1002"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1002</td><td class="lf-sign">+</td><td>        return Ok(PlacementOutcome::Done);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="948" data-line="1003"><td class="lf-ln lf-ln-old">948</td><td class="lf-ln lf-ln-new">1003</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1004"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1004</td><td class="lf-sign">+</td><td>    let placed = place_on_rental(&amp;store, repo, &amp;task, name, batch)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1005"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1005</td><td class="lf-sign">+</td><td>    Ok(PlacementOutcome::Placed(Box::new(placed)))</td></tr>
-<tr class="lf-add lf-code-row" data-line="1006"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1006</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="1007"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1007</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="1008"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1008</td><td class="lf-sign">+</td><td>fn place_on_rental(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1009"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1009</td><td class="lf-sign">+</td><td>    store: &amp;Store,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1010"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1010</td><td class="lf-sign">+</td><td>    repo: &amp;Path,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1011"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1011</td><td class="lf-sign">+</td><td>    task: &amp;Task,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1012"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1012</td><td class="lf-sign">+</td><td>    name: &amp;str,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1013"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1013</td><td class="lf-sign">+</td><td>    batch: bool,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1014"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1014</td><td class="lf-sign">+</td><td>) -&gt; anyhow::Result&lt;PlacedTask&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1015"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1015</td><td class="lf-sign">+</td><td>    let sqlite = &amp;store.sqlite;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1016"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1016</td><td class="lf-sign">+</td><td>    let machine = rent_for_task(sqlite, repo, task, name, batch)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1017"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1017</td><td class="lf-sign">+</td><td>    let placed = match hand_off(store, repo, task, machine.clone()) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1018"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1018</td><td class="lf-sign">+</td><td>        Ok(placed) =&gt; placed,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1019"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1019</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="953" data-line="1020"><td class="lf-ln lf-ln-old">953</td><td class="lf-ln lf-ln-new">1020</td><td class="lf-sign"> </td><td>            let rental = sqlite</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="954" data-line="1021"><td class="lf-ln lf-ln-old">954</td><td class="lf-ln lf-ln-new">1021</td><td class="lf-sign"> </td><td>                .rental_for_machine(&amp;machine.id)?</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="955" data-line="1022"><td class="lf-ln lf-ln-old">955</td><td class="lf-ln lf-ln-new">1022</td><td class="lf-sign"> </td><td>                .expect(&quot;a rented Machine has its rental&quot;);</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -963,12 +1030,64 @@ pub fn place(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="963" data-line="1030"><td class="lf-ln lf-ln-old">963</td><td class="lf-ln lf-ln-new">1030</td><td class="lf-sign"> </td><td>                false,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="964" data-line="1031"><td class="lf-ln lf-ln-old">964</td><td class="lf-ln lf-ln-new">1031</td><td class="lf-sign"> </td><td>                crate::server::plan_sync::drain_rental,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="965" data-line="1032"><td class="lf-ln lf-ln-old">965</td><td class="lf-ln lf-ln-new">1032</td><td class="lf-sign"> </td><td>            )?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1033"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1033</td><td class="lf-sign">+</td><td>            return Err(error);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="966" data-line="1034"><td class="lf-ln lf-ln-old">966</td><td class="lf-ln lf-ln-new">1034</td><td class="lf-sign"> </td><td>        }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1035"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1035</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1036"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1036</td><td class="lf-sign">+</td><td>    if let Err(error) = crate::server::plan_sync::drain_rental(sqlite, &amp;machine)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1037"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1037</td><td class="lf-sign">+</td><td>        .context(&quot;deliver the Task&#39;s placement to the rental&quot;)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1038"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1038</td><td class="lf-sign">+</td><td>    {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1039"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1039</td><td class="lf-sign">+</td><td>        release_if_unstarted(&amp;placed);</td></tr>
-<tr class="lf-add lf-code-row" data-line="1040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1040</td><td class="lf-sign">+</td><td>        loopflow_execution::rental::recovery::settle(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1041</td><td class="lf-sign">+</td><td>            &amp;machine.id,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1042"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1042</td><td class="lf-sign">+</td><td>            crate::server::plan_sync::drain_rental,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1043"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1043</td><td class="lf-sign">+</td><td>        );</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="967" data-line="1044"><td class="lf-ln lf-ln-old">967</td><td class="lf-ln lf-ln-new">1044</td><td class="lf-sign"> </td><td>        return Err(error);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="968" data-line="1045"><td class="lf-ln lf-ln-old">968</td><td class="lf-ln lf-ln-new">1045</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1046"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1046</td><td class="lf-sign">+</td><td>    Ok(placed)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1047"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1047</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="1048"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1048</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="1049"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1049</td><td class="lf-sign">+</td><td>/// The launch error stays primary. If the owner cannot be read, the next</td></tr>
-<tr class="lf-add lf-code-row" data-line="1050"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1050</td><td class="lf-sign">+</td><td>/// invocation retries on that owner rather than placing a second run.</td></tr>
-<tr class="lf-add lf-code-row" data-line="1051"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1051</td><td class="lf-sign">+</td><td>pub(super) fn release_if_unstarted(placed: &amp;PlacedTask) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1052"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1052</td><td class="lf-sign">+</td><td>    if let Err(error) = release(placed) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1053"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1053</td><td class="lf-sign">+</td><td>        eprintln!(&quot;{}: {error:#}&quot;, placed.machine.name());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1054"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1054</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1055"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="1056"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="1057"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign">+</td><td>fn release(placed: &amp;PlacedTask) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>    let store = open_store()?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>    let sqlite = &amp;store.sqlite;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>    let Some(task) = sqlite.task(&amp;placed.sent.task_id)? else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1061"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1062"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1063"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign">+</td><td>    let Some(peer) = TaskPeer::resolve(sqlite, &amp;task.id)?</td></tr>
-<tr class="lf-add lf-code-row" data-line="1064"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1064</td><td class="lf-sign">+</td><td>        .filter(|peer| peer.runs_on.machine.id.as_ref() == Some(&amp;placed.machine.id))</td></tr>
-<tr class="lf-add lf-code-row" data-line="1065"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1065</td><td class="lf-sign">+</td><td>    else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1066"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1066</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
-<tr class="lf-add lf-code-row" data-line="1067"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1067</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="1068"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1068</td><td class="lf-sign">+</td><td>    match super::waves::owner_detail(&amp;peer, &amp;placed.repo, &amp;task) {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1069"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1069</td><td class="lf-sign">+</td><td>        Ok(detail) if detail.reading == TaskReading::Owner &amp;&amp; !graph_started(&amp;detail) =&gt; {}</td></tr>
-<tr class="lf-add lf-code-row" data-line="1070"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1070</td><td class="lf-sign">+</td><td>        Err(error)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1071"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1071</td><td class="lf-sign">+</td><td>            if Error::refused(&amp;error, ErrorCode::Unavailable).code == ErrorCode::NotFound =&gt; {}</td></tr>
-<tr class="lf-add lf-code-row" data-line="1072"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1072</td><td class="lf-sign">+</td><td>        Ok(_) | Err(_) =&gt; return Ok(()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1073"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1074"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign">+</td><td>    let returned = task_ownership::release_placement(&amp;store, &amp;task, &amp;placed.sent)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1075"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign">+</td><td>    let name = placed.machine.name();</td></tr>
-<tr class="lf-add lf-code-row" data-line="1076"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1076</td><td class="lf-sign">+</td><td>    match returned.kind {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1077"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1077</td><td class="lf-sign">+</td><td>        OwnershipKind::Unassign =&gt; eprintln!(&quot;{} did not start on {name}; now unowned&quot;, task.id),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1078"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1078</td><td class="lf-sign">+</td><td>        OwnershipKind::Claim =&gt; eprintln!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="1079"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1079</td><td class="lf-sign">+</td><td>            &quot;{} did not start on {name}; ownership restored here&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="1080"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1080</td><td class="lf-sign">+</td><td>            task.id</td></tr>
-<tr class="lf-add lf-code-row" data-line="1081"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1081</td><td class="lf-sign">+</td><td>        ),</td></tr>
-<tr class="lf-add lf-code-row" data-line="1082"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1082</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1083"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1083</td><td class="lf-sign">+</td><td>    if sqlite.rental_for_machine(&amp;placed.machine.id)?.is_some() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1084"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1084</td><td class="lf-sign">+</td><td>        crate::server::plan_sync::drain_rental(sqlite, &amp;placed.machine)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1085"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1085</td><td class="lf-sign">+</td><td>            .context(&quot;release saved locally; deliver it to the rental&quot;)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1086"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1086</td><td class="lf-sign">+</td><td>    } else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="1087"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1087</td><td class="lf-sign">+</td><td>        plan_hub::sync(sqlite, &amp;placed.repo)</td></tr>
-<tr class="lf-add lf-code-row" data-line="1088"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1088</td><td class="lf-sign">+</td><td>            .context(&quot;release saved locally; send it to the hub&quot;)?;</td></tr>
-<tr class="lf-add lf-code-row" data-line="1089"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1089</td><td class="lf-sign">+</td><td>    }</td></tr>
-<tr class="lf-add lf-code-row" data-line="1090"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1090</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="972" data-line="1091"><td class="lf-ln lf-ln-old">972</td><td class="lf-ln lf-ln-new">1091</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1012,24 +1131,22 @@ fn rent_for_task(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1012" data-line="1131"><td class="lf-ln lf-ln-old">1012</td><td class="lf-ln lf-ln-new">1131</td><td class="lf-sign"> </td><td>/// account and logins, place the Task from the hub&#39;s checkout, and start it</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1013" data-line="1132"><td class="lf-ln lf-ln-old">1013</td><td class="lf-ln lf-ln-new">1132</td><td class="lf-sign"> </td><td>/// there with what the hub&#39;s checkout forwards.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1014" data-line="1133"><td class="lf-ln lf-ln-old">1014</td><td class="lf-ln lf-ln-new">1133</td><td class="lf-sign"> </td><td>pub(crate) fn place_here(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1015"><td class="lf-ln lf-ln-old">1015</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    sqlite: &amp;SqliteStore,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1016" data-line="1134"><td class="lf-ln lf-ln-old">1016</td><td class="lf-ln lf-ln-new">1134</td><td class="lf-sign"> </td><td>    repository: &amp;RepositoryId,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1017" data-line="1135"><td class="lf-ln lf-ln-old">1017</td><td class="lf-ln lf-ln-new">1135</td><td class="lf-sign"> </td><td>    task: &amp;loopflow_model::durable::TaskId,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1018" data-line="1136"><td class="lf-ln lf-ln-old">1018</td><td class="lf-ln lf-ln-new">1136</td><td class="lf-sign"> </td><td>    name: &amp;str,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1019" data-line="1137"><td class="lf-ln lf-ln-old">1019</td><td class="lf-ln lf-ln-new">1137</td><td class="lf-sign"> </td><td>    launch: RentalLaunch,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1020" data-line="1138"><td class="lf-ln lf-ln-old">1020</td><td class="lf-ln lf-ln-new">1138</td><td class="lf-sign"> </td><td>) -&gt; anyhow::Result&lt;RentalPlaced&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1021" data-line="1141"><td class="lf-ln lf-ln-old">1021</td><td class="lf-ln lf-ln-new">1141</td><td class="lf-sign"> </td><td>    let repo = loopflow_execution::repository::location::checkout_of(sqlite, repository, None)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1022" data-line="1142"><td class="lf-ln lf-ln-old">1022</td><td class="lf-ln lf-ln-new">1142</td><td class="lf-sign"> </td><td>    let task = sqlite.task(task)?.ok_or_else(|| {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1023" data-line="1143"><td class="lf-ln lf-ln-old">1023</td><td class="lf-ln lf-ln-new">1143</td><td class="lf-sign"> </td><td>        anyhow!(&quot;Task {task} has not reached the hub&#39;s plan; `lf task sync` sends it&quot;)</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1024" data-line="1144"><td class="lf-ln lf-ln-old">1024</td><td class="lf-ln lf-ln-new">1144</td><td class="lf-sign"> </td><td>    })?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1025"><td class="lf-ln lf-ln-old">1025</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let machine = rent_for_task(sqlite, &amp;repo, &amp;task, name, true)?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1026"><td class="lf-ln lf-ln-old">1026</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let label = machine.name();</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1027"><td class="lf-ln lf-ln-old">1027</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let placed = (|| {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1028"><td class="lf-ln lf-ln-old">1028</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        hand_off(&amp;repo, task.id.as_str(), &amp;label)?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1029"><td class="lf-ln lf-ln-old">1029</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        crate::server::plan_sync::drain_rental(sqlite, &amp;machine)</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1030"><td class="lf-ln lf-ln-old">1030</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .context(&quot;deliver the Task&#39;s placement to the rental&quot;)?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1031" data-line="1148"><td class="lf-ln lf-ln-old">1031</td><td class="lf-ln lf-ln-new">1148</td><td class="lf-sign"> </td><td>        super::write::Remote::new(</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1032"><td class="lf-ln lf-ln-old">1032</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            machine,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1033" data-line="1150"><td class="lf-ln lf-ln-old">1033</td><td class="lf-ln lf-ln-new">1150</td><td class="lf-sign"> </td><td>            repository.clone(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1034" data-line="1151"><td class="lf-ln lf-ln-old">1034</td><td class="lf-ln lf-ln-new">1151</td><td class="lf-sign"> </td><td>            super::write::Write::TaskRun {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1035" data-line="1152"><td class="lf-ln lf-ln-old">1035</td><td class="lf-ln lf-ln-new">1152</td><td class="lf-sign"> </td><td>                directory: repo.clone(),</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1050,8 +1167,15 @@ pub(crate) fn place_here(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1050" data-line="1167"><td class="lf-ln lf-ln-old">1050</td><td class="lf-ln lf-ln-new">1167</td><td class="lf-sign"> </td><td>        .call::&lt;serde_json::Value&gt;()</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1051" data-line="1168"><td class="lf-ln lf-ln-old">1051</td><td class="lf-ln lf-ln-new">1168</td><td class="lf-sign"> </td><td>        .with_context(|| format!(&quot;start {} on {label}&quot;, task.id))</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1052" data-line="1169"><td class="lf-ln lf-ln-old">1052</td><td class="lf-ln lf-ln-new">1169</td><td class="lf-sign"> </td><td>    })();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1053" data-line="1177"><td class="lf-ln lf-ln-old">1053</td><td class="lf-ln lf-ln-new">1177</td><td class="lf-sign"> </td><td>    // The deadline guardian and the periodic check give a placed rental back.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1054"><td class="lf-ln lf-ln-old">1054</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    placed.map(|_| RentalPlaced { label })</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1055" data-line="1179"><td class="lf-ln lf-ln-old">1055</td><td class="lf-ln lf-ln-new">1179</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1056" data-line="1180"><td class="lf-ln lf-ln-old">1056</td><td class="lf-ln lf-ln-new">1180</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1057" data-line="1181"><td class="lf-ln lf-ln-old">1057</td><td class="lf-ln lf-ln-new">1181</td><td class="lf-sign"> </td><td>/// Send the Task to the hub, have the hub place and start it, then bring the</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1065,7 +1189,7 @@ fn place_on_hub(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1065" data-line="1189"><td class="lf-ln lf-ln-old">1065</td><td class="lf-ln lf-ln-new">1189</td><td class="lf-sign"> </td><td>) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1066" data-line="1190"><td class="lf-ln lf-ln-old">1066</td><td class="lf-ln lf-ln-new">1190</td><td class="lf-sign"> </td><td>    let store = open_store()?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1067" data-line="1191"><td class="lf-ln lf-ln-old">1067</td><td class="lf-ln lf-ln-new">1191</td><td class="lf-sign"> </td><td>    plan_hub::sync(&amp;store.sqlite, repo).context(&quot;send the Task to the hub before renting&quot;)?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1068"><td class="lf-ln lf-ln-old">1068</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let RentalPlaced { label } = hub_rental(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1069" data-line="1193"><td class="lf-ln lf-ln-old">1069</td><td class="lf-ln lf-ln-new">1193</td><td class="lf-sign"> </td><td>        hub,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1070" data-line="1194"><td class="lf-ln lf-ln-old">1070</td><td class="lf-ln lf-ln-new">1194</td><td class="lf-sign"> </td><td>        &amp;format!(&quot;rent from {name} for {}&quot;, task.id),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1071" data-line="1195"><td class="lf-ln lf-ln-old">1071</td><td class="lf-ln lf-ln-new">1195</td><td class="lf-sign"> </td><td>        ServerOperation::RentalPlace {</td></tr>
-<tr class="lf-hunk"><td colspan="4">@@ -1075,10 +1199,11 @@ fn place_on_hub(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1075" data-line="1199"><td class="lf-ln lf-ln-old">1075</td><td class="lf-ln lf-ln-new">1199</td><td class="lf-sign"> </td><td>            name: name.to_owned(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1076" data-line="1200"><td class="lf-ln lf-ln-old">1076</td><td class="lf-ln lf-ln-new">1200</td><td class="lf-sign"> </td><td>            launch,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1077" data-line="1201"><td class="lf-ln lf-ln-old">1077</td><td class="lf-ln lf-ln-new">1201</td><td class="lf-sign"> </td><td>        },</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1078"><td class="lf-ln lf-ln-old">1078</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    )?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1079" data-line="1203"><td class="lf-ln lf-ln-old">1079</td><td class="lf-ln lf-ln-new">1203</td><td class="lf-sign"> </td><td>    if let Err(error) = plan_hub::sync(&amp;store.sqlite, repo) {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="1080"><td class="lf-ln lf-ln-old">1080</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        eprintln!(&quot;the placement reaches this Machine with the next exchange: {error:#}&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1081" data-line="1205"><td class="lf-ln lf-ln-old">1081</td><td class="lf-ln lf-ln-new">1205</td><td class="lf-sign"> </td><td>    }</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1082" data-line="1207"><td class="lf-ln lf-ln-old">1082</td><td class="lf-ln lf-ln-new">1207</td><td class="lf-sign"> </td><td>    eprintln!(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1083" data-line="1208"><td class="lf-ln lf-ln-old">1083</td><td class="lf-ln lf-ln-new">1208</td><td class="lf-sign"> </td><td>        &quot;Running {} on {label} through {}; `lf resume --task {}` opens its Session&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="1084" data-line="1209"><td class="lf-ln lf-ln-old">1084</td><td class="lf-ln lf-ln-new">1209</td><td class="lf-sign"> </td><td>        task.id,</td></tr>
-</tbody></table></div></div>
-<ol start="6">
-<li>The next <code>lf task run --pool minis</code> hits <code>place</code> (<code>rental.rs:970-982</code>), sees the Task owned on <code>mini</code>, reads <code>Unobserved</code> again, and errors with <code>could not read &lt;T&gt; on mini: this reading does not ask laptop</code> — a split-brain deadlock. On a hub-backed pool (<code>lf machine hub mini</code>), even a brand-new Task fails its first pooled launch because <code>place_in_pool</code> did not push to the hub before SSH.</li>
-</ol>
+<h2>Domain vs code concepts</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Built code at <code>b5be59f3bb</code></th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>The Task's tree: its checkout on disk, or before one exists the commit the checkout will hold</td><td><code>TaskPlacement::checkout_rev</code> is the single owner for new Tasks; <code>workspace::checkout_commit</code> feeds both <code>DefinitionRoot</code> (9 committed roots extracted via <code>ls-tree</code> + <code>cat-file --batch</code>) and <code>CheckoutSource::Prepared</code> in <code>restore_task_checkout</code>. <code>auto::configured_mark</code> reads the same <code>ResolvedSettings</code>.</td><td>Aligned</td></tr>
+<tr><td>Taking back a failed placement so both Machines converge</td><td><code>hand_back_prepared</code> restores the prior owner before <code>sent</code> (local <code>Claim</code> or <code>Unassign</code>) without a separate write or flag; <code>read_log</code> closes an incoming claim only for its writer's immediately following take-back.</td><td>Aligned</td></tr>
+<tr><td>Delivering a placement and confirming the destination started nothing</td><td><code>place</code> exchanges with the hub best-effort before SSH, and <code>release</code> accepts <code>TaskReading::Owner</code> (with <code>!graph_started</code>), <code>NotFound</code>, or <code>TaskReading::Unobserved</code> when the destination still sees this placing Machine as owner. Transport errors and started Graphs still preserve the claim.</td><td>Aligned</td></tr>
+<tr><td>How many unfinished Tasks a pool machine holds</td><td><code>pool_machines.slots</code> (<code>CHECK (slots &gt;= 1)</code>), one <code>OwnershipUpdate</code> merge path for <code>lf machine add</code> and <code>lf pool slots</code>, least-loaded <code>free_machine</code> inside one immediate SQLite transaction (<code>place_in_pool_prepared</code>).</td><td>Aligned</td></tr>
+<tr><td><code>Ownership</code> wire shape (<code>lf pool list --json</code>)</td><td>Zero serde defaults on <code>Ownership</code>; <code>pool</code>, <code>cost_usd</code>, <code>expires_at</code>, and <code>slots</code> are all required on the wire and pinned in <code>tests/fixtures/dto/pool_machine_ownership.json</code>.</td><td>Aligned</td></tr>
+</tbody>
+</table>
 
+<h2>Closed since pass 1: hub-backed pool delivery, local-claim take-back, and strict wire JSON</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Built code at <code>713905547e</code></strong></p>
+<p><strong>Pass 1 at <code>713905547e</code></strong></p>
 <ul>
-<li><code>place</code> (pool) writes the claim locally and jumps straight to SSH; only <code>release</code> calls <code>plan_hub::sync</code>.</li>
-<li><code>release</code> accepts only <code>TaskReading::Owner</code> (with <code>!graph_started</code>) or <code>NotFound</code>; <code>Unobserved</code> from a destination that still sees the placer as owner keeps the claim and deadlocks retries.</li>
-<li>CLI tests cover only unowned Tasks on failed placement.</li>
+<li><code>place</code> (pool) wrote the claim locally and jumped straight to SSH; only <code>release</code> called <code>plan_hub::sync</code>, breaking first-run placement on a hub-backed Mac mini.</li>
+<li><code>release</code> accepted only <code>TaskReading::Owner</code> or <code>NotFound</code>; when <code>mini</code> still saw the laptop as owner, <code>Read::TaskStatus</code> returned <code>TaskReading::Unobserved</code>, keeping the claim and deadlocking retries.</li>
+<li><code>Ownership.slots</code> carried <code>#[serde(default = "default_slots")]</code>, violating the zero-defaults wire DTO rule.</li>
 </ul>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>After Review Target 1</strong></p>
+<p><strong>Committed at <code>b5be59f3bb</code></strong></p>
 <ul>
-<li><code>place</code> (pool) calls <code>plan_hub::sync</code> before returning <code>PlacedTask</code> when a remote hub is configured (best-effort when the local server is absent, symmetric with <code>release</code> and <code>place_on_rental</code>).</li>
-<li><code>release</code> also treats <code>TaskReading::Unobserved</code> whose <code>evidence.runs_on</code> names this placing Machine (and <code>!graph_started</code>) as affirmative proof that the destination never took ownership and started nothing, restoring local ownership.</li>
-<li>End-to-end CLI test covers a locally-claimed Task failing a pooled launch and releasing cleanly, plus a hub-backed pool receiving a placed Task before SSH.</li>
+<li><code>place</code> (pool) calls <code>plan_hub::sync</code> best-effort before returning <code>PlacedTask</code>, matching <code>release</code> and <code>place_on_rental</code>.</li>
+<li><code>release</code> checks <code>!graph_started(&amp;detail)</code> and also takes back <code>TaskReading::Unobserved</code> when <code>detail.evidence.runs_on</code> still names this placing Machine.</li>
+<li><code>Ownership.slots</code> requires the key on the wire; <code>pool_machine_ownership_wire_includes_slots</code> rejects payloads missing <code>slots</code>.</li>
 </ul>
 
   </div>
 </div>
 
 
-<h2>Second blocker: <code>Ownership.slots</code> breaks the zero-defaults wire DTO rule</h2>
-<p><code>Ownership</code> is serialized directly by <code>lf machine pool list --json</code> and pinned in <code>tests/fixtures/dto/pool_machine_ownership.json</code>. Its <code>pool</code> field already carries <code>#[serde(deserialize_with = "Option::deserialize")]</code> for the <code>AGENTS.md</code> wire DTO invariant, and SQLite reads <code>pool_machines.slots</code> directly (<code>INTEGER NOT NULL DEFAULT 1</code>) — nothing deserializes legacy JSON into <code>Ownership</code>. Yet <code>slots</code> adds <code>#[serde(default = "default_slots")]</code> (missed by <code>check_repo_rules.py</code> only because <code>loopflow-storage/src/rental.rs</code> is outside its DTO file list):</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/rental.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/rental.rs:489-509</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -487,13 +487,32 @@ impl OnDemand {</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/rental.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/rental.rs:990-1109</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -929,27 +981,47 @@ pub fn place(</td></tr>
+<tr class="lf-add lf-code-row" data-line="990"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">990</td><td class="lf-sign">+</td><td>    if let Some(pool) = placement.pool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="991"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">991</td><td class="lf-sign">+</td><td>        let choice = task_ownership::place_in_pool(&amp;store, &amp;task, pool);</td></tr>
+<tr class="lf-add lf-code-row" data-line="992"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">992</td><td class="lf-sign">+</td><td>        if let Some((machine, sent)) = pool_or_rent(choice, placement)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="993"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">993</td><td class="lf-sign">+</td><td>            // The destination may need this exchange to see the claim before</td></tr>
+<tr class="lf-add lf-code-row" data-line="994"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">994</td><td class="lf-sign">+</td><td>            // SSH. Without a local server it can still answer from its own plan.</td></tr>
+<tr class="lf-add lf-code-row" data-line="995"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">995</td><td class="lf-sign">+</td><td>            if let Err(error) = plan_hub::sync(sqlite, repo) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="996"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">996</td><td class="lf-sign">+</td><td>                tracing::debug!(%error, &quot;pool placement has not reached the hub&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="997"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">997</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="998"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">998</td><td class="lf-sign">+</td><td>            let placed = PlacedTask::new(repo, machine, sent);</td></tr>
+<tr class="lf-add lf-code-row" data-line="999"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">999</td><td class="lf-sign">+</td><td>            return Ok(PlacementOutcome::Placed(Box::new(placed)));</td></tr>
+<tr class="lf-add lf-code-row" data-line="1000"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1000</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="941" data-line="1001"><td class="lf-ln lf-ln-old">941</td><td class="lf-ln lf-ln-new">1001</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="942" data-line="1002"><td class="lf-ln lf-ln-old">942</td><td class="lf-ln lf-ln-new">1002</td><td class="lf-sign"> </td><td>    let name = placement.rent.expect(&quot;checked: a pool or an on-demand&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="943" data-line="1003"><td class="lf-ln lf-ln-old">943</td><td class="lf-ln lf-ln-new">1003</td><td class="lf-sign"> </td><td>    let hub = plan_hub::hub(sqlite)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="944" data-line="1004"><td class="lf-ln lf-ln-old">944</td><td class="lf-ln lf-ln-new">1004</td><td class="lf-sign"> </td><td>    if !hub.is_local() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="945" data-line="1005"><td class="lf-ln lf-ln-old">945</td><td class="lf-ln lf-ln-new">1005</td><td class="lf-sign"> </td><td>        drop(store);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="946" data-line="1006"><td class="lf-ln lf-ln-old">946</td><td class="lf-ln lf-ln-new">1006</td><td class="lf-sign"> </td><td>        place_on_hub(&amp;hub, repo, &amp;task, name, launch)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1007"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1007</td><td class="lf-sign">+</td><td>        return Ok(PlacementOutcome::Done);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="948" data-line="1008"><td class="lf-ln lf-ln-old">948</td><td class="lf-ln lf-ln-new">1008</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1009"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1009</td><td class="lf-sign">+</td><td>    let placed = place_on_rental(&amp;store, repo, &amp;task, name, batch)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1010"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1010</td><td class="lf-sign">+</td><td>    Ok(PlacementOutcome::Placed(Box::new(placed)))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1011"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1011</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1012"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1012</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1013"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1013</td><td class="lf-sign">+</td><td>fn place_on_rental(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1014"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1014</td><td class="lf-sign">+</td><td>    store: &amp;Store,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1015"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1015</td><td class="lf-sign">+</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1016"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1016</td><td class="lf-sign">+</td><td>    task: &amp;Task,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1017"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1017</td><td class="lf-sign">+</td><td>    name: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1018"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1018</td><td class="lf-sign">+</td><td>    batch: bool,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1019"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1019</td><td class="lf-sign">+</td><td>) -&gt; anyhow::Result&lt;PlacedTask&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1020"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1020</td><td class="lf-sign">+</td><td>    let sqlite = &amp;store.sqlite;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1021"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1021</td><td class="lf-sign">+</td><td>    let machine = rent_for_task(sqlite, repo, task, name, batch)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1022"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1022</td><td class="lf-sign">+</td><td>    let placed = match hand_off(store, repo, task, machine.clone()) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1023"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1023</td><td class="lf-sign">+</td><td>        Ok(placed) =&gt; placed,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1024"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1024</td><td class="lf-sign">+</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="953" data-line="1025"><td class="lf-ln lf-ln-old">953</td><td class="lf-ln lf-ln-new">1025</td><td class="lf-sign"> </td><td>            let rental = sqlite</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="954" data-line="1026"><td class="lf-ln lf-ln-old">954</td><td class="lf-ln lf-ln-new">1026</td><td class="lf-sign"> </td><td>                .rental_for_machine(&amp;machine.id)?</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="955" data-line="1027"><td class="lf-ln lf-ln-old">955</td><td class="lf-ln lf-ln-new">1027</td><td class="lf-sign"> </td><td>                .expect(&quot;a rented Machine has its rental&quot;);</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -963,12 +1035,77 @@ pub fn place(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="963" data-line="1035"><td class="lf-ln lf-ln-old">963</td><td class="lf-ln lf-ln-new">1035</td><td class="lf-sign"> </td><td>                false,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="964" data-line="1036"><td class="lf-ln lf-ln-old">964</td><td class="lf-ln lf-ln-new">1036</td><td class="lf-sign"> </td><td>                crate::server::plan_sync::drain_rental,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="965" data-line="1037"><td class="lf-ln lf-ln-old">965</td><td class="lf-ln lf-ln-new">1037</td><td class="lf-sign"> </td><td>            )?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1038"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1038</td><td class="lf-sign">+</td><td>            return Err(error);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="966" data-line="1039"><td class="lf-ln lf-ln-old">966</td><td class="lf-ln lf-ln-new">1039</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1040"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1040</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1041"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1041</td><td class="lf-sign">+</td><td>    if let Err(error) = crate::server::plan_sync::drain_rental(sqlite, &amp;machine)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1042"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1042</td><td class="lf-sign">+</td><td>        .context(&quot;deliver the Task&#39;s placement to the rental&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1043"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1043</td><td class="lf-sign">+</td><td>    {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1044"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1044</td><td class="lf-sign">+</td><td>        release_if_unstarted(&amp;placed);</td></tr>
+<tr class="lf-add lf-code-row" data-line="1045"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1045</td><td class="lf-sign">+</td><td>        loopflow_execution::rental::recovery::settle(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1046"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1046</td><td class="lf-sign">+</td><td>            &amp;machine.id,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1047"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1047</td><td class="lf-sign">+</td><td>            crate::server::plan_sync::drain_rental,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1048"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1048</td><td class="lf-sign">+</td><td>        );</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="967" data-line="1049"><td class="lf-ln lf-ln-old">967</td><td class="lf-ln lf-ln-new">1049</td><td class="lf-sign"> </td><td>        return Err(error);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="968" data-line="1050"><td class="lf-ln lf-ln-old">968</td><td class="lf-ln lf-ln-new">1050</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1051"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1051</td><td class="lf-sign">+</td><td>    Ok(placed)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1052"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1052</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1053"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1053</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1054"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1054</td><td class="lf-sign">+</td><td>/// The launch error stays primary. If the owner cannot be read, the next</td></tr>
+<tr class="lf-add lf-code-row" data-line="1055"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1055</td><td class="lf-sign">+</td><td>/// invocation retries on that owner rather than placing a second run.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1056"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1056</td><td class="lf-sign">+</td><td>pub(super) fn release_if_unstarted(placed: &amp;PlacedTask) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1057"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1057</td><td class="lf-sign">+</td><td>    if let Err(error) = release(placed) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1058"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1058</td><td class="lf-sign">+</td><td>        eprintln!(&quot;{}: {error:#}&quot;, placed.machine.name());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1059"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1059</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1060"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1060</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="1061"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1061</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="1062"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1062</td><td class="lf-sign">+</td><td>fn release(placed: &amp;PlacedTask) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1063"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1063</td><td class="lf-sign">+</td><td>    let store = open_store()?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1064"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1064</td><td class="lf-sign">+</td><td>    let sqlite = &amp;store.sqlite;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1065"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1065</td><td class="lf-sign">+</td><td>    let Some(task) = sqlite.task(&amp;placed.sent.task_id)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1066"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1066</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1067"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1067</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1068"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1068</td><td class="lf-sign">+</td><td>    let Some(peer) = TaskPeer::resolve(sqlite, &amp;task.id)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="1069"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1069</td><td class="lf-sign">+</td><td>        .filter(|peer| peer.runs_on.machine.id.as_ref() == Some(&amp;placed.machine.id))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1070"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1070</td><td class="lf-sign">+</td><td>    else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1071"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1071</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1072"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1072</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1073"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1073</td><td class="lf-sign">+</td><td>    let unstarted = match super::waves::owner_detail(&amp;peer, &amp;placed.repo, &amp;task) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1074"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1074</td><td class="lf-sign">+</td><td>        Ok(detail) if !graph_started(&amp;detail) =&gt; match detail.reading {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1075"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1075</td><td class="lf-sign">+</td><td>            TaskReading::Owner =&gt; true,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1076"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1076</td><td class="lf-sign">+</td><td>            TaskReading::Unobserved { .. } =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1077"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1077</td><td class="lf-sign">+</td><td>                // The destination still sees us as the owner. It never took up this claim.</td></tr>
+<tr class="lf-add lf-code-row" data-line="1078"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1078</td><td class="lf-sign">+</td><td>                let local = sqlite.saved_local_machine()?.id;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1079"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1079</td><td class="lf-sign">+</td><td>                detail</td></tr>
+<tr class="lf-add lf-code-row" data-line="1080"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1080</td><td class="lf-sign">+</td><td>                    .evidence</td></tr>
+<tr class="lf-add lf-code-row" data-line="1081"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1081</td><td class="lf-sign">+</td><td>                    .runs_on</td></tr>
+<tr class="lf-add lf-code-row" data-line="1082"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1082</td><td class="lf-sign">+</td><td>                    .is_some_and(|runs_on| runs_on.machine.id.as_ref() == Some(&amp;local))</td></tr>
+<tr class="lf-add lf-code-row" data-line="1083"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1083</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1084"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1084</td><td class="lf-sign">+</td><td>            TaskReading::Here =&gt; false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1085"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1085</td><td class="lf-sign">+</td><td>        },</td></tr>
+<tr class="lf-add lf-code-row" data-line="1086"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1086</td><td class="lf-sign">+</td><td>        Err(error) =&gt; Error::refused(&amp;error, ErrorCode::Unavailable).code == ErrorCode::NotFound,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1087"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1087</td><td class="lf-sign">+</td><td>        Ok(_) =&gt; false,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1088"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1088</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="1089"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1089</td><td class="lf-sign">+</td><td>    if !unstarted {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1090"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1090</td><td class="lf-sign">+</td><td>        return Ok(());</td></tr>
+<tr class="lf-add lf-code-row" data-line="1091"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1091</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1092"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1092</td><td class="lf-sign">+</td><td>    let returned = task_ownership::release_placement(&amp;store, &amp;task, &amp;placed.sent)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1093"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1093</td><td class="lf-sign">+</td><td>    let name = placed.machine.name();</td></tr>
+<tr class="lf-add lf-code-row" data-line="1094"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1094</td><td class="lf-sign">+</td><td>    match returned.kind {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1095"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1095</td><td class="lf-sign">+</td><td>        OwnershipKind::Unassign =&gt; eprintln!(&quot;{} did not start on {name}; now unowned&quot;, task.id),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1096"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1096</td><td class="lf-sign">+</td><td>        OwnershipKind::Claim =&gt; eprintln!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="1097"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1097</td><td class="lf-sign">+</td><td>            &quot;{} did not start on {name}; ownership restored here&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="1098"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1098</td><td class="lf-sign">+</td><td>            task.id</td></tr>
+<tr class="lf-add lf-code-row" data-line="1099"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1099</td><td class="lf-sign">+</td><td>        ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1100"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1100</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1101"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1101</td><td class="lf-sign">+</td><td>    if sqlite.rental_for_machine(&amp;placed.machine.id)?.is_some() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1102"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1102</td><td class="lf-sign">+</td><td>        crate::server::plan_sync::drain_rental(sqlite, &amp;placed.machine)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1103"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1103</td><td class="lf-sign">+</td><td>            .context(&quot;release saved locally; deliver it to the rental&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1104</td><td class="lf-sign">+</td><td>    } else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="1105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1105</td><td class="lf-sign">+</td><td>        plan_hub::sync(sqlite, &amp;placed.repo)</td></tr>
+<tr class="lf-add lf-code-row" data-line="1106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1106</td><td class="lf-sign">+</td><td>            .context(&quot;release saved locally; send it to the hub&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="1107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1107</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="1108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1108</td><td class="lf-sign">+</td><td>    Ok(())</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="972" data-line="1109"><td class="lf-ln lf-ln-old">972</td><td class="lf-ln lf-ln-new">1109</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1012,24 +1149,22 @@ fn rent_for_task(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1012" data-line="1149"><td class="lf-ln lf-ln-old">1012</td><td class="lf-ln lf-ln-new">1149</td><td class="lf-sign"> </td><td>/// account and logins, place the Task from the hub&#39;s checkout, and start it</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1013" data-line="1150"><td class="lf-ln lf-ln-old">1013</td><td class="lf-ln lf-ln-new">1150</td><td class="lf-sign"> </td><td>/// there with what the hub&#39;s checkout forwards.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1014" data-line="1151"><td class="lf-ln lf-ln-old">1014</td><td class="lf-ln lf-ln-new">1151</td><td class="lf-sign"> </td><td>pub(crate) fn place_here(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1015"><td class="lf-ln lf-ln-old">1015</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    sqlite: &amp;SqliteStore,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1016" data-line="1152"><td class="lf-ln lf-ln-old">1016</td><td class="lf-ln lf-ln-new">1152</td><td class="lf-sign"> </td><td>    repository: &amp;RepositoryId,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1017" data-line="1153"><td class="lf-ln lf-ln-old">1017</td><td class="lf-ln lf-ln-new">1153</td><td class="lf-sign"> </td><td>    task: &amp;loopflow_model::durable::TaskId,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1018" data-line="1154"><td class="lf-ln lf-ln-old">1018</td><td class="lf-ln lf-ln-new">1154</td><td class="lf-sign"> </td><td>    name: &amp;str,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1019" data-line="1155"><td class="lf-ln lf-ln-old">1019</td><td class="lf-ln lf-ln-new">1155</td><td class="lf-sign"> </td><td>    launch: RentalLaunch,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1020" data-line="1156"><td class="lf-ln lf-ln-old">1020</td><td class="lf-ln lf-ln-new">1156</td><td class="lf-sign"> </td><td>) -&gt; anyhow::Result&lt;RentalPlaced&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1021" data-line="1159"><td class="lf-ln lf-ln-old">1021</td><td class="lf-ln lf-ln-new">1159</td><td class="lf-sign"> </td><td>    let repo = loopflow_execution::repository::location::checkout_of(sqlite, repository, None)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1022" data-line="1160"><td class="lf-ln lf-ln-old">1022</td><td class="lf-ln lf-ln-new">1160</td><td class="lf-sign"> </td><td>    let task = sqlite.task(task)?.ok_or_else(|| {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1023" data-line="1161"><td class="lf-ln lf-ln-old">1023</td><td class="lf-ln lf-ln-new">1161</td><td class="lf-sign"> </td><td>        anyhow!(&quot;Task {task} has not reached the hub&#39;s plan; `lf task sync` sends it&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1024" data-line="1162"><td class="lf-ln lf-ln-old">1024</td><td class="lf-ln lf-ln-new">1162</td><td class="lf-sign"> </td><td>    })?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1025"><td class="lf-ln lf-ln-old">1025</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let machine = rent_for_task(sqlite, &amp;repo, &amp;task, name, true)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1026"><td class="lf-ln lf-ln-old">1026</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let label = machine.name();</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1027"><td class="lf-ln lf-ln-old">1027</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let placed = (|| {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1028"><td class="lf-ln lf-ln-old">1028</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        hand_off(&amp;repo, task.id.as_str(), &amp;label)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1029"><td class="lf-ln lf-ln-old">1029</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        crate::server::plan_sync::drain_rental(sqlite, &amp;machine)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1030"><td class="lf-ln lf-ln-old">1030</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            .context(&quot;deliver the Task&#39;s placement to the rental&quot;)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1031" data-line="1166"><td class="lf-ln lf-ln-old">1031</td><td class="lf-ln lf-ln-new">1166</td><td class="lf-sign"> </td><td>        super::write::Remote::new(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1032"><td class="lf-ln lf-ln-old">1032</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            machine,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1033" data-line="1168"><td class="lf-ln lf-ln-old">1033</td><td class="lf-ln lf-ln-new">1168</td><td class="lf-sign"> </td><td>            repository.clone(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1034" data-line="1169"><td class="lf-ln lf-ln-old">1034</td><td class="lf-ln lf-ln-new">1169</td><td class="lf-sign"> </td><td>            super::write::Write::TaskRun {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1035" data-line="1170"><td class="lf-ln lf-ln-old">1035</td><td class="lf-ln lf-ln-new">1170</td><td class="lf-sign"> </td><td>                directory: repo.clone(),</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1050,8 +1185,15 @@ pub(crate) fn place_here(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1050" data-line="1185"><td class="lf-ln lf-ln-old">1050</td><td class="lf-ln lf-ln-new">1185</td><td class="lf-sign"> </td><td>        .call::&lt;serde_json::Value&gt;()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1051" data-line="1186"><td class="lf-ln lf-ln-old">1051</td><td class="lf-ln lf-ln-new">1186</td><td class="lf-sign"> </td><td>        .with_context(|| format!(&quot;start {} on {label}&quot;, task.id))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1052" data-line="1187"><td class="lf-ln lf-ln-old">1052</td><td class="lf-ln lf-ln-new">1187</td><td class="lf-sign"> </td><td>    })();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1053" data-line="1195"><td class="lf-ln lf-ln-old">1053</td><td class="lf-ln lf-ln-new">1195</td><td class="lf-sign"> </td><td>    // The deadline guardian and the periodic check give a placed rental back.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1054"><td class="lf-ln lf-ln-old">1054</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    placed.map(|_| RentalPlaced { label })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1055" data-line="1197"><td class="lf-ln lf-ln-old">1055</td><td class="lf-ln lf-ln-new">1197</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1056" data-line="1198"><td class="lf-ln lf-ln-old">1056</td><td class="lf-ln lf-ln-new">1198</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1057" data-line="1199"><td class="lf-ln lf-ln-old">1057</td><td class="lf-ln lf-ln-new">1199</td><td class="lf-sign"> </td><td>/// Send the Task to the hub, have the hub place and start it, then bring the</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1065,7 +1207,7 @@ fn place_on_hub(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1065" data-line="1207"><td class="lf-ln lf-ln-old">1065</td><td class="lf-ln lf-ln-new">1207</td><td class="lf-sign"> </td><td>) -&gt; anyhow::Result&lt;()&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1066" data-line="1208"><td class="lf-ln lf-ln-old">1066</td><td class="lf-ln lf-ln-new">1208</td><td class="lf-sign"> </td><td>    let store = open_store()?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1067" data-line="1209"><td class="lf-ln lf-ln-old">1067</td><td class="lf-ln lf-ln-new">1209</td><td class="lf-sign"> </td><td>    plan_hub::sync(&amp;store.sqlite, repo).context(&quot;send the Task to the hub before renting&quot;)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1068"><td class="lf-ln lf-ln-old">1068</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let RentalPlaced { label } = hub_rental(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1069" data-line="1211"><td class="lf-ln lf-ln-old">1069</td><td class="lf-ln lf-ln-new">1211</td><td class="lf-sign"> </td><td>        hub,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1070" data-line="1212"><td class="lf-ln lf-ln-old">1070</td><td class="lf-ln lf-ln-new">1212</td><td class="lf-sign"> </td><td>        &amp;format!(&quot;rent from {name} for {}&quot;, task.id),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1071" data-line="1213"><td class="lf-ln lf-ln-old">1071</td><td class="lf-ln lf-ln-new">1213</td><td class="lf-sign"> </td><td>        ServerOperation::RentalPlace {</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1075,10 +1217,11 @@ fn place_on_hub(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1075" data-line="1217"><td class="lf-ln lf-ln-old">1075</td><td class="lf-ln lf-ln-new">1217</td><td class="lf-sign"> </td><td>            name: name.to_owned(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1076" data-line="1218"><td class="lf-ln lf-ln-old">1076</td><td class="lf-ln lf-ln-new">1218</td><td class="lf-sign"> </td><td>            launch,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1077" data-line="1219"><td class="lf-ln lf-ln-old">1077</td><td class="lf-ln lf-ln-new">1219</td><td class="lf-sign"> </td><td>        },</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1078"><td class="lf-ln lf-ln-old">1078</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    )?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1079" data-line="1221"><td class="lf-ln lf-ln-old">1079</td><td class="lf-ln lf-ln-new">1221</td><td class="lf-sign"> </td><td>    if let Err(error) = plan_hub::sync(&amp;store.sqlite, repo) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1080"><td class="lf-ln lf-ln-old">1080</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        eprintln!(&quot;the placement reaches this Machine with the next exchange: {error:#}&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1081" data-line="1223"><td class="lf-ln lf-ln-old">1081</td><td class="lf-ln lf-ln-new">1223</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1082" data-line="1225"><td class="lf-ln lf-ln-old">1082</td><td class="lf-ln lf-ln-new">1225</td><td class="lf-sign"> </td><td>    eprintln!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1083" data-line="1226"><td class="lf-ln lf-ln-old">1083</td><td class="lf-ln lf-ln-new">1226</td><td class="lf-sign"> </td><td>        &quot;Running {} on {label} through {}; `lf resume --task {}` opens its Session&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1084" data-line="1227"><td class="lf-ln lf-ln-old">1084</td><td class="lf-ln lf-ln-new">1227</td><td class="lf-sign"> </td><td>        task.id,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -1093,28 +1236,42 @@ fn place_on_hub(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1093" data-line="1236"><td class="lf-ln lf-ln-old">1093</td><td class="lf-ln lf-ln-new">1236</td><td class="lf-sign"> </td><td>fn free_pool_machine(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1094" data-line="1237"><td class="lf-ln lf-ln-old">1094</td><td class="lf-ln lf-ln-new">1237</td><td class="lf-sign"> </td><td>    sqlite: &amp;SqliteStore,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1095" data-line="1238"><td class="lf-ln lf-ln-old">1095</td><td class="lf-ln lf-ln-new">1238</td><td class="lf-sign"> </td><td>    placement: &amp;Placement&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1096"><td class="lf-ln lf-ln-old">1096</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>) -&gt; anyhow::Result&lt;Option&lt;String&gt;&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1097" data-line="1240"><td class="lf-ln lf-ln-old">1097</td><td class="lf-ln lf-ln-new">1240</td><td class="lf-sign"> </td><td>    let Some(pool) = placement.pool else {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1098" data-line="1241"><td class="lf-ln lf-ln-old">1098</td><td class="lf-ln lf-ln-new">1241</td><td class="lf-sign"> </td><td>        return Ok(None);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1099" data-line="1242"><td class="lf-ln lf-ln-old">1099</td><td class="lf-ln lf-ln-new">1242</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1100"><td class="lf-ln lf-ln-old">1100</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let record = loopflow_execution::store::rentals::pool(sqlite, pool)?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1101"><td class="lf-ln lf-ln-old">1101</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .ok_or_else(|| anyhow!(&quot;no pool {pool}; `lf machine pool add {pool}` creates it&quot;))?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1102" data-line="1244"><td class="lf-ln lf-ln-old">1102</td><td class="lf-ln lf-ln-new">1244</td><td class="lf-sign"> </td><td>    let machines = loopflow_execution::store::machines::pool_machines(sqlite, pool)?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1103"><td class="lf-ln lf-ln-old">1103</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    match rental::free_machine(&amp;record, &amp;machines, now()) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1104"><td class="lf-ln lf-ln-old">1104</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Ok(free) =&gt; Ok(Some(free.label().to_owned())),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1105"><td class="lf-ln lf-ln-old">1105</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Err(refusal) if placement.rent.is_some() =&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1106" data-line="1260"><td class="lf-ln lf-ln-old">1106</td><td class="lf-ln lf-ln-new">1260</td><td class="lf-sign"> </td><td>            eprintln!(&quot;{refusal}; renting instead&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1107" data-line="1261"><td class="lf-ln lf-ln-old">1107</td><td class="lf-ln lf-ln-new">1261</td><td class="lf-sign"> </td><td>            Ok(None)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1108" data-line="1262"><td class="lf-ln lf-ln-old">1108</td><td class="lf-ln lf-ln-new">1262</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1109"><td class="lf-ln lf-ln-old">1109</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Err(refusal) =&gt; Err(refusal.into()),</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/rental.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-path">rust/loopflow-storage/src/rental.rs:489-511</span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -487,13 +487,27 @@ impl OnDemand {</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="489" data-line="489"><td class="lf-ln lf-ln-old">489</td><td class="lf-ln lf-ln-new">489</td><td class="lf-sign"> </td><td>/// An owned machine&#39;s commitments: its pool, what it cost, when it stops</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="490"><td class="lf-ln lf-ln-old">490</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// taking new work. A rented machine has none of these.</td></tr>
 <tr class="lf-del lf-code-row" data-old-line="491"><td class="lf-ln lf-ln-old">491</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize)]</td></tr>
@@ -1105,31 +1103,33 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <tr class="lf-add lf-code-row" data-line="498"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">498</td><td class="lf-sign">+</td><td>        deserialize_with = &quot;time::serde::rfc3339::option::deserialize&quot;</td></tr>
 <tr class="lf-add lf-code-row" data-line="499"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">499</td><td class="lf-sign">+</td><td>    )]</td></tr>
 <tr class="lf-add lf-code-row" data-line="500"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">500</td><td class="lf-sign">+</td><td>    pub expires_at: Option&lt;OffsetDateTime&gt;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="501"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">501</td><td class="lf-sign">+</td><td>    #[serde(default = &quot;default_slots&quot;)]</td></tr>
-<tr class="lf-add lf-code-row" data-line="502"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">502</td><td class="lf-sign">+</td><td>    pub slots: u32,</td></tr>
-<tr class="lf-add lf-code-row" data-line="503"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">503</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="504"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">504</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="505"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">505</td><td class="lf-sign">+</td><td>fn default_slots() -&gt; u32 {</td></tr>
-<tr class="lf-add lf-code-row" data-line="506"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">506</td><td class="lf-sign">+</td><td>    1</td></tr>
-<tr class="lf-add lf-code-row" data-line="507"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">507</td><td class="lf-sign">+</td><td>}</td></tr>
-<tr class="lf-add lf-code-row" data-line="508"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign">+</td><td></td></tr>
-<tr class="lf-add lf-code-row" data-line="509"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign">+</td><td>/// Only the commitments someone chose to change when adding or resizing a Machine.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="496" data-line="514"><td class="lf-ln lf-ln-old">496</td><td class="lf-ln lf-ln-new">514</td><td class="lf-sign"> </td><td>    pub expires_at: Option&lt;OffsetDateTime&gt;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="497" data-line="516"><td class="lf-ln lf-ln-old">497</td><td class="lf-ln lf-ln-new">516</td><td class="lf-sign"> </td><td>}</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="498" data-line="517"><td class="lf-ln lf-ln-old">498</td><td class="lf-ln lf-ln-new">517</td><td class="lf-sign"> </td><td></td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="499" data-line="518"><td class="lf-ln lf-ln-old">499</td><td class="lf-ln lf-ln-new">518</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="501"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">501</td><td class="lf-sign">+</td><td>    pub slots: u32,</td></tr>
+<tr class="lf-add lf-code-row" data-line="502"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">502</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="503"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">503</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="504"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">504</td><td class="lf-sign">+</td><td>/// Only the commitments someone chose to change when adding or resizing a Machine.</td></tr>
+<tr class="lf-add lf-code-row" data-line="505"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">505</td><td class="lf-sign">+</td><td>#[derive(Debug, Default)]</td></tr>
+<tr class="lf-add lf-code-row" data-line="506"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">506</td><td class="lf-sign">+</td><td>pub struct OwnershipUpdate {</td></tr>
+<tr class="lf-add lf-code-row" data-line="507"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">507</td><td class="lf-sign">+</td><td>    pub pool: Option&lt;String&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="508"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">508</td><td class="lf-sign">+</td><td>    pub cost_usd: Option&lt;Usd&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="496" data-line="509"><td class="lf-ln lf-ln-old">496</td><td class="lf-ln lf-ln-new">509</td><td class="lf-sign"> </td><td>    pub expires_at: Option&lt;OffsetDateTime&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="510"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">510</td><td class="lf-sign">+</td><td>    pub slots: Option&lt;u32&gt;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="497" data-line="511"><td class="lf-ln lf-ln-old">497</td><td class="lf-ln lf-ln-new">511</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="498" data-line="512"><td class="lf-ln lf-ln-old">498</td><td class="lf-ln lf-ln-new">512</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="499" data-line="513"><td class="lf-ln lf-ln-old">499</td><td class="lf-ln lf-ln-new">513</td><td class="lf-sign"> </td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]</td></tr>
 </tbody></table></div></div>
 
-<h2>Findings and open questions</h2>
+<h2>Remaining findings (deferred for <code>ship-review</code>)</h2>
+<p>No open findings meet the <code>## Review targets</code> bar. Everything below is a separate outcome or carried note.</p>
+
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Fix locally-claimed release deadlock and hub sync asymmetry on pool placement</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Add loopflow-storage/src/rental.rs to check_repo_rules.py wire DTO checks</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work (Review Target 1).</em> Blocks Outcome 2 ("restoring unowned or prior local ownership") and breaks first-run placement on a hub-backed Mac mini. Cost: small, localized to <code>rust/loopflow/src/lf/commands/rental.rs</code> plus CLI tests in <code>rust/loopflow/tests/machine_commands.rs</code>. No wire or schema changes.</p>
+<p><em>Separate outcome (deferred).</em> The mechanical check only scans <code>loopflow-model/src/contract</code>, <code>engine</code>, <code>lf/commands</code>, and explicit <code>wire.rs</code> files, so DTOs living in <code>loopflow-storage/src/rental.rs</code> escape automated enforcement. Cost: small follow-up audit of <code>rental.rs</code> derives.</p>
 </div>
-  <div data-choice="f1" data-label="1. Fix locally-claimed release deadlock and hub sync asymmetry on pool placement">
+  <div data-choice="f1" data-label="1. Add loopflow-storage/src/rental.rs to check_repo_rules.py wire DTO checks">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1138,56 +1138,30 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Remove #[serde(default)] from Ownership.slots and test missing-key failure</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work (Review Target 2).</em> Contradicts the <code>AGENTS.md</code> zero-defaults rule for <code>lf --json</code> wire DTOs. Cost: ~10 lines in <code>rust/loopflow-storage/src/rental.rs</code> and <code>rust/loopflow-storage/src/rental_tests.rs</code>.</p>
-</div>
-  <div data-choice="f2" data-label="2. Remove #[serde(default)] from Ownership.slots and test missing-key failure">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Add loopflow-storage/src/rental.rs to check_repo_rules.py wire DTO checks</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome (deferred).</em> The mechanical check only scans <code>loopflow-model/src/contract</code>, <code>engine</code>, <code>lf/commands</code>, and explicit <code>wire.rs</code> files, so DTOs living in <code>loopflow-storage/src/rental.rs</code> escape automated enforcement. Cost: small follow-up audit of <code>rental.rs</code> derives.</p>
-</div>
-  <div data-choice="f3" data-label="3. Add loopflow-storage/src/rental.rs to check_repo_rules.py wire DTO checks">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. lf task create --run still captures its Graph from the default checkout</span>
+    <span class="lf-decision-title">2. lf task create --run still captures its Graph from the default checkout</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome / note (deferred).</em> By design (<code>questions.md</code> #7), <code>creation_record</code> commits before any fetch or checkout so the conversation answers immediately. Mentioned here as an explicit boundary rather than a bug in this Task; if <code>lf task create --run</code> is ever used on stale clones, it can move to local <code>origin/&lt;base&gt;</code> extraction separately.</p>
+<p><em>Separate outcome / note (deferred).</em> By design (<code>questions.md</code> #7), <code>creation_record</code> commits before any fetch or checkout so the conversation answers immediately. Kept as an explicit boundary rather than a bug in this Task; if <code>lf task create --run</code> is ever used on stale clones, it can move to local <code>origin/&lt;base&gt;</code> extraction separately.</p>
 </div>
-  <div data-choice="f4" data-label="4. lf task create --run still captures its Graph from the default checkout">
+  <div data-choice="f2" data-label="2. lf task create --run still captures its Graph from the default checkout">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
   </div>
 </div>
 
-<h3>Deferred polish &amp; carried notes (for <code>ship-review</code>)</h3>
+
+<h3>Carried notes</h3>
 <ul>
-<li><code>release()</code> prints <code>task.id</code> (<code>task_...</code>) instead of <code>task.identifier</code> (<code>MTG-710</code>), and <code>PoolCommand::Slots</code> prints <code>"1 unfinished Tasks"</code> when <code>slots == 1</code>.</li>
-<li>Plan-pass notes remain unchanged: committed symlinks escaping the 9 roots fail naming the link; closing the narrow post-check race permanently needs owner-side release (wire change, separate outcome); slots count held Tasks until completion/abandon/unassign rather than running Graphs (separate outcome); <code>lf pool slots &lt;machine&gt; &lt;N&gt;</code> takes a machine by analogy with <code>lf ondemand max</code>.</li>
+<li>Minor CLI copy polish: <code>release()</code> prints <code>task.id</code> (<code>task_...</code>) instead of <code>task.identifier</code> (<code>MTG-710</code>), and <code>PoolCommand::Slots</code> prints <code>"1 unfinished Tasks"</code> when <code>slots == 1</code>.</li>
+<li>Committed symlinks escaping the 9 definition roots fail naming the link rather than widening extraction; no such link exists in loopflow or manabot.</li>
+<li>Closing the narrow post-check race between "not started" and take-back permanently needs destination-side release (a forwarded claim id on the wire, separate outcome).</li>
+<li>A slot stays held until <code>lf task complete</code> / abandon / unassign rather than counting running Graphs (requires owner execution state on the placer, separate outcome).</li>
+<li><code>lf pool slots &lt;machine&gt; &lt;N&gt;</code> takes a machine rather than a pool, mirroring <code>lf ondemand max &lt;name&gt; &lt;N&gt;</code> and avoiding the SSH probe of <code>lf machine add</code>.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b35a76"},"directory":"/Users/jack/src/loopflow.b35a76-run-pooled-tasks","base":"e7966415a2d9c30cf5e4097301fb50ff109263f8","head":"713905547e","path":".lf/scratch/concept-review.html","build_id":"57f4a794ef9d7a61","protocol":{"revision":18,"min_revision":18}}</script>
+<script type="application/json" id="lf-page">{"work":{"kind":"task","issue":"b35a76"},"directory":"/Users/jack/src/loopflow.b35a76-run-pooled-tasks","base":"e7966415a2d9c30cf5e4097301fb50ff109263f8","head":"b5be59f3bb","path":".lf/scratch/concept-review.html","build_id":"b6290414fb5398e9","protocol":{"revision":18,"min_revision":18}}</script>
 <script>
 (function () {
   "use strict";

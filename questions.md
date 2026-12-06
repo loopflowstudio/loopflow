@@ -33,3 +33,5 @@
 9. **Resizing is the same ownership edit as re-adding (Pass 3):** A slots-only update uses the same transactional merge as `lf machine add`, without its SSH probe. A registered non-rental can set capacity before it joins a pool. The usual ownership and rental checks apply, so there is no separate slot record or resize write path.
 
 10. **Hub exchange before pooled launch is best effort (built review):** Wait for one exchange when available. If it fails, the destination may still have enough of the plan to launch, so keep the saved claim and try SSH. Only destination evidence licenses taking it back.
+
+11. **Shared Git reads (compress):** Share the streaming `cat-file --batch` reader. Scratch restore keeps its file exclusions, and Task definition extraction keeps its symlink checks. Git archive would apply export attributes to definition contents.

@@ -2369,10 +2369,11 @@ fn advance_fenced_store(
     root: &Path,
     receipt: &mut SwitchReceipt,
     mut fence: EpochFence,
+    revalidate: impl FnOnce(&SwitchReceipt) -> Result<Verdict>,
 ) -> Result<EpochFence> {
     // The prior server could change Work after the initial preview.
     let result = fence.stop_server().and_then(|()| {
-        let verdict = fenced_switch_verdict(receipt)?;
+        let verdict = revalidate(receipt)?;
         advance_switch_store(root, receipt, &verdict)
     });
     match result {
@@ -2901,7 +2902,7 @@ fn recover_fenced_switch(
         return restore_switch(root, receipt, Some(fence));
     }
     quiesce_recovering_app(receipt)?;
-    let fence = advance_fenced_store(root, receipt, fence)?;
+    let fence = advance_fenced_store(root, receipt, fence, fenced_switch_verdict)?;
     recover_switch_targets(root, receipt, &CandidateIdentity::current())?;
     finish_switch(root, receipt, bin_dir, Some(fence), start)
 }
@@ -3099,7 +3100,12 @@ fn promote_from_installation(
         }
     }
     let fence = match fence {
-        Some(fence) => Some(advance_fenced_store(&root, &mut switch, fence)?),
+        Some(fence) => Some(advance_fenced_store(
+            &root,
+            &mut switch,
+            fence,
+            fenced_switch_verdict,
+        )?),
         None => {
             advance_switch_store(&root, &mut switch, &preview.verdict)?;
             None

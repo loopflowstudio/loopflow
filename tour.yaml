@@ -1,0 +1,13 @@
+at: cbdaf1ddae9854fc3172268b6d85605b2a942ddd
+first:
+  - path: release/unreleased/ssh-tracker-credential-key.md
+    why: what changes for a Mac driven over ssh
+  - path: rust/loopflow-execution/src/store/token_key.rs
+    why: file-backed key, one-time Keychain migration
+  - path: rust/loopflow-storage/src/token_crypto.rs
+    why: key retrieval error surfaced
+  - path: rust/loopflow-execution/src/machine/login.rs
+    why: unreadable token reports unknown
+  - path: rust/loopflow/tests/machine_credentials.rs
+    why: CLI proof over isolated LF_HOME
+hide: []

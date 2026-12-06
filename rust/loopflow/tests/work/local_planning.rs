@@ -3158,6 +3158,10 @@ fn graph_defaults_follow_task_wave_and_repository() {
     repo.create_file(".lf/config.yaml", "graph: ''\n");
     // The Task keeps the graph it took up.
     assert_eq!(task_graph(repo.path(), home.path(), id), captured);
+    // A new Task reads the repository default from its base revision.
+    repo.stage_all();
+    repo.commit("Clear the default Graph on the base");
+    repo.push();
     let standalone = lf(
         repo.path(),
         home.path(),
@@ -3180,7 +3184,6 @@ fn graph_defaults_follow_task_wave_and_repository() {
     );
     assert_eq!(fallback["name"], "code");
     assert_eq!(fallback["position"]["step"], "default-review");
-    repo.create_file(".lf/config.yaml", "graph: repository\n");
     let explicit = lf(
         repo.path(),
         home.path(),

@@ -1444,7 +1444,6 @@ fn lf_shim(dir: &Path, script: &str) -> PathBuf {
 #[test]
 fn checkout_leaves_graph_selection_to_the_first_run() {
     let fixture = GraphTask::new();
-    fixture.repo.push_new_branch("main");
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let store = &fixture.registered.store;
     let scope = fixture
@@ -1473,21 +1472,40 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
         .block_on(store.get_task_by_issue("INF-124"))
         .unwrap()
         .unwrap();
-    let select = |name: &str| {
+    let wave = sqlite
+        .get_wave(task.wave_id.as_ref().unwrap())
+        .unwrap()
+        .unwrap();
+    let select = |checkout: &Path, name: &str| {
         fs::write(
-            fixture.repo.path().join(format!(".lf/graphs/{name}.yaml")),
+            checkout.join(format!(".lf/graphs/{name}.yaml")),
             "- graph: proof\n- breakpoint: review\n",
         )
         .unwrap();
-        support::select_wave_graph(
-            fixture.repo.path(),
-            &sqlite,
-            task.wave_id.as_ref().unwrap(),
-            name,
-        );
+        fs::write(
+            checkout
+                .join(".lf/wave")
+                .join(wave.slug())
+                .join("config.yaml"),
+            format!("graph: {name}\n"),
+        )
+        .unwrap();
     };
-    select("before-checkout");
-    fixture.ok(&["task", "checkout", "INF-124", "--name", "first-graph"]);
+    select(fixture.repo.path(), "before-checkout");
+    fixture.repo.stage_all();
+    fixture.repo.commit("Select the Wave Graph before checkout");
+    fixture.repo.push_new_branch("main");
+    let placed = fixture.run(&[
+        "task",
+        "checkout",
+        "INF-124",
+        "--name",
+        "first-graph",
+        "--json",
+    ]);
+    assert!(placed.status.success(), "{placed:?}");
+    let placed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
+    let checkout = Path::new(placed["worktree"].as_str().unwrap());
     assert!(loopflow_execution::store::task_work::task_work(
         &sqlite,
         &task.id,
@@ -1496,7 +1514,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     .unwrap()
     .graph
     .is_none());
-    select("at-first-run");
+    select(checkout, "at-first-run");
     fixture.task_run_ok(&["task", "run", "INF-124"]);
     let captured = loopflow_execution::store::task_work::task_work(
         &sqlite,
@@ -1511,7 +1529,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
         &serde_json::to_value(&captured.position).unwrap(),
         "review"
     ));
-    select("after-first-run");
+    select(checkout, "after-first-run");
     fixture.task_run_ok(&["task", "run", "INF-124"]);
     let retained = loopflow_execution::store::task_work::task_work(
         &sqlite,

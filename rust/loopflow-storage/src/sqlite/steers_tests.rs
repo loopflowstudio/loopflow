@@ -270,7 +270,10 @@ fn a_steer_retracts_only_before_any_session_claims_it() {
         store.retract_steer(&withdrawn.id).unwrap(),
         Some(SteerRetraction::AlreadyRetracted { at })
     );
-    assert_eq!(read(&store, &adapter, "native"), [kept.clone()]);
+    assert_eq!(
+        read(&store, &adapter, "native").as_slice(),
+        std::slice::from_ref(&kept)
+    );
     assert_eq!(
         store.retract_steer(&kept.id).unwrap(),
         Some(SteerRetraction::Claimed)

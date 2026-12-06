@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftUI
 
 /// Renders source Markdown through Foundation's parser: each run's
@@ -136,13 +137,19 @@ public struct MarkdownBlocks: View, Equatable {
     }
 
     public nonisolated static func blocks(_ source: String, referencePrefixes: Set<String>? = nil) -> [Block] {
-        PerfClock.measure(PerfClock.markdownParse, "bytes=\(source.utf8.count)") {
-            parse(source).map { block in
-                guard let referencePrefixes, block.kind != .code else { return block }
-                var linked = block
-                linked.cells = block.cells.map { MarkdownReference.linking($0, trackerPrefixes: referencePrefixes) }
-                return linked
+        let signposter = PerfClock.signposter
+        return signposter.withIntervalSignpost("markdown_parse", id: signposter.makeSignpostID(), "bytes=\(source.utf8.count)") {
+            var blocks = parse(source)
+            for index in blocks.indices {
+                if blocks[index].kind == .code {
+                    while blocks[index].cells[0].characters.last == "\n" {
+                        blocks[index].cells[0].characters.removeLast()
+                    }
+                } else if let referencePrefixes {
+                    blocks[index].cells = blocks[index].cells.map { MarkdownReference.linking($0, trackerPrefixes: referencePrefixes) }
+                }
             }
+            return blocks
         }
     }
 
@@ -184,13 +191,7 @@ public struct MarkdownBlocks: View, Equatable {
             blockID = identity
             cellID = isCell ? leaf.identity : nil
         }
-        return blocks.map { block in
-            guard block.kind == .code, var text = block.cells.first else { return block }
-            while text.characters.last == "\n" { text.characters.removeLast() }
-            var trimmed = block
-            trimmed.cells = [text]
-            return trimmed
-        }
+        return blocks
     }
 
     /// Same source, same blocks: `.equatable()` callers skip the parse when a

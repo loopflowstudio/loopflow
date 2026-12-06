@@ -4,7 +4,7 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
-    @Test func clustersOnlyAdjacentReadsWithCompleteTiming() throws {
+    @Test func clustersOnlyAdjacentReadsWithCompleteTiming() {
         let items = [
             tool(1, .reads, duration: .milliseconds(100)),
             tool(2, .reads, status: .pending, duration: .milliseconds(200)),
@@ -19,19 +19,18 @@ struct SessionChatModelTests {
         ]
         let turns = [turn(items), turn([tool(11, .reads)])]
         let timeline = ChatTimelineProjection(turns: turns)
-        let first = try #require(timeline.turns.first)
-        #expect(first.rows.map(\.id) == [
+        #expect(timeline.rows.map(\.id) == [
             .reads(key(1)), .item(key(3)), .reads(key(4)), .item(key(6)), .item(key(7)),
-            .reads(key(8)), .item(key(9)), .reads(key(10))
+            .reads(key(8)), .item(key(9)), .reads(key(10)), .reads(key(11))
         ])
-        let clusters = first.rows.compactMap { row -> ChatTimelineProjection.ReadCluster? in
-            if case .reads(let cluster) = row { return cluster }
+        let clusters = timeline.rows.compactMap { row -> ChatTimelineProjection.ReadCluster? in
+            if case .reads(let cluster) = row.content { return cluster }
             return nil
         }
-        #expect(clusters.map(\.label) == ["Read 2 files", "Read 2 files", "Read 1 file", "Read 1 file"])
-        #expect(clusters.map(\.duration) == [.milliseconds(300), nil, nil, nil])
-        #expect(clusters.first?.durationLabel == 0.3.formatted(.number.precision(.fractionLength(1))) + "s")
-        #expect(timeline.turns.last?.rows.map(\.id) == [.reads(key(11))])
+        #expect(timeline.rows.map(\.followsTool) == [false, true, true, true, true, true, true, false, false])
+        #expect(clusters.map(\.label) == ["Read 2 files", "Read 2 files", "Read 1 file", "Read 1 file", "Read 1 file"])
+        let duration = 0.3.formatted(.number.precision(.fractionLength(1))) + "s"
+        #expect(clusters.map(\.durationLabel) == [duration, nil, nil, nil, nil])
     }
 
     @Test func densityDoesNotHideFailuresOrOmittedRecords() {
@@ -46,11 +45,11 @@ struct SessionChatModelTests {
         let model = SessionChatModel()
         model.apply(.available(transcript([turn(items)])))
         #expect(model.density == .compact)
-        #expect(model.timeline.turns.first?.rows.count == items.count)
+        #expect(model.timeline.rows.count == items.count)
         model.density = .zen
-        #expect(model.timeline.turns.first?.rows.map(\.id) == [1, 5, 7, 8, 9, 10].map { .item(key($0)) })
+        #expect(model.timeline.rows.map(\.id) == [1, 5, 7, 8, 9, 10].map { .item(key($0)) })
         model.density = .all
-        #expect(model.timeline.turns.first?.rows == items.map(ChatTimelineProjection.Row.item))
+        #expect(model.timeline.rows.map(\.id) == items.map { .item($0.key) })
         #expect(model.reading.value?.turns.first?.items == items)
     }
 
@@ -58,19 +57,17 @@ struct SessionChatModelTests {
         let pending = tool(2, .reads, status: .pending)
         let model = SessionChatModel()
         model.apply(.available(transcript([turn([pending, tool(3, .reads)])], hasOlder: true)))
-        guard case .reads(let cluster) = try #require(model.timeline.turns.first?.rows.first) else {
-            Issue.record("Expected a folded read cluster")
-            return
+        func firstCluster() -> ChatTimelineProjection.ReadCluster? {
+            guard case .reads(let cluster) = model.timeline.rows.first?.content else { return nil }
+            return cluster
         }
+        let cluster = try #require(firstCluster())
         model.toggleExpanded(cluster)
         model.toggleExpanded(pending.key)
 
         let resolved = tool(2, .reads, status: .completed, output: ChatText("result"))
         model.apply(.available(transcript([turn([tool(1, .reads), resolved, tool(3, .reads)])])))
-        guard case .reads(let prepended) = try #require(model.timeline.turns.first?.rows.first) else {
-            Issue.record("Expected one cluster after prepending an adjacent read")
-            return
-        }
+        let prepended = try #require(firstCluster())
         #expect(model.isExpanded(prepended))
         #expect(model.expandedKeys == [resolved.key])
         #expect(prepended.items[1] == resolved)
@@ -79,10 +76,7 @@ struct SessionChatModelTests {
         #expect(model.expandedKeys.isEmpty)
         #expect(!model.isExpanded(prepended))
         model.apply(.available(transcript([turn([resolved])])))
-        guard case .reads(let returned) = try #require(model.timeline.turns.first?.rows.first) else {
-            Issue.record("Expected a folded read after returning to the earlier window")
-            return
-        }
+        let returned = try #require(firstCluster())
         #expect(!model.isExpanded(returned))
         #expect(model.expandedKeys.isEmpty)
     }
@@ -133,7 +127,12 @@ struct SessionChatModelTests {
             turn([nextPrompt], in: next)
         ]
         let timeline = ChatTimelineProjection(turns: turns)
-        #expect(timeline.turns.map(\.seam) == [nil, nil, nil, codex, next])
+        let seams = timeline.rows.compactMap { row -> ChatConversation? in
+            if case .seam(let conversation, _) = row.content { return conversation }
+            return nil
+        }
+        #expect(seams == [codex, next])
+        #expect(timeline.rows.map(\.turnIndex) == [0, 1, 2, 3, 3, 4, 4])
         #expect(timeline.turns.map(\.answeringPrompt) == [nil, prompt, nil, injected, nextPrompt])
     }
 
@@ -141,16 +140,17 @@ struct SessionChatModelTests {
         let reply = item(2, .message(body: ChatText("A reply in the tail page")))
         let tail = ChatTurn(key: nil, conversation: conversation, state: .ended, items: [reply])
         let before = ChatTimelineProjection(turns: [tail])
-        let target = try #require(before.entries.first?.id)
+        let target = try #require(before.rows.first?.id)
         let prompt = item(1, .request(from: .person, body: ChatText("The opening prompt")))
         let after = ChatTimelineProjection(turns: [turn([prompt, reply])])
         let index = try #require(after.indexByID[target])
         #expect(index == 1)
-        #expect(after.entries[index].content == .row(.item(reply), followsTool: false))
-        #expect(after.turns[after.entries[index].turnIndex].answeringPrompt == prompt)
+        #expect(after.rows[index].id == .item(reply.key))
+        #expect(!after.rows[index].followsTool)
+        #expect(after.turns[after.rows[index].turnIndex].answeringPrompt == prompt)
     }
 
-    @Test func copyTurnKeepsMarkdownAndMarksMissingTextWithoutCopyingToolChrome() throws {
+    @Test func copyTurnKeepsMarkdownAndMarksMissingTextWithoutCopyingToolChrome() {
         let items = [
             item(1, .request(from: .person, body: ChatText("**Why?**"))),
             item(2, .thought(body: ChatText("private to the transcript"))),
@@ -159,8 +159,7 @@ struct SessionChatModelTests {
             item(5, .omittedRecord(reason: "too large", sourceBytes: 100))
         ]
         let bounded = ChatTurn(key: nil, conversation: conversation, state: .ended, items: items)
-        let projected = try #require(ChatTimelineProjection(turns: [bounded], density: .zen).turns.first)
-        #expect(projected.markdown == """
+        #expect(bounded.markdown == """
             > The start of this turn is not loaded.
 
             **Why?**

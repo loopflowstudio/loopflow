@@ -39,8 +39,8 @@ public struct SessionChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
     @Environment(\.openURL) private var openURL
-    @State private var position = ScrollPosition(idType: ChatTimelineProjection.Entry.ID.self)
-    @State private var visible: Set<ChatTimelineProjection.Entry.ID> = []
+    @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
+    @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var userScrolling = false
 
     public init(
@@ -124,7 +124,7 @@ public struct SessionChatView: View {
                 }
             } else if case .factsOnly(let reason, let count) = value.source {
                 let title = count == 1 ? "1 recorded turn" : "\(count) recorded turns"
-                if model.timeline.entries.isEmpty {
+                if model.timeline.rows.isEmpty {
                     StateView(title, sentence: reason) {
                         if value.hasOlder { loadEarlier }
                     }
@@ -146,25 +146,9 @@ public struct SessionChatView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasOlder { loadEarlier }
-                ForEach(model.timeline.entries) { entry in
-                    switch entry.content {
-                    case .seam(let conversation):
-                        HStack(spacing: Spacing.sm) {
-                            Text("New \(conversation.harness) conversation")
-                                .font(Typography.meta)
-                                .foregroundStyle(palette.textSecondary)
-                                .accessibilityAddTraits(.isHeader)
-                            VStack(spacing: 0) { Divider() }.accessibilityHidden(true)
-                        }
-                        .padding(.top, Spacing.lg)
-                    case .row(let row, let followsTool):
-                        let turn = model.timeline.turns[entry.turnIndex]
-                        ChatTimelineRowView(
-                            row: row, followsTool: followsTool, referencePrefixes: referencePrefixes,
-                            loadMore: actions.loadMore, copyTurn: { (copyText ?? copyToPasteboard)(turn.markdown) },
-                            model: model
-                        )
-                    }
+                ForEach(model.timeline.rows) { row in
+                    ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
+                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model)
                 }
             }
             .scrollTargetLayout()
@@ -173,7 +157,7 @@ public struct SessionChatView: View {
         }
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)
-        .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Entry.ID.self, threshold: 0.01) {
+        .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
             visible = Set($0)
         }
         .onScrollPhaseChange { _, phase, context in
@@ -220,11 +204,10 @@ public struct SessionChatView: View {
     @ViewBuilder
     private func answering(hasOlder: Bool) -> some View {
         if let first = visible.compactMap({ model.timeline.indexByID[$0] }).min() {
-            let entry = model.timeline.entries[first]
-            let turn = model.timeline.turns[entry.turnIndex]
+            let turn = model.timeline.turns[model.timeline.rows[first].turnIndex]
             if let prompt = turn.answeringPrompt,
                case .request(_, let body) = prompt.content {
-                let target = ChatTimelineProjection.Entry.ID.row(.item(prompt.key))
+                let target = ChatTimelineProjection.Row.ID.item(prompt.key)
                 if !visible.contains(target) {
                     let title = body.text.split(maxSplits: 1, whereSeparator: \.isNewline).first.map(String.init) ?? ""
                     Button {
@@ -235,7 +218,7 @@ public struct SessionChatView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            } else if turn.turn.key == nil && hasOlder {
+            } else if turn.key == nil && hasOlder {
                 Button(action: loadEarlierPage) {
                     answeringHeader("Load earlier")
                 }

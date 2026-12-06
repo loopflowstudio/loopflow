@@ -75,7 +75,7 @@ public final class SessionChatModel {
         if changed || receivedAt != nil { self.receivedAt = receivedAt }
         if changed {
             projectTimeline()
-            presentKeys = Set((next.value?.turns ?? []).lazy.flatMap { $0.items.lazy.map(\.key) })
+            presentKeys = Set(newestItemsFirst.lazy.map(\.key))
             expandedKeys.formIntersection(presentKeys)
             expandedReadKeys.formIntersection(presentKeys)
             if isFollowingLatest { lastSeenKey = latestKey }
@@ -104,9 +104,11 @@ public final class SessionChatModel {
         }
     }
 
-    var latestKey: ChatItemKey? {
-        reading.value?.turns.reversed().lazy.compactMap { $0.items.last?.key }.first
+    private var newestItemsFirst: some Collection<ChatItem> {
+        timeline.turns.reversed().lazy.flatMap { $0.items.reversed() }
     }
+
+    private var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
 
     public func setFollowingLatest(_ following: Bool) {
         isFollowingLatest = following
@@ -117,15 +119,8 @@ public final class SessionChatModel {
     /// count then, even if we can show the way back to the latest item.
     var unreadCount: Int? {
         if isFollowingLatest { return 0 }
-        guard let lastSeenKey, let turns = reading.value?.turns else { return nil }
-        var count = 0
-        for turn in turns.reversed() {
-            for item in turn.items.reversed() {
-                if item.key == lastSeenKey { return count }
-                count += 1
-            }
-        }
-        return nil
+        guard let lastSeenKey else { return nil }
+        return newestItemsFirst.enumerated().first { $0.element.key == lastSeenKey }?.offset
     }
 
     var latestLabel: String? {
@@ -149,14 +144,12 @@ public final class SessionChatModel {
     /// Do not recall an injected request or turn a bounded preview into a draft.
     @discardableResult
     func recallLastPrompt() -> Bool {
-        guard draft.isEmpty, let turns = reading.value?.turns else { return false }
-        for turn in turns.reversed() {
-            for item in turn.items.reversed() {
-                if case .request(.person, let body) = item.content {
-                    guard !body.hasMore else { return false }
-                    draft = body.text
-                    return true
-                }
+        guard draft.isEmpty else { return false }
+        for item in newestItemsFirst {
+            if case .request(.person, let body) = item.content {
+                guard !body.hasMore else { return false }
+                draft = body.text
+                return true
             }
         }
         return false

@@ -3,6 +3,9 @@
 public protocol AtlasTransport: Sendable {
     func workList() async throws -> WorkList
     func workDetail(_ work: WorkId) async throws -> WorkDetail
+    func run(_ id: RunId, on machine: String) async throws -> Run
+    func bindSession(_ id: String, on machine: String, to work: WorkId) async throws -> Session
+    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) async throws -> Workspace
     func machines() async throws -> [MachineRef]
     func observeMachine(_ id: String) async -> AsyncThrowingStream<AtlasMachineUpdate, any Error>
 }

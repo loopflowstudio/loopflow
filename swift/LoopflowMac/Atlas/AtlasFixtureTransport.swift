@@ -4,10 +4,16 @@ import Loopflow
 /// The scenario is made from the strict contract fixtures, with a second
 /// Machine and enough sibling Work to exercise the cached first paint.
 actor AtlasFixtureTransport: AtlasTransport {
+    static let fixturesDirectory = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("tests/fixtures/dto")
+
     private let list: WorkList
     private let works: [WorkId: Work]
     private let fixtureDetail: WorkDetail
     private let machineRefs: [MachineRef]
+    private let runs: [String: [RunId: Run]]
+    private var sessions: [String: [String: Session]]
     private var readings: [String: AtlasSnapshotCache.MachineSnapshot]
     private var feeds: [String: (UUID, AsyncThrowingStream<AtlasMachineUpdate, any Error>.Continuation)] = [:]
     private(set) var callCount = 0
@@ -96,6 +102,24 @@ actor AtlasFixtureTransport: AtlasTransport {
 
         let studio: MachineState = try Self.decode(second)
         let studioReady: ReadyList = try Self.decode(secondAttention)
+        let runObjects: [[String: Any]] = try Self.cast(object("run")["runs"])
+        let laptopRun: Run = try Self.decode(Self.cast(runObjects.first))
+        var studioRunObject: [String: Any] = try Self.cast(runObjects.first)
+        studioRunObject["position"] = running["primary_run"]
+        studioRunObject["work_id"] = running["work_id"]
+        studioRunObject["workspace_id"] = NSNull()
+        studioRunObject["flow"] = ["kind": "named", "name": "build"]
+        studioRunObject["steps"] = [[
+            "id": "step_atlas_fixture", "execution_ordinal": 1, "name": "implement",
+            "state": "running", "session_id": "session_atlas_fixture", "stop": NSNull(),
+        ]]
+        studioRunObject["sentence"] = running["sentence"]
+        let studioRun: Run = try Self.decode(studioRunObject)
+        runs = [laptopId: [laptopRun.position.id: laptopRun], secondId: [studioRun.position.id: studioRun]]
+
+        let sessionObjects: [[String: Any]] = try Self.cast(object("session")["sessions"])
+        let laptopSessions: [Session] = try sessionObjects.map(Self.decode)
+        sessions = [laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.presence.id, $0) })]
         machineRefs = [laptop.machine, studio.machine]
         readings = [
             laptopId: .init(state: laptop, ready: laptopReady),
@@ -126,6 +150,80 @@ actor AtlasFixtureTransport: AtlasTransport {
             "memory": [], "settings": [], "comments": [],
             "spend": ["machines": []],
         ])
+    }
+
+    func run(_ id: RunId, on machine: String) throws -> Run {
+        callCount += 1
+        guard feeds[machine] != nil else { throw FixtureError.offline }
+        guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
+        return run
+    }
+
+    func bindSession(_ id: String, on machine: String, to work: WorkId) throws -> Session {
+        callCount += 1
+        let state = try stateForBinding(on: machine, to: work)
+        guard let session = sessions[machine]?[id],
+              state.unboundSessions.contains(where: { $0.id == id }) else { throw FixtureError.notUnbound }
+        var resource = try Self.fields(session)
+        resource["work_id"] = work.rawValue
+        let bound: Session = try Self.decode(resource)
+        try publishBinding(state, collection: "sessions", id: id, bound: Self.fields(bound.presence), work: work, on: machine)
+        sessions[machine]?[id] = bound
+        return bound
+    }
+
+    func bindWorkspace(_ id: WorkspaceId, on machine: String, to work: WorkId) throws -> Workspace {
+        callCount += 1
+        let state = try stateForBinding(on: machine, to: work)
+        guard let workspace = state.unboundWorkspaces.first(where: { $0.id == id }) else { throw FixtureError.notUnbound }
+        var resource = try Self.fields(workspace)
+        resource["work_id"] = work.rawValue
+        let bound: Workspace = try Self.decode(resource)
+        try publishBinding(state, collection: "workspaces", id: id.rawValue, bound: resource, work: work, on: machine)
+        return bound
+    }
+
+    private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {
+        guard feeds[machine] != nil, let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        return state
+    }
+
+    private func publishBinding(
+        _ state: MachineState, collection: String, id: String, bound: [String: Any], work: WorkId, on machine: String
+    ) throws {
+        var object = try Self.fields(state)
+        let unboundKey = "unbound_\(collection)"
+        let unbound: [[String: Any]] = try Self.cast(object[unboundKey])
+        object[unboundKey] = unbound.filter { $0["id"] as? String != id }
+        var rows: [[String: Any]] = try Self.cast(object["works"])
+        let index = rows.firstIndex { $0["work_id"] as? String == work.rawValue } ?? rows.endIndex
+        if index == rows.endIndex {
+            rows.append([
+                "work_id": work.rawValue, "primary_run": NSNull(), "checkpoints": [],
+                "workspaces": [], "sessions": [], "sentence": "No Run reported.",
+            ])
+        }
+        let attached: [[String: Any]] = try Self.cast(rows[index][collection])
+        rows[index][collection] = attached + [bound]
+        object["works"] = rows
+        let updated: MachineState = try Self.decode(object)
+        let ready = collection == "workspaces" ? try readyAfterBinding(WorkspaceId(rawValue: id), to: work, on: machine) : nil
+        publish(.state(.live(value: updated)), to: machine)
+        if let ready { publish(.ready(.live(value: ready)), to: machine) }
+    }
+
+    private func readyAfterBinding(_ workspace: WorkspaceId, to work: WorkId, on machine: String) throws -> ReadyList? {
+        guard let ready = readings[machine]?.ready,
+              let index = ready.items.firstIndex(where: {
+                  if case .landingBlocked(let id, _) = $0.kind { return id == workspace }
+                  return false
+              }) else { return nil }
+        var object = try Self.fields(ready)
+        var items: [[String: Any]] = try Self.cast(object["items"])
+        items[index]["work_id"] = work.rawValue
+        object["items"] = items
+        return try Self.decode(object)
     }
 
     func machines() -> [MachineRef] {
@@ -177,13 +275,18 @@ actor AtlasFixtureTransport: AtlasTransport {
         try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
+    private static func fields(_ value: some Encodable) throws -> [String: Any] {
+        try cast(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)))
+    }
+
     private enum FixtureError: LocalizedError {
-        case missingWork, invalidFixture, offline
+        case missingWork, invalidFixture, offline, notUnbound
         var errorDescription: String? {
             switch self {
             case .missingWork: "Work is absent from the Atlas fixture."
             case .invalidFixture: "Atlas fixture does not match the scenario."
             case .offline: "Fixture Machine is offline."
+            case .notUnbound: "This resource is no longer unbound."
             }
         }
     }

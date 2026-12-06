@@ -3,6 +3,10 @@ import Loopflow
 import Observation
 import OSLog
 
+enum AtlasCanvas: Equatable {
+    case allWork, ready, page(AtlasSelection)
+}
+
 @MainActor @Observable
 final class AtlasStore {
     private let transport: any AtlasTransport
@@ -17,6 +21,7 @@ final class AtlasStore {
     private(set) var projection: AtlasTreeProjection
     private(set) var workListError: String?
     private(set) var discoveryError: String?
+    private(set) var canvas: AtlasCanvas
     var preferences: DesktopPreferences {
         didSet {
             guard preferences != oldValue else { return }
@@ -29,7 +34,9 @@ final class AtlasStore {
         self.transport = transport
         cache = AtlasSnapshotCache(directory: directory)
         preferencesStore = DesktopPreferencesStore(directory: directory)
-        preferences = preferencesStore.load()
+        let savedPreferences = preferencesStore.load()
+        preferences = savedPreferences
+        canvas = savedPreferences.selection.map(AtlasCanvas.page) ?? .allWork
 
         let snapshot = cache.load()
         let states = (snapshot?.machines ?? [:]).compactMapValues { entry in
@@ -57,6 +64,64 @@ final class AtlasStore {
 
     func detail(for work: WorkId) async throws -> WorkDetail {
         try await transport.workDetail(work)
+    }
+
+    func show(_ canvas: AtlasCanvas) {
+        self.canvas = canvas
+        if case .page(let selection) = canvas { preferences.selection = selection }
+    }
+
+    func open(_ id: WorkId) {
+        preferences.openWork.insert(id)
+        show(.page(.work(id)))
+    }
+
+    func close(_ id: WorkId) {
+        let parent = projection.openAncestor(of: id, in: preferences.openWork)
+        preferences.openWork.remove(id)
+        guard canvas == .page(.work(id)) else { return }
+        if let parent { show(.page(.work(parent.id))) }
+        else {
+            preferences.selection = nil
+            show(.allWork)
+        }
+    }
+
+    var readyCount: Int {
+        projection.readyCount(open: preferences.openWork)
+    }
+
+    func run(_ id: RunId, on machine: String) async throws -> Run {
+        try await transport.run(id, on: machine)
+    }
+
+    func canBind(_ selection: AtlasSelection) -> Bool {
+        switch selection {
+        case .work: return false
+        case .session(let machine, _):
+            return projection.session(selection) != nil && isLive(machine)
+        case .workspace(let machine, _):
+            return projection.workspace(selection) != nil && isLive(machine)
+        }
+    }
+
+    func bind(_ selection: AtlasSelection, to work: WorkId) async throws {
+        guard canBind(selection), projection.work(work) != nil else {
+            throw AtlasBindingUnavailable()
+        }
+        switch selection {
+        case .work: throw AtlasBindingUnavailable()
+        case .session(let machine, let id):
+            _ = try await transport.bindSession(id, on: machine, to: work)
+        case .workspace(let machine, let id):
+            _ = try await transport.bindWorkspace(id, on: machine, to: work)
+        }
+        if canvas == .page(selection) { show(.page(.work(work))) }
+    }
+
+    private func isLive(_ id: String) -> Bool {
+        if case .live = machineStates[id] { return true }
+        return false
     }
 
     private func refreshWorkList() async {
@@ -156,4 +221,8 @@ final class AtlasStore {
         do { try await write() }
         catch { logger.error("Could not save Atlas snapshot: \(error.localizedDescription)") }
     }
+}
+
+private struct AtlasBindingUnavailable: LocalizedError {
+    var errorDescription: String? { "Binding requires a live Machine and an unbound Session or Workspace." }
 }

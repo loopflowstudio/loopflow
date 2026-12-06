@@ -29,9 +29,9 @@ swift test --package-path swift --filter AtlasDesktopTests
 swift test --package-path swift --filter ContractFixtureTests
 ```
 
-- **What opens:** the compact Pages sidebar separates Open Work from the All Work outliner. Search, All Work, and Ready sit above the working set. A kind-less Page renders available facets alongside tiled Rex Session panes, a shared Checkpoint/Steer input line, and Skill → Agent routing and spend.
-- **Readiness & freshness:** `Ready` lists only Flow Checkpoints, blocked landings, and folded quota limits. Session turn completions never add rows. Cached snapshots paint as `as of HH:mm` before any transport call. Unreachable Machines read `unreachable`, and missing spend reads `—`.
-- **Local persistence:** `desktop-preferences.json` (Open Work and selection) and `atlas-snapshot.json` live under `<LF_HOME>/desktop-cache/` beside `pane-layouts/`. The snapshot holds contract bodies without live status. Neither file writes to `.lf/config.yaml` or `loopflow.db`.
+- **What opens:** the compact Pages sidebar separates Open Work from the All Work outliner. Use Search (⌘K) to focus the title, ID, or Area filter. Page visits don't change the working set. Open adds a Work, and the sidebar's hover × closes it or hands it back to its open parent. A Page shows only its available facets. Use Bind on a live unbound Workspace or Session to attach it to a Work.
+- **Readiness & freshness:** `Ready` lists only Flow Checkpoints, blocked landings, and folded quota limits. Session turn completions never add rows. Cached snapshots paint as `as of HH:mm` before any transport call. Unreachable Machines read `unreachable`, and missing spend reads `—`. The Outliner's `Not started` scope needs Work history. Missing Machine reports do not establish it.
+- **Local persistence:** `desktop-preferences.json` (Open Work and selection) and `atlas-snapshot.json` live under `<LF_HOME>/desktop-cache/atlas-fixture/` in fixture mode. The snapshot holds contract bodies without live status, and each launch starts a fresh fixture transport. Neither file writes to `.lf/config.yaml` or `loopflow.db`.
 
 ## macOS & Swift traps
 

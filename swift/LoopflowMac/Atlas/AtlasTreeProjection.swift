@@ -1,7 +1,7 @@
 import Loopflow
 
 enum AtlasFilter {
-    case all, ready, running
+    case all, ready, running, active, notStarted
 }
 
 struct AtlasTreeProjection {
@@ -20,6 +20,12 @@ struct AtlasTreeProjection {
     struct Row: Identifiable {
         let work: Work
         let children: [Row]
+        var id: WorkId { work.id }
+    }
+
+    struct Entry: Identifiable {
+        let work: Work
+        let depth: Int
         var id: WorkId { work.id }
     }
 
@@ -106,6 +112,20 @@ struct AtlasTreeProjection {
 
     func work(_ id: WorkId) -> Work? { works[id] }
 
+    func children(of id: WorkId) -> [Work] {
+        (childIds[id] ?? []).compactMap { works[$0] }
+    }
+
+    func workspace(_ selection: AtlasSelection) -> Report<Workspace>? {
+        guard case .workspace(let machine, let id) = selection else { return nil }
+        return unboundWorkspaces.first { $0.machine.id == machine && $0.value.id == id }
+    }
+
+    func session(_ selection: AtlasSelection) -> Report<SessionStatus>? {
+        guard case .session(let machine, let id) = selection else { return nil }
+        return unboundSessions.first { $0.machine.id == machine && $0.value.id == id }
+    }
+
     /// Nearest first. A Repo is the node that declares the selected remote,
     /// irrespective of its depth or what kind of work it contains.
     func ancestors(of id: WorkId) -> [Work] {
@@ -124,14 +144,50 @@ struct AtlasTreeProjection {
         return ancestors(of: id).first { $0.remoteUrl != nil }
     }
 
-    func rows(_ filter: AtlasFilter) -> [Row] {
+    func openAncestor(of id: WorkId, in open: Set<WorkId>) -> Work? {
+        ancestors(of: id).first { open.contains($0.id) }
+    }
+
+    func reporting(to id: WorkId, open: Set<WorkId>) -> [Work] {
+        // Do not cross into another open Work's reporting scope.
+        var pending = Array((childIds[id] ?? []).reversed())
+        var result: [Work] = []
+        while let child = pending.popLast(), let work = works[child] {
+            guard !open.contains(child) else { continue }
+            result.append(work)
+            pending.append(contentsOf: (childIds[child] ?? []).reversed())
+        }
+        return result
+    }
+
+    func readyReports(for id: WorkId, open: Set<WorkId>) -> [Report<ReadyItem>] {
+        let reports = ready[id] ?? []
+        guard open.contains(id) || openAncestor(of: id, in: open) != nil else { return reports }
+        return reports.filter { if case .checkpoint = $0.value.kind { return false }; return true }
+    }
+
+    func readyCount(open: Set<WorkId>) -> Int {
+        worklessReady.count + ready.keys.reduce(0) { $0 + readyReports(for: $1, open: open).count }
+    }
+
+    func rows(_ filter: AtlasFilter, open: Set<WorkId> = []) -> [Row] {
         let matches: [WorkId]
         switch filter {
-        case .all: matches = []
-        case .ready: matches = Array(ready.keys)
+        case .all, .notStarted: matches = []
+        case .ready: matches = ready.keys.filter { !readyReports(for: $0, open: open).isEmpty }
         case .running:
             matches = states.compactMap { id, reports in
                 reports.contains { $0.value.primaryRun?.state == .running } ? id : nil
+            }
+        case .active:
+            matches = Array(open) + states.compactMap { id, reports in
+                reports.contains { report in
+                    report.cachedAt == nil && (
+                        report.value.primaryRun?.state == .running ||
+                        report.value.primaryRun?.state == .waiting ||
+                        report.value.sessions.contains { $0.state == .active || $0.state == .detached }
+                    )
+                } ? id : nil
             }
         }
         var visible: Set<WorkId> = []
@@ -146,6 +202,36 @@ struct AtlasTreeProjection {
             return Row(work: work, children: (childIds[id] ?? []).compactMap(row))
         }
         return rootIds.compactMap(row)
+    }
+
+    func entries(_ filter: AtlasFilter, open: Set<WorkId>, search: String = "") -> [Entry] {
+        var result: [Entry] = []
+        func collect(_ row: Row, at depth: Int, ancestorMatches: Bool) {
+            let matches = ancestorMatches || row.work.title.localizedStandardContains(search)
+                || row.work.shortName?.localizedStandardContains(search) == true
+            let index = result.count
+            result.append(Entry(work: row.work, depth: depth))
+            for child in row.children { collect(child, at: depth + 1, ancestorMatches: matches) }
+            if result.count == index + 1, !matches, !row.id.rawValue.localizedStandardContains(search) {
+                result.removeLast()
+            }
+        }
+        for root in rows(filter, open: open) { collect(root, at: 0, ancestorMatches: search.isEmpty) }
+        return result
+    }
+
+    func openEntries(_ open: Set<WorkId>) -> [Entry] {
+        guard !open.isEmpty else { return [] }
+        var result: [Entry] = []
+        // Only open Work gets a row. Closed ancestors don't add indentation.
+        func collect(_ id: WorkId, at depth: Int) {
+            guard let work = works[id] else { return }
+            let isOpen = open.contains(id)
+            if isOpen { result.append(Entry(work: work, depth: depth)) }
+            for child in childIds[id] ?? [] { collect(child, at: depth + (isOpen ? 1 : 0)) }
+        }
+        for root in rootIds { collect(root, at: 0) }
+        return result
     }
 
     func rollup(for id: WorkId) -> [Report<ActivityCounts>] {

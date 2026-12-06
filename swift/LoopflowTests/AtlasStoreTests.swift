@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 
 @testable import Loopflow
@@ -6,7 +7,8 @@ import Testing
 
 @MainActor
 struct AtlasStoreTests {
-    @Test func cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func cachedTreePaintsBeforeAnyTransportCallAndMachinesChangeIndependently() async throws {
         let fixture = try AtlasFixtureTransport(fixturesAt: Self.fixtures)
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -55,7 +57,7 @@ struct AtlasStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await eventually {
+            try await awaitAtlasChange {
                 if case .live = store.readyLists[laptop], case .live = store.readyLists[studio] { return true }
                 return false
             }
@@ -66,14 +68,14 @@ struct AtlasStoreTests {
             #expect(store.projection.rollup(for: root).first { $0.machine.id == studio }?.value.running == 1)
 
             await fixture.publish(.state(.cached(at: studioState.observedAt, value: studioState)), to: studio)
-            try await eventually {
+            try await awaitAtlasChange {
                 store.projection.states[runningWork]?.first?.cachedAt == studioState.observedAt
             }
             #expect(!store.projection.rows(.running).isEmpty)
             #expect(store.projection.steerReach(for: root).sessions.compactMap(\.machine.id) == [laptop])
 
             await fixture.disconnect(studio)
-            try await eventually {
+            try await awaitAtlasChange {
                 if case .unreachable = store.machineStates[studio] { return true }
                 return false
             }
@@ -154,7 +156,8 @@ struct AtlasStoreTests {
         #expect(store.projection.worklessReady.isEmpty)
     }
 
-    @Test func successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() async throws {
+    @Test(.timeLimit(.minutes(1)))
+    func successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() async throws {
         let fixture = try AtlasFixtureTransport(fixturesAt: Self.fixtures)
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -166,12 +169,16 @@ struct AtlasStoreTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            let cache = AtlasSnapshotCache(directory: directory)
-            try await eventually {
-                guard let saved = cache.load() else { return false }
-                return saved == snapshot
+            try await awaitAtlasChange {
+                snapshot.machines.keys.allSatisfy { id in
+                    if case .live = store.readyLists[id] { return true }
+                    return false
+                }
             }
+            for id in snapshot.machines.keys { await fixture.disconnect(id) }
+            try await group.waitForAll()
         }
+        #expect(AtlasSnapshotCache(directory: directory).load() == snapshot)
         let callCount = await fixture.callCount
         let relaunched = AtlasStore(transport: fixture, directory: directory)
         #expect(relaunched.preferences == store.preferences)
@@ -218,4 +225,12 @@ struct AtlasStoreTests {
             if let ready = entry.ready { try await cache.saveReady(ready, machine: id) }
         }
     }
+}
+
+/// Wait for the same observable change as the view. Test-level limits bound
+/// failures without racing fixture encoding and disk writes against a poll.
+@MainActor
+func awaitAtlasChange(_ matches: @escaping @MainActor () -> Bool) async throws {
+    for await match in Observations({ matches() }) where match { return }
+    throw CancellationError()
 }

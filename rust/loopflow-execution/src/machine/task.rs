@@ -212,7 +212,7 @@ pub fn move_awaiting_arrival(store: &SqliteStore, task: &TaskId) -> Result<bool>
         moving.stage,
         loopflow_storage::sqlite::work_moves::MoveStage::Sent { .. }
     );
-    Ok(!sent || !crate::ops::session_move::arrived_on(task, &moving)?)
+    Ok(!sent || !crate::ops::work_move::arrived_on(task, &moving)?)
 }
 
 pub fn resolve_task_id(

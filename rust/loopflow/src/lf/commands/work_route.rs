@@ -6,7 +6,7 @@ use crate::lf::{Cli, Commands, SessionCommand, TaskCommand};
 use anyhow::{anyhow, Result};
 use loopflow_execution::durable::TaskExecutionRoute;
 use loopflow_execution::machine::task::{read_registry, resolve_task_id};
-use loopflow_execution::ops::session::moves::other_machine;
+use loopflow_execution::ops::work_move::packet::other_machine;
 use loopflow_model::durable::{
     Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
 };

@@ -9,12 +9,14 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ops::session::moves::{self, Move};
+pub mod packet;
+
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
 use loopflow_storage::sqlite::work_moves::ArrivalReceipt;
 use loopflow_storage::work::task::Task;
+use packet::Move;
 
 /// `lf --machine M resume <session>`: move the Session, if this Machine knows
 /// it, to `target` unless it is already there. A Task's conversation moves only
@@ -30,7 +32,7 @@ pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
             return Ok(None);
         };
         let target = crate::machine::connection::find_registered_machine(target).await?;
-        if let Some(task) = moves::conversation_task(&store.sqlite, &session.id)? {
+        if let Some(task) = packet::conversation_task(&store.sqlite, &session.id)? {
             let route = store.task_execution_route(&task).await?;
             return Ok((route.machine_id != target.id).then_some((task, session.id)));
         }
@@ -67,7 +69,7 @@ async fn relay(store: &SharedStore, session: &LfSession, target: &Machine) -> Re
             .await?;
             Move::decode(&bytes).context("read the moved Session")?
         }
-        None => moves::send(store, &id, &target.id).await?,
+        None => packet::send(store, &id, &target.id).await?,
     };
     receive(store, &moved, Some(target))
         .await
@@ -411,7 +413,7 @@ async fn send_task(
     conversation: Option<&str>,
 ) -> Result<Move> {
     if *source == crate::store::machines::local_machine(&store.sqlite)?.id {
-        return moves::send_task(store, task.id.as_str(), to, conversation).await;
+        return packet::send_task(store, task.id.as_str(), to, conversation).await;
     }
     let bytes = send_from(source, repository, task, to, conversation, None).await?;
     Move::decode(&bytes).context("read the moved Task")

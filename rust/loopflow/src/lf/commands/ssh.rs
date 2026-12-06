@@ -122,7 +122,7 @@ pub(super) fn run_with_io(
         .transpose()?;
     if let Some(id) = super::work_route::resumed_session(cli).filter(|_| !preview) {
         // Resuming a Session that lives here, or moved elsewhere, moves it (or its Task) there first.
-        loopflow_execution::ops::session_move::move_session(id, target, super::write::run_task)?;
+        loopflow_execution::ops::work_move::move_session(id, target, super::write::run_task)?;
     }
     // Automatic routing already chose both Machine and plan. Keep that reading
     // together rather than combining its Machine with a second plan reading.
@@ -187,7 +187,7 @@ pub(super) fn run_with_io(
                 target.id
             ));
         };
-        loopflow_execution::ops::session_move::move_task(
+        loopflow_execution::ops::work_move::move_task(
             task,
             target.id.as_str(),
             None,

@@ -64,4 +64,4 @@ pub use sync::{
 pub use trace::{hash_prompt, trace_enabled, MockResponses, OpTrace, Tracer};
 pub use workspace::publish as create_or_update_pr;
 
-pub mod session_move;
+pub mod work_move;

@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{provider_conversation, session_by_id, session_not_found};
 use crate::machine::files::MovedFile;
+use crate::ops::session::{provider_conversation, session_by_id, session_not_found};
 use crate::process::Departure;
 use crate::provider_auth::Provider;
 use crate::repository::CanonicalRepo;
@@ -388,7 +388,7 @@ async fn leave(
                 .await?
                 .ok_or_else(|| session_not_found(id))?,
         ),
-        None => super::primary::task_conversation(store, &task.id).await?,
+        None => crate::ops::session::primary::task_conversation(store, &task.id).await?,
     };
     let taken = match conversation.as_ref() {
         Some(session) => {
@@ -645,7 +645,7 @@ fn history(store: &SqliteStore, session: &LfSession) -> Result<Option<MovedHisto
     Ok(Some(MovedHistory {
         agent_session_id: thread,
         files,
-        log: super::conversation_log::read(store, session)?,
+        log: crate::ops::session::conversation_log::read(store, session)?,
     }))
 }
 
@@ -783,12 +783,17 @@ async fn receive_move(store: &SharedStore, moved: Move) -> Result<Option<LfSessi
     if !readable(harness, &base, &history.files) {
         // This Machine's provider cannot read the transcript: a fresh
         // conversation starts from its log instead.
-        let request =
-            super::conversation_log::continue_from(&session, provider.as_str(), &history.log)?;
+        let request = crate::ops::session::conversation_log::continue_from(
+            &session,
+            provider.as_str(),
+            &history.log,
+        )?;
         let mut next = session;
         next.skill = None;
         next.request = Some(request);
-        return super::append_input(store, next).await.map(Some);
+        return crate::ops::session::append_input(store, next)
+            .await
+            .map(Some);
     }
     provider_conversation::select(
         store,
@@ -1000,7 +1005,10 @@ mod tests {
         released["task"].as_object_mut().unwrap().remove("move_id");
         assert!(serde_json::from_value::<Move>(released.clone()).is_err());
         let minted = Move::decode(&serde_json::to_vec(&released).unwrap()).unwrap();
-        assert_ne!(minted.task.unwrap().move_id, moved.task.as_ref().unwrap().move_id);
+        assert_ne!(
+            minted.task.unwrap().move_id,
+            moved.task.as_ref().unwrap().move_id
+        );
         let task = moved.task.unwrap();
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));

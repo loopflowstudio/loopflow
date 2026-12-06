@@ -396,13 +396,13 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
                     "the arrival receipt is from {}, not {to}",
                     receipt.to_machine_id
                 );
-                return loopflow_execution::ops::session::moves::sent_task_arrived(
+                return loopflow_execution::ops::work_move::packet::sent_task_arrived(
                     &store, &receipt,
                 );
             }
             let moved = match (id, task) {
                 (id, Some(task)) => {
-                    loopflow_execution::ops::session::moves::send_task(
+                    loopflow_execution::ops::work_move::packet::send_task(
                         &store,
                         task,
                         &to,
@@ -411,7 +411,7 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
                     .await?
                 }
                 (Some(id), None) => {
-                    loopflow_execution::ops::session::moves::send(&store, id, &to).await?
+                    loopflow_execution::ops::work_move::packet::send(&store, id, &to).await?
                 }
                 (None, None) => unreachable!("Clap requires a Session or a Task"),
             };
@@ -435,7 +435,7 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
             )?;
             let main = loopflow_execution::git::worktrees::main_repo_root(&path)?;
             let id = loopflow_model::durable::TaskId::parse(task)?;
-            loopflow_execution::ops::session::moves::arriving_task(&store, &main, &id, issue)
+            loopflow_execution::ops::work_move::packet::arriving_task(&store, &main, &id, issue)
                 .await?;
             if let Some(from) = from {
                 store.sqlite.record_move_checked(&id, from)?;
@@ -462,12 +462,13 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
         SessionCommand::Receive { json, receipt, .. } => {
             let mut input = String::new();
             std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
-            let moved: loopflow_execution::ops::session::moves::Move =
-                loopflow_execution::ops::session::moves::Move::decode(input.as_bytes())
+            let moved: loopflow_execution::ops::work_move::packet::Move =
+                loopflow_execution::ops::work_move::packet::Move::decode(input.as_bytes())
                     .context("read the moved Session")?;
             let store = open_shared_store().await?;
             let task = moved.task.as_ref().map(|task| task.identifier.clone());
-            let received = loopflow_execution::ops::session::moves::receive(&store, moved).await?;
+            let received =
+                loopflow_execution::ops::work_move::packet::receive(&store, moved).await?;
             if *receipt {
                 if let Some(receipt) = &received.receipt {
                     println!("{}", serde_json::to_string(receipt)?);

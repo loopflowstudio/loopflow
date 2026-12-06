@@ -363,7 +363,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
             json,
             ..
         } => {
-            let ownership = loopflow_execution::ops::session_move::move_task(
+            let ownership = loopflow_execution::ops::work_move::move_task(
                 issue,
                 machine,
                 None,

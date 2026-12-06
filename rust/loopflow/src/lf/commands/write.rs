@@ -331,7 +331,7 @@ writes! {
         machine: Option<String>,
     } => TaskMoveResult;
     { issue, wave, machine, .. } => match machine {
-        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::session_move::move_task(issue, machine, None, run_task)?)),
+        Some(machine) => TaskMoveResult::Machine(Box::new(loopflow_execution::ops::work_move::move_task(issue, machine, None, run_task)?)),
         None => TaskMoveResult::Wave(Box::new(loopflow_execution::ops::task::task_move_membership(
             &task_repo(issue)?, issue, wave.as_deref(),
         )?)),
@@ -1213,7 +1213,7 @@ impl Write {
         };
         if let Self::SessionResume { id: Some(id), .. } = self {
             // A Session resumes on the Machine it moved to, carried there first.
-            loopflow_execution::ops::session_move::move_session(
+            loopflow_execution::ops::work_move::move_session(
                 id,
                 remote.machine.id.as_str(),
                 run_task,

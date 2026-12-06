@@ -26,7 +26,6 @@ use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
 
 pub mod conversation_log;
-pub mod moves;
 pub mod moves_bulk;
 pub mod primary;
 pub use primary::ensure_scope_worktree;
@@ -1462,7 +1461,7 @@ pub fn run_refusal(store: &SqliteStore, session: &LfSession) -> Result<Option<St
 /// not start here leaves the running provider alone.
 pub fn restart_provider(store: &SqliteStore, session: &LfSession) -> Result<()> {
     let launch = lock_session_process(&session.id)?;
-    if let Some(owner) = moves::other_machine(store, &session.id)? {
+    if let Some(owner) = crate::ops::work_move::packet::other_machine(store, &session.id)? {
         bail!("Session {} is on {owner}", session.id);
     }
     if let Some(reason) = run_refusal(store, session)? {
@@ -2117,7 +2116,7 @@ pub async fn session_by_id(store: &SharedStore, id: &str) -> Result<Option<LfSes
     provider_conversation::recorded(store, id).await
 }
 
-fn session_not_found(id: &str) -> anyhow::Error {
+pub(crate) fn session_not_found(id: &str) -> anyhow::Error {
     anyhow!("Session {id} was not found")
 }
 

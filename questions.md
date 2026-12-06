@@ -14,3 +14,5 @@
 10. **Runs versus attempts:** A Run keeps its reservation and cursor across process exits. `run_attempts` keeps immutable per-launch evidence so legacy Graph history does not become a second cursor. Backfill links an attempt to a primary only when the stored Task carrier or breakpoint identifies it. Other attempts keep their history under non-primary Runs rather than guessing from a shared Task or checkout.
 
 11. **Checkpoint identity on repeated visits:** Each visit gets a new RunStep ID at generation 1, including a migrated visit. Closing a visit keeps its answer (if any), so an equal-generation retry observes the winner and cannot answer the next visit.
+
+12. **Copied peer inputs keep the `session_event` record kind.** Exports send `session_inputs` rows as `session_event` records with `kind: captured` and key `input:<seq>` (seq namespaces now differ). The migration rekeys existing local copies. A peer still on released lf keeps keying its captures by bare seq, so a mixed pair can hold one capture twice until both upgrade. Alternative passed over: a new `session_input` record kind, which rebuilds `machine_records` and its view/indexes.

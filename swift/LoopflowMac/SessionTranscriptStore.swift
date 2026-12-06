@@ -77,15 +77,17 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
     @ObservationIgnored private var paging = false
-    @ObservationIgnored private var deliveryTask: Task<Void, Never>?
-    @ObservationIgnored private var refreshRequested = false
-    @ObservationIgnored private var nextReceipt = 0
+    @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
     init(sessionID: String, task: String?, directory: String, query: RegistryQuery) {
         self.sessionID = sessionID
         self.task = task
         self.directory = directory
         self.query = query
+    }
+
+    deinit {
+        readingTask?.cancel()
     }
 
     private var visible: Bool { !hosts.isEmpty }
@@ -95,6 +97,7 @@ final class SessionTranscriptStore {
         hosts.insert(host)
         guard !wasVisible else { return }
         follow()
+        delivery = SteerDeliverySubscriptions(model: model, query: query)
     }
 
     func deactivate(_ host: UUID) {
@@ -103,9 +106,7 @@ final class SessionTranscriptStore {
         paging = false
         readingTask?.cancel()
         readingTask = nil
-        deliveryTask?.cancel()
-        deliveryTask = nil
-        refreshRequested = false
+        delivery = nil
         if let last = model.reading.current {
             model.apply(.unavailable(lastGood: last, reason: "Waiting for a fresh transcript", readAt: model.reading.readAt))
         } else if model.reading.failure != nil {
@@ -117,6 +118,7 @@ final class SessionTranscriptStore {
         guard visible else { return }
         readingTask?.cancel()
         follow()
+        delivery?.refresh()
     }
 
     private func follow() {
@@ -164,7 +166,6 @@ final class SessionTranscriptStore {
             window.replaceTail(page)
             publish(readAt: readAt, receivedAt: Date())
         }
-        requestDeliveryRefresh()
     }
 
     private func publish(readAt: Revisions?, receivedAt: Date? = nil) {
@@ -239,42 +240,9 @@ final class SessionTranscriptStore {
         do {
             return try await query.steerSession(directory: directory, session: sessionID, task: task,
                                                 message: body, requestID: requestID)
-                .chatReceipt
+                .chatReceipt(task: task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
-        }
-    }
-
-    private func requestDeliveryRefresh() {
-        refreshRequested = true
-        guard deliveryTask == nil, !model.savedSteerIDs.isEmpty else { return }
-        deliveryTask = Task { [weak self] in
-            while !Task.isCancelled, let self, self.refreshRequested {
-                self.refreshRequested = false
-                await self.refreshDelivery()
-            }
-            if !Task.isCancelled { self?.deliveryTask = nil }
-        }
-    }
-
-    private func refreshDelivery() async {
-        let steers = model.savedSteerIDs
-        guard !steers.isEmpty else { return }
-        // The read gives sentences, not a delivered flag. Rotate a bounded
-        // batch instead of guessing from prose or polling every saved steer.
-        for _ in 0..<min(4, steers.count) {
-            let steer = steers[nextReceipt % steers.count]
-            nextReceipt = (nextReceipt + 1) % steers.count
-            do {
-                let readers = try await query.steerReaders(steerID: steer, task: task)
-                try Task.checkCancellation()
-                if let sentence = readers.summary {
-                    model.apply(sentence, forSteer: steer)
-                }
-            } catch {
-                // A missing delivery update doesn't revoke a saved receipt.
-                return
-            }
         }
     }
 }

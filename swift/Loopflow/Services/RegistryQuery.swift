@@ -32,6 +32,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?)
     case sessionTranscriptChunk(id: String, task: String?, more: String)
+    case steerDelivery(steer: String, task: String?)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
@@ -123,7 +124,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph:
+        case .waveList, .wavePlan, .waveGraph, .steerDelivery:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -200,6 +201,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript", ["id": id, "task": task, "before": before])
         case .sessionTranscriptChunk(let id, let task, let more):
             TaggedFields("session.transcript.chunk", ["id": id, "task": task, "more": more])
+        case .steerDelivery(let steer, let task):
+            TaggedFields("steer.delivery", ["steer": steer, "task": task])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "task": task])
         case .desktopViewList(let directory): TaggedFields("desktop.view.list", ["directory": directory])
         case .sessionList(let directory, let headless, let after, let limit, let task):
@@ -639,8 +642,6 @@ public struct RegistryQuery: Sendable {
     private var write: @Sendable (ServedWrite) async throws -> String
     /// A change under its request ID, with its result and any advanced revisions.
     private var change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
-    /// Server operations outside the served Read and Write contracts.
-    private var operate: @Sendable (ServerOperation) async throws -> RawJSON
     /// A served subscription; nil where the transport has none (the CLI).
     private let observeRead: (@Sendable (ServedRead) -> LineSubscription)?
     private let observeWork: (@Sendable () async throws -> WorkObservation)?
@@ -652,7 +653,6 @@ public struct RegistryQuery: Sendable {
         serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
         write: (@Sendable (ServedWrite) async throws -> String)? = nil,
         change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil,
-        operate: (@Sendable (ServerOperation) async throws -> RawJSON)? = nil,
         subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
         subscribeWork: (@Sendable () async throws -> WorkObservation)? = nil,
         run: @escaping RegistryRunner
@@ -679,9 +679,6 @@ public struct RegistryQuery: Sendable {
         self.change = change ?? { change, _ in
             let stdout = try await write(change)
             return ServerAnswer(result: RawJSON(Data(stdout.utf8)), revisions: nil)
-        }
-        self.operate = operate ?? { _ in
-            throw RegistryQueryError("This operation requires a Machine server")
         }
         self.run = run
         self.observeWork = subscribeWork
@@ -975,8 +972,13 @@ public struct RegistryQuery: Sendable {
             .result.decode()
     }
 
-    public func steerReaders(steerID: String, task: String?) async throws -> SteerReaders {
-        try await operate(.steerDelivery(steer: steerID, task: task)).decode()
+    public func steerDelivery(steerID: String, task: String?) async throws -> SteerDelivery {
+        try await serve(.steerDelivery(steer: steerID, task: task)).decode(SteerDelivery.self)
+    }
+
+    /// Live delivery sentences as `SubscriptionFrame<SteerDelivery>` lines.
+    public func subscribeSteerDelivery(steerID: String, task: String?) throws -> LineSubscription {
+        try subscribe(.steerDelivery(steer: steerID, task: task))
     }
 
     /// Your registered Machines. This Machine appears only when a default names it.

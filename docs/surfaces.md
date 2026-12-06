@@ -257,11 +257,14 @@ Each completed reference stays editable at the caret and travels as typed.
   memory. **⌘⇧V** inserts it inline. When you send, attachments precede your
   text in order, with fences around pastes and shell output and blockquotes
   around citations.
-- **Check delivery.** A saved steer shows its ID and delivery status.
+- **Check delivery.** A saved steer shows the Machine’s delivery sentence, such
+  as `Saved <steer ID> · "LOO-12" already received it`. The eight newest saved
+  steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
   if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID. The Machine remembers its receipt for one day.
-  Resending after a Task moves can save a second steer on the new Machine.
+  original request ID. The Machine that saved the steer remembers its receipt
+  for one day. Resending after a Task moves can save a second steer on the new
+  Machine.
 
 #### Find and navigate by keyboard
 
@@ -696,9 +699,10 @@ switch between a Task's interactive Sessions).
 - **Steer without opening a terminal.** Below the transcript, **Steer Session**
   accepts typed or iOS-dictated text and submits an explicit Session steer
   (**Send**, or **Steer** while a turn is running). Once the Machine confirms
-  it, the steer ID and delivery sentence appear beside the message (for example,
-  `0199a2f1` · `Task conversation "LOO-12" is set to wake`). Drafts survive tab
-  switches, backgrounding, and app relaunches.
+  it, the steer ID and delivery sentence appear beside the message. The eight
+  newest saved steers in the Session update as they are received, keeping
+  their last receipt while offline. Drafts survive tab switches, backgrounding,
+  and app relaunches.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and

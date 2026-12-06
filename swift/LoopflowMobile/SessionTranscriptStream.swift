@@ -23,9 +23,7 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var watch: ServerWatch<RawJSON>?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var deadline: Task<Void, Never>?
-    @ObservationIgnored private var receiptRefresh: Task<Void, Never>?
-    // Resends use the saved route, including nil for pre-upgrade local steers.
-    @ObservationIgnored private var receiptTasks: [String: String?] = [:]
+    @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
     @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var requiredCheckpoint: Int?
@@ -50,7 +48,6 @@ public final class SessionTranscriptStream {
         reader?.cancel()
         deadline?.cancel()
         watch?.cancel()
-        receiptRefresh?.cancel()
     }
 
     public func resume() {
@@ -64,6 +61,7 @@ public final class SessionTranscriptStream {
             self?.connecting(run)
         }
         self.watch = watch
+        delivery = SteerDeliverySubscriptions(model: model, query: client.query)
         let (updates, continuation) = AsyncThrowingStream<TailUpdate, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let decoder = Task.detached {
             do {
@@ -116,7 +114,6 @@ public final class SessionTranscriptStream {
         forgotten = true
         stop()
         draft = nil
-        receiptTasks.removeAll()
         model.resetComposer()
     }
 
@@ -129,8 +126,7 @@ public final class SessionTranscriptStream {
         deadline = nil
         watch?.cancel()
         watch = nil
-        receiptRefresh?.cancel()
-        receiptRefresh = nil
+        delivery = nil
         pageRead = nil
     }
 
@@ -189,7 +185,6 @@ public final class SessionTranscriptStream {
             }
             applyWindow(receivedAt: update.receivedAt)
         }
-        refreshSavedReceipts()
     }
 
     private struct TailUpdate: Sendable {
@@ -349,7 +344,6 @@ public final class SessionTranscriptStream {
 
     private func send(_ pending: PendingSessionSteer) async throws -> ChatSteerReceipt {
         let receipt = try await client.steerSession(pending)
-        if !forgotten { receiptTasks.updateValue(pending.task, forKey: receipt.steerID) }
         removePending(pending.id)
         return receipt
     }
@@ -359,27 +353,6 @@ public final class SessionTranscriptStream {
         saved.pending.removeAll { $0.id == id }
         saved.text = model.draft.isEmpty ? body ?? "" : model.draft
         saveDraft(saved)
-    }
-
-    private func refreshSavedReceipts() {
-        guard receiptRefresh == nil else { return }
-        let routes = model.savedSteerIDs.compactMap { id -> (String, String?)? in
-            guard let task = receiptTasks[id] else { return nil }
-            return (id, task)
-        }
-        guard !routes.isEmpty else { return }
-        let client = client
-        receiptRefresh = Task { [weak self] in
-            for (id, task) in routes {
-                guard !Task.isCancelled else { return }
-                let readers = try? await client.query.steerReaders(steerID: id, task: task)
-                guard !Task.isCancelled, let self else { return }
-                if let summary = readers?.summary {
-                    model.apply(summary, forSteer: id)
-                }
-            }
-            if !Task.isCancelled { self?.receiptRefresh = nil }
-        }
     }
 }
 

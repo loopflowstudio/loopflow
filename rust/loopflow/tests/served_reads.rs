@@ -539,6 +539,105 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
 }
 
 #[test]
+fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::steer::SteerReceipt;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SteerTarget;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let database = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let session = "session_00000000000040008000000000000000";
+    store.test_session(
+        session,
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+
+    // Keep pickup in the test's hands. The server must not reopen this worker.
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            [session],
+        )
+        .unwrap();
+
+    let _server = Server::start(repo.path(), home.path());
+    let mut connection = Connection::open().unwrap();
+    connection
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let preview = connection
+        .query(ServerOperation::SteerPreview {
+            target: SteerTarget::Session {
+                session_id: session.into(),
+            },
+        })
+        .unwrap()
+        .result;
+    let receipt: SteerReceipt = serde_json::from_value(
+        connection
+            .request(Write::SessionSteer {
+                directory: repo.path().to_owned(),
+                session: Some(session.into()),
+                wave: None,
+                task: None,
+                message: "Keep it readable".into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let query = Read::SteerDelivery {
+        steer: receipt.steer_id.clone(),
+        task: None,
+    };
+    let saved = serde_json::to_value(&receipt.delivery).unwrap();
+    assert_eq!(preview["sessions"], saved["sessions"]);
+    assert_eq!(
+        saved["sentence"],
+        format!(
+            "Saved {} · {}",
+            receipt.steer_id,
+            preview["summary"].as_str().unwrap()
+        )
+    );
+    assert_eq!(server_read(query.clone()), saved);
+    let id = connection.subscribe(query, None).unwrap();
+    let initial = connection.reading(&id).unwrap().unwrap();
+    assert_eq!(initial["body"], saved);
+    let revisions = store.revisions().unwrap();
+    store
+        .deliver_session_steers(session, std::slice::from_ref(&receipt.steer_id))
+        .unwrap();
+    assert_eq!(store.revisions().unwrap(), revisions);
+
+    let received = connection.reading(&id).unwrap().unwrap();
+    let reader = &received["body"]["sessions"][0];
+    assert_eq!(reader["session"], session);
+    let sentence = reader["sentence"].as_str().unwrap();
+    assert!(sentence.ends_with("already received it"), "{received}");
+    assert_eq!(
+        received["body"]["sentence"],
+        format!("Saved {} · {sentence}", receipt.steer_id)
+    );
+    let steer = connection
+        .query(ServerOperation::SteerGet {
+            steer: receipt.steer_id,
+            task: None,
+        })
+        .unwrap()
+        .result;
+    assert_eq!(steer["deliveries"], received["body"]["sessions"]);
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -1926,6 +2025,7 @@ fn server_operations_match_their_lf_commands() {
                 },
             ],
         ),
+        Read::SteerDelivery { .. } => unreachable!("steer delivery is exercised over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }

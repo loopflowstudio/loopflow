@@ -95,7 +95,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         }
         do {
             return try await query.steerSession(directory: steer.directory, session: steer.sessionID, task: steer.task,
-                                                message: steer.body, requestID: steer.id).chatReceipt
+                                                message: steer.body, requestID: steer.id).chatReceipt(task: steer.task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
         }

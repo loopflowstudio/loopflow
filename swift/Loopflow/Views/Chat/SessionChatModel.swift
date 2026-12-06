@@ -2,18 +2,21 @@ import Foundation
 import Observation
 
 extension SteerReceipt {
-    public var chatReceipt: ChatSteerReceipt {
-        ChatSteerReceipt(steerID: steerID, sentence: delivery.sentence)
+    public func chatReceipt(task: String?) -> ChatSteerReceipt {
+        ChatSteerReceipt(steerID: steerID, sentence: delivery.sentence, task: task)
     }
 }
 
 public struct ChatSteerReceipt: Equatable, Sendable {
     public let steerID: String
-    public let sentence: String
+    public fileprivate(set) var sentence: String
+    /// The route of the saved write, including local steers restored on iPhone.
+    public let task: String?
 
-    public init(steerID: String, sentence: String) {
+    public init(steerID: String, sentence: String, task: String? = nil) {
         self.steerID = steerID
         self.sentence = sentence
+        self.task = task
     }
 }
 
@@ -43,9 +46,9 @@ public final class SessionChatModel {
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
 
-        fileprivate var savedSteerID: String? {
+        fileprivate var receipt: ChatSteerReceipt? {
             guard case .saved(let receipt) = state else { return nil }
-            return receipt.steerID
+            return receipt
         }
     }
 
@@ -73,6 +76,7 @@ public final class SessionChatModel {
     }
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
+    @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var timelineRevision = UUID()
@@ -386,6 +390,7 @@ public final class SessionChatModel {
         composerDraft = ChatDraft()
         stash = nil
         submissions.removeAll()
+        delivery?.refresh()
     }
 
     func canResend(_ submission: Submission) -> Bool {
@@ -405,6 +410,7 @@ public final class SessionChatModel {
 
     public func dismiss(_ id: String) {
         submissions.removeAll { $0.id == id && $0.state != .submitting }
+        delivery?.refresh()
     }
 
     /// Reconcile an unknown outcome with the Machine's receipt for the original request.
@@ -412,16 +418,15 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == requestID }),
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
-    }
-
-    public var savedSteerIDs: [String] {
-        submissions.compactMap(\.savedSteerID)
+        delivery?.refresh()
     }
 
     /// Replace a saved steer’s delivery sentence with a newer one from the Machine.
     public func apply(_ sentence: String, forSteer steerID: String) {
-        guard let index = submissions.firstIndex(where: { $0.savedSteerID == steerID }) else { return }
-        submissions[index].state = .saved(ChatSteerReceipt(steerID: steerID, sentence: sentence))
+        guard let index = submissions.firstIndex(where: { $0.receipt?.steerID == steerID }),
+              var receipt = submissions[index].receipt else { return }
+        receipt.sentence = sentence
+        submissions[index].state = .saved(receipt)
     }
 
     private func send(_ submission: Submission, using steer: Steer) async {
@@ -441,6 +446,54 @@ public final class SessionChatModel {
         guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
         if case .failed = state, composerDraft.isEmpty { composerDraft = submission.draft }
         submissions[index].state = state
+        if case .saved = state { delivery?.refresh() }
+    }
+}
+
+/// Owned by the visible host. Releasing it ends every delivery subscription.
+@MainActor
+public final class SteerDeliverySubscriptions {
+    private let model: SessionChatModel
+    private let query: RegistryQuery
+    private var readers: [String: Task<Void, Never>] = [:]
+
+    public init(model: SessionChatModel, query: RegistryQuery) {
+        self.model = model
+        self.query = query
+        model.delivery = self
+        refresh()
+    }
+
+    deinit {
+        for reader in readers.values { reader.cancel() }
+    }
+
+    public func refresh() {
+        let receipts = model.submissions.reversed().lazy.compactMap(\.receipt).prefix(8)
+        let wanted = Set(receipts.map(\.steerID))
+        for id in readers.keys where !wanted.contains(id) {
+            readers.removeValue(forKey: id)?.cancel()
+        }
+        for receipt in receipts {
+            let id = receipt.steerID
+            guard readers[id] == nil,
+                  let stream = try? query.subscribeSteerDelivery(steerID: id, task: receipt.task) else { continue }
+            readers[id] = Task { [weak self] in
+                do {
+                    for try await bytes in stream.lines {
+                        guard !Task.isCancelled else { break }
+                        if let frame = try? JSONDecoder().decode(SubscriptionFrame<SteerDelivery>.self, from: bytes),
+                           frame.unavailable == nil, let delivery = frame.body {
+                            self?.model.apply(delivery.sentence, forSteer: id)
+                        }
+                    }
+                } catch {
+                    // The last saved sentence survives a failed stream.
+                }
+                await stream.cancel()
+                if !Task.isCancelled { self?.readers.removeValue(forKey: id) }
+            }
+        }
     }
 }
 

@@ -1,0 +1,195 @@
+<h1>Concept review: keeping a remote Machine on a build its driver can talk to</h1>
+
+<p>Plan review, before any code. The area is everything that decides whether two Machines can talk and what
+to do when they cannot: the version hint, remote install, <code>lf install</code>, and protocol negotiation.
+The setup it serves is one laptop driving one always-on Mac mini, both following <code>main</code> dev builds,
+plus Linux rentals the laptop attaches.</p>
+
+<p><strong>Result:</strong> the plan's centre, <code>lf machine update &lt;name&gt;</code> installing the driver's
+own build, is the right concept. Four things around it were reshaped in <code>.lf/scratch/plan.md</code>, and one
+outcome from the Task brief (the one-step protocol window) is challenged and waits for a decision in question 1.</p>
+
+<h2>Domain concepts against code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain</th><th>Code today</th><th>Fit</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>The two builds are the same</td>
+      <td><code>report_version</code>: <code>remote == local</code> on the full version string, sha included</td>
+      <td>Matches. This equality is the only compatibility fact that holds between dev builds.</td>
+    </tr>
+    <tr>
+      <td>The two builds can talk</td>
+      <td><code>negotiate</code> over <code>MIN_REVISION..REVISION</code></td>
+      <td>Matches for releases. Between dev builds the number is not the wire shape (see below).</td>
+    </tr>
+    <tr>
+      <td>Make them the same</td>
+      <td>Hint says <code>ssh -- mini 'lf install'</code>: the remote follows <em>its own stream</em> to latest</td>
+      <td>Mismatch. The remedy moves along a third concept (stream) that neither of the two checks reads. This is the incident.</td>
+    </tr>
+    <tr>
+      <td>Which side is older</td>
+      <td><code>release_number</code> drops <code>+sha</code>, so two dev builds of one release tie</td>
+      <td>Mismatch. The incident pair (<code data-no-check>0.16.1+7f8af01eb</code>, <code data-no-check>0.16.1+e85d51c4d</code>) cannot be ordered, and no string comparator can order two shas.</td>
+    </tr>
+    <tr>
+      <td>Put lf on another Machine</td>
+      <td>Three owners: rental <code>attach</code> (driver's build, verified), <code>machine add</code> (latest published release), and the plan's new update script</td>
+      <td>Mismatch. One act, three scripts, two different answers to "which build".</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Revision 18 already names two wire shapes</h3>
+
+<p><code>e85d51c4d3</code> (#2117) moved the protocol to 18. <code>e7966415a2</code> (#2118) then added required
+<code>effect</code> and <code>duration_ms</code> to every transcript tool item and kept the number at 18. The
+incident's remote sits on the first of those. Any driver on today's <code>main</code> negotiates 18 with it and then
+fails to decode a transcript.</p>
+
+<lf-file path="rust/loopflow-execution/src/machine/wire.rs" lines="16-20"></lf-file>
+
+<p>History of the two constants on <code>main</code> over the incident window:</p>
+
+<table>
+  <thead><tr><th>Commit</th><th>Date</th><th>Speaks</th><th>What moved</th></tr></thead>
+  <tbody>
+    <tr><td><code>7f8af01eb9</code> (incident driver)</td><td>Dec 5</td><td>10–15</td><td></td></tr>
+    <tr><td><code>3fabc69061</code></td><td>Dec 5</td><td>17–17</td><td>Work tree: every status and list shape</td></tr>
+    <tr><td><code>0c85961b13</code></td><td>Dec 6</td><td>17–17</td><td></td></tr>
+    <tr><td><code>e85d51c4d3</code> (incident remote)</td><td>Dec 6</td><td>18–18</td><td>nullable Task on four operations</td></tr>
+    <tr><td><code>e7966415a2</code></td><td>Dec 6</td><td>18–18</td><td>transcript tool items, same number</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>The plan repairs the hint and then adds two more ways to reason about compatibility: an ordered version
+comparator that decides which side to update and when to refuse, and a widened revision window. Neither would
+have changed the incident. The comparator ties on the incident pair. The window is 17–18, and the incident
+skew was 15 against 18 across the Work tree change, which no window without compatibility shims can span.</p>
+
+<p>Recommendation, applied to the plan: one rule. <strong>Repair means making the two builds identical, and
+each direction has exactly one command that does it.</strong> No ordering, no guess about which side is ahead.</p>
+
+<lf-component name="before-after">
+  <slot name="before">
+    <p>Plan as written</p>
+    <pre>lf versions differ: remote 0.16.1+e85d51c4d, local 0.16.1+7f8af01eb.
+Update the remote with `lf machine update mini`</pre>
+    <ul>
+      <li>Direction picked by a new comparator (<code>rc</code> &lt; final &lt; <code>+sha</code>); two shas still tie, so the hint falls to "update the remote" by default.</li>
+      <li>When the driver is behind: <code>lf install</code>, which follows the stream to latest and may land on a third build.</li>
+      <li><code>lf machine update</code> refuses when the remote is ahead by release, but overwrites when only the sha differs.</li>
+      <li><code>lf install --revision</code> exists, and no hint ever names it.</li>
+    </ul>
+  </slot>
+  <slot name="after">
+    <p>Plan after this review</p>
+    <pre>lf versions differ: mini 0.16.1+e85d51c4d, this Machine 0.16.1+7f8af01eb.
+  lf machine update mini           puts this build on mini
+  lf install --revision e85d51c4d  puts mini's build here</pre>
+    <ul>
+      <li>Both commands end in identical builds. The reader picks; lf never guesses an order.</li>
+      <li><code>release_number</code> is deleted with no replacement. <code>version_key</code> stays private to release selection in <code>published.rs</code>.</li>
+      <li><code>lf machine update</code> always converges the remote to the driver's build. The one refusal is <code>install promote</code>'s migration preflight, which already owns that safety.</li>
+      <li><code>--version</code> and <code>--revision</code> earn their place: the hint derives one of them from the remote's version string.</li>
+    </ul>
+  </slot>
+</lf-component>
+
+<p>What exists today, for reference:</p>
+
+<lf-file path="rust/loopflow-execution/src/machine/connection.rs" lines="202-231"></lf-file>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. One rule for repair: identical builds, one command per direction" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> Described above. Removes the planned comparator, the
+  "remote ahead by version" refusal, and the bare <code>lf install</code> hint for the driver-behind case.
+  <code>MachineStatus.update_command</code> stays one string, <code>lf machine update &lt;label&gt;</code>, so the
+  wire shape and the Swift mirror do not move.</p>
+  <p>What someone sees: <code>lf machine update mini</code> on a remote that is newer prints
+  <code data-no-check>mini: 0.16.1+e85d51c4d → 0.16.1+7f8af01eb</code> and proceeds, unless the mini's store has
+  migrations the driver's build does not know, in which case nothing changes and the message names
+  <code>lf install --revision e85d51c4d</code> for this Machine.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. One owner for putting a build on a remote Machine" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> Rental <code>attach</code> already fetches the driver's build,
+  streams it over SSH stdin, runs <code>install promote</code>, and verifies the installed
+  <code>source_revision</code>. The plan shared only the fetch (<code>matching_package</code>) and wrote a second
+  transfer-and-promote script in <code>machine.rs</code>. The plan now has one function that fetches, streams,
+  promotes and verifies; <code>attach</code> and <code>lf machine update</code> both call it, and
+  <code>INSTALL_PACKAGED_CLI</code> goes.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/rental.rs" lines="608-614"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Three more hints fail the same way as the one in the incident" recommendation="Fix here">
+  <p><em>This work. Applied to the plan.</em> <code>check `ssh &lt;route&gt; lf server status`</code> appears in
+  <code>client.rs</code> (two places) and <code>ssh.rs</code>. A non-login SSH shell has no <code>lf</code> on
+  <code>PATH</code>, so each prints <code>command not found: lf</code>, exactly like the hint this Task set out to
+  fix. They become <code>lf machine status &lt;name&gt;</code>.</p>
+  <lf-file path="rust/loopflow-execution/src/machine/client.rs" lines="872-880"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The one-step protocol window (MIN_REVISION = 17)" recommendation="Drop">
+  <p><em>Challenged constraint from the Task brief. Not removed; isolated as the plan's last pass so it can be cut
+  without touching the rest. Needs a decision: question 1.</em></p>
+  <ul>
+    <li>It would not have helped the incident: 15 against 18, with the Work tree change in between.</li>
+    <li>Between dev builds the number is not the shape. Revision 18 names two.</li>
+    <li>Recorded direction is "no compat layers or old-version support yet; detect skew and name the fix". Without
+    shims the window holds only for bumps that happen to leave status and run shapes alone, so each bump needs
+    someone to judge that, and the last two bumps moved <code>MIN_REVISION</code> on reflex.</li>
+    <li>The planned proof is a rev-17 fixture written from today's tree. It tests the arithmetic in
+    <code>negotiate</code>, not whether a real rev-17 build reads status.</li>
+  </ul>
+  <p>If it stays, the plan now asks for two things that make it true: the rule written where the constant lives
+  (a bump that only changes named operations leaves <code>MIN_REVISION</code>; a bump that changes a shared shape
+  moves it), and one observed run against the published <code>0c85961b13</code> package instead of a fixture alone.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. machine add installs the latest release, not the driver's build" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> When the target has no lf, <code>lf machine add</code> runs the published
+  installer, so first contact can produce the same skew this Task repairs. Once finding 2's function exists,
+  <code>add</code> could call it. It waits because the installer also does first-install work (shell
+  <code>PATH</code>, the app on macOS) that <code>install promote</code> may not, and that needs checking on a bare
+  host. Until then <code>lf machine add</code> prints the version hint and <code>lf machine update</code> fixes it.</p>
+  <lf-file path="rust/loopflow/src/lf/commands/machine.rs" lines="626-631"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. A wire shape changed under an unchanged revision number" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> #2118 changed <code>tests/fixtures/dto/server_schema.json</code> and left
+  <code>REVISION</code> at 18. A repo rule that fails when the schema fixture changes against
+  <code>origin/main</code> without a <code>REVISION</code> change would make that unspellable. Worth doing whichever
+  way question 1 goes, and required if the window stays.</p>
+</lf-component>
+
+<h3>Notes</h3>
+<ul>
+  <li><strong>A second driver.</strong> The iPhone app compiles its own revision range and cannot be updated by
+  <code>lf machine update</code>. A laptop on an older build that updates the mini can leave a newer iPhone app
+  refused. No case of this has been seen; it is the same "identical builds" rule reaching a client lf does not
+  install.</li>
+  <li><strong>The local-executable fallback</strong> (question 2 in <code>questions.md</code>) reaches no Machine in
+  the named setup: the mini has <code>Loopflow.app</code> and rentals are Linux. It stays because it is what lets an
+  unpushed worktree build update a headless Mac and what makes the loopback acceptance check run offline.</li>
+</ul>
+
+<h2>Open question</h2>
+
+<div data-choice="q1" data-label="1. One-step protocol window">
+  <p>1. Should this Task lower <code>MIN_REVISION</code> to 17?</p>
+  <p><strong>1a, cut it (recommended).</strong> A skewed pair gets one message naming both repair commands and
+  nothing else works until one is run. The Task ships <code>lf machine update</code>, pinned
+  <code>lf install</code>, and working hints.</p>
+  <p><strong>1b, keep it as the last pass.</strong> A build from Dec 5–6 (revision 17) can read status and run Tasks
+  against this build; transcripts and steers answer with a per-request error. Every later protocol bump then
+  carries a judgement about whether <code>MIN_REVISION</code> follows, with the rule in <code>wire.rs</code> and
+  finding 6's check to hold it.</p>
+  <button data-value="1a">1a: cut the window</button>
+  <button data-value="1b">1b: keep it, last pass</button>
+</div>

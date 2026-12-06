@@ -59,6 +59,41 @@ impl std::fmt::Debug for MigrationObservers<'_> {
 // the order origin/main added them, then this checkout's unmerged ones.
 include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
 
+const INITIAL_PLANNING_EPOCH: u32 = 1;
+// In migration order. Add a boundary when a prior server would interpret the
+// migrated planning data under a different protocol.
+const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
+    ("unify_work_tree", 2),
+    ("personal_root_key_settings_usage_rollups", 3),
+];
+
+pub fn catalog_planning_epoch() -> u32 {
+    PLANNING_EPOCH_MIGRATIONS
+        .last()
+        .map_or(INITIAL_PLANNING_EPOCH, |&(_, epoch)| epoch)
+}
+
+/// The newest planning boundary in the candidate's catalog that the store has
+/// applied. A store with no applied migrations has no prior epoch to fence.
+pub fn store_planning_epoch(conn: &rusqlite::Connection) -> StoreResult<Option<u32>> {
+    _read_snapshot(conn, |conn| {
+        if !has_ledger(conn)? {
+            return Ok(None);
+        }
+        for &(name, epoch) in PLANNING_EPOCH_MIGRATIONS.iter().rev() {
+            if migration_is_applied(conn, name)? {
+                return Ok(Some(epoch));
+            }
+        }
+        let initialized: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM schema_migrations)",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(initialized.then_some(INITIAL_PLANNING_EPOCH))
+    })
+}
+
 #[cfg(test)]
 pub(crate) fn migration_sqls() -> impl Iterator<Item = &'static str> {
     MIGRATIONS.iter().map(|migration| migration.sql)
@@ -68,12 +103,7 @@ pub(crate) fn migration_sqls() -> impl Iterator<Item = &'static str> {
 /// `-- draft: <name>` section carries it.
 #[doc(hidden)]
 pub fn migration_sql_for_test(name: &str) -> String {
-    let marker = format!("-- draft: {name}");
-    MIGRATIONS
-        .iter()
-        .find(|migration| {
-            migration.version == name || migration.sql.lines().any(|line| line == marker)
-        })
+    migration_named(name)
         .expect("migration is in the catalog")
         .sql
         .to_string()
@@ -90,16 +120,7 @@ pub fn unmerged_migrations() -> Vec<&'static str> {
 
 /// Whether the store includes this change, including a draft folded into a release.
 pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> StoreResult<bool> {
-    let migration = MIGRATIONS
-        .iter()
-        .find(|migration| migration.version == name)
-        .or_else(|| {
-            let marker = format!("-- draft: {name}");
-            MIGRATIONS
-                .iter()
-                .find(|migration| migration.sql.lines().any(|line| line == marker))
-        });
-    let Some(migration) = migration else {
+    let Some(migration) = migration_named(name) else {
         return Ok(false);
     };
     Ok(conn.query_row(
@@ -107,6 +128,18 @@ pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> S
         [migration.version],
         |row| row.get(0),
     )?)
+}
+
+fn migration_named(name: &str) -> Option<&'static Migration> {
+    MIGRATIONS
+        .iter()
+        .find(|migration| migration.version == name)
+        .or_else(|| {
+            let marker = format!("-- draft: {name}");
+            MIGRATIONS
+                .iter()
+                .find(|migration| migration.sql.lines().any(|line| line == marker))
+        })
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1700,6 +1733,62 @@ mod tests {
 
     fn open() -> rusqlite::Connection {
         rusqlite::Connection::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn planning_epoch_boundaries_match_the_protocol() {
+        use super::{catalog_planning_epoch, INITIAL_PLANNING_EPOCH, PLANNING_EPOCH_MIGRATIONS};
+
+        let mut previous = None;
+        let mut previous_epoch = INITIAL_PLANNING_EPOCH;
+        for &(name, epoch) in PLANNING_EPOCH_MIGRATIONS {
+            let index = section(name).index;
+            // Multiple boundaries can be folded into the same released batch.
+            assert!(previous.is_none_or(|previous| previous <= index), "{name}");
+            assert!(previous_epoch < epoch, "{name}");
+            previous = Some(index);
+            previous_epoch = epoch;
+        }
+        assert_eq!(
+            catalog_planning_epoch(),
+            loopflow_model::plan::PLAN_PROTOCOL_VERSION
+        );
+    }
+
+    #[test]
+    fn planning_epoch_changes_with_the_applied_boundaries() {
+        use super::store_planning_epoch;
+
+        let empty_ledger = open();
+        empty_ledger
+            .execute_batch("CREATE TABLE schema_migrations (version TEXT PRIMARY KEY)")
+            .unwrap();
+        assert_eq!(store_planning_epoch(&empty_ledger).unwrap(), None);
+        let conn = open();
+        assert_eq!(store_planning_epoch(&conn).unwrap(), None);
+        apply_before_migration(&observers(), &build(), &conn, "unify_work_tree");
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
+
+        let conn = open();
+        let boundary = "personal_root_key_settings_usage_rollups";
+        apply_before_migration(&observers(), &build(), &conn, boundary);
+        // If both boundaries ship in one batch, its ledger row marks both.
+        let before = if section("unify_work_tree").index < section(boundary).index {
+            2
+        } else {
+            1
+        };
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
+        upgrade_from_migration(&observers(), &build(), &conn, boundary);
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
+        apply_newer_migration(
+            &observers(),
+            &build(),
+            &conn,
+            "CREATE TABLE unrelated (id INTEGER);",
+        )
+        .unwrap();
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
     }
 
     #[test]

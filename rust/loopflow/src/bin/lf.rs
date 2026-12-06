@@ -1999,8 +1999,16 @@ fn run() -> anyhow::Result<()> {
             return finish_command(result);
         }
     }
-    ctrlc::set_handler(|| loopflow_execution::agent::exit_on_interrupt())
-        .expect("failed to set Ctrl+C handler");
+    // The Machine server handles SIGTERM itself so it can drain admitted work.
+    if !matches!(
+        cli.command,
+        Some(Commands::Server {
+            cmd: loopflow::lf::ServerCommand::Run
+        })
+    ) {
+        ctrlc::set_handler(|| loopflow_execution::agent::exit_on_interrupt())
+            .expect("failed to set Ctrl+C handler");
+    }
 
     // Machine diagnosis must reach incompatible or uninitialized Machines without
     // ordinary admission creating or migrating the database first.

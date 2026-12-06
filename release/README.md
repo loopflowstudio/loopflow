@@ -236,6 +236,10 @@ server keeps speaking to it. Installed files and already-running processes can
 therefore report different builds during an update. The switch retains prior
 published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
 
+A planning protocol change stops the Machine server before migration and holds
+both Machine locks until the candidate is selected. Additive updates restart
+the server after migration. See [server updates and recovery](../docs/server.md#updates-and-disabled-background-access).
+
 Installation schedules `lf install` daily with launchd or cron, keeping any
 existing cadence. On Linux without crontab, installation reports that updates
 and cleanup are unscheduled.

@@ -2017,11 +2017,13 @@ fn run() -> anyhow::Result<()> {
                 dev,
                 preview,
                 stable,
+                version,
+                revision,
                 cmd,
             },
     }) = &cli.command
     {
-        use loopflow::lf::commands::install::Stream;
+        use loopflow::lf::commands::install::{Selection, Stream};
         let stream = [
             (*dev, Stream::Dev),
             (*preview, Stream::Preview),
@@ -2029,7 +2031,12 @@ fn run() -> anyhow::Result<()> {
         ]
         .into_iter()
         .find_map(|(chosen, stream)| chosen.then_some(stream));
-        return loopflow::lf::commands::install::run(stream, cmd.as_ref());
+        let selection = version
+            .as_deref()
+            .map(Selection::Release)
+            .or_else(|| revision.as_deref().map(Selection::Revision))
+            .or_else(|| stream.map(Selection::Stream));
+        return loopflow::lf::commands::install::run(selection, cmd.as_ref());
     }
 
     {

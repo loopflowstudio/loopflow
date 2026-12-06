@@ -2497,7 +2497,7 @@ esac
     let failed_status = mini_cli(&["machine", "status", "code-1", "--json"]);
     assert_success(&failed_status);
     let output = String::from_utf8(failed_status.stdout).unwrap();
-    assert!(output.contains("permission denied"), "{output}");
+    assert!(output.contains("needs-sign-in"), "{output}");
     assert!(!output.contains("fixture-lease-token"));
     assert!(!String::from_utf8_lossy(&failed_status.stderr).contains("fixture-lease-token"));
     fs::remove_file(fail_lease).unwrap();

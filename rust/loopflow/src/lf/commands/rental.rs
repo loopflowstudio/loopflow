@@ -17,7 +17,7 @@ use super::task_row::TaskReading;
 use super::work_route::TaskPeer;
 use crate::lf::{OndemandCommand, PoolCommand};
 use loopflow_execution::command::CommandIo;
-use loopflow_execution::installation::{ArtifactIdentity, ArtifactRole};
+use loopflow_execution::installation::file_sha256;
 use loopflow_execution::machine::client::Connection;
 use loopflow_execution::machine::ssh::{build_preamble, run_ssh_io, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::machine::wire::{
@@ -532,46 +532,27 @@ const LINUX_LF_ENV: &str = "LF_RENT_LINUX_BIN";
 
 /// SSH that trusts a sandbox's fresh host key once; Machine routes then
 /// check it strictly like any other.
-fn first_contact(route: &str, script: &str) -> Command {
+fn first_contact(route: &str) -> Command {
     let mut ssh = Command::new("ssh");
     ssh.args([
+        "-a",
+        "-T",
+        "-x",
         "-o",
         "StrictHostKeyChecking=accept-new",
         "-o",
         "BatchMode=yes",
         "-o",
         "ConnectTimeout=10",
+        "-o",
+        "ServerAliveInterval=10",
+        "-o",
+        "ServerAliveCountMax=3",
         "--",
         route,
-        script,
     ])
     .stdin(Stdio::null());
     ssh
-}
-
-fn run_bootstrap(
-    route: &str,
-    script: &str,
-    stdin: Stdio,
-    has_lease: bool,
-) -> anyhow::Result<Vec<u8>> {
-    let output = first_contact(route, script).stdin(stdin).output()?;
-    // SSH diagnostics can contain Daytona's access token in the destination.
-    anyhow::ensure!(output.status.code() != Some(255), "SSH connection failed");
-    if has_lease {
-        anyhow::ensure!(
-            output.status.success(),
-            "rental command failed ({})",
-            output.status
-        );
-    }
-    anyhow::ensure!(
-        output.status.success(),
-        "remote command failed ({}): {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    Ok(output.stdout)
 }
 
 /// A tunnel port may be reused by a later sandbox with another host key.
@@ -605,14 +586,6 @@ chmod 755 "$wrapper"
 mv "$candidate" ~/.local/libexec/lf
 mv "$wrapper" ~/.local/bin/lf"#;
 
-const INSTALL_PACKAGED_CLI: &str = r#"set -e
-dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT
-cat > "$dir/lf"
-chmod 755 "$dir/lf"
-"$dir/lf" install promote --cli-target "$HOME/.local/bin/lf" --sync-skills >&2
-"$HOME/.local/bin/lf" install preflight --json"#;
-
 /// Wait for SSH, install lf (published, or `LF_RENT_LINUX_BIN`), then add it
 /// as a Machine.
 fn attach(
@@ -624,7 +597,7 @@ fn attach(
     forget_host_key(route);
     let deadline = SystemTime::now() + SSH_WAIT;
     let arch = loop {
-        let output = first_contact(route, "uname -m").output()?;
+        let output = first_contact(route).arg("uname -m").output()?;
         if output.status.success() {
             break String::from_utf8(output.stdout)?;
         }
@@ -638,36 +611,31 @@ fn attach(
         }
         std::thread::sleep(Duration::from_secs(2));
     };
-    let temporary = tempfile::tempdir()?;
-    let revision = crate::build_info::source_revision();
-    let (binary, script) = match linux_lf {
-        Some(path) => (path.to_path_buf(), INSTALL_PRIVATE_CLI),
-        None => {
-            let binary = super::install::rental_cli(arch.trim(), temporary.path())
-                .with_context(|| format!(
-                    "could not fetch Linux lf for revision {revision}; set {LINUX_LF_ENV} to its Linux executable"
-                ))?;
-            (binary, INSTALL_PACKAGED_CLI)
-        }
-    };
-    let expected = ArtifactIdentity::capture(ArtifactRole::Cli, &binary)?;
     let has_lease = rental.provider == Provider::Daytona;
-    let output = run_bootstrap(
-        route,
-        script,
-        Stdio::from(std::fs::File::open(&binary)?),
-        has_lease,
-    )
-    .with_context(|| format!("install lf on {}", rental.provider_name))?;
-    if linux_lf.is_none() {
-        let preflight: super::install::PromotionPreview =
-            serde_json::from_slice(&output).context("read the installed Linux build's identity")?;
-        anyhow::ensure!(
-            preflight.candidate.source_revision == revision,
-            "rental installed revision {}, expected {revision}; set {LINUX_LF_ENV} to its Linux executable",
-            preflight.candidate.source_revision
-        );
-    }
+    let expected = match linux_lf {
+        Some(binary) => {
+            let digest = file_sha256(binary)?;
+            super::install::run_remote(
+                first_contact(route),
+                INSTALL_PRIVATE_CLI,
+                Stdio::from(std::fs::File::open(binary)?),
+                has_lease,
+            )
+            .with_context(|| format!("install private lf on {}", rental.provider_name))?;
+            digest
+        }
+        None => super::install::install_matching_remote(
+            first_contact(route),
+            ("linux", arch.trim()),
+            None,
+            None,
+            has_lease,
+        )
+        .with_context(|| format!(
+            "install matching lf on {}; set {LINUX_LF_ENV} to its Linux executable for a private build",
+            rental.provider_name
+        ))?,
+    };
     let caller = sqlite.saved_local_machine()?;
     let profile = loopflow_execution::config::remote::outgoing(None, caller.id.as_str())?;
     let mut input = tempfile::tempfile()?;
@@ -677,12 +645,17 @@ fn attach(
         "{}; exec lf install server --profile-stdin",
         loopflow_execution::machine::ssh::remote_path()
     );
-    let output = run_bootstrap(route, &command, Stdio::from(input), has_lease)
-        .with_context(|| format!("start the server on {}", rental.provider_name))?;
+    let output = super::install::run_remote(
+        first_contact(route),
+        &command,
+        Stdio::from(input),
+        has_lease,
+    )
+    .with_context(|| format!("start the server on {}", rental.provider_name))?;
     let status: loopflow_execution::machine::client::Status =
         serde_json::from_slice(&output).context("read rental server readiness")?;
     anyhow::ensure!(
-        status.ready && status.executable_sha256.as_ref() == Some(&expected.sha256),
+        status.ready && status.executable_sha256.as_ref() == Some(&expected),
         "the selected Linux lf is not serving {}",
         rental.provider_name
     );

@@ -2977,10 +2977,12 @@ pub enum PlanCommand {
 /// Manage the installed artifacts and exported skills.
 #[derive(Debug, Subcommand)]
 pub enum SelfCommand {
-    /// Install the newest Loopflow on your stream from any directory
+    /// Install Loopflow from any directory
     #[command(
+        args_conflicts_with_subcommands = true,
         after_help = "Without a stream flag, follows the stream recorded in ~/.lf/config.yaml \
-(`stable` when none is recorded). A flag switches the stream and records it. \
+(`stable` when none is recorded). A stream flag switches and records the stream. \
+--version and --revision install one build without changing that stream. \
 A stream whose build cannot open this Machine's store keeps the installed lf until it can."
     )]
     Install {
@@ -2993,6 +2995,12 @@ A stream whose build cannot open this Machine's store keeps the installed lf unt
         /// Follow GitHub's Latest stable release
         #[arg(long, group = "stream")]
         stable: bool,
+        /// Install an exact release or candidate, without switching streams
+        #[arg(long, group = "stream", value_parser = commands::install::parse_release_pin)]
+        version: Option<String>,
+        /// Install an exact green main build, without switching streams (needs `gh` auth)
+        #[arg(long, group = "stream", value_parser = commands::install::parse_revision_pin)]
+        revision: Option<String>,
         #[command(subcommand)]
         cmd: Option<InstallCommand>,
     },
@@ -3829,7 +3837,8 @@ mod tests {
                     dev: false,
                     preview: false,
                     stable: false,
-                    cmd: None
+                    cmd: None,
+                    ..
                 }
             })
         ));
@@ -3848,12 +3857,56 @@ mod tests {
                     dev: false,
                     preview: true,
                     stable: false,
-                    cmd: None
+                    cmd: None,
+                    ..
                 }
             })
         ));
         assert!(Cli::try_parse_from(["lf", "self", "install", "--dev", "--stable"]).is_err());
         assert!(Cli::try_parse_from(["lf", "self", "install", "--main"]).is_err());
+    }
+
+    #[test]
+    fn install_pins_are_validated_and_exclude_other_selections() {
+        for (flag, value, expected) in [
+            ("--version", "0.17.0-rc.2", "v0.17.0-rc.2"),
+            ("--version", "v0.17.0", "v0.17.0"),
+            ("--revision", "ABCD1234A", "abcd1234a"),
+        ] {
+            let command = Cli::try_parse_from(["lf", "self", "install", flag, value]).unwrap();
+            let Some(Commands::Self_ {
+                cmd:
+                    crate::lf::SelfCommand::Install {
+                        version, revision, ..
+                    },
+            }) = command.command
+            else {
+                panic!("expected install");
+            };
+            assert_eq!(version.or(revision).as_deref(), Some(expected));
+            assert!(Cli::try_parse_from(["lf", "self", "install", flag, value, "--dev"]).is_err());
+            assert!(
+                Cli::try_parse_from(["lf", "self", "install", flag, value, "preflight"]).is_err()
+            );
+        }
+        for (flag, value) in [
+            ("--version", "v0.17.0+6de5599a"),
+            ("--version", "latest/download"),
+            ("--revision", "main"),
+            ("--revision", "123456"),
+        ] {
+            assert!(Cli::try_parse_from(["lf", "self", "install", flag, value]).is_err());
+        }
+        assert!(Cli::try_parse_from([
+            "lf",
+            "self",
+            "install",
+            "--version",
+            "0.17.0",
+            "--revision",
+            "abcd1234a",
+        ])
+        .is_err());
     }
 
     #[test]

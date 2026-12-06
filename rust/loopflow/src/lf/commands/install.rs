@@ -43,13 +43,14 @@ use loopflow_execution::{installation, store};
 #[path = "install/epoch_fence_tests.rs"]
 mod epoch_fence_tests;
 mod published;
-pub(crate) use published::rental_cli;
-pub use published::Stream;
+mod remote;
+pub use published::{parse_release_pin, parse_revision_pin, Selection, Stream};
+pub(super) use remote::{install_matching_remote, run_remote};
 
-pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>) -> Result<()> {
+pub fn run(selection: Option<Selection<'_>>, command: Option<&InstallCommand>) -> Result<()> {
     let private_bin = select_private_bin()?;
     let Some(command) = command else {
-        return published::install(stream, private_bin.as_deref());
+        return published::install(selection, private_bin.as_deref());
     };
     let private = private_bin.is_some();
     match command {

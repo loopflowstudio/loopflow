@@ -169,11 +169,11 @@ stream: stable (recorded in ~/.lf/config.yaml)
 The stream flags (`--stable`, `--preview`, `--dev`) record your choice even when
 Loopflow keeps the installed build, and `lf install` without a flag follows that
 choice. `--version <tag>` (such as `0.17.0` or `v0.17.0-rc.1`) and
-`--revision <sha>` (a 7–40 character `main` commit SHA) install that exact build
-without changing the recorded stream, so scheduled updates keep following your
-saved stream. Promotion still refuses a build that cannot read this Machine's
-store. To move an added remote Machine to this build instead, run
-`lf machine update <name>`
+`--revision <sha>` (a 7–40 character `main` commit SHA with CI packages still
+available) install that exact build without changing the recorded stream, so
+scheduled updates keep following it. Promotion still refuses a build that
+cannot read this Machine's store. To move an added remote Machine to this build
+instead, run `lf machine update <name>`
 ([Keep remote Machines on the same build](ops.md#keep-remote-machines-on-the-same-build)).
 
 `lf install` also keeps the local client server (used by Loopflow Desktop and

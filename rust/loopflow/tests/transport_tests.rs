@@ -4586,10 +4586,8 @@ fn sigterm_drains_plan_apply_without_accepting_another() {
 
     let child = service.child.as_mut().unwrap();
     // SAFETY: the fixture's own server process.
-    assert_eq!(
-        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) },
-        0
-    );
+    let signaled = unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    assert_eq!(signaled, 0);
     let deadline = Instant::now() + Duration::from_secs(5);
     while socket.exists() {
         assert!(

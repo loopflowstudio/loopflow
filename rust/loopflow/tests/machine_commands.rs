@@ -2157,10 +2157,8 @@ fn sigterm_finishes_the_current_plan_sync_exchange() {
         .is_empty());
 
     // SAFETY: the fixture's own spoke server process.
-    assert_eq!(
-        unsafe { libc::kill(spoke.0.id() as libc::pid_t, libc::SIGTERM) },
-        0
-    );
+    let signaled = unsafe { libc::kill(spoke.0.id() as libc::pid_t, libc::SIGTERM) };
+    assert_eq!(signaled, 0);
     let deadline = Instant::now() + Duration::from_secs(5);
     while Path::new(&socket).exists() {
         assert!(

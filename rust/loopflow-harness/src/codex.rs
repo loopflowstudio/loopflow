@@ -3,9 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
-use crate::transcript::{self, json_lines, Turn};
+use crate::transcript::json_lines;
 use crate::{command_program, Codex, Harness, HarnessKind};
 
 /// Codex keeps what people typed, across conversations, in `history.jsonl`.
@@ -62,9 +60,6 @@ impl Harness for Codex {
     }
     fn transcript_home(&self) -> PathBuf {
         crate::home_from_env("CODEX_HOME", ".codex")
-    }
-    fn transcript_reader(&self) -> fn(&[Value]) -> Vec<Turn> {
-        transcript::codex::read
     }
     /// `sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`
     fn transcript_id<'a>(&self, name: &'a str) -> Option<&'a str> {

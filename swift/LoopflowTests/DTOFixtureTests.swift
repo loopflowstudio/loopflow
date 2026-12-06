@@ -7,6 +7,54 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func sessionTranscriptRoundTripsAndRejectsEveryMissingOrUnknownKey() throws {
+        // Return one mutation at a time, including keys in nested items and
+        // tagged cases. An explicit null is still a required field.
+        func mutations(_ value: Any, at path: String) -> [(String, Any)] {
+            if let object = value as? [String: Any] {
+                var extra = object
+                extra["unknown_field"] = true
+                return [("\(path).unknown_field", extra)] + object.flatMap { key, child -> [(String, Any)] in
+                    let location = "\(path).\(key)"
+                    var missing = object
+                    missing.removeValue(forKey: key)
+                    return [(location, missing)] + mutations(child, at: location).map { field, replacement in
+                        var parent = object
+                        parent[key] = replacement
+                        return (field, parent)
+                    }
+                }
+            }
+            if let array = value as? [Any] {
+                return array.enumerated().flatMap { index, child in
+                    mutations(child, at: "\(path)[\(index)]").map { field, replacement in
+                        var parent = array
+                        parent[index] = replacement
+                        return (field, parent)
+                    }
+                }
+            }
+            return []
+        }
+
+        func check<T: Codable>(_ type: T.Type, _ objects: [Any], name: String) throws {
+            let decoder = JSONDecoder()
+            for (index, object) in objects.enumerated() {
+                let decoded = try decoder.decode(type, from: JSONSerialization.data(withJSONObject: object))
+                let roundTrip = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded)) as? NSDictionary
+                #expect(roundTrip == object as? NSDictionary)
+                for (field, broken) in mutations(object, at: "\(name)[\(index)]") {
+                    let data = try JSONSerialization.data(withJSONObject: broken)
+                    #expect(throws: DecodingError.self, "\(field)") { try decoder.decode(type, from: data) }
+                }
+            }
+        }
+
+        let fixture = try loadFixture("session_transcript.json")
+        try check(SessionTranscriptPage.self, #require(fixture["pages"] as? [Any]), name: "pages")
+        try check(TranscriptItemChunk.self, #require(fixture["chunks"] as? [Any]), name: "chunks")
+    }
+
     @Test func breakpointOffersContinuationForThePresentedArrival() throws {
         let data = try loadFixtureData("task_graph_breakpoint.json")
         let graph = try JSONDecoder().decode(TaskGraph.self, from: data)

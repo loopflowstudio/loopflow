@@ -5,6 +5,7 @@
 use loopflow_execution::process::attachment;
 mod support;
 
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -1736,42 +1737,56 @@ fn declared_agent_can_start_another_tasks_graph() {
         status["execution"]["work"]["graph"]["position"]["step"],
         "demo"
     );
-    let deadline = Instant::now() + PATIENCE;
-    let captures = loop {
-        let captures = fixture.launches();
-        if captures.len() >= 2 {
-            break captures;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Y's background conversation never opened: {captures:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    assert_eq!(captures.len(), 2);
-    let mut launched_tasks: Vec<_> = captures
-        .iter()
-        .map(|capture| fixture.run_parents(capture).0.unwrap())
-        .collect();
-    launched_tasks.sort();
-    let mut expected = vec![caller.id.to_string(), target.task.id.to_string()];
-    expected.sort();
-    assert_eq!(launched_tasks, expected);
     assert_eq!(
         std::fs::read_to_string(fixture.home.path().join("step-declaration")).unwrap(),
         format!("task:{}", target.task.id)
     );
     // The Graph ran in Y's checkout, started by X's conversation.
-    let observed: (String, String) = fixture
-        .db()
-        .query_row(
-            "SELECT g.cwd,s.task_id FROM graph_processes g
-             JOIN agent_sessions s ON s.id=g.caller_session_id",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(observed, (y.display().to_string(), caller.id.to_string()));
+    let (cwd, caller_session, caller_task, target_session): (String, String, String, String) =
+        fixture
+            .db()
+            .query_row(
+                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM graph_processes g
+             JOIN agent_sessions s ON s.id=g.caller_session_id
+             JOIN task_primary_sessions p ON p.task_id=g.task_id
+             WHERE g.task_id=?1",
+                [target.task.id.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+    assert_eq!(cwd, y.display().to_string());
+    assert_eq!(caller_task, caller.id.as_str());
+
+    // Breakpoint review can launch another turn in Y's primary Session.
+    let expected = BTreeSet::from([
+        (caller_session, caller_task),
+        (target_session, target.task.id.to_string()),
+    ]);
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let launched: BTreeSet<_> = fixture
+            .launches()
+            .iter()
+            .map(|capture| {
+                (
+                    fixture.session_row(capture).0,
+                    fixture.run_parents(capture).0.unwrap(),
+                )
+            })
+            .collect();
+        assert!(
+            launched.is_subset(&expected),
+            "unexpected Sessions launched: {launched:?}, expected {expected:?}"
+        );
+        if launched == expected {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Y's background conversation never opened: {launched:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 const BOUND_LAUNCH: [&str; 7] = [

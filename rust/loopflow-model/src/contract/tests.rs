@@ -228,3 +228,41 @@ fn contract_config_and_sync_round_trip_and_require_keys() {
     assert_contract::<ConfigExplain>(&fixture("config_explain"));
     assert_contract::<SyncStatus>(&fixture("sync"));
 }
+
+#[test]
+fn session_transcript_round_trips_and_requires_exact_fields() {
+    let wire: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/dto/session_transcript.json"
+    ))
+    .unwrap();
+
+    fn assert_exact<T: DeserializeOwned + Serialize>(wire: &Value) {
+        assert_contract::<T>(wire);
+        fn extra_fields<T: DeserializeOwned>(root: &Value, path: &str) {
+            match root.pointer(path).unwrap() {
+                Value::Object(fields) => {
+                    let mut extra = root.clone();
+                    extra.pointer_mut(path).unwrap()["unexpected"] = json!(true);
+                    assert!(
+                        serde_json::from_value::<T>(extra).is_err(),
+                        "{} accepted an extra field at {path}",
+                        std::any::type_name::<T>()
+                    );
+                    for key in fields.keys() {
+                        extra_fields::<T>(root, &format!("{path}/{key}"));
+                    }
+                }
+                Value::Array(items) => {
+                    for i in 0..items.len() {
+                        extra_fields::<T>(root, &format!("{path}/{i}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        extra_fields::<T>(wire, "");
+    }
+
+    assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
+    assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
+}

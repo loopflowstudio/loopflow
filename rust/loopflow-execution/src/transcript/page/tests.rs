@@ -1,0 +1,301 @@
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::sync::Arc;
+
+use loopflow_model::chat::types::Lifecycle;
+use rusqlite::params;
+use serde_json::json;
+
+use super::*;
+
+const SESSION: &str = "session_chat";
+const NATIVE: &str = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+
+fn store(path: &Path) -> SqliteStore {
+    let store = crate::store::opening::open_ephemeral(&path.join("loopflow.db")).unwrap();
+    store.test_session(SESSION, &crate::session_record::new_artifact_key());
+    store
+}
+
+fn active(store: &SqliteStore, provider: &str, thread: &str) {
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET provider=?1, provider_thread=?2 WHERE id=?3",
+            params![provider, thread, SESSION],
+        )
+        .unwrap();
+}
+
+fn append(path: &Path, rows: impl IntoIterator<Item = serde_json::Value>) {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    for row in rows {
+        writeln!(file, "{row}").unwrap();
+    }
+}
+
+fn pi_turn(path: &Path, text: &str) {
+    append(
+        path,
+        [
+            json!({"type":"message","id":"u","parentId":null,"message":{"role":"user","content":text}}),
+            json!({"type":"message","id":"a","parentId":"u","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"done"}]}}),
+        ],
+    );
+}
+
+fn page(store: &SqliteStore, before: Option<&str>) -> SessionTranscriptPage {
+    let page = session_transcript_page(store, SESSION, before).unwrap();
+    assert!(serde_json::to_vec(&page).unwrap().len() <= PAGE_BYTES);
+    page
+}
+
+#[test]
+fn missing_session_no_conversation_and_unreadable_provider_are_distinct() {
+    let home = tempfile::tempdir().unwrap();
+    let store = store(home.path());
+    let missing = session_transcript_page(&store, "missing", None).unwrap_err();
+    let named = missing.downcast_ref::<Error>().unwrap();
+    assert_eq!(named.code, ErrorCode::NotFound);
+    assert_eq!(named.data, Some(json!({"id":"missing"})));
+    assert!(matches!(
+        page(&store, None).source_state,
+        TranscriptSourceState::NoConversation {}
+    ));
+
+    let path = home.path().join("bad.jsonl");
+    let thread = path.to_str().unwrap();
+    active(&store, "pi", thread);
+    store.record_turn_start(SESSION, &thread.into(), "kept-turn", 10);
+    let missing = page(&store, None);
+    assert!(
+        matches!(missing.source_state, TranscriptSourceState::FactsOnly { facts, .. } if facts[0].turn == "kept-turn")
+    );
+
+    fs::write(path, "not JSON\n").unwrap();
+    let bad = page(&store, None);
+    assert!(
+        matches!(bad.source_state, TranscriptSourceState::Unreadable { facts, .. } if facts[0].started_at == Some(10))
+    );
+    assert!(bad.turns.is_empty());
+}
+
+#[test]
+fn bounded_facts_continue_without_losing_older_turns() {
+    let home = tempfile::tempdir().unwrap();
+    let store = store(home.path());
+    let path = home.path().join("missing.jsonl");
+    let thread = path.to_str().unwrap();
+    active(&store, "pi", thread);
+    let label = "\u{0001}".repeat(900);
+    let count = PAGE_ITEMS * 2 + 1;
+    for i in 0..count {
+        store.record_turn_start(SESSION, &thread.into(), &format!("{i}:{label}"), i as i64);
+    }
+    let mut gathered = Vec::new();
+    let mut before = None;
+    loop {
+        let page = page(&store, before.as_deref());
+        let TranscriptSourceState::FactsOnly { facts, .. } = page.source_state else {
+            panic!("a missing file must keep its recorded facts");
+        };
+        assert!(
+            facts.len() < PAGE_ITEMS,
+            "escaped labels exhaust the byte budget first"
+        );
+        gathered.extend(
+            facts
+                .iter()
+                .rev()
+                .map(|fact| fact.started_at.unwrap() as usize),
+        );
+        before = page.window.older;
+        if before.is_none() {
+            break;
+        }
+    }
+    assert_eq!(gathered, (0..count).rev().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_moved_session_keeps_old_pages_and_chunks_reachable() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let home = ledger.home();
+    let codex = home.join("codex");
+    let _env = crate::config::environment::EnvVarGuard::set("CODEX_HOME", codex.to_str().unwrap());
+    let file = codex.join(format!(
+        "sessions/2026/12/05/rollout-2026-12-05T12-00-00-{NATIVE}.jsonl"
+    ));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let body = "€🦊".repeat(20_000);
+    let request = |text| json!({"type":"response_item","payload":{"type":"message","role":"user","content":text}});
+    append(
+        &file,
+        [
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"codex-turn"}}),
+            request(&body),
+        ],
+    );
+    let store = store(home);
+    // Keep the old turn's actual provider in the captured evidence.
+    let mut session = store.session(SESSION).unwrap().unwrap();
+    let expected = session.captured;
+    session.artifact_key = Some(crate::session_record::new_artifact_key());
+    session.provider = Some("codex".into());
+    let capture = store
+        .replace_session_input_prepared(expected, session, None, None)
+        .unwrap()
+        .captured
+        .unwrap();
+    store
+        .execute_history(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,captured_event)
+         VALUES(?1,?2,'codex-turn',1,?3)",
+            params![SESSION, NATIVE, capture],
+        )
+        .unwrap();
+    active(&store, "codex", NATIVE);
+    let cache = Arc::new(observe::Cache::default());
+    let (codex_tail, _held) = cache.capture(|| page(&store, None));
+    assert_eq!(codex_tail.harness.as_deref(), Some("codex"));
+    assert_eq!(codex_tail.turns[0].state, TranscriptTurnState::Running);
+    store
+        .record_answered_turn_end(
+            capture,
+            &NATIVE.into(),
+            "codex-turn",
+            1_794_328_071,
+            &json!({"status":"interrupted"}),
+        )
+        .unwrap();
+    assert_eq!(
+        cache.capture(|| page(&store, None)).0.turns[0].state,
+        TranscriptTurnState::Interrupted
+    );
+
+    let pi = home.join("pi.jsonl");
+    pi_turn(&pi, "continue on Pi");
+    active(&store, "pi", pi.to_str().unwrap());
+    let (tail, _held) = cache.capture(|| page(&store, None));
+    assert_eq!(tail.harness.as_deref(), Some("pi"));
+    assert_eq!(
+        tail.agent_session_id.unwrap().as_str(),
+        pi.to_str().unwrap()
+    );
+    assert_ne!(tail.window.source_gen, codex_tail.window.source_gen);
+    let previous = page(&store, tail.window.older.as_deref());
+    assert_eq!(previous.harness.as_deref(), Some("codex"));
+    assert_eq!(previous.agent_session_id.unwrap().as_str(), NATIVE);
+    assert!(previous.window.older.is_none());
+    assert_eq!(
+        previous.turns[0].items[0].key,
+        codex_tail.turns[0].items[0].key
+    );
+
+    let TranscriptItemContent::Request { body: preview, .. } = &previous.turns[0].items[0].content
+    else {
+        panic!("expected the first request");
+    };
+    let mut recovered = preview.text.clone();
+    let mut more = preview.more.clone();
+    while let Some(token) = more {
+        let chunk = session_transcript_chunk(&store, SESSION, &token).unwrap();
+        assert_eq!(chunk.offset as usize, recovered.len());
+        recovered.push_str(&chunk.text);
+        more = chunk.more;
+    }
+    assert_eq!(recovered, body);
+
+    store.test_session("session_other", &crate::session_record::new_artifact_key());
+    let error = session_transcript_chunk(&store, "session_other", preview.more.as_deref().unwrap())
+        .unwrap_err();
+    assert!(error.is::<CursorExpired>());
+}
+
+#[test]
+fn live_large_tools_fit_the_full_page_and_shortening_retires_the_generation() {
+    let home = tempfile::tempdir().unwrap();
+    let store = store(home.path());
+    let path = home.path().join("chat.jsonl");
+    let thread = path.to_str().unwrap();
+    pi_turn(&path, "first");
+    let first = fs::metadata(&path).unwrap().len();
+    let outputs = "\u{0001}🦊".repeat(9_000);
+    // Keep enough recent escaped fields to fill the actual JSON budget,
+    // not just the raw UTF-8 preview budget.
+    let rows = (0..70).flat_map(|i| {
+        let parent = if i == 0 { "a".to_owned() } else { format!("r{}", i - 1) };
+        [
+            json!({"type":"message","id":format!("t{i}"),"parentId":parent,"message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":format!("call{i}"),"name":"shell","arguments":{"payload":outputs}}]}}),
+            json!({"type":"message","id":format!("r{i}"),"parentId":format!("t{i}"),"message":{"role":"toolResult","toolCallId":format!("call{i}"),"content":outputs}}),
+        ]
+    });
+    append(&path, rows);
+    active(&store, "pi", thread);
+    let cache = Arc::new(observe::Cache::default());
+    let (tail, held) = cache.capture(|| page(&store, None));
+    let token = tail.window.older.as_deref().unwrap();
+    let older = cache.read_once(|| page(&store, Some(token)));
+    assert_eq!(older.window.source_gen, tail.window.source_gen);
+    assert!(older
+        .turns
+        .iter()
+        .flat_map(|t| &t.items)
+        .any(|item| matches!(
+            item.content,
+            TranscriptItemContent::Tool {
+                status: Lifecycle::Completed,
+                ..
+            }
+        )));
+    OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(first)
+        .unwrap();
+    cache.refresh_all();
+    assert!(held.changed());
+    let (shortened, _held) = cache.capture(|| page(&store, None));
+    assert_ne!(shortened.window.source_gen, tail.window.source_gen);
+    assert_eq!(shortened.turns[0].items.len(), 2);
+    assert!(cache
+        .read_once(|| session_transcript_page(&store, SESSION, Some(token)))
+        .unwrap_err()
+        .is::<CursorExpired>());
+}
+
+#[test]
+fn a_bare_pi_thread_recovers_when_its_first_file_appears_without_a_hint() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let root = ledger.home();
+    let _env =
+        crate::config::environment::EnvVarGuard::set("PI_CODING_AGENT_DIR", root.to_str().unwrap());
+    let store = store(root);
+    active(&store, "pi", "early");
+    let cache = Arc::new(observe::Cache::default());
+    let (missing, held) = cache.capture(|| page(&store, None));
+    assert!(matches!(
+        missing.source_state,
+        TranscriptSourceState::FactsOnly { .. }
+    ));
+
+    let path = root.join("sessions/--fixture--/2026-12-05_early.jsonl");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    pi_turn(&path, "first write");
+    cache.refresh_all();
+    assert!(held.changed());
+    let (written, _held) = cache.capture(|| page(&store, None));
+    assert!(matches!(
+        written.source_state,
+        TranscriptSourceState::Read {}
+    ));
+    assert_eq!(written.turns[0].items.len(), 2);
+}

@@ -258,6 +258,271 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 }
 
 #[test]
+fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
+    use std::io::Write;
+
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use serde_json::json;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let id = "session_00000000000040008000000000000000";
+    let native = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+    let db = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&db).unwrap();
+    let mut session = store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+    let expected = session.captured;
+    session.provider = Some("claude".into());
+    session.artifact_key = Some(loopflow_storage::session_record::new_artifact_key());
+    let capture = store
+        .replace_session_input_prepared(expected, session, None, None)
+        .unwrap()
+        .captured
+        .unwrap();
+    store
+        .execute_history(
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,captured_event)
+         VALUES(?1,?2,'claude-turn',1,?3)",
+            rusqlite::params![id, native, capture],
+        )
+        .unwrap();
+    let ledger = rusqlite::Connection::open(&db).unwrap();
+    ledger.execute(
+        "UPDATE agent_sessions SET provider='claude', provider_thread=?1, agent_exit_code=0 WHERE id=?2",
+        [native, id],
+    ).unwrap();
+
+    let path = home
+        .path()
+        .join(format!(".claude/projects/-fixture/{native}.jsonl"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut source = fs::File::create(&path).unwrap();
+    writeln!(source, "{}", json!({"type":"user","userType":"external","uuid":"u","message":{"content":"opening request"}})).unwrap();
+    for i in 0..70 {
+        writeln!(source, "{}", json!({"type":"assistant","uuid":format!("a{i}"),"message":{"id":format!("m{i}"),"content":[{"type":"text","text":format!("progress {i}")}]}})).unwrap();
+    }
+    writeln!(source, "{}", json!({"type":"assistant","uuid":"tool","message":{"content":[{"type":"tool_use","id":"call","name":"read","input":{"path":"file"}}]}})).unwrap();
+    let output = "🦊€\t".repeat(18_000);
+    let result = json!({"type":"user","uuid":"r","message":{"content":[{"type":"tool_result","tool_use_id":"call","content":output}]}});
+    write!(source, "{result}").unwrap();
+
+    let _server = Server::start(repo.path(), home.path());
+    let mut connection = Connection::open().unwrap();
+    connection
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let tail = Read::SessionTranscript {
+        id: id.into(),
+        before: None,
+    };
+    let compare = |query: Read| {
+        let argv = query.argv().unwrap();
+        let argv = argv.iter().map(String::as_str).collect::<Vec<_>>();
+        let printed = read(repo.path(), home.path(), &argv, None);
+        assert!(printed.trim_end().len() <= 262_144);
+        let served = server_read(query);
+        assert_eq!(serde_json::from_str::<Value>(&printed).unwrap(), served);
+        served
+    };
+    let initial = compare(tail.clone());
+    assert_eq!(initial["source_state"]["kind"], "read");
+    assert_eq!(initial["window"]["trailing_partial"], true);
+    let tool = |page: &Value| {
+        page["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|turn| turn["items"].as_array().unwrap())
+            .find(|item| item["content"]["kind"] == "tool")
+            .unwrap()
+            .clone()
+    };
+    let pending = tool(&initial);
+    assert_eq!(pending["content"]["status"], "running");
+    assert!(pending["content"]["output"].is_null());
+    let before = initial["window"]["older"].as_str().unwrap();
+    let older = Read::SessionTranscript {
+        id: id.into(),
+        before: Some(before.into()),
+    };
+    assert_eq!(
+        compare(older.clone())["turns"][0]["items"][0]["content"]["body"]["text"],
+        "opening request"
+    );
+    assert!(read(
+        repo.path(),
+        home.path(),
+        &["session", "transcript", id],
+        None
+    )
+    .contains("--before"));
+
+    let subscription = connection.subscribe(tail.clone(), None).unwrap();
+    assert_eq!(
+        connection.reading(&subscription).unwrap().unwrap()["body"],
+        initial
+    );
+    struct ChildStream(std::process::Child);
+    impl Drop for ChildStream {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut cli = ChildStream(isolated_lf(
+        repo.path(),
+        home.path(),
+        &["session", "transcript", id, "--json", "--subscribe"],
+    ));
+    let stdout = cli.0.stdout.take().unwrap();
+    let (frames, receive) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if frames.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let cli_body = || {
+        let line = receive
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        let frame: Value = serde_json::from_str(&line).unwrap();
+        assert!(frame["unavailable"].is_null(), "{frame}");
+        frame["body"].clone()
+    };
+    assert_eq!(cli_body(), initial);
+    writeln!(source).unwrap();
+    let updated = connection.reading(&subscription).unwrap().unwrap()["body"].clone();
+    assert_eq!(cli_body(), updated);
+    assert_eq!(updated["window"]["trailing_partial"], false);
+    let resolved = tool(&updated);
+    assert_eq!(resolved["key"], pending["key"]);
+    assert_eq!(resolved["content"]["status"], "completed");
+    let preview = &resolved["content"]["output"];
+    assert_eq!(preview["total_bytes"], output.len());
+    let mut assembled = preview["text"].as_str().unwrap().to_owned();
+    let mut token = preview["more"].as_str().unwrap().to_owned();
+    let chunk_read = Read::SessionTranscriptChunk {
+        id: id.into(),
+        more: token.clone(),
+    };
+    let first_chunk = compare(chunk_read.clone());
+    assert_eq!(
+        read(
+            repo.path(),
+            home.path(),
+            &["session", "transcript", id, "--more", &token],
+            None
+        ),
+        first_chunk["text"].as_str().unwrap()
+    );
+    let mut chunk = first_chunk;
+    loop {
+        assert_eq!(chunk["offset"], assembled.len());
+        assert_eq!(chunk["total_bytes"], output.len());
+        assembled.push_str(chunk["text"].as_str().unwrap());
+        let Some(more) = chunk["more"].as_str() else {
+            break;
+        };
+        token = more.to_owned();
+        chunk = compare(Read::SessionTranscriptChunk {
+            id: id.into(),
+            more: token.clone(),
+        });
+    }
+    assert_eq!(assembled, output);
+
+    let pi = home.path().join("next.jsonl");
+    fs::write(&pi, "{\"type\":\"message\",\"id\":\"next\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"next thread\"}}\n").unwrap();
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET provider='pi', provider_thread=?1 WHERE id=?2",
+            [pi.to_str().unwrap(), id],
+        )
+        .unwrap();
+    let cutover = connection.reading(&subscription).unwrap().unwrap()["body"].clone();
+    assert_eq!(cli_body(), cutover);
+    assert_eq!(cutover["agent_session_id"], pi.to_str().unwrap());
+    assert_ne!(
+        cutover["window"]["source_gen"],
+        updated["window"]["source_gen"]
+    );
+    drop(cli);
+    reader.join().unwrap();
+
+    assert_eq!(
+        compare(Read::SessionTranscript {
+            id: id.into(),
+            before: Some(cutover["window"]["older"].as_str().unwrap().into()),
+        }),
+        updated,
+        "paging from Pi should take us back to the Claude tail"
+    );
+    let replacement = path.with_extension("replacement");
+    fs::write(&replacement, b"{}\n").unwrap();
+    fs::rename(replacement, path).unwrap();
+    let expired = connection
+        .request(Operation::Read(older.clone()))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(
+        (expired.code, expired.message.as_str()),
+        (ErrorCode::Invalid, "cursor_expired")
+    );
+
+    for query in [older, chunk_read] {
+        let mut argv = query.argv().unwrap();
+        argv.push("--subscribe".into());
+        let cli = isolated_lf(repo.path(), home.path(), &argv)
+            .wait_with_output()
+            .unwrap();
+        assert!(!cli.status.success());
+        assert!(String::from_utf8_lossy(&cli.stderr).contains("cannot be used with"));
+        let error = connection
+            .subscribe(query, None)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::Invalid);
+    }
+    let missing = Read::SessionTranscript {
+        id: "missing".into(),
+        before: None,
+    };
+    let error = connection
+        .request(Operation::Read(missing.clone()))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    assert_eq!(error.data, Some(json!({"id":"missing"})));
+    let error = connection
+        .subscribe(missing, None)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = connection
+        .request(Operation::Read(Read::SessionTranscript {
+            id: id.into(),
+            before: Some("bad token".into()),
+        }))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert_eq!(error.message, "cursor_expired");
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -1378,6 +1643,8 @@ fn server_operations_match_their_lf_commands() {
     };
     // A new Read fails to compile here until it is compared too.
     let (reads, subscriptions) = match task_diff(None, None) {
+        // The transcript's stateful CLI comparison is above.
+        Read::SessionTranscript { .. } | Read::SessionTranscriptChunk { .. } => unreachable!(),
         Read::SessionHistoryGet { .. }
         | Read::CreationGet { .. }
         | Read::DesktopViewList { .. }

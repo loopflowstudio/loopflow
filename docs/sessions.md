@@ -196,6 +196,7 @@ lf session list --available        # conversations ready for your next turn
 lf session list --headless         # include running headless workers
 lf session list --all              # across every repository on this Machine
 lf session card <session>          # one conversation's current turn and usage
+lf session transcript <session>    # recent bounded turns; --subscribe --json streams live
 lf history --since 1d              # finished conversations and headless runs
 ```
 
@@ -396,10 +397,13 @@ See [Native authentication](subscriptions.md).
   attach command (SSH for remote Machines) without launching a provider.
 - **Headless sessions.** `lf resume` refuses headless Sessions and points you
   to `lf resume --work <ID>`.
-- **History.** `lf session history <session>` prints recorded turns and events,
-  including starts, resumes in a new process, forks, provider switches, and
-  completions. `lf session history search "retry budget" --work platform/sync`
-  searches conversations on that Work and its descendants.
+- **History and transcripts.** `lf session history <session>` prints recorded
+  turns and events, including starts, resumes in a new process, forks, provider
+  switches, and completions. `lf session history search "retry budget" --work
+  platform/sync` searches conversations on that Work and its descendants.
+  `lf session transcript <session>` reads bounded recent turns (and streams live
+  updates with `--subscribe --json`); see
+  [Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
 Every flag: [`lf session`](lf-reference.md#lf-session).
 

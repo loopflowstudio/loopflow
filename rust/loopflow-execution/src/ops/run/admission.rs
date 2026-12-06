@@ -321,7 +321,8 @@ fn project(
 }
 
 /// Where a standing primary Run stands and the sentence saying so. A carrier
-/// that may still run is Running; a dead one is Failed or Interrupted.
+/// that may still run is Running; a dead one is Failed or Interrupted. Only a
+/// Run parked at a stop someone can answer is Waiting.
 pub(in crate::ops) fn standing_state(
     graph: &crate::store::task_work::TaskGraphRow,
     latest_attempt: Option<&Execution>,
@@ -356,10 +357,16 @@ pub(in crate::ops) fn standing_state(
             RunState::Ended,
             format!("Reached the end of {}.", graph.graph.name),
         )
-    } else {
+    } else if graph.breakpoint.is_some() || graph.released_wait.is_some() {
         (
             RunState::Waiting,
             format!("Waiting at {} on {}.", graph.step, graph.graph.name),
+        )
+    } else {
+        // Parked with nothing to answer: no client should look for a stop.
+        (
+            RunState::Interrupted,
+            format!("{} stopped at {}.", graph.graph.name, graph.step),
         )
     }
 }

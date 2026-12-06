@@ -127,6 +127,14 @@ Task/Wave launches and Desktop shells require the local server (plain `lf`,
 `lf <skill>`, and `lf graph` do not). For a remote Machine, run
 `lf --machine <machine> install server`.
 
+If `lf install` failed after a planning-epoch upgrade because the replacement
+server did not become ready, the updated build is already installed and the
+prior server will not be restarted against the migrated store. Inspect
+`lf server status`, fix the reported error (such as a disabled background item
+or socket permission error), then run `lf install server` to start the new
+server. If an upgrade was interrupted before finishing, re-run `lf install` to
+complete recovery.
+
 ## Rate limits and usage refusals
 
 Headless runs retry transient capacity errors 4 times (up to 30 s backoff) in

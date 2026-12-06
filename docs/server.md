@@ -83,14 +83,38 @@ CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 
 ## Updates and disabled background access
 
+```bash
+lf install              # update Loopflow and verify the updated server
+lf server status        # inspect readiness and connection errors if startup fails
+lf install server       # retry starting the installed server
+```
+
 `lf install` updates `lf` and restarts the server without ending any running
-conversations (existing agents keep running on their build; new conversations
-use the updated build). `lf server run` is the supervisor entrypoint, not a
-command you need to run by hand.
+conversations (existing agents keep running in their holders on their build;
+new conversations use the updated build). `lf server run` is the supervisor
+entrypoint, not a command you need to run by hand.
+
+Ordinary additive updates leave the server running while migrating the store
+and restart it afterward. When an update crosses a planning-epoch migration,
+`lf install` stops the prior server and prevents supervisor restarts before
+committing the store migration so an older server build never serves the
+migrated store. Compatible held conversations and running Graphs stay alive
+across the cutover; Desktop shows **Reconnecting…** briefly until the new
+server answers ready at the updated build and passes a live store read.
+
+- If the migration fails before committing, the prior build remains selected
+  and its server resumes if it was running before.
+- Once the migration commits, the new build commits as active and the prior
+  server is never revived against the migrated store. If the replacement server
+  does not become ready, `lf install` exits non-zero and names
+  `lf install server` and `lf server status` so you can inspect the error and
+  retry startup without rolling back the store.
+- If an update is interrupted mid-switch, running `lf install` again finishes
+  recovery automatically.
 
 If macOS disabled Loopflow's background item, re-enable it in System Settings
-(or re-enable the user service on Linux). Status checks and Retry respect that
-setting and never re-register it behind your back.
+(or re-enable the user service on Linux). Status checks, Retry, and `lf install`
+respect that setting and never re-register it behind your back.
 
 Only the default Machine (`~/.lf`) is registered with macOS Background Items or
 systemd. A server started for a custom `LF_HOME` runs as an ordinary detached

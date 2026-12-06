@@ -236,6 +236,19 @@ server keeps speaking to it. Installed files and already-running processes can
 therefore report different builds during an update. The switch retains prior
 published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
 
+When an update crosses a planning-epoch migration, the candidate fences the
+Machine server before committing the store migration: it stops the running
+server, prevents supervisor restarts, and holds the Machine install and server
+locks until the new build is active and selected. Compatible holders and Graphs
+keep running throughout. If the migration fails before committing, the switch
+clears its receipt and resumes the prior server if it was running. Once the
+store advances, the prior server is never revived; promotion commits the
+candidate selection, starts the candidate server, and succeeds only after it
+answers ready at the candidate build and passes a live store read (exiting
+non-zero and pointing to `lf install server` and `lf server status` if startup
+fails). Additive upgrades within the same planning epoch skip the pre-commit
+fence.
+
 Installation schedules `lf install` daily with launchd or cron, keeping any
 existing cadence. On Linux without crontab, installation reports that updates
 and cleanup are unscheduled.

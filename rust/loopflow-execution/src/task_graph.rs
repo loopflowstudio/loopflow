@@ -131,6 +131,39 @@ impl CapturedGraph {
         }))
     }
 
+    /// Persist checkout paths, never the temporary revision view's paths.
+    pub(crate) fn rebase_sources(&mut self, root: &Path, checkout: &Path) {
+        fn rebase_skill(skill: &mut crate::graph::Skill, root: &Path, checkout: &Path) {
+            let source = skill.source.as_mut().map(|source| &mut source.path);
+            let occurrence = skill
+                .occurrence
+                .as_mut()
+                .and_then(|occurrence| occurrence.path.as_mut());
+            for path in source.into_iter().chain(occurrence) {
+                if let Ok(relative) = path.strip_prefix(root) {
+                    *path = checkout.join(relative);
+                }
+            }
+        }
+
+        fn rebase(steps: &mut [ConcreteStep], root: &Path, checkout: &Path) {
+            for step in steps {
+                match step {
+                    ConcreteStep::Skill(step) => rebase_skill(&mut step.skill, root, checkout),
+                    ConcreteStep::Xor(branch) => {
+                        rebase_skill(&mut branch.router, root, checkout);
+                        for path in branch.paths.values_mut() {
+                            rebase(&mut path.steps, root, checkout);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        rebase(&mut self.steps, root, checkout);
+    }
+
     /// The first step answering to `name`; `start` is the first step.
     pub fn find(&self, name: &str) -> Option<Place> {
         if name == START {

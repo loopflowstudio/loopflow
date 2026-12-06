@@ -13,6 +13,7 @@ mod checkout_explain;
 pub use checkout_explain::{
     explain_task_checkout, TaskCheckoutAction, TaskCheckoutBehavior, TaskCheckoutExplanation,
 };
+pub(super) mod definitions;
 mod explain;
 pub use explain::{explain_task_run, TaskRunAction, TaskRunExplanation};
 mod directory;
@@ -63,8 +64,8 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::workspace::prepare_task_placement;
 use super::workspace::{
-    plan_task_placement, prepare_new_checkout, prepare_placement, restore_task_checkout,
-    TaskPlacement,
+    checkout_commit, plan_task_placement, prepare_new_checkout, prepare_placement,
+    restore_task_checkout, CheckoutSource, TaskPlacement,
 };
 use crate::durable::TaskState;
 use crate::git::worktrees::WorktreeSegment;
@@ -805,11 +806,14 @@ pub fn task_place(
         } else {
             None
         };
+        let fetch = placement.is_none() && !options.from_last_fetch;
+        let revision = checkout_commit(&store, &main, &task, placement.as_ref(), fetch).await?;
         let (mut task, start, arrival) = super::run::continue_run(
             &store,
             &main,
             task,
             placement.as_ref(),
+            revision.as_deref(),
             &options,
             mode,
             merges,
@@ -833,8 +837,8 @@ pub fn task_place(
         restore_task_checkout(
             &store,
             &task,
-            None,
-            placement.is_none() && !options.from_last_fetch,
+            CheckoutSource::prepared(revision.as_deref()),
+            fetch,
         )
         .await?;
         if let Some(source) = &source {
@@ -891,6 +895,7 @@ impl TaskRunMode {
 #[derive(Debug)]
 pub(super) struct TaskRunSelection {
     pub(super) graph: SelectedGraph,
+    pub(super) configured_auto: Option<loopflow_storage::sqlite::Auto>,
     /// Where the run begins; `None` when nothing remains before `end`.
     pub(super) start: Option<RunStart>,
 }
@@ -927,12 +932,6 @@ impl From<crate::task_graph::Place> for RunStart {
     }
 }
 
-/// The graph a Task takes up when it names none, inherited through Work.
-pub fn task_graph_default(store: &Store, task: &Task) -> OpsResult<(String, ConfigSource)> {
-    let repo = repository_for_task(store, task)?;
-    scope_graph_default(&repo, Some(task.id.as_str()))
-}
-
 /// The graph a new Task in this Wave, or the repository when `wave` is `None`,
 /// takes up. `lf wave graph show` reads it before any Task exists.
 pub(crate) fn scope_graph_default(
@@ -940,18 +939,22 @@ pub(crate) fn scope_graph_default(
     wave: Option<&str>,
 ) -> OpsResult<(String, ConfigSource)> {
     let resolved = crate::config::resolved(Some(repo), wave).map_err(task_error)?;
+    Ok(graph_default(&resolved))
+}
+
+fn graph_default(resolved: &crate::config::settings::ResolvedSettings) -> (String, ConfigSource) {
     let source = resolved.settings["graph"]
         .selected()
         .expect("graph has a builtin default")
         .source;
-    Ok((
+    (
         resolved
             .config
             .graph
             .clone()
             .expect("graph has a builtin default"),
         source,
-    ))
+    )
 }
 
 /// The graph a scope's new Tasks take up, resolved through your `lf set wave.graph`,
@@ -1028,23 +1031,23 @@ pub fn load_graph(
 /// The graph a Task takes up when nothing else selects one.
 pub const DEFAULT_TASK_GRAPH: &str = "code";
 
-pub(super) fn select_task_run(
+pub(super) fn select_task_run<'a>(
     store: &SharedStore,
     task: &Task,
-    checkout: &Path,
+    definitions: impl FnOnce() -> OpsResult<definitions::DefinitionRoot<'a>>,
     options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskRunSelection> {
     let saved =
         crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
-    select_task_run_at(store, task, checkout, options, merges, saved)
+    select_task_run_at(store, task, definitions, options, merges, saved)
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn select_task_run_at(
+pub(super) fn select_task_run_at<'a>(
     store: &SharedStore,
     task: &Task,
-    checkout: &Path,
+    definitions: impl FnOnce() -> OpsResult<definitions::DefinitionRoot<'a>>,
     options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
     current: Option<crate::store::task_work::TaskGraphRow>,
@@ -1066,17 +1069,31 @@ pub(super) fn select_task_run_at(
         }
     }
     let row = current.filter(|row| requested.is_none_or(|name| row.graph.name == name));
-    let selected = match (row, requested) {
-        (Some(row), _) => SelectedGraph::Continue(Box::new(row)),
-        (None, Some(name)) => SelectedGraph::TakeUp(load_graph(name, "", checkout)?),
-        (None, None) => {
-            let (name, source) = task_graph_default(store, task)?;
+    let (selected, configured_auto) = match row {
+        Some(row) => (SelectedGraph::Continue(Box::new(row)), None),
+        None => {
+            let definitions = definitions()?;
             let repo = repository_for_task(store, task)?;
-            SelectedGraph::TakeUp(load_graph(
-                &name,
-                &format!("{} default ", source.as_str()),
-                &repo,
-            )?)
+            let config = || {
+                crate::config::resolved_for_task(definitions.path(), &repo, Some(task.id.as_str()))
+            };
+            let (graph, resolved) = match requested {
+                Some(name) => (definitions.load(name, "")?, None),
+                None => {
+                    let resolved = config()?;
+                    let (name, source) = graph_default(&resolved);
+                    let graph =
+                        definitions.load(&name, &format!("{} default ", source.as_str()))?;
+                    (graph, Some(resolved))
+                }
+            };
+            let configured_auto = if options.auto_on {
+                None
+            } else {
+                let resolved = resolved.map_or_else(config, Ok)?;
+                auto::configured_mark(&resolved)
+            };
+            (SelectedGraph::TakeUp(graph), configured_auto)
         }
     };
     let (graph, row) = match &selected {
@@ -1158,6 +1175,7 @@ pub(super) fn select_task_run_at(
     Ok(TaskRunSelection {
         graph: selected,
         start,
+        configured_auto,
     })
 }
 
@@ -1306,16 +1324,19 @@ fn prepare_task(
             .as_ref()
             .is_some_and(|path| path.join(".git").exists());
         let task = if task.worktree.is_none() {
-            if let Some(graph) = options.graph.as_deref() {
-                if crate::task_graph::CapturedGraph::load(graph, repo)
-                    .map_err(task_error)?
-                    .is_none()
-                {
-                    return Err(task_error(format!("graph {graph:?} is not defined")));
-                }
-            }
             let placement =
                 prepare_new_checkout(&store, &main, &task, &options, source.as_ref()).await?;
+            if let Some(graph) = options.graph.as_deref() {
+                let revision =
+                    checkout_commit(&store, &main, &task, Some(&placement), false).await?;
+                definitions::DefinitionRoot::for_task(
+                    &main,
+                    &task,
+                    Some(&placement),
+                    revision.as_deref(),
+                )?
+                .load(graph, "")?;
+            }
             let task = place_prepared_task(&store, &task.id, placement, &options).await?;
             // The checkout claimed the Task; Linear learns who took it.
             if !options.from_last_fetch {
@@ -1331,7 +1352,8 @@ fn prepare_task(
                     task.worktree()?.display()
                 );
             }
-            restore_task_checkout(&store, &task, recover_from, !options.from_last_fetch).await?;
+            let source = recover_from.map_or(CheckoutSource::Recorded, CheckoutSource::Recovery);
+            restore_task_checkout(&store, &task, source, !options.from_last_fetch).await?;
             task
         };
         if let Some(source) = &source {
@@ -1802,7 +1824,7 @@ async fn place_prepared_task(
         )));
     }
     if task.worktree.is_some() {
-        restore_task_checkout(store, &task, None, false).await?;
+        restore_task_checkout(store, &task, CheckoutSource::Recorded, false).await?;
         return Ok(task);
     }
     let pr = prepared.pr(task_id);
@@ -1822,7 +1844,14 @@ async fn place_prepared_task(
     }
     // A competing reservation may have won. Restore its persisted placement
     // using the branch and scratch refs already available to placement.
-    if let Err(error) = restore_task_checkout(store, &task, None, false).await {
+    let source = if task.worktree.as_ref() == Some(&prepared.plan.worktree_path)
+        && task.branch == prepared.plan.branch
+    {
+        CheckoutSource::Prepared(&prepared.checkout_rev)
+    } else {
+        CheckoutSource::Recorded
+    };
+    if let Err(error) = restore_task_checkout(store, &task, source, false).await {
         if let Err(event_error) = store
             .append_task_event(
                 &task.id,
@@ -2002,7 +2031,7 @@ async fn creation_record(
         (false, Some(name)) => Some(load_graph(name, "", repo)?),
         (false, None) => {
             let (name, source) = match existing {
-                Some(task) => task_graph_default(store, task)?,
+                Some(task) => scope_graph_default(main, Some(task.id.as_str()))?,
                 None => scope_graph_default(main, wave)?,
             };
             Some(load_graph(
@@ -2478,7 +2507,14 @@ pub fn registered_task(store: &SqliteStore, repo: &Path, selector: &str) -> OpsR
         .and_then(|id| id.map(|id| store.task(&id)).transpose())
         .map_err(task_error)?
         .flatten()
-        .ok_or_else(|| task_error(format!("Work {selector:?} is not registered")))
+        .ok_or_else(|| {
+            crate::engine::Error::new(
+                crate::engine::ErrorCode::NotFound,
+                format!("Work {selector:?} is not registered"),
+            )
+            .with(serde_json::json!({ "task": selector }))
+            .into()
+        })
 }
 
 pub fn repository_root_work(

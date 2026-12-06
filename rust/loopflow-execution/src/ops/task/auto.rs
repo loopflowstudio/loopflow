@@ -77,12 +77,11 @@ pub(in crate::ops) fn turn_on(store: &SharedStore, task: &Task) -> OpsResult<()>
 
 /// A Task that just took up a Graph turns auto on when its configuration says
 /// `auto: on` and nobody has set it.
-pub(in crate::ops) fn configured_mark(store: &SharedStore, task: &Task) -> OpsResult<Option<Auto>> {
-    let repo = super::repository_for_task(store, task)?;
-    let resolved =
-        crate::config::resolved(Some(&repo), Some(task.id.as_str())).map_err(task_error)?;
+pub(super) fn configured_mark(
+    resolved: &crate::config::settings::ResolvedSettings,
+) -> Option<Auto> {
     if resolved.config.auto != Some(crate::config::AutoDefault::On) {
-        return Ok(None);
+        return None;
     }
     let layer = match resolved.settings["auto"].selected() {
         Some(chosen) if chosen.scope == crate::config::settings::SettingScope::Work => {
@@ -93,11 +92,11 @@ pub(in crate::ops) fn configured_mark(store: &SharedStore, task: &Task) -> OpsRe
         }
         _ => ConfigLayer::Personal,
     };
-    Ok(Some(Auto {
+    Some(Auto {
         state: AutoState::On,
         at: loopflow_storage::rows::now_unix(),
         by: Starter::Config { layer },
-    }))
+    })
 }
 
 /// How long `lf task auto on` waits for a run that just set out to register its Graph.

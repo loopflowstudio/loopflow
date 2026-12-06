@@ -2662,7 +2662,7 @@ fn dispatch_here(
     // Placement chooses or rents the Machine and hands the Task to it, from
     // the flags or the scope's default capacity; the ordinary dispatch below
     // then forwards the run to its new owner.
-    if let Some(Commands::Task {
+    let placed = if let Some(Commands::Task {
         cmd:
             TaskCommand::Run {
                 issue,
@@ -2675,34 +2675,32 @@ fn dispatch_here(
             },
     }) = &cli.command
     {
+        use loopflow::lf::commands::rental::{self, Placement, PlacementOutcome};
+
         let launch = loopflow_execution::machine::wire::RentalLaunch {
             graph: graph.clone(),
             from: from.clone(),
             agent: cli.agent.clone(),
         };
-        if pool.is_some() || rent.is_some() || *quote {
-            let issue = issue
-                .as_deref()
-                .or(cli.task.as_deref())
-                .context("No Work selected")?;
-            let directory = loopflow_execution::repo::working_directory()?;
-            let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-            let placement = loopflow::lf::commands::rental::Placement {
-                pool: pool.as_deref(),
-                rent: rent.as_deref(),
-                quote: *quote,
-            };
-            if loopflow::lf::commands::rental::place(&repo, issue, &placement, cli.batch, launch)? {
-                return Ok(());
-            }
-        } else if let Some(issue) = issue.as_deref().or(cli.task.as_deref()) {
-            let directory = loopflow_execution::repo::working_directory()?;
-            let repo = selected_task_repository(&cli, &directory, Some(issue))?;
-            if loopflow::lf::commands::rental::place_by_default(&repo, issue, cli.batch, launch)? {
-                return Ok(());
-            }
+        let issue = issue
+            .as_deref()
+            .or(cli.task.as_deref())
+            .context("No Work selected")?;
+        let directory = loopflow_execution::repo::working_directory()?;
+        let repo = selected_task_repository(&cli, &directory, Some(issue))?;
+        let placement = Placement {
+            pool: pool.clone(),
+            rent: rent.clone(),
+            quote: *quote,
+        };
+        match rental::place(&repo, issue, placement, cli.batch, launch)? {
+            PlacementOutcome::Done => return Ok(()),
+            PlacementOutcome::Placed(placed) => Some(placed),
+            PlacementOutcome::Unplaced => None,
         }
-    }
+    } else {
+        None
+    };
     // Status selects a Task to read even when it has no checkout to enter.
     if let Some(Commands::Task {
         cmd: TaskCommand::Status { issue, .. },
@@ -2716,7 +2714,7 @@ fn dispatch_here(
             issue.get_or_insert(selected);
         }
     }
-    if loopflow::lf::commands::work_route::dispatch(&cli, args)? {
+    if loopflow::lf::commands::work_route::dispatch(&cli, args, placed.as_deref())? {
         return Ok(());
     }
     if let Some(Commands::Task {

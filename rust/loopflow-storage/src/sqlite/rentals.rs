@@ -1,16 +1,18 @@
-//! Pools, on-demands and rentals. Admission counts live rentals and writes the
-//! new one inside one immediate transaction, so two rents never both pass the
-//! machine limit.
+//! Pools, on-demands and rentals. Admission checks capacity and writes the
+//! claim or rental inside one immediate transaction.
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use time::OffsetDateTime;
 
 use crate::rental::{
-    self, Hardware, OnDemand, Ownership, Provider, Rental, RentalCost, RentalId, RentalState, Usd,
+    self, Hardware, OnDemand, Ownership, OwnershipUpdate, Pool, PoolMachine, PoolRefusal, Provider,
+    Rental, RentalCost, RentalId, RentalState, Usd,
 };
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskId, TaskOwnershipEntry};
 
+use super::durable::SavedMachine;
+use super::task_ownership::{hand_off_in, held_in, OwnershipFacts};
 use super::SqliteStore;
 
 fn invalid(error: impl std::fmt::Display) -> StoreError {
@@ -80,6 +82,41 @@ fn rental_in(conn: &Connection, id: &RentalId) -> StoreResult<Rental> {
     .ok_or(StoreError::NotFound)?
 }
 
+fn pool_machines_in(
+    conn: &Connection,
+    name: &str,
+    present: impl Fn(SavedMachine) -> StoreResult<Machine>,
+) -> StoreResult<Vec<PoolMachine>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT machine_id,pool,cost_usd,expires_at,slots
+         FROM pool_machines WHERE pool=?1 ORDER BY machine_id",
+    )?;
+    let mut rows = statement.query([name])?;
+    let mut machines = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id = MachineId::from_raw(row.get::<_, String>(0)?);
+        let machine = super::durable::map_machine_by_id(conn, &id)?.ok_or(StoreError::NotFound)?;
+        machines.push(PoolMachine {
+            machine: present(machine)?,
+            ownership: Ownership {
+                pool: row.get(1)?,
+                cost_usd: row
+                    .get::<_, Option<String>>(2)?
+                    .map(usd)
+                    .transpose()?
+                    .unwrap_or_default(),
+                expires_at: row.get::<_, Option<i64>>(3)?.map(at).transpose()?,
+                slots: row.get(4)?,
+            },
+            tasks: held_in(conn, &id)?
+                .into_iter()
+                .map(|held| held.task)
+                .collect(),
+        });
+    }
+    Ok(machines)
+}
+
 impl SqliteStore {
     // -- Pools -------------------------------------------------------------
 
@@ -91,34 +128,40 @@ impl SqliteStore {
     }
 
     /// The pool's labeled machines with the unfinished Tasks each owns.
-    pub fn saved_pool_machines(
+    pub fn pool_machines_prepared(
         &self,
         name: &str,
-    ) -> StoreResult<Vec<(super::durable::SavedMachine, Ownership, Vec<TaskId>)>> {
+        present: impl Fn(SavedMachine) -> StoreResult<Machine>,
+    ) -> StoreResult<Vec<PoolMachine>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let ids = {
-            let mut statement = snapshot.prepare_cached(
-                "SELECT machine_id FROM pool_machines WHERE pool=?1 ORDER BY machine_id",
-            )?;
-            let rows = statement.query_map([name], |row| row.get::<_, String>(0))?;
-            rows.collect::<Result<Vec<_>, _>>()?
-        };
-        ids.into_iter()
-            .map(|id| {
-                let id = MachineId::from_raw(id);
-                let machine = super::durable::map_machine_by_id(&snapshot, &id)?
-                    .ok_or(StoreError::NotFound)?;
-                Ok((
-                    machine,
-                    ownership_in(&snapshot, &id)?,
-                    super::task_ownership::held_in(&snapshot, &id)?
-                        .into_iter()
-                        .map(|held| held.task)
-                        .collect(),
-                ))
-            })
-            .collect()
+        pool_machines_in(&snapshot, name, present)
+    }
+
+    /// Select and claim a free slot without another local placement getting in
+    /// between. `None` means the prepared Task scope changed, not that the pool is full.
+    pub fn place_in_pool_prepared(
+        &self,
+        task: &TaskId,
+        pool: &Pool,
+        me: &OwnershipFacts,
+        present: impl Fn(SavedMachine) -> StoreResult<Machine>,
+    ) -> StoreResult<Option<(Machine, TaskOwnershipEntry)>> {
+        if pool.off {
+            return Err(PoolRefusal::Off(pool.name.clone()).into());
+        }
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !me.matches_task_in(&tx, task)? {
+            return Ok(None);
+        }
+        let machines = pool_machines_in(&tx, &pool.name, present)?;
+        let machine = rental::free_machine(pool, &machines, OffsetDateTime::now_utc())?
+            .machine
+            .clone();
+        let sent = hand_off_in(&tx, task, &machine.id, me)?;
+        tx.commit()?;
+        Ok(Some((machine, sent)))
     }
 
     // -- Owned machines ------------------------------------------------------
@@ -126,8 +169,11 @@ impl SqliteStore {
     pub fn set_machine_ownership_prepared(
         &self,
         machine: &MachineId,
-        ownership: &Ownership,
+        ownership: &OwnershipUpdate,
     ) -> StoreResult<()> {
+        if ownership.slots == Some(0) {
+            return Err(invalid("slots must be at least 1"));
+        }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rented: bool = tx.query_row(
@@ -136,7 +182,9 @@ impl SqliteStore {
             |row| row.get(0),
         )?;
         if rented {
-            return Err(invalid("a rented machine has no pool, cost or expiry"));
+            return Err(invalid(
+                "a rented machine has no pool, cost, expiry or slots",
+            ));
         }
         let known: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM machines WHERE id=?1)",
@@ -147,14 +195,17 @@ impl SqliteStore {
             return Err(StoreError::NotFound);
         }
         tx.execute(
-            "INSERT INTO pool_machines(machine_id,pool,cost_usd,expires_at) VALUES(?1,?2,?3,?4)
-             ON CONFLICT(machine_id) DO UPDATE SET pool=excluded.pool,
-                 cost_usd=excluded.cost_usd,expires_at=excluded.expires_at",
+            "INSERT INTO pool_machines(machine_id,pool,cost_usd,expires_at,slots)
+             VALUES(?1,?2,?3,?4,COALESCE(?5,1))
+             ON CONFLICT(machine_id) DO UPDATE SET pool=COALESCE(?2,pool),
+                 cost_usd=COALESCE(?3,cost_usd),expires_at=COALESCE(?4,expires_at),
+                 slots=COALESCE(?5,slots)",
             params![
                 machine.as_str(),
                 ownership.pool,
-                ownership.cost_usd.to_decimal(),
-                ownership.expires_at.map(OffsetDateTime::unix_timestamp)
+                ownership.cost_usd.map(Usd::to_decimal),
+                ownership.expires_at.map(OffsetDateTime::unix_timestamp),
+                ownership.slots,
             ],
         )?;
         tx.commit()?;
@@ -423,23 +474,6 @@ fn live_in(conn: &Connection, ondemand: &str) -> StoreResult<u32> {
         [ondemand],
         |row| row.get(0),
     )?)
-}
-
-fn ownership_in(conn: &Connection, machine: &MachineId) -> StoreResult<Ownership> {
-    let (pool, cost, expires): (Option<String>, Option<String>, Option<i64>) = conn
-        .query_row(
-            "SELECT p.pool,p.cost_usd,p.expires_at FROM machines m
-             LEFT JOIN pool_machines p ON p.machine_id=m.id WHERE m.id=?1",
-            [machine.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?
-        .ok_or(StoreError::NotFound)?;
-    Ok(Ownership {
-        pool,
-        cost_usd: cost.map(usd).transpose()?.unwrap_or(Usd::ZERO),
-        expires_at: expires.map(at).transpose()?,
-    })
 }
 
 #[cfg(test)]

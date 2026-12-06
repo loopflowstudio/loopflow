@@ -1,7 +1,7 @@
 //! The last published snapshot of a branch's working notes lives on origin.
 use std::ffi::OsStr;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Seek, Write};
+use std::io::{self, Seek, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use super::{
     checked_path, snapshot_paths, snapshot_target, tracked_paths, untracked_files, DIRECTORY,
     ENTRY_LIMIT,
 };
+use crate::git::read::{blobs, read as read_git, record as read_record};
 use crate::git::{
     commit_tree, current_branch, get_default_branch, git_stdout, git_stdout_inheriting, has_origin,
     ref_tip, rev_parse, run_git_inheriting, successful_output, successful_stdout,
@@ -274,51 +275,6 @@ fn is_empty(root: &Path) -> io::Result<bool> {
     }
 }
 
-fn read_git<T>(
-    mut command: Command,
-    read: impl FnOnce(&mut dyn BufRead) -> anyhow::Result<T>,
-) -> anyhow::Result<T> {
-    let mut stderr = tempfile::tempfile()?;
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(stderr.try_clone()?)
-        .spawn()?;
-    let result = read(&mut BufReader::new(
-        child.stdout.take().expect("git stdout is piped"),
-    ));
-    if result.is_err() {
-        let _ = child.kill();
-    }
-    let status = child.wait()?;
-    let value = result?;
-    if !status.success() {
-        stderr.rewind()?;
-        let mut diagnostic = Vec::new();
-        stderr.take(4096).read_to_end(&mut diagnostic)?;
-        anyhow::bail!(
-            "git exited with {status}: {}",
-            String::from_utf8_lossy(&diagnostic).trim()
-        );
-    }
-    Ok(value)
-}
-
-fn read_record(
-    input: &mut dyn BufRead,
-    delimiter: u8,
-    limit: u64,
-) -> anyhow::Result<Option<Vec<u8>>> {
-    let mut record = Vec::new();
-    if input.take(limit).read_until(delimiter, &mut record)? == 0 {
-        return Ok(None);
-    }
-    ensure!(
-        record.pop() == Some(delimiter),
-        "incomplete or oversized scratch backup record"
-    );
-    Ok(Some(record))
-}
-
 fn tree_files(checkout: &Path, snapshot: &str) -> anyhow::Result<Vec<(PathBuf, String)>> {
     let mut command = Command::new("git");
     command
@@ -372,11 +328,6 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
     if files.is_empty() {
         return Ok(());
     }
-    let mut requests = tempfile::tempfile()?;
-    for id in files.values() {
-        writeln!(requests, "{id}")?;
-    }
-    requests.rewind()?;
     // Build the whole snapshot before publishing it to the empty directory.
     // Renaming over a directory fails if someone writes a note during restore.
     let root = checked_path(checkout)?;
@@ -392,29 +343,11 @@ fn restore_snapshot(checkout: &Path, fetch: bool) -> anyhow::Result<()> {
         parent
     };
     let staging = tempfile::tempdir_in(staging_directory)?;
-    let mut command = Command::new("git");
-    command
-        .current_dir(checkout)
-        .args(["cat-file", "--batch"])
-        .stdin(requests);
-    read_git(command, |input| {
-        for (path, id) in files {
-            let header = read_record(input, b'\n', 128)?.context("missing scratch blob header")?;
-            let prefix = format!("{id} blob ");
-            let size = std::str::from_utf8(&header)?
-                .strip_prefix(&prefix)
-                .context("invalid scratch blob header")?
-                .parse::<u64>()?;
-            let target = snapshot_target(staging.path(), path)?;
-            fs::create_dir_all(target.parent().context("scratch file has no parent")?)?;
-            let mut file = File::create_new(target)?;
-            let copied = io::copy(&mut (&mut *input).take(size), &mut file)?;
-            ensure!(copied == size, "incomplete scratch blob");
-            let mut terminator = [0];
-            input.read_exact(&mut terminator)?;
-            ensure!(terminator == *b"\n", "missing scratch blob terminator");
-        }
-        ensure!(input.fill_buf()?.is_empty(), "extra scratch blob data");
+    let entries = files.iter().map(|(&path, id)| (path, id.as_str()));
+    blobs(checkout, entries, |path, data| {
+        let target = snapshot_target(staging.path(), path)?;
+        fs::create_dir_all(target.parent().context("scratch file has no parent")?)?;
+        io::copy(data, &mut File::create_new(target)?)?;
         Ok(())
     })?;
     if is_empty(&checked_path(checkout)?)? {

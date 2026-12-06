@@ -644,7 +644,13 @@ pub enum Commands {
         #[arg(trailing_var_arg = true)]
         prompt: Vec<String>,
     },
-    /// Run or inspect authored graphs
+    /// List, show, or customize Flow definitions
+    Flow {
+        #[command(subcommand)]
+        cmd: FlowCommand,
+    },
+    /// Released Graph spellings. Step 6 removes them.
+    #[command(hide = true)]
     Graph {
         #[command(subcommand)]
         cmd: GraphCommand,
@@ -1182,6 +1188,7 @@ impl Commands {
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
+            Self::Flow { .. } => false,
             Self::Skill { cmd } => cmd.changes_work(),
             Self::Desktop { cmd } => cmd.changes_work(),
             Self::Plan { cmd } => cmd.changes_work(),
@@ -1289,7 +1296,7 @@ impl GraphCommand {
         match self {
             // Customizing copies a definition into the repository's files,
             // as an editor would; `lf` admits no Process for it.
-            Self::List { .. } | Self::Show { .. } | Self::Customize { .. } => false,
+            Self::List { .. } | Self::Show { .. } => false,
             Self::Run | Self::Continue { .. } | Self::External(_) => true,
         }
     }
@@ -1692,6 +1699,30 @@ In a repository, settings sync across your Machines. Use --work <name> to select
 `lf config settings --skill <name> --json` explains effective values and sources.";
 
 #[derive(Subcommand, Debug)]
+pub enum FlowCommand {
+    /// List repository and builtin Flows
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect a Flow definition without running it
+    Show {
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copy a builtin Flow to .lf/flows/ for editing, or print the existing file
+    Customize {
+        name: String,
+        /// Print `{"path": …}`
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(external_subcommand)]
+    External(Vec<String>),
+}
+
+#[derive(Subcommand, Debug)]
 pub enum GraphCommand {
     /// List authored graphs, or Graphs that ran
     List {
@@ -1703,14 +1734,6 @@ pub enum GraphCommand {
     /// Inspect an authored graph, or a Graph run by its id
     Show {
         name: String,
-        #[arg(long)]
-        json: bool,
-    },
-    /// Print the repository file that defines a Graph, creating
-    /// it from the builtin when the repository has none
-    Customize {
-        name: String,
-        /// Print `{"path": …}`
         #[arg(long)]
         json: bool,
     },

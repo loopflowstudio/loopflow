@@ -1173,10 +1173,10 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     repo.create_file(
-        ".lf/graphs/proof.yaml",
-        "- cmd: graph show proof\n- breakpoint: demo\n- cmd: graph show proof\n",
+        ".lf/flows/proof.yaml",
+        "- cmd: flow show proof\n- checkpoint: demo\n- cmd: flow show proof\n",
     );
-    let definition = repo.path().join(".lf/graphs/proof.yaml");
+    let definition = repo.path().join(".lf/flows/proof.yaml");
     repo.stage_all();
     repo.commit("Fixture graph");
     assert!(Command::new("git")
@@ -1212,9 +1212,9 @@ fn public_local_task_places_and_runs_without_a_planning_provider() {
         .iter()
         .find(|entry| entry["name"] == "proof")
         .unwrap();
-    assert_eq!(committed["source"], ".lf/graphs/proof.yaml");
+    assert_eq!(committed["source"], ".lf/flows/proof.yaml");
     assert!(committed["unavailable"].is_null());
-    let source = lf(repo.path(), home.path(), &["graph", "customize", "proof"]);
+    let source = lf(repo.path(), home.path(), &["flow", "customize", "proof"]);
     assert_eq!(
         Path::new(source.as_str().unwrap().trim())
             .canonicalize()

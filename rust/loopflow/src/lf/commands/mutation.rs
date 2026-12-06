@@ -32,8 +32,8 @@ pub fn accepts(cli: &Cli) -> bool {
                 }
         ),
         Some(Commands::Session { cmd }) => super::session::is_mutation(cmd),
-        Some(Commands::Graph {
-            cmd: crate::lf::GraphCommand::Customize { .. },
+        Some(Commands::Flow {
+            cmd: crate::lf::FlowCommand::Customize { .. },
         }) => true,
         Some(Commands::Desktop { cmd }) => super::desktop::is_saved_mutation(cmd),
         _ => false,
@@ -139,8 +139,8 @@ fn local(cli: &Cli, directory: &Path, io: &mut CommandIo<'_>) -> Result<()> {
         Commands::Desktop {
             cmd: crate::lf::DesktopCommand::Portfolio { cmd, json },
         } => super::desktop::write_portfolio(cmd.as_ref(), *json, directory, io),
-        Commands::Graph {
-            cmd: crate::lf::GraphCommand::Customize { name, json },
+        Commands::Flow {
+            cmd: crate::lf::FlowCommand::Customize { name, json },
         } => {
             let customized = super::graph::customize(name, directory)?;
             if *json {

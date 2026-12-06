@@ -3251,7 +3251,12 @@ fn execute_command(
             cli.work.as_deref(),
         ),
         Some(Commands::Context { .. }) => unreachable!("context uses its selected Work directly"),
-        Some(Commands::List { .. } | Commands::Help { .. } | Commands::Docs { .. }) => {
+        Some(
+            Commands::List { .. }
+            | Commands::Help { .. }
+            | Commands::Docs { .. }
+            | Commands::Flow { .. },
+        ) => {
             unreachable!("inspection returned before execution")
         }
         Some(Commands::Self_ {

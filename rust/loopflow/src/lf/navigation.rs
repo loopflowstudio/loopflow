@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use clap::{Command, CommandFactory, Parser};
 
-use crate::lf::{Cli, Commands, GraphCommand, SkillCommand};
+use crate::lf::{Cli, Commands, FlowCommand, GraphCommand, SkillCommand};
 use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
 
 static COMMAND_TREE: LazyLock<Command> = LazyLock::new(|| {
@@ -361,10 +361,9 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
         Commands::Help { .. }
             | Commands::Docs { .. }
             | Commands::List { .. }
+            | Commands::Flow { .. }
             | Commands::Graph {
-                cmd: GraphCommand::List { .. }
-                    | GraphCommand::Show { .. }
-                    | GraphCommand::Customize { .. }
+                cmd: GraphCommand::List { .. } | GraphCommand::Show { .. }
             }
             | Commands::Skill {
                 cmd: SkillCommand::Customize { .. }
@@ -391,6 +390,20 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 crate::lf::commands::docs::show(topic.as_deref(), *json || cli.json)?
             }
             Commands::List { path, json } => crate::lf::commands::list::show(path, &repo, *json)?,
+            Commands::Flow {
+                cmd: FlowCommand::List { json },
+            } => crate::lf::commands::graph::list(&repo, *json || cli.json)?,
+            Commands::Flow {
+                cmd: FlowCommand::Show { name, json },
+            } => crate::lf::commands::graph::show(name, &repo, *json || cli.json)?,
+            Commands::Flow {
+                cmd: FlowCommand::External(rest),
+            } => {
+                let [name] = rest.as_slice() else {
+                    anyhow::bail!("Use `lf flow show <name>` to inspect a Flow.");
+                };
+                crate::lf::commands::graph::show(name, &repo, cli.json)?;
+            }
             Commands::Graph {
                 cmd: GraphCommand::List { json, inventory },
             } => {
@@ -411,16 +424,10 @@ pub fn inspect(cli: &Cli) -> Option<Result<()>> {
                 {
                     return Ok(());
                 }
-                if *json {
-                    let entry =
-                        loopflow_execution::graph::compiled::graph_catalog_entry(name, &repo)?;
-                    println!("{}", serde_json::to_string(&entry)?);
-                } else {
-                    crate::lf::commands::graph::show(name, &repo)?;
-                }
+                crate::lf::commands::graph::show(name, &repo, *json)?;
             }
-            Commands::Graph {
-                cmd: GraphCommand::Customize { .. },
+            Commands::Flow {
+                cmd: FlowCommand::Customize { .. },
             } => {
                 crate::lf::commands::mutation::run(
                     cli,

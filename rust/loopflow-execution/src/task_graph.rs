@@ -888,11 +888,9 @@ pub(crate) fn cached_merges(merges: fn(&[String]) -> bool) -> impl FnMut(&[Strin
 }
 
 /// Name the committed file a teammate's graph selection needs.
-pub fn missing_graph(name: &str) -> String {
-    format!(
-        "graph {name:?} is unavailable: add .lf/graphs/{name}.yaml \
-         (a teammate's graph arrives when its commit is merged or pulled)"
-    )
+pub fn missing_graph(name: &str, repo: &Path) -> String {
+    let directory = crate::graph::flow_directory(repo);
+    format!("Flow {name:?} was not found in {directory}/ or the builtins. See `lf flow list`.")
 }
 
 pub(crate) fn validate_graph_name(name: &str) -> Result<(), String> {

@@ -144,7 +144,7 @@ def test_hidden_graph_command_is_internal_not_public(repo: Path) -> None:
     assert "public API missing from map: lf __context-block" not in errors
     assert "process boundary missing from map: lf __context-block" in errors
 
-    _write(repo, ".lf/graphs/internal.yaml", "- cmd: __context-block\n")
+    _write(repo, ".lf/flows/internal.yaml", "- cmd: __context-block\n")
 
     assert architecture.check_repository(repo).ok
 

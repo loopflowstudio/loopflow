@@ -9,8 +9,9 @@ templates. Copy one with `lf flow customize feature`, change it, or write down
 the way you work in `.lf/flows/` and share it.
 
 `lf flow` inspects and customizes Flow definitions (`list`, `show`,
-`customize`). `lf run` owns every execution verb (`lf run`, `ls`, `status`,
-`pause`, `resume`, `answer`).
+`customize`). `lf flow <name>` is shorthand for `lf flow show <name>` and
+never starts a Run. `lf run` owns every execution verb (`lf run`, `ls`,
+`status`, `pause`, `resume`, `answer`).
 
 ## Skills
 

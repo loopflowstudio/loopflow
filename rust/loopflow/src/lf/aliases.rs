@@ -28,6 +28,8 @@ const fn moved(
 }
 
 pub const MOVED: &[Moved] = &[
+    // LOO-1279 removes the pre-cutover Graph spellings.
+    moved(&["graph", "customize"], &[], &["flow", "customize"]),
     moved(&["ops"], &[], &[]),
     moved(&["config", "show"], &[], &["config", "settings"]),
     moved(&["task", "edit"], &[], &["task", "update"]),

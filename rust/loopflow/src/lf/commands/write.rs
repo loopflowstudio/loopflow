@@ -648,13 +648,10 @@ writes! {
         loopflow_execution::engine::wave::planning_reteam(directory, *apply, &loopflow_execution::engine::Diagnostics)?
     },
 
-    /// `lf graph customize <name>`: copies a builtin Graph into the repository,
-    /// recording nothing.
+    /// Desktop's compatibility RPC for `lf flow customize <name>`.
     #[serde(rename = "graph.customize")]
     GraphCustomize { directory: PathBuf, name: String } => super::graph::Customized;
-    { name, .. } => super::graph::Customized {
-        path: loopflow_execution::graph::customize(name, &loopflow_execution::repo::working_directory_in(directory)?)?,
-    },
+    { name, .. } => super::graph::customize(name, directory)?,
 
     /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
     #[serde(rename = "checkout.commit")]

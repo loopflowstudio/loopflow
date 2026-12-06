@@ -815,7 +815,8 @@ fn dirty_paths(repo: &Path) -> OpsResult<Vec<PathBuf>> {
 fn is_protected_path(path: &Path) -> bool {
     path.starts_with(Path::new(".lf/wave"))
         || path.starts_with(Path::new(".lf/skills"))
-        || path.starts_with(Path::new(".lf/graphs"))
+        || path.starts_with(Path::new(crate::graph::FLOW_DIRECTORY))
+        || path.starts_with(Path::new(crate::graph::LEGACY_FLOW_DIRECTORY))
         || path == Path::new(".lf/config.yaml")
 }
 

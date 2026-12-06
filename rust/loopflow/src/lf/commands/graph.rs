@@ -167,14 +167,14 @@ impl StandaloneContinuation {
     }
 }
 
-/// What `lf graph customize` wrote.
+/// What `lf flow customize` wrote.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 pub struct Customized {
     /// The repository file that defines the Graph.
     pub path: std::path::PathBuf,
 }
 
-/// `lf graph customize <name>` in `directory`'s repository.
+/// `lf flow customize <name>` in `directory`'s repository.
 pub fn customize(name: &str, directory: &Path) -> Result<Customized> {
     let repo = loopflow_execution::repo::working_directory_in(directory)?;
     Ok(Customized {
@@ -182,22 +182,42 @@ pub fn customize(name: &str, directory: &Path) -> Result<Customized> {
     })
 }
 
-pub fn show(name: &str, repo: &Path) -> Result<()> {
-    let graph = loopflow_execution::graph::load_authored_graph(name, repo)?;
-    let items = compile_graph(&graph, repo)?;
-    for line in render_pipeline_lines(&items) {
-        println!("{line}");
+pub fn show(name: &str, repo: &Path, json: bool) -> Result<()> {
+    use loopflow_execution::error::LoadError;
+    let error = |error| match error {
+        LoadError::GraphNotFound(missing) => {
+            anyhow::anyhow!(
+                "{}",
+                loopflow_execution::task_graph::missing_graph(&missing, repo)
+            )
+        }
+        other => other.into(),
+    };
+    if json {
+        let entry =
+            loopflow_execution::graph::compiled::graph_catalog_entry(name, repo).map_err(error)?;
+        println!("{}", serde_json::to_string(&entry)?);
+    } else {
+        let graph = loopflow_execution::graph::load_authored_graph(name, repo).map_err(error)?;
+        let items = compile_graph(&graph, repo)?;
+        for line in render_pipeline_lines(&items) {
+            println!("{line}");
+        }
     }
     Ok(())
 }
 
-/// `lf graph list [--json]` — Graph definitions with the topology each would capture.
+/// `lf flow list [--json]` — Flow definitions with the topology each would capture.
 pub fn list(repo: &Path, json: bool) -> Result<()> {
     let catalog = loopflow_execution::graph::compiled::graph_catalog(repo)?;
     if json {
         println!("{}", serde_json::to_string(&catalog)?);
         return Ok(());
     }
+    println!(
+        "# reading {}/",
+        loopflow_execution::graph::flow_directory(repo)
+    );
     for line in catalog_lines(&catalog) {
         println!("{line}");
     }
@@ -941,7 +961,7 @@ fn render_pipeline_lines(items: &[ConcreteStep]) -> Vec<String> {
         match item {
             ConcreteStep::Skill(skill) => lines.push(format!("{}{suffix}", skill.skill.name)),
             ConcreteStep::Breakpoint(stop) => {
-                lines.push(format!("breakpoint: {}{suffix}", stop.name))
+                lines.push(format!("checkpoint: {}{suffix}", stop.name))
             }
             ConcreteStep::Command(command) => lines.push(command.item.to_string()),
             ConcreteStep::Xor(branch) => lines.extend(render_branch_lines(branch)),
@@ -2114,7 +2134,7 @@ mod tests {
         let items = loopflow_execution::graph::compile_graph(&graph, repo.path()).unwrap();
         assert!(render_pipeline_lines(&items)
             .iter()
-            .any(|line| line.contains("explore → breakpoint: after-review_choice")));
+            .any(|line| line.contains("explore → checkpoint: after-review_choice")));
 
         let research = loopflow_execution::graph::load_graph("research", repo.path()).unwrap();
         let research_items =
@@ -2123,7 +2143,7 @@ mod tests {
             render_pipeline_lines(&research_items),
             vec![
                 "research".to_string(),
-                "breakpoint: after-research (returns to research)".to_string(),
+                "checkpoint: after-research (returns to research)".to_string(),
             ]
         );
     }

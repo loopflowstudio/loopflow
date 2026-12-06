@@ -2465,9 +2465,7 @@ fn server_operations_match_their_lf_commands() {
     compare(manual.clone(), &|| manual.clone(), &portfolio);
     // A customized Graph is the builtin's copy in the repository.
     let customized = || {
-        Value::from(
-            fs::read_to_string(repo.path().join(".lf/graphs/code.yaml")).unwrap_or_default(),
-        )
+        Value::from(fs::read_to_string(repo.path().join(".lf/flows/code.yaml")).unwrap_or_default())
     };
     let customize = Write::GraphCustomize {
         directory: directory.clone(),
@@ -2475,7 +2473,7 @@ fn server_operations_match_their_lf_commands() {
     };
     // `lf` writes its own copy, not the app's.
     let recustomize = || {
-        fs::remove_file(repo.path().join(".lf/graphs/code.yaml")).unwrap();
+        fs::remove_file(repo.path().join(".lf/flows/code.yaml")).unwrap();
         customize.clone()
     };
     compare(customize.clone(), &recustomize, &customized);
@@ -3182,7 +3180,7 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),
-            words(&["graph", "customize", name, "--json"]),
+            words(&["flow", "customize", name, "--json"]),
         ),
         Write::CheckoutCommit {
             directory,

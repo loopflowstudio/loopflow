@@ -19,7 +19,8 @@ use super::{load_graph, task_error};
 
 const ROOTS: &[&str] = &[
     ".lf/config.yaml",
-    ".lf/graphs",
+    crate::graph::FLOW_DIRECTORY,
+    crate::graph::LEGACY_FLOW_DIRECTORY,
     ".lf/skills",
     ".lf/wave",
     ".claude/skills",
@@ -177,7 +178,7 @@ mod tests {
         let repo = TestRepo::new();
         repo.create_file(".lf/config.yaml", "graph: coverage\nauto: on\n");
         repo.create_file(
-            ".lf/graphs/coverage.yaml",
+            ".lf/flows/coverage.yaml",
             "- checked-skill\n- xor:\n    paths:\n      verify:\n        description: Verify\n        steps: [checked-skill]\n",
         );
         repo.create_file(".lf/skills/checked-skill.md", "Read the committed skill.\n");

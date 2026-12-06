@@ -101,3 +101,22 @@ Done in `72b109a23`. All 45 focused execution tests and both headless Codex fixt
 ### Pass 3: End-to-end integration tests & docs
 
 Done in `39c577c766`. The Graph fixture resumes the same Codex thread after a socket drop and moves to Claude after four persistent transport retries. It verifies both documented fallback lines, the evidence in `lf.log`, and that only the typed usage refusal reaches the lookup used by `lf machine login --refused`. All three focused Codex integration tests and formatting passed. Broader checks are deferred to CI.
+
+## Review targets
+
+1. **Retry headless Codex `thread/start` and `thread/resume` disconnects/timeouts, and fail fast on RPC rejections (`rust/loopflow-execution/src/harness/codex.rs`):**
+   - Change `thread_id_tx` / `thread_id_rx` to carry `Result<AgentSessionId>` (mirroring `initialized_tx`).
+   - In `reader_task`, when a response frame matches `thread_start_request_id` and carries an `"error"` object, settle `thread_id_tx` immediately with a sanitized untyped error (`codex thread/start rejected: …` / `codex thread/resume rejected: …`) instead of letting `start_inner` wait 10 s and fail later in `send_input` with `"codex thread not started"`.
+   - In `start_inner` (headless branch after line 1088), when `thread_id_rx` times out (10 s) or closes (`Ok(Err(_))`), return `anyhow::Error::new(AgentFailure::Transport)` with a descriptive context and sanitized stderr diagnostic (sharing the diagnostic attachment helper with `initialize`) instead of logging a warning and returning `Ok(())`.
+   - Add a headless integration test in `rust/loopflow/tests/agent_tests.rs` (mirroring `codex_retries_a_closed_initialize_connection_but_not_a_rejected_request`) proving that a closed connection during `thread/start` or `thread/resume` retries Codex and succeeds, while a JSON-RPC error response to `thread/start` stops immediately with the RPC error message.
+2. **Align closed-event-stream documentation with actual driver behavior (`docs/troubleshooting.md`):**
+   - Every real `Driver` (`claude.rs`, `codex.rs`, `pi.rs`, `opencode.rs`, `antigravity.rs`) retains `self.events` for the lifetime of `drive::run`, so `event_rx.recv() == None` is an unreachable defensive guard rather than a live retry path for Pi, OpenCode, or Antigravity.
+   - Remove the false claim in `docs/troubleshooting.md` (lines 145–146 and table row 169) that Loopflow retries closed event streams for Pi, OpenCode, and Antigravity; state plainly that Pi, OpenCode, and Antigravity own their upstream retries while Loopflow retries transient failures for Claude and Codex (including Codex app-server disconnects and startup timeouts). Keep the defensive `event_rx.recv() == None` arm in `drive.rs`.
+
+## Deferred findings
+
+- **Stale test naming in `rust/loopflow-execution/src/agent/mod.rs:1731-1739`:** `codex_usage_limit_with_a_typographic_apostrophe_is_a_usage_limit` still calls `provider_failure("codex_error", message)` even though Codex now routes through `codex_failure` and ignores prose usage-limit phrases. Retarget to `claude_result` / `subscription_limit_text` when convenient.
+- **HTTP 429 / 5xx on Codex connection object variants (`rust/loopflow-harness/src/codex_decode.rs:1037-1050`):** `httpConnectionFailed`, `responseStreamConnectionFailed`, `responseStreamDisconnected`, and `responseTooManyFailedAttempts` with `httpStatusCode` `429` or `500..=599` emit `provider_transport` instead of `provider_rate_limit` / `provider_unavailable`. Behavior is identical (4 retries, then fallback); only the log code prefix differs.
+- **Untyped disconnect prose under a 100% snapshot (`codex_decode.rs:1007-1015`):** If an older Codex emits an untyped `codexErrorInfo: null` disconnect while a cached usage window is at 100%, `failed_turn_error` classifies it as `provider_usage_limit`. Codex 0.174.0 types disconnects as `responseStreamDisconnected`, which bypasses the snapshot fallback.
+- **Local WebSocket handshake error in `codex.rs:790`:** `connect_upstream(socket).await?` remains untyped; rare compared to socket-open, `initialize`, and `thread/start` timeouts/disconnects.
+- **Task status for transient moves (separate outcome if desired):** Transient moves intentionally write no `agent_limit_recoveries` row so `lf machine logins` never flags a disconnect as `refused`; surfacing transient moves in `lf work status` would require a recovery-kind column, one migration, and filtering `unanswered_refusal` on refusals only.

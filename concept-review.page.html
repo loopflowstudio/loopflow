@@ -1,222 +1,230 @@
-<h1>Concept review: what a provider failure is, and what lf does about it</h1>
+<h1>Concept review (built): what a provider failure is, and what lf does about it</h1>
 
 <p>
   The area is headless agent failure handling: one Graph step on one Machine, an
-  <code>agents</code> order such as <code>codex, claude</code>, and a provider that fails mid-run.
-  This is a plan review; no code exists on the branch yet. Five concept fixes went straight into
-  <code>.lf/scratch/plan.md</code>, and three of them are choices you can reverse below.
+  <code>agents</code> order such as <code>codex, claude</code>, and a provider that fails at
+  startup or mid-run. This is a built review against <code>HEAD</code>
+  (<code>39c577c766</code>) after docs (<code>9e7845c41e</code>) and three implementation passes
+  (<code>786b65dd25</code>, <code>72b109a23f</code>, <code>39c577c766</code>).
 </p>
-
-<h2>What the repro shows</h2>
 
 <p>
-  The six moves between 15:24 and 15:48 UTC were real usage limits. Codex sent the typed
-  <code>usageLimitExceeded</code> each time, and 132 rate-limit snapshots in today's rollouts read
-  <code>used_percent: 100.0</code>. The window reset just before 15:52, which is why the account
-  showed 98% left when someone looked.
-</p>
-<p>
-  So the label was right and nobody could tell. The line that printed was
-  <code>codex:gpt-6.2-sol: provider usage limit; continuing on claude:sonnet</code>. Codex's own
-  sentence, with the reset time in it, was in hand and dropped. That one omission is the part of
-  this Task the repro proves. The loose classification and the missing transient retries are real
-  gaps, found by reading the code rather than seen live.
+  All five conceptual fixes from the plan review landed cleanly: seven <code>AgentFailure</code>
+  variants map 1-to-1 to seven typed codes (retiring <code>provider_rate_limited</code>), Codex
+  usage limits require a Codex limit code or a 100% snapshot on an untyped failed turn,
+  <code>agent_limit_recoveries</code> records refusals only so disconnects never mark a Machine
+  <code>refused</code>, per-agent retry counts reset on every move, and every retry, fallback, wait,
+  and stop preserves sanitized provider evidence in <code>lf.log</code> and stderr.
 </p>
 
-<h2>Domain concepts against code concepts</h2>
+<p>
+  Walking the built code from startup through stream EOF uncovered two mismatches in the touched
+  area that belong in one short follow-up pass before shipping: a dead cross-harness
+  "closed event stream" promise in <code>docs/troubleshooting.md</code>, and an unretried third
+  phase of Codex startup (<code>thread/start</code> / <code>thread/resume</code>).
+</p>
+
+<h2>Domain concepts against built code</h2>
 
 <table>
   <thead>
-    <tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr>
+    <tr><th>Domain concept</th><th>In built code at <code>39c577c766</code></th><th>Verdict</th></tr>
   </thead>
   <tbody>
     <tr>
       <td>What the provider said</td>
-      <td><code>ConversationEvent::Error { code, message }</code>, then <code>result.stderr</code></td>
-      <td>Matches. The Task status sentence already keeps it whole (<code>went on under claude after: …</code>); the terminal line and <code>lf.log</code> drop it.</td>
+      <td>Sanitized single-line evidence in <code>lf.log</code>, Graph stderr (<code>_agent_move</code>), and refusal rows</td>
+      <td>Matches. Raw error text with reset times survives every retry, move, wait, and stop, bounded at 400 chars with credentials redacted.</td>
     </tr>
     <tr>
-      <td>What it means</td>
-      <td><code>AgentFailure</code>, seven variants</td>
-      <td>The type matches. Its code table does not: four of seven variants have a code, and the usage-limit code is spelled <code>provider_rate_limited</code>.</td>
+      <td>One code per failure</td>
+      <td><code>AgentFailure::from_code</code> maps all 7 codes (<code>provider_usage_limit</code>, <code>provider_rate_limit</code>, <code>provider_capacity</code>, <code>provider_unavailable</code>, <code>provider_transport</code>, <code>provider_model_unavailable</code>, <code>provider_credential_invalidated</code>)</td>
+      <td>Matches. <code>provider_rate_limited</code> is retired from code and tests; docs note it once for older stored rows.</td>
     </tr>
     <tr>
-      <td>A typed signal beats prose</td>
-      <td><code>from_code</code>, else phrase lists per line</td>
-      <td>Matches for Claude. For Codex the decoder reads 4 of the more than 25 <code>codexErrorInfo</code> values, so most typed failures fall to prose.</td>
+      <td>Codex usage limit needs Codex's own signal</td>
+      <td><code>codex_decode.rs</code> decodes all 27 <code>CodexErrorInfo</code> variants, keeps unrouted typed causes as <code>codex_typed_error</code>, and checks <code>usedPercent &gt;= 100</code> only on untyped failed turns; <code>codex_failure</code> omits <code>subscription_limit_text</code></td>
+      <td>Matches. Routine snapshots never fail turns; untyped prose at 2% and typed HTTP 401 stop without mislabelling.</td>
     </tr>
     <tr>
-      <td>Retry here, move on, wait, or stop</td>
-      <td>One <code>match failure</code> in <code>_run_with_retries</code></td>
-      <td>Matches, with one hole: transient failures never move on.</td>
+      <td>A refusal is not a disconnect</td>
+      <td><code>_run_with_retries</code> writes <code>agent_limit_recoveries</code> only when <code>refusal</code> is true; transient failures retry 4x (2–30 s), then move without writing a row or entering <code>USAGE_LIMIT_WAITS</code></td>
+      <td>Matches. Verified end-to-end against <code>store.unanswered_refusal("codex")</code>.</td>
     </tr>
     <tr>
-      <td>A provider refused a launch here</td>
-      <td>Any row in <code>agent_limit_recoveries</code>, read by <code>lf machine login</code></td>
-      <td>Matches today, because only refusals write a row. The plan as written would have broken it.</td>
+      <td>Startup timeout/disconnect retries; RPC rejection stops</td>
+      <td><code>codex.rs::start_inner</code> types socket-open (15 s) and <code>initialize</code> (15 s / closed) as <code>AgentFailure::Transport</code>, and settles <code>initialize</code> RPC errors immediately. <code>thread/start</code> and <code>thread/resume</code> (10 s) still warn and return <code>Ok(())</code>, crashing <code>send_input</code> with untyped <code>"codex thread not started"</code>.</td>
+      <td><strong>Mismatch (this work).</strong> The third startup phase — which runs <code>thread/resume</code> on every Codex retry — bypasses retry/fallback and drops the real error.</td>
+    </tr>
+    <tr>
+      <td>Closed provider stream vs in-process event channel</td>
+      <td><code>drive.rs</code> treats <code>event_rx.recv() == None</code> as <code>provider_transport</code>, and <code>docs/troubleshooting.md</code> promises retries when Pi, OpenCode, or Antigravity close their event stream. Every real <code>Driver</code> retains <code>self.events</code> for the lifetime of <code>drive::run</code>, so <code>event_rx</code> never closes.</td>
+      <td><strong>Mismatch (this work).</strong> Confuses the in-process Tokio channel with the provider stream and ships a false user-facing doc claim.</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the plan fixed the label in one place and moved it to another</h2>
+<h2>Biggest mismatch 1: Codex startup stops being retryable after <code>initialize</code></h2>
 
 <p>
-  The plan sent a move after exhausted transient retries through <code>_record_agent_move</code>,
-  which writes the recovery row. It called the readers of that row safe because the reason is free
-  text. One reader does not care about the text:
+  Headless Codex startup has three phases in <code>codex.rs::start_inner</code>: open the Unix
+  socket, complete <code>initialize</code>, and open/resume the thread via
+  <code>thread/start</code> or <code>thread/resume</code>. Pass 2 typed the first two phases as
+  <code>AgentFailure::Transport</code> and settled <code>initialize</code> RPC rejections
+  immediately:
 </p>
 
-<lf-file path="rust/loopflow-storage/src/sqlite/graph_inventory.rs" lines="349-364"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/harness/codex.rs" lines="1052-1085"></lf-diff>
 
 <p>
-  <code>lf machine login</code> prints <code>refused &lt;time&gt;</code> for any such row, and
-  <code>lf machine login codex --refused</code> picks every Machine that has one. A dropped
-  connection would have listed Codex as refused on that Machine and offered a fresh sign-in as the
-  cure. That is this Task's bug again on a different screen.
+  Fifty lines later in the same headless-only section (<code>Mode::Interactive</code> returned at
+  line 1088), <code>thread_id_rx</code> still swallows both reader EOF and its 10 s timeout,
+  returning <code>Ok(())</code> with <code>agent_session == None</code>. A JSON-RPC error reply to
+  <code>thread/start</code> or <code>thread/resume</code> never settles <code>thread_id_tx</code>
+  at all, waiting the full 10 seconds before returning <code>Ok(())</code>:
+</p>
+
+<lf-file path="rust/loopflow-execution/src/harness/codex.rs" lines="1103-1144"></lf-file>
+
+<p>
+  On the very next line of <code>drive::run</code>, <code>harness.send_input</code> hits
+  <code>self.agent_session().ok_or_else(|| anyhow!("codex thread not started"))?</code>
+  (<code>codex.rs:372-374</code>). Because that error is untyped, <code>launch_failure</code>
+  returns <code>Err(CoreError::ExecutionFailed)</code>: zero retries, zero fallback, and any
+  <code>codex_disconnected</code>, stderr diagnostic, or RPC error is lost.
 </p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p><strong>Plan as written.</strong> Codex disconnects five times, the step goes on under Claude.</p>
-    <pre>$ lf machine login
-codex        signed in    pro  refused 15:26</pre>
-    <p><code>lf machine login codex --refused</code> selects this Machine.</p>
+    <p><strong>Current <code>HEAD</code>.</strong> Codex drops or stalls on <code>thread/start</code> or <code>thread/resume</code>.</p>
+    <pre>start_inner() -> warns, returns Ok(())
+send_input()  -> Err("codex thread not started")
+drive::run()  -> Err(CoreError::ExecutionFailed)
+Result: 0 retries, no fallback, diagnostic dropped</pre>
   </div>
   <div slot="after">
-    <p><strong>Plan now.</strong> Same run. The graph log says why; the login table says nothing happened to the login.</p>
-    <pre>codex:gpt-6.2-astra: provider transport after 4 retries
-  (codex_disconnected: codex app-server disconnected);
-  continuing on claude:fable
-
-$ lf machine login
-codex        signed in    pro</pre>
+    <p><strong>Recommended.</strong> Mirror <code>initialized_tx</code> on <code>thread_id_tx: oneshot::Sender&lt;Result&lt;AgentSessionId&gt;&gt;</code>.</p>
+    <pre>Timeout / closed -> AgentFailure::Transport (+ stderr)
+                    -> retries 4x, then falls back
+RPC error reply  -> settles immediately with sanitized
+                    RPC message (no 10 s wait, no retry)</pre>
   </div>
 </lf-component>
 
-<p>
-  The rule in the plan now: only <code>UsageLimit</code>, <code>CredentialInvalidated</code> and
-  <code>ModelUnavailable</code> write a recovery row. A transient move prints its line and logs.
-  What you give up is in question 2.
-</p>
-
-<h2>The other four fixes applied to the plan</h2>
-
-<h3>One code per failure, named for it</h3>
-
-<lf-file path="rust/loopflow-execution/src/agent/mod.rs" lines="527-535"></lf-file>
+<h2>Biggest mismatch 2: <code>event_rx</code> never closes on any real driver, yet docs promise it does</h2>
 
 <p>
-  The plan kept <code>provider_rate_limited</code> for a usage limit and added
-  <code>provider_transient_rate_limit</code> for a rate limit. The troubleshooting table would have
-  carried both prefixes, one row apart, in a Task whose whole subject is telling those two apart.
-  The plan now names each code for its variant: <code>provider_usage_limit</code>,
-  <code>provider_rate_limit</code>, <code>provider_capacity</code>, <code>provider_unavailable</code>,
-  <code>provider_transport</code>, <code>provider_model_unavailable</code>,
-  <code>provider_credential_invalidated</code>. Nothing parses the stored prefix, and no Swift or
-  Python names it. Question 1.
+  <code>drive.rs</code> classifies <code>event_rx.recv() == None</code> as
+  <code>AgentFailure::Transport</code>:
 </p>
 
-<h3>lf does not grep errors lf wrote</h3>
-
-<lf-file path="rust/loopflow-execution/src/harness/drive.rs" lines="28-31"></lf-file>
+<lf-diff path="rust/loopflow-execution/src/harness/drive.rs" lines="64-77"></lf-diff>
 
 <p>
-  To retry a startup timeout, the plan passed the error text through
-  <code>classify_failure("provider_start", …)</code> and added lf's own sentences to the shared
-  phrase list: <code>"did not open its socket"</code>, <code>"initialize channel closed"</code>,
-  <code>"timed out waiting for"</code>, <code>"event stream closed"</code>. The code that builds
-  those errors knows what they are. The plan now has it say so:
-  <code>anyhow::Error::new(AgentFailure::Transport).context("…")</code> where the timeout is built,
-  and <code>error.downcast_ref::&lt;AgentFailure&gt;()</code> in <code>drive::run</code>. A closed
-  event stream is reported under the typed code <code>provider_transport</code>.
-</p>
-<p>
-  Of the nine phrases the plan added, one stays: <code>"stream disconnected"</code>. It is Codex's
-  own sentence on a failed turn with <code>codexErrorInfo: null</code>, recorded in
-  <code>testdata/codex_error.jsonl</code>. <code>"broken pipe"</code>,
-  <code>"unexpected eof"</code> and <code>"connection aborted"</code> have no recorded case and
-  would also have changed how Claude's result text is read.
+  And <code>docs/troubleshooting.md</code> tells readers this retries closed event streams for Pi,
+  OpenCode, and Antigravity:
 </p>
 
-<h3>The retry count belongs to the agent being tried</h3>
+<lf-diff path="docs/troubleshooting.md" lines="145-171"></lf-diff>
 
 <p>
-  <code>transient_failures</code> is one counter for the whole run. The plan reset it only on a
-  transient move. A step that left Codex on a usage limit after two blips would give Claude two
-  retries instead of four. The plan now resets it on every move.
+  In reality, all five <code>Driver</code> structs (<code>claude.rs:33</code>,
+  <code>codex.rs:197</code>, <code>pi.rs:58</code>, <code>opencode.rs:80</code>,
+  <code>antigravity.rs:44</code>) keep their <code>events: UnboundedSender</code> field alive for
+  the entire duration of <code>drive::run</code>. When a driver's subprocess or RPC stream dies,
+  <code>event_rx</code> stays open and the reader sends a driver-specific
+  <code>ConversationEvent::Error</code>: <code>codex_disconnected</code> (retried),
+  <code>claude_exit</code> (only retried if stderr matches a phrase), or
+  <code>pi_error</code> / <code>opencode_error</code> / <code>agy_error</code> (not retried, since
+  those three use <code>routing_failure</code>).
 </p>
 
-<h3>The snapshot signal is <code>usedPercent</code>, confirmed</h3>
+<lf-component name="before-after">
+  <div slot="before">
+    <p><strong>Current docs.</strong> Promises Loopflow retries closed event streams for all five harnesses via an unreachable channel-close branch.</p>
+    <pre>Pi, OpenCode, and Antigravity handle their own
+upstream retries. Loopflow retries if their event
+stream closes.</pre>
+  </div>
+  <div slot="after">
+    <p><strong>Recommended.</strong> Keep the defensive <code>None</code> arm in <code>drive.rs</code>, and document reality.</p>
+    <pre>Pi, OpenCode, and Antigravity handle their own
+upstream retries. Loopflow retries transient
+failures for Claude and Codex (including Codex
+app-server disconnects and startup timeouts).</pre>
+  </div>
+</lf-component>
 
-<p>
-  Codex's schema has a typed flag on the snapshot, <code>rateLimitReachedType</code>, which would be
-  the better signal if Codex set it. It does not: all 132 snapshots at 100% today carry
-  <code>rate_limit_reached_type: null</code> (0.174.0, plan <code>pro</code>). The plan's
-  <code>usedPercent &gt;= 100</code> stands, and the plan now records why.
-</p>
+<h2>Findings &amp; review targets</h2>
 
-<h2>Questions</h2>
-
-<div data-choice="q1" data-label="1. Usage-limit code">
+<lf-component name="decision" id="f1" title="Handle thread/start and thread/resume timeout, disconnect, and RPC rejection in codex.rs" recommendation="Fix here">
   <p>
-    <strong>1. What prefix does a usage limit carry in <code>lf work status</code> and the docs?</strong>
-    Reasons stored before the change keep <code>provider_rate_limited:</code> either way.
-  </p>
-  <button data-value="a">1a. <code>provider_usage_limit:</code>, and <code>provider_rate_limit:</code> for a request rate limit (in the plan)</button>
-  <button data-value="b">1b. Keep <code>provider_rate_limited:</code> for a usage limit, add <code>provider_transient_rate_limit:</code></button>
-</div>
-
-<div data-choice="q2" data-label="2. Task status after a transient move">
-  <p>
-    <strong>2. Should <code>lf task status</code> say a step went on under another agent after a disconnect?</strong>
-    Today it says <code>implement went on under claude after: …</code> for a refusal, from the same
-    row <code>lf machine login</code> reads.
-  </p>
-  <button data-value="a">2a. No. The graph log line and <code>lf.log</code> carry it (in the plan)</button>
-  <button data-value="b">2b. Yes, as a separate Task: the row gains a column saying what kind of recovery it is, one migration, and the login view reads only refusals</button>
-</div>
-
-<div data-choice="q3" data-label="3. Closed event stream on Pi, OpenCode, Antigravity">
-  <p>
-    <strong>3. When a provider's event stream closes under a step, does lf retry it for every harness?</strong>
-    Pi, OpenCode and Antigravity retry their own provider errors, but a driver whose stream closed
-    is gone and retries nothing. Today the step fails on all five.
-  </p>
-  <button data-value="a">3a. Retry on all five, then move on (in the plan)</button>
-  <button data-value="b">3b. Retry only Claude and Codex; the other three fail the step as now</button>
-</div>
-
-<h2>Findings</h2>
-
-<lf-component name="decision" id="f1" title="A transient move must not read as a refusal" recommendation="Fix here">
-  <p>This work. Applied to the plan: no recovery row for a move after exhausted transient retries, and a test that <code>unanswered_refusal</code> stays empty.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="Seven failures, seven codes; retire provider_rate_limited" recommendation="Fix here">
-  <p>This work. A string in five files plus the docs table. Reversible; question 1.</p>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="Type lf's own startup and stream failures instead of matching their text" recommendation="Fix here">
-  <p>This work. Four error sites in <code>codex.rs</code> and <code>codex_rpc.rs</code>, one downcast in <code>drive.rs</code>. It removes eight phrases the plan was about to add.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="Reset the transient retry count on every move" recommendation="Fix here">
-  <p>This work. One line and one test.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="Task status is silent about a transient move" recommendation="File Task">
-  <p>Separate outcome, if you want it. One column on <code>agent_limit_recoveries</code>, one migration, and <code>unanswered_refusal</code> filters on it. Question 2.</p>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="The untyped-failure-at-100% path has no recorded case" recommendation="Drop">
-  <p>
-    Note, not a fix. Every limit refusal on record is typed. The path stays because the Task names
-    the snapshot as a signal and because it is the only thing that still moves a step when an older
-    Codex refuses without a type, now that the phrase list no longer applies to Codex. The decoder
-    keeps Codex's message whole and appends the window as lf's reading.
+    <strong>This work (Review target 1).</strong> Small, localized change in
+    <code>rust/loopflow-execution/src/harness/codex.rs</code> plus a headless fixture test in
+    <code>rust/loopflow/tests/agent_tests.rs</code> mirroring
+    <code>codex_retries_a_closed_initialize_connection_but_not_a_rejected_request</code>. Completes
+    startup transport retries across all three headless handshake phases (including
+    <code>thread/resume</code> on retries).
   </p>
 </lf-component>
 
-<lf-component name="decision" id="f7" title="sessionBudgetExceeded and contextWindowExceeded stay codex_error" recommendation="Drop">
-  <p>Note. Neither is an account limit and neither is cured by a retry or another agent's quota. The step stops with Codex's words, as now.</p>
+<lf-component name="decision" id="f2" title="Remove false closed-event-stream retry claim for Pi, OpenCode, and Antigravity" recommendation="Fix here">
+  <p>
+    <strong>This work (Review target 2).</strong> Update <code>docs/troubleshooting.md</code> (lines
+    145–146 and table row 169) so docs match actual driver behavior instead of promising retries on
+    the unreachable <code>event_rx.recv() == None</code> arm. Keep the defensive arm in
+    <code>drive.rs</code>.
+  </p>
 </lf-component>
+
+<lf-component name="decision" id="f3" title="Stale unit test still calls provider_failure on codex_error" recommendation="Fix here">
+  <p>
+    <strong>Deferred finding (small cleanup).</strong>
+    <code>codex_usage_limit_with_a_typographic_apostrophe_is_a_usage_limit</code> in
+    <code>rust/loopflow-execution/src/agent/mod.rs</code> (lines 1731–1739) calls
+    <code>provider_failure("codex_error", …)</code> even though Codex uses
+    <code>codex_failure</code> and rejects prose-based usage limits. Retarget it to
+    <code>claude_result</code> / <code>subscription_limit_text</code> when convenient.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="HTTP 429 and 5xx on Codex connection objects log as provider_transport" recommendation="Drop">
+  <p>
+    <strong>Deferred finding (note).</strong> In <code>codex_decode.rs:1037-1050</code>,
+    <code>httpConnectionFailed</code> / <code>responseStreamDisconnected</code> /
+    <code>responseTooManyFailedAttempts</code> with <code>httpStatusCode: 429</code> or
+    <code>500..=599</code> emit <code>provider_transport</code> instead of
+    <code>provider_rate_limit</code> / <code>provider_unavailable</code>. Runtime behavior is
+    identical (4 retries, then fallback); only the log label differs.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Untyped disconnect prose while a usage window is at 100%" recommendation="Drop">
+  <p>
+    <strong>Note (speculative).</strong> If an older Codex emits an untyped
+    <code>codexErrorInfo: null</code> disconnect while a cached window is already at 100%,
+    <code>failed_turn_error</code> classifies it as <code>provider_usage_limit</code>. Codex 0.174.0
+    types disconnects as <code>responseStreamDisconnected</code>, which bypasses the snapshot check.
+  </p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Task status stays silent about transient moves" recommendation="File Task">
+  <p>
+    <strong>Separate outcome (optional, 1 migration).</strong> Carried from plan review: transient
+    moves intentionally write no <code>agent_limit_recoveries</code> row so
+    <code>lf machine logins</code> never flags a disconnect as <code>refused</code>. Surfacing
+    transient moves in <code>lf work status</code> requires a recovery-kind column and filtering
+    <code>unanswered_refusal</code> on refusals only.
+  </p>
+</lf-component>
+
+<h2>Status of prior plan-review questions</h2>
+
+<p>
+  No irreversible schema, wire, or public CLI decisions remain open:
+</p>
+<ul>
+  <li><strong>Usage-limit code (<code>provider_usage_limit</code> vs <code>provider_rate_limited</code>):</strong> settled and implemented cleanly across code and docs; reversible.</li>
+  <li><strong>Task status after transient moves:</strong> kept out of <code>agent_limit_recoveries</code> so <code>lf machine logins</code> stays honest; separate Task if wanted later.</li>
+  <li><strong>Closed event stream on Pi, OpenCode, Antigravity:</strong> superseded by Finding 2 above — real drivers never close <code>event_rx</code>, so the choice did not actually apply.</li>
+</ul>

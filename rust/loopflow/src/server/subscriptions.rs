@@ -18,6 +18,7 @@ use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_storage::sqlite::StoreRevisions;
 
@@ -31,6 +32,7 @@ struct Key {
 
 #[derive(Debug, Default)]
 pub(super) struct Subscriptions {
+    terminals: Option<Arc<Registry>>,
     demands: Mutex<HashMap<Key, Arc<Demand>>>,
     revisions: Mutex<Weak<watch::Receiver<Option<StoreRevisions>>>>,
 }
@@ -98,6 +100,13 @@ pub(super) struct Delivery {
 }
 
 impl Subscriptions {
+    pub(super) fn new(terminals: Option<Arc<Registry>>) -> Self {
+        Self {
+            terminals,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn join(
         self: &Arc<Self>,
         id: &str,
@@ -683,6 +692,10 @@ impl Producer {
             ..
         } = self;
         let ends = query.clone();
+        let terminals = self
+            .registry
+            .upgrade()
+            .and_then(|registry| registry.terminals.clone());
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();
@@ -699,7 +712,7 @@ impl Producer {
             }
             let (subscription, work) = loopflow_storage::instrumentation::capture(|| {
                 loopflow_execution::journal::request::isolate(|| {
-                    query.subscribe(select, move || notify.notify_one())
+                    query.subscribe(terminals, select, move || notify.notify_one())
                 })
             });
             subscription.map(|subscription| Some((Arc::new(Held(Some(subscription))), work)))
@@ -1410,7 +1423,7 @@ mod tests {
                     let runtime = tokio::runtime::Runtime::new().unwrap();
                     let stopped = runtime.handle().clone();
                     drop(runtime);
-                    let subscription = sessions().subscribe(None, || {}).unwrap();
+                    let subscription = sessions().subscribe(None, None, || {}).unwrap();
                     assert!(subscription.pull().frame.is_some());
                     (super::Held(Some(subscription)), stopped)
                 })

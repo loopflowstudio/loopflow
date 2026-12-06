@@ -145,6 +145,11 @@ pub(super) const REQUESTS: &[&str] = &[
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
     (
+        "steer_delivery_answer",
+        "steer.delivery",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery_answer.json"),
+    ),
+    (
         "session_transcript_answer",
         "session.transcript",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_answer.json"),

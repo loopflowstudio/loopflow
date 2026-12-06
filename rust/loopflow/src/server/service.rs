@@ -164,6 +164,7 @@ impl Server {
         Arc::new(Self {
             instance,
             executable_sha256,
+            subscriptions: Arc::new(Subscriptions::new(terminals.clone())),
             terminals,
             identity: Identity::default(),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
@@ -171,7 +172,6 @@ impl Server {
             listed: Mutex::default(),
             peers: Arc::default(),
             tickets: Arc::default(),
-            subscriptions: Arc::default(),
             stop: CancellationToken::new(),
             sessions: TaskTracker::new(),
         })
@@ -2440,15 +2440,19 @@ async fn served(
                         unreachable!("a resident peer does not send command reads")
                     }
                 };
+                let steering = loopflow_execution::engine::steer::SteerDeliveryContext::Server(
+                    terminals.as_deref(),
+                );
                 measured_result(measured, || {
                     loopflow_execution::journal::request::isolate(|| {
                         loopflow_execution::observe::Cache::shared().read_once(|| match origin {
                             Origin::Local(peers) => query.read_with(
+                                steering,
                                 &|| requester.strong_count() == 0,
                                 |machine, sender, read| peers.query(machine, sender, read),
                             ),
                             Origin::Machine(_) | Origin::ResidentPeer => {
-                                query.read_here_until(&|| requester.strong_count() == 0)
+                                query.read_here_until(steering, &|| requester.strong_count() == 0)
                             }
                         })
                     })
@@ -2471,34 +2475,23 @@ async fn served(
         Operation::Server(ServerOperation::SessionBoundary(_)) => {
             unreachable!("request dispatches boundaries")
         }
-        Operation::Server(
-            operation @ (ServerOperation::SteerDelivery { .. } | ServerOperation::SteerGet { .. }),
-        ) => {
+        Operation::Server(ServerOperation::SteerGet { steer, task }) => {
             with_machine_store(reservation, move |store| {
-                let (steer, task, get) = match operation {
-                    ServerOperation::SteerDelivery { steer, task } => (steer, task, false),
-                    ServerOperation::SteerGet { steer, task } => (steer, task, true),
-                    _ => unreachable!("matched above"),
-                };
                 if let (Origin::Local(peers), Some(task)) = (origin, task) {
                     use loopflow_execution::machine::task::remote_task;
                     if let Some(route) = remote_task(&task, None)? {
                         let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
-                        let forwarded = if get {
-                            ServerOperation::SteerGet { steer, task: None }
-                        } else {
-                            ServerOperation::SteerDelivery { steer, task: None }
-                        };
-                        return Ok(peers.query(&machine, sender, &forwarded)?.result);
+                        let answer = peers.query(
+                            &machine,
+                            sender,
+                            &ServerOperation::SteerGet { steer, task: None },
+                        )?;
+                        return Ok(answer.result);
                     }
                 }
                 use loopflow_execution::engine::steer::SteerDeliveryContext;
                 let context = SteerDeliveryContext::Server(terminals.as_deref());
-                Ok(if get {
-                    serde_json::to_value(context.steer(store, &steer)?)?
-                } else {
-                    serde_json::to_value(context.read(store, &steer)?)?
-                })
+                Ok(serde_json::to_value(context.steer(store, &steer)?)?)
             })
             .await
         }

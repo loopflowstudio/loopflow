@@ -173,16 +173,16 @@ struct SessionTranscriptStreamTests {
             return
         }
         #expect(try fixture.cache.loadDraft(sessionID).pending.isEmpty)
-        try await second.reading(tail)
-        try await eventually("the restored steer refreshes delivery", timeout: .seconds(2)) {
+        let sentence = try await second.deliveryReading()
+        try await eventually("the restored steer follows delivery", timeout: .seconds(2)) {
             guard case .saved(let receipt) = restarted.model.submissions.first?.state else { return false }
-            return receipt.sentence == "Session read the steer"
+            return receipt.sentence == sentence
         }
-        let delivery = await second.messages.first { $0["operation"]["kind"] == .string("steer.delivery") }
-        #expect(delivery?["operation"]["task"] == .string(taskID))
+        let delivery = try #require(await second.deliverySubscription)
+        #expect(delivery["operation"]["task"] == .string(taskID))
     }
 
-    @Test func preUpgradeSteerStillResendsAndRefreshesOnThePairedMachine() async throws {
+    @Test func preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
         defer { peer.close(); fixture.remove() }
@@ -208,15 +208,27 @@ struct SessionTranscriptStreamTests {
             "kind": .string("session.steer"), "directory": .string("/original"), "session": .string(sessionID),
             "task": .null, "wave": .null, "message": .string("Old local steer"), "delivery": .string("immediate"),
         ]))
-        try await peer.reading(tail)
+        let sentence = try await peer.deliveryReading()
         try await eventually("delivery of the old local steer", timeout: .seconds(2)) {
             guard case .saved(let receipt) = stream.model.submissions.first?.state else { return false }
-            return receipt.sentence == "Session read the steer"
+            return receipt.sentence == sentence
         }
-        let delivery = try #require(await peer.messages.first { $0["operation"]["kind"] == .string("steer.delivery") })
+        let delivery = try #require(await peer.deliverySubscription)
         #expect(delivery["operation"] == .object([
             "kind": .string("steer.delivery"), "steer": .string("11111111-1111-4111-8111-111111111111"), "task": .null,
         ]))
+        stream.suspend()
+        try await peer.waitForMessages("cancel", count: 2)
+        #expect(await peer.messages.contains { $0["type"] == .string("cancel") && $0["id"] == delivery["id"] })
+
+        stream.resume()
+        try await peer.waitForMessages("subscribe", count: 4)
+        let resumed = try #require(await peer.deliverySubscription)
+        #expect(resumed["id"] != delivery["id"])
+        #expect(resumed["operation"] == delivery["operation"])
+        try await peer.failDelivery()
+        #expect(stream.model.submissions.first?.state == .saved(.init(
+            steerID: "11111111-1111-4111-8111-111111111111", sentence: sentence)))
     }
 
     @Test func dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() throws {
@@ -236,7 +248,7 @@ struct SessionTranscriptStreamTests {
         #expect(fixture.stream().model.submissions.map(\.id) == [kept.id])
     }
 
-    @Test func rejectionRestoresDraftButLostReceiptStaysPendingAndRefreshesAfterResend() async throws {
+    @Test func rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
         defer { peer.close(); fixture.remove() }
@@ -275,11 +287,16 @@ struct SessionTranscriptStreamTests {
         let writes = await peer.steerWrites
         #expect(writes.suffix(3).allSatisfy { $0["request_id"] == .string(pending.id) })
         #expect(writes.suffix(3).allSatisfy { $0["operation"]["directory"] == .string("/first") })
-        try await peer.reading(tail)
+        let sentence = try await peer.deliveryReading()
         try await eventually("new delivery sentence", timeout: .seconds(2)) {
             guard case .saved(let receipt) = stream.model.submissions.last?.state else { return false }
-            return receipt.sentence == "Session read the steer"
+            return receipt.sentence == sentence
         }
+        let delivery = try #require(await peer.deliverySubscription)
+        stream.model.dismiss(pending.id)
+        try await peer.waitForMessages("cancel")
+        #expect(await peer.messages.contains { $0["type"] == .string("cancel") && $0["id"] == delivery["id"] })
+        #expect(stream.isLive)
     }
 
     @Test func steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() async throws {
@@ -303,6 +320,28 @@ struct SessionTranscriptStreamTests {
             return
         }
         #expect(reason.hasSuffix("Nothing was sent."))
+    }
+
+    @Test func dismissCancelsDeliveryEvenWhileTheSubscriptionIsBeingSent() async throws {
+        let (registration, release) = AsyncStream<Void>.makeStream()
+        let peer = TranscriptPeer(deliveryRegistration: registration)
+        let fixture = try Fixture(peers: [peer])
+        defer { release.finish(); peer.close(); fixture.remove() }
+        let stream = fixture.stream()
+        defer { stream.suspend() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe")
+        try await peer.reading(page(items: [item(1, "ready")]))
+        try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
+
+        stream.model.draft = "Check the receipt"
+        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, directory: "/repo") }
+        try await peer.waitForMessages("subscribe", count: 2)
+        let delivery = try #require(await peer.deliverySubscription)
+        stream.model.dismiss(try #require(stream.model.submissions.first).id)
+        release.finish()
+        try await peer.waitForMessages("cancel")
+        #expect(await peer.messages.contains { $0["type"] == .string("cancel") && $0["id"] == delivery["id"] })
     }
 
     @Test func invalidatedCursorDropsHistoryAndRefreshesOnce() async throws {
@@ -471,6 +510,7 @@ private actor TranscriptPeer: ServerCarrier {
 
     private let responses: AsyncStream<Data>
     private nonisolated let replies: AsyncStream<Data>.Continuation
+    private let deliveryRegistration: AsyncStream<Void>?
     private var subscription: String?
     private(set) var messages: [JSONValue] = []
     private var byCursor: [String: SessionTranscriptPage] = [:]
@@ -478,16 +518,22 @@ private actor TranscriptPeer: ServerCarrier {
     private var absent = false
     private var frames = 0
 
-    init() { (responses, replies) = AsyncStream.makeStream() }
+    init(deliveryRegistration: AsyncStream<Void>? = nil) {
+        self.deliveryRegistration = deliveryRegistration
+        (responses, replies) = AsyncStream.makeStream()
+    }
     nonisolated func close() { replies.finish() }
     func receive() async -> Data? { await responses.first { _ in true } }
 
     var steerWrites: [JSONValue] { messages.filter { $0["operation"]["kind"] == .string("session.steer") } }
+    var deliverySubscription: JSONValue? {
+        messages.last { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("steer.delivery") }
+    }
     func answer(_ cursor: String, with page: SessionTranscriptPage) { byCursor[cursor] = page }
     func replyToSteer(_ reply: SteerReply) { steerReply = reply }
     func refuseSession() { absent = true }
 
-    func send(_ bytes: Data) throws {
+    func send(_ bytes: Data) async throws {
         let msg = try JSONDecoder().decode(JSONValue.self, from: bytes)
         messages.append(msg)
         if msg["type"] == .string("hello") {
@@ -528,9 +574,11 @@ private actor TranscriptPeer: ServerCarrier {
             case .error(let code): try refusal(id, code, "fixture \(code)")
             case .disconnect: close()
             }
-        case (.string("request"), .string("steer.delivery")):
-            #expect(msg["request_id"] == .null)
-            try response(id, loadFixture("steer_readers.json"))
+        case (.string("subscribe"), .string("steer.delivery")):
+            try response(id, NSNull())
+            if let deliveryRegistration {
+                for await _ in deliveryRegistration { break }
+            }
         case (.string("cancel"), _), (.string("checkpoint"), _):
             break
         default:
@@ -554,12 +602,37 @@ private actor TranscriptPeer: ServerCarrier {
     }
 
     func reading(_ page: SessionTranscriptPage?, unavailable: String? = nil, answers: Int? = nil) throws {
-        frames += 1
         let result = try page.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+        try reading(id: #require(subscription), body: result, unavailable: unavailable, answers: answers)
+    }
+
+    func deliveryReading() async throws -> String {
+        try await waitForMessages("subscribe", count: 2)
+        let id = try deliveryID()
+        let delivery = try loadFixture("steer_delivery.json")
+        try reading(id: id, body: delivery)
+        return try #require(delivery["sentence"] as? String)
+    }
+
+    func failDelivery() throws {
+        let id = try deliveryID()
+        try reading(id: id, body: nil, unavailable: "Owner Machine unavailable")
+        try refusal(id, "unavailable", "Delivery stream closed")
+    }
+
+    private func deliveryID() throws -> String {
+        guard case .string(let id) = deliverySubscription?["id"] else {
+            throw RegistryQueryError("Missing delivery subscription")
+        }
+        return id
+    }
+
+    private func reading(id: String, body: Any?, unavailable: String? = nil, answers: Int? = nil) throws {
+        frames += 1
         try emit([
-            "type": "reading", "id": try #require(subscription), "checkpoint": "frame-\(frames)",
+            "type": "reading", "id": id, "checkpoint": "frame-\(frames)",
             "frame": ["answers": answers as Any? ?? NSNull(), "read_at": NSNull(),
-                      "body": result ?? NSNull(), "unavailable": unavailable as Any? ?? NSNull()],
+                      "body": body ?? NSNull(), "unavailable": unavailable as Any? ?? NSNull()],
         ])
     }
 

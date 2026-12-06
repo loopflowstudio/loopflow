@@ -229,11 +229,13 @@ keystrokes or resizes.
   and matching PR references open its diff or pull request.
 - Use **Steer** during a turn or **Send** when idle to submit a Session steer.
   Press ↑ in an empty composer to recall your last prompt. A saved steer shows
-  its ID and delivery status. **Steer failed** restores your draft and shows
-  the Machine’s reason. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID. The Machine that saved the steer remembers its receipt
-  for one day. Resending after the Task moves can save a second steer on the new
-  Machine.
+  the Machine’s delivery sentence, such as `Saved <steer ID> · "LOO-12" already
+  received it`. The eight newest saved steers in the Session update live and
+  keep their last receipt during an outage.
+  **Steer failed** restores your draft and shows the Machine’s
+  reason. For **Delivery unconfirmed**, **Resend** reuses the original request
+  ID. The Machine that saved the steer remembers its receipt for one day.
+  Resending after the Task moves can save a second steer on the new Machine.
 
 | Condition | Chat shows |
 |---|---|
@@ -639,9 +641,10 @@ switch between a Task's interactive Sessions).
 - **Steer without opening a terminal.** Below the transcript, **Steer Session**
   accepts typed or iOS-dictated text and submits an explicit Session steer
   (**Send**, or **Steer** while a turn is running). Once the Machine confirms
-  it, the steer ID and delivery sentence appear beside the message (for example,
-  `0199a2f1` · `Task conversation "LOO-12" is set to wake`). Drafts survive tab
-  switches, backgrounding, and app relaunches.
+  it, the steer ID and delivery sentence appear beside the message. The eight
+  newest saved steers in the Session update as they are received, keeping
+  their last receipt while offline. Drafts survive tab switches, backgrounding,
+  and app relaunches.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
   phone with its Task and request ID before sending. If the link drops or a
   reply is lost, it stays marked **Delivery unconfirmed** across reconnects and

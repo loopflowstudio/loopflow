@@ -921,7 +921,7 @@ mod tests {
                     "upload",
                     ServerOperation::PlanApply(loopflow_model::plan::PlanApplyRequest {
                         protocol_version,
-                        repository: repository.clone(),
+                        scope: loopflow_model::plan::SyncScope::repository(repository.clone()),
                         sender_machine: loopflow_model::durable::MachineId::new(),
                         sender_seq: 1,
                         records: Vec::new(),
@@ -931,7 +931,7 @@ mod tests {
                     "download",
                     ServerOperation::PlanChanges(loopflow_model::plan::PlanChangesRequest {
                         protocol_version,
-                        repository: repository.clone(),
+                        scope: loopflow_model::plan::SyncScope::repository(repository.clone()),
                         since: None,
                     }),
                 ),

@@ -182,15 +182,31 @@ pub(super) fn supersede_work_in(
             .execute([project.as_str()])?;
         super::tracker_actions::retire_wave_in(conn, wave)?;
     }
-    plan_carriers::moved(conn, repo, "tasks", "parent_id", &children)?;
-    let settings = conn
+    if repo == plan_carriers::PERSONAL_CHANNEL {
+        // Repo roots under a replacement Org Area still publish on their Repo channel.
+        let mut channels = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for id in children {
+            if let Some(channel) = plan_carriers::owner_repo(conn, "tasks", &id)? {
+                channels.entry(channel).or_default().push(id);
+            }
+        }
+        for (channel, ids) in channels {
+            plan_carriers::moved(conn, &channel, "tasks", "parent_id", &ids)?;
+        }
+    } else {
+        plan_carriers::moved(conn, repo, "tasks", "parent_id", &children)?;
+    }
+    let copied = conn
         .prepare_cached(
-            "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at)
-         SELECT ?2,key,value_json,updated_at FROM work_settings WHERE work_id=?1",
+            "INSERT OR IGNORE INTO work_settings(work_id,key,value_json,updated_at,cleared_at)
+         SELECT ?2,key,value_json,updated_at,cleared_at FROM work_settings WHERE work_id=?1
+         RETURNING work_id||':'||key",
         )?
-        .execute(params![previous, winner])?;
-    if settings != 0 {
-        plan_carriers::moved(conn, repo, "tasks", "settings", &[winner.to_owned()])?;
+        .query_map(params![previous, winner], |row| row.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    plan_carriers::moved(conn, repo, "work_settings", "value", &copied)?;
+    for key in super::work_records::settings_in(conn, previous)?.keys() {
+        plan_carriers::discard(conn, repo, "work_settings", &format!("{previous}:{key}"))?;
     }
     for sql in [
         "UPDATE legacy_wave_imports SET work_id=?2 WHERE work_id=?1",
@@ -498,7 +514,8 @@ mod tests {
                 "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)
                  INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
                  SELECT printf('task_%032x',x),'{history}',printf('H-%d',x),1 FROM n;
-                 INSERT INTO workspaces(work_id,repo_id,path,branch) SELECT id,repository_id,'/history/' || id,'main' FROM tasks;
+                 INSERT INTO workspaces(work_id,repo_id,path,branch)
+                 SELECT id,repository_id,'/history/' || id,'main' FROM tasks WHERE repository_id='{history}';
                  WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<10000)
                  INSERT INTO waves(id,repo,name,created_at)
                  SELECT printf('%08x-0000-4000-8000-000000000000',x),'/history',printf('w%d',x),1 FROM n;"

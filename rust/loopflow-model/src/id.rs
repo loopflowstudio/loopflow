@@ -345,6 +345,13 @@ macro_rules! uuid_id {
 uuid_id!(WorkId, "repo_", "proj_", "task_");
 
 impl WorkId {
+    /// UUIDv5 in NAMESPACE_URL for "loopflow/personal-root".
+    pub const PERSONAL_ROOT_ID: &'static str = "6a270ff8-8482-5c54-9ba6-23d2786d9769";
+
+    pub fn personal_root() -> Self {
+        Self(Self::PERSONAL_ROOT_ID.into())
+    }
+
     pub fn is_repository(&self) -> bool {
         self.as_str().starts_with("repo_")
     }

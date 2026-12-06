@@ -541,21 +541,26 @@ extension AtlasFixtureTransport {
         func declared(_ source: ConfigLayerSource) -> ConfigValue {
             routingSeed.layers.first { $0.source == source }?.value ?? .inherited
         }
-        func personal(_ node: Work, at source: ConfigLayerSource) -> ConfigValue {
-            routeChanges[node.id]?[key] ?? (key == routingSeed.key ? declared(source) : nil) ?? .inherited
+        func personal(_ id: WorkId) -> ConfigValue {
+            if let changed = routeChanges[id]?[key] { return changed }
+            guard let saved = fixtureDetail.settings.first(where: { $0.workId == id && $0.key == key }) else {
+                return .inherited
+            }
+            return saved.value.map { .set(value: $0) } ?? .cleared
         }
         var sources: [(ConfigLayerSource, ConfigValue)] = [(.invocation, .inherited)]
         for node in chain.dropLast() {
             let source = ConfigLayerSource.workSetting(workId: node.id)
-            sources.append((source, personal(node, at: source)))
+            sources.append((source, personal(node.id)))
         }
         if let repository = chain.compactMap(\.repositoryId).first {
             let source = ConfigLayerSource.repoGitConfig(repositoryId: repository)
-            sources.append((source, key == routingSeed.key ? declared(source) : .inherited))
+            // Use the wire fixture's Git example for the Implement row of the matrix.
+            sources.append((source, key == "agents.implement" ? declared(source) : .inherited))
         }
         if let root = chain.last {
             let source = ConfigLayerSource.personalGlobal(workId: root.id)
-            sources.append((source, personal(root, at: source)))
+            sources.append((source, personal(root.id)))
         }
         sources.append((.builtin, declared(.builtin)))
         let values = sources.compactMap { _, declaration -> JSONValue? in

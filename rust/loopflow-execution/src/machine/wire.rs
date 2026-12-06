@@ -422,17 +422,17 @@ pub enum ServerOperation {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PlanReplicaAction {
     Cursor {
-        repository: loopflow_model::durable::RepositoryId,
+        scope: loopflow_model::plan::SyncScope,
     },
     Import {
-        repository: loopflow_model::durable::RepositoryId,
+        scope: loopflow_model::plan::SyncScope,
         page: PlanChangesResponse,
     },
     Stage {
-        repository: loopflow_model::durable::RepositoryId,
+        scope: loopflow_model::plan::SyncScope,
     },
     Acknowledge {
-        repository: loopflow_model::durable::RepositoryId,
+        scope: loopflow_model::plan::SyncScope,
         sequence: i64,
         receipt: PlanApplyResponse,
     },

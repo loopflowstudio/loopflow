@@ -349,7 +349,7 @@ impl Document {
 mod tests {
     use super::{Change, Document, Setting};
     use crate::config::files::Destination;
-    use crate::engine::config::{get, set, unset};
+    use crate::engine::config::get;
 
     #[test]
     fn declared_settings_distinguish_authored_empty_from_derived_defaults() {
@@ -388,12 +388,23 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let original = "diff: true\ncontext: [README.md] # always include\n";
         std::fs::write(path, original).unwrap();
-        set(&shared, "context.diff", "false").unwrap();
+        let diff = Setting::catalogued(&address, "context.diff");
+        let before = diff
+            .entries(&Document::read(&address).unwrap().value)
+            .unwrap();
+        let changed = diff
+            .apply(
+                &before,
+                &Change::Set {
+                    value: "false".into(),
+                },
+            )
+            .unwrap();
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
             original.replace("true", "false")
         );
-        unset(&shared, "context.diff").unwrap();
+        diff.apply(&changed.after, &Change::Reset).unwrap();
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
             "context: [README.md] # always include\n"
@@ -403,7 +414,6 @@ mod tests {
             "diff: false\ncontext:\n  diff: true\n  docs: [README.md]\n",
         )
         .unwrap();
-        let diff = Setting::catalogued(&address, "context.diff");
         let before = diff
             .entries(&Document::read(&address).unwrap().value)
             .unwrap();

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
-use loopflow_execution::ops::{memory, planning_sync};
+use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
@@ -31,10 +31,10 @@ impl TargetArgs {
         if let Some(address) = self.work.as_deref().or(global_work) {
             let work = super::work::lookup(directory, address)?
                 .with_context(|| format!("unknown Work {address:?}"))?;
-            return Ok(if work.parent_id.is_some() {
-                Target::Task(work.id.to_string())
-            } else {
+            return Ok(if work.id.is_repository() {
                 Target::Repository
+            } else {
+                Target::Task(work.id.to_string())
             });
         }
         Ok(if self.repository {
@@ -239,10 +239,10 @@ async fn save(
             let repository =
                 loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
             let owner = target.resolve(store, directory, repo, repository).await?;
-            sqlite.add_memory(repo, &owner, text, source)?
+            work::add_memory(sqlite, repo, &owner, text, source)?
         }
-        Change::Edit { id, text } => sqlite.edit_memory(repo, id, text)?,
-        Change::Retire { id } => sqlite.retire_memory(repo, id)?,
+        Change::Edit { id, text } => work::edit_memory(sqlite, repo, id, text)?,
+        Change::Retire { id } => work::retire_memory(sqlite, repo, id)?,
         Change::Promote { id, target } => {
             let destination = match target {
                 Target::Ambient => None,
@@ -253,7 +253,7 @@ async fn save(
                     Some(target.resolve(store, directory, repo, repository).await?)
                 }
             };
-            sqlite.promote_memory(repo, id, destination.as_ref())?
+            work::promote_memory(sqlite, repo, id, destination.as_ref())?
         }
     };
     Ok(MemorySaved { id })

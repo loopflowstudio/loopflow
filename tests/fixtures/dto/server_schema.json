@@ -1676,6 +1676,44 @@
       ],
       "type": "object"
     },
+    "ConfigExplain": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "layers": {
+          "description": "Ordered highest to lowest: invocation, leaf-to-Repo Work declarations,\nGit config at the Repo, enclosing Org Areas, My Work, then builtin.",
+          "items": {
+            "$ref": "#/$defs/ConfigExplainLayer"
+          },
+          "type": "array"
+        },
+        "value": true
+      },
+      "required": [
+        "key",
+        "value",
+        "layers"
+      ],
+      "type": "object"
+    },
+    "ConfigExplainLayer": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/ConfigLayerSource"
+        },
+        "value": {
+          "$ref": "#/$defs/ConfigValue"
+        }
+      },
+      "required": [
+        "source",
+        "value"
+      ],
+      "type": "object"
+    },
     "ConfigLayer": {
       "description": "The configuration a default came from, as `lf task status` names it.",
       "oneOf": [
@@ -1696,6 +1734,87 @@
         }
       ]
     },
+    "ConfigLayerSource": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "invocation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "work_setting",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "repo_git_config",
+              "type": "string"
+            },
+            "repository_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "personal_global",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "builtin",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ConfigSource": {
       "description": "Authority is independent of the declaration's scope and target.",
       "enum": [
@@ -1706,6 +1825,51 @@
         "command_line"
       ],
       "type": "string"
+    },
+    "ConfigValue": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "inherited",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "cleared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "set",
+              "type": "string"
+            },
+            "value": true
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Configuration": {
       "properties": {
@@ -1955,7 +2119,7 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -2293,7 +2457,7 @@
               "type": "null"
             }
           ],
-          "description": "The tree parent; `null` for the repository root."
+          "description": "The direct tree parent, which may sit above the repository."
         },
         "plan_error": {
           "type": [
@@ -2832,29 +2996,6 @@
           "type": "object"
         }
       ]
-    },
-    "Explanation": {
-      "description": "What `config.explain` returns: every source's candidate for `key` and the\neffective value, as a launch at the destination's scope resolves it.",
-      "properties": {
-        "inspections": {
-          "items": {
-            "$ref": "#/$defs/Inspection"
-          },
-          "type": "array"
-        },
-        "key": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "key",
-        "inspections"
-      ],
-      "type": "object"
     },
     "FilePreview": {
       "properties": {
@@ -5368,8 +5509,8 @@
           },
           "type": "array"
         },
-        "repository": {
-          "type": "string"
+        "scope": {
+          "$ref": "#/$defs/SyncScope"
         },
         "sender_machine": {
           "type": "string"
@@ -5382,7 +5523,7 @@
       },
       "required": [
         "protocol_version",
-        "repository",
+        "scope",
         "sender_machine",
         "sender_seq",
         "records"
@@ -5781,12 +5922,60 @@
         {
           "properties": {
             "field": {
-              "const": "settings",
+              "const": "remote_url",
               "type": "string"
             },
             "value": {
-              "additionalProperties": true,
-              "type": "object"
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "setting_owner",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "value",
+              "type": "string"
+            },
+            "value": true
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
+              "const": "usage_rollup",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/UsageRollupState"
             }
           },
           "required": [
@@ -6071,8 +6260,10 @@
       "enum": [
         "work",
         "work_link",
+        "work_setting",
         "work_memory",
-        "comment"
+        "comment",
+        "usage_daily_rollup"
       ],
       "type": "string"
     },
@@ -6085,13 +6276,13 @@
               "const": "cursor",
               "type": "string"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             }
           },
           "required": [
             "kind",
-            "repository"
+            "scope"
           ],
           "type": "object"
         },
@@ -6105,13 +6296,13 @@
             "page": {
               "$ref": "#/$defs/PlanChangesResponse"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             }
           },
           "required": [
             "kind",
-            "repository",
+            "scope",
             "page"
           ],
           "type": "object"
@@ -6123,13 +6314,13 @@
               "const": "stage",
               "type": "string"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             }
           },
           "required": [
             "kind",
-            "repository"
+            "scope"
           ],
           "type": "object"
         },
@@ -6143,8 +6334,8 @@
             "receipt": {
               "$ref": "#/$defs/PlanApplyResponse"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             },
             "sequence": {
               "format": "int64",
@@ -6153,7 +6344,7 @@
           },
           "required": [
             "kind",
-            "repository",
+            "scope",
             "sequence",
             "receipt"
           ],
@@ -7721,6 +7912,40 @@
         },
         {
           "additionalProperties": false,
+          "description": "`lf work tree --json`: the saved Personal Work tree.",
+          "properties": {
+            "kind": {
+              "const": "work.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/WorkList"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf work sync-status --json`: delivery for the Personal and repository channels.",
+          "properties": {
+            "kind": {
+              "const": "sync.status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SyncStatus"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf --cwd <directory> task status <issue> --json`: one Task's status\nand its planning.",
           "properties": {
             "directory": {
@@ -8217,7 +8442,7 @@
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/Explanation"
+            "$ref": "#/$defs/ConfigExplain"
           }
         },
         {
@@ -9169,7 +9394,7 @@
           ]
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -11538,8 +11763,8 @@
               },
               "type": "array"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             },
             "sender_machine": {
               "type": "string"
@@ -11553,7 +11778,7 @@
           "required": [
             "kind",
             "protocol_version",
-            "repository",
+            "scope",
             "sender_machine",
             "sender_seq",
             "records"
@@ -11576,8 +11801,8 @@
               "minimum": 0,
               "type": "integer"
             },
-            "repository": {
-              "type": "string"
+            "scope": {
+              "$ref": "#/$defs/SyncScope"
             },
             "since": {
               "description": "The last hub sequence applied here. Null starts at the beginning.",
@@ -11591,7 +11816,7 @@
           "required": [
             "kind",
             "protocol_version",
-            "repository",
+            "scope",
             "since"
           ],
           "type": "object",
@@ -14187,6 +14412,40 @@
         }
       ]
     },
+    "SyncChannelStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "degraded_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_flight_sequence": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pending_unsent": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "$ref": "#/$defs/SyncScope"
+        }
+      },
+      "required": [
+        "scope",
+        "pending_unsent",
+        "in_flight_sequence",
+        "degraded_reason"
+      ],
+      "type": "object"
+    },
     "SyncClass": {
       "enum": [
         "stale_empty",
@@ -14242,6 +14501,59 @@
         "strategy",
         "unique_commits",
         "changed_files"
+      ],
+      "type": "object"
+    },
+    "SyncScope": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "repository",
+              "type": "string"
+            },
+            "repository_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "repository_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "personal_root",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SyncStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/SyncChannelStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "channels"
       ],
       "type": "object"
     },
@@ -16902,7 +17214,7 @@
           "type": "string"
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -17531,7 +17843,7 @@
           "type": "array"
         },
         "parent_id": {
-          "description": "The direct tree parent. Only the repository root has no parent.",
+          "description": "The direct tree parent. Only the Personal Root has no parent.",
           "type": [
             "string",
             "null"
@@ -18610,6 +18922,63 @@
     },
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
+    },
+    "UsageRollupState": {
+      "additionalProperties": false,
+      "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
+      "properties": {
+        "cache_write_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "cached_input_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "metered_turns": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "priced_turns": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "reasoning_tokens": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "turn_count": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "turn_count",
+        "priced_turns",
+        "metered_turns",
+        "input_tokens",
+        "cached_input_tokens",
+        "cache_write_tokens",
+        "output_tokens",
+        "reasoning_tokens",
+        "cost_usd"
+      ],
+      "type": "object"
     },
     "Usd": {
       "description": "US dollars in millionths, so prices like $0.03 per vCPU-hour stay exact.",
@@ -19706,6 +20075,25 @@
         "wave",
         "session",
         "execution_machine"
+      ],
+      "type": "object"
+    },
+    "WorkList": {
+      "additionalProperties": false,
+      "properties": {
+        "revisions": {
+          "$ref": "#/$defs/Revisions"
+        },
+        "works": {
+          "items": {
+            "$ref": "#/$defs/Work"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "works",
+        "revisions"
       ],
       "type": "object"
     },
@@ -22319,7 +22707,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf config set <key> <value> <destination flags> --json`: declare a\nsetting in the destination's file; `value` is YAML.",
+          "description": "`lf config set <key> <value> <destination flags> --json`: declare a\nsetting at the destination. The value is YAML.",
           "examples": [
             {
               "destination": {

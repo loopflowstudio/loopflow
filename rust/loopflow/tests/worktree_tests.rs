@@ -1038,13 +1038,17 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     let branch = &legacy.branch;
     let checkout = &legacy.path;
     let home = tempfile::tempdir().unwrap();
-    lf_stdout(home.path(), checkout, &["set", "scratch.backup", "true"]);
+    lf_stdout(
+        home.path(),
+        checkout,
+        &["set", "--local", "scratch.backup", "true"],
+    );
     let settings = lf_stdout(home.path(), checkout, &["config", "settings"]);
 
     assert!(
         settings.lines().any(|line| line.contains("scratch.backup")
             && line.contains("true")
-            && line.contains("Synced Work")),
+            && line.contains("Personal project")),
         "{settings}"
     );
     // Notes can contain mixed line endings even when Git normalizes source files.
@@ -1065,7 +1069,11 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     git_stdout(repo.path(), &["branch", "-D", branch]);
     // Require the new checkout to read origin rather than a previously cached tip.
     git_stdout(repo.path(), &["update-ref", "-d", &reference]);
-    lf_stdout(home.path(), repo.path(), &["unset", "scratch.backup"]);
+    lf_stdout(
+        home.path(),
+        repo.path(),
+        &["unset", "--local", "scratch.backup"],
+    );
     fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
     let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
         home.path(),
@@ -1182,7 +1190,11 @@ fn cli_scratch_push_rejection_is_logged_without_failing_the_branch_push() {
     repo.push_new_branch(branch);
     let old_head = repo.head_sha();
     let home = tempfile::tempdir().unwrap();
-    lf_stdout(home.path(), repo.path(), &["set", "scratch.backup", "true"]);
+    lf_stdout(
+        home.path(),
+        repo.path(),
+        &["set", "--local", "scratch.backup", "true"],
+    );
     let hook = repo.bare_path().join("hooks/pre-receive");
     fs::write(
         &hook,

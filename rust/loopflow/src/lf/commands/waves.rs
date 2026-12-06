@@ -1317,7 +1317,7 @@ pub struct DesktopTaskPane {
     #[serde(flatten)]
     pub plan: WorkPlan,
     pub row: Option<RoadmapTask>,
-    /// The tree parent; `null` for the repository root.
+    /// The direct tree parent, which may sit above the repository.
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent: Option<RelatedWork>,
     /// The Tasks filed from this one, in filing order.
@@ -1410,23 +1410,37 @@ pub(crate) struct TaskFamily {
 /// Read the Work, its direct parent, and its children with their execution evidence.
 pub(crate) async fn task_with_family(store: &SharedStore, task: &Task) -> Result<TaskFamily> {
     let saved = saved_row(&store.sqlite, task.id.as_str())?;
-    let parent = match &saved.parent_id {
-        Some(parent) => {
-            store
-                .get_task(&loopflow_model::durable::TaskId::from_raw(parent.as_str()))
-                .await?
-        }
+    let parent_task = match &saved.parent_id {
+        Some(parent) => store
+            .sqlite
+            .task(&loopflow_model::durable::TaskId::from_raw(parent))?,
         None => None,
     };
     let children = store.sqlite.task_children(&task.id)?;
-    let relatives: Vec<_> = parent.iter().chain(&children).collect();
-    let tasks = std::iter::once(task).chain(relatives);
+    let tasks = std::iter::once(task)
+        .chain(parent_task.iter())
+        .chain(&children);
     let mut rows = roadmap_rows(store, tasks.collect()).await?.into_iter();
     let roadmap = rows.next().expect("one Work reads one row");
     let mut family = rows.map(|row| RelatedWork::from(&row));
+    let parent = match (parent_task, saved.parent_id) {
+        (Some(_), _) => family.next(),
+        (None, Some(id)) => Some(RelatedWork {
+            work: saved_row(&store.sqlite, &id)?,
+            evidence: TaskEvidence {
+                lifecycle: None,
+                reason: "Work above the repository has no execution state".into(),
+                position: None,
+                pr: None,
+                next: None,
+                runs_on: None,
+            },
+        }),
+        (None, None) => None,
+    };
     Ok(TaskFamily {
         roadmap,
-        parent: parent.as_ref().and_then(|_| family.next()),
+        parent,
         children: family.collect(),
     })
 }

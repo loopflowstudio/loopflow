@@ -15,11 +15,13 @@ foreign keys.
 
 | Table | Destination | Single writer | Upgrade source or blocker |
 | --- | --- | --- | --- |
-| `tasks` | `work` | Work planning | Copy existing Work IDs, parentage, brief, rank, and lifecycle. Split external references and local execution facts out before switching. |
+| `tasks` | `work` | Work planning | Preserve existing IDs, parentage, brief, rank, and lifecycle. My Work and Org Areas have no repository ID. A Repository Work carries a portable network remote, never a checkout path. |
 | `waves` | `work` | Work planning | Use the Work rows seeded by the Work-tree migration. Retain released Wave IDs and resolved successor routes. |
 | `projects` | `work_links`, `link_observations` | Tracker reconciliation | Keep Work link identity apart from provider fields. Move Project description or order only where it owns a distinct fact. Settle the released Initiative-field bridge first. |
 | `work_links` | `work_links` | Work binding transaction | Copy links, stable external identities, and unlink tombstones. Import observations separately. |
-| `work_settings` | `work_settings` | Work settings transaction | Adapt per-key settings and their clear semantics to Hub records. Include imported Wave defaults. |
+| `work_settings` | `work_settings` | Work settings transaction | Leaf-key Hub records with clearing tombstones on their owner’s channel. Imported Wave defaults use the same write. |
+| `local_work_settings` | Checkout-local config file | Schema cutover | Keeps old Machine-local settings out of Hub records pending export. |
+| `usage_daily_rollups` | `usage_daily_rollups` | Origin Machine | Daily aggregates for the Personal channel. No raw history or local paths. |
 | `work_memories` | `work_memory` | Work memory transaction | Carry note IDs and resolved owner ancestry from the existing rows. |
 | `task_comments` | `work_comments` | Work comment reconciliation | Keep IDs, authors, and provider revisions. Comments sync independently of local Steers. |
 | `task_ownership` | `work_claims` | Claim log append | Preserve append order and provenance. Adopting a log does not end this Machine's open claim. |
@@ -202,8 +204,8 @@ WITH refs(owner, repo_id) AS (
     SELECT 'dashboard_arrangements', repository_id FROM dashboard_arrangements UNION ALL
     SELECT 'dashboards', repository_id FROM dashboards UNION ALL
     SELECT 'legacy_wave_imports', repo_id FROM legacy_wave_imports UNION ALL
-    SELECT 'plan_outgoing', repository_id FROM plan_outgoing UNION ALL
-    SELECT 'plan_received', repository_id FROM plan_received UNION ALL
+    SELECT 'plan_outgoing', repository_id FROM plan_outgoing WHERE repository_id LIKE 'repo_%' UNION ALL
+    SELECT 'plan_received', repository_id FROM plan_received WHERE repository_id LIKE 'repo_%' UNION ALL
     SELECT 'rental_repositories', repository_id FROM rental_repositories UNION ALL
     SELECT 'task_creation_intents', repository_id FROM task_creation_intents UNION ALL
     SELECT 'task_orders', repository_id FROM task_orders UNION ALL

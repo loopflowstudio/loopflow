@@ -97,7 +97,7 @@ pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
 fn named_address() -> String {
     let path = crate::work::ancestry::work_path("w.id");
     format!(
-        "CASE WHEN w.parent_task_id IS NULL THEN 'repository'
+        "CASE WHEN w.id=w.repository_id THEN 'repository'
               WHEN w.short_name IS NOT NULL THEN {path} END"
     )
 }
@@ -165,18 +165,16 @@ impl SqliteStore {
     }
 
     pub fn work_cost(&self, id: &WorkId) -> StoreResult<Option<f64>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        // Strip the CTE column's affinity so SQLite can seek the expression index.
-        Ok(conn.query_row(
-            &format!(
-                "{} SELECT SUM(cost_usd) FROM history.turns
-                 WHERE cost_usd IS NOT NULL AND {}",
-                usage_owners(),
-                USAGE_SCOPE,
-            ),
-            [id],
-            |row| row.get(0),
-        )?)
+        Ok(self
+            .work_spend(id)?
+            .machines
+            .into_iter()
+            .filter_map(|row| match row {
+                loopflow_model::contract::Remote::Live { value }
+                | loopflow_model::contract::Remote::Cached { value, .. } => value.cost_usd,
+                _ => None,
+            })
+            .reduce(|left, right| left + right))
     }
 
     pub fn work_label(&self, id: &TaskId) -> StoreResult<String> {
@@ -224,8 +222,18 @@ impl SqliteStore {
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let task = TaskId::from_raw(id.as_str());
-        let before = super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
-        super::children::require_task_not_deleted(&transaction, &before)?;
+        if repo == super::plan_carriers::PERSONAL_CHANNEL {
+            if rank.is_some() {
+                return Err(StoreError::InvalidData(
+                    "only repository Work has a board rank".into(),
+                ));
+            }
+            at(&transaction, id)?.ok_or(StoreError::NotFound)?;
+        } else {
+            let before =
+                super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
+            super::children::require_task_not_deleted(&transaction, &before)?;
+        }
         work_records::save_work(&transaction, repo, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =
@@ -315,23 +323,6 @@ impl SqliteStore {
         let ids = super::children::ids_json([id.as_str()]);
         Ok(work_links_in(&conn, &ids)?.remove(id).unwrap_or_default())
     }
-}
-
-/// The same prospective attribution for the existing Work cost and Work detail.
-pub(super) const USAGE_SCOPE: &str =
-    "COALESCE(task_id,wave_id,repository) IN (SELECT +id FROM owners)";
-
-pub(super) fn usage_owners() -> String {
-    format!(
-        "{}, owners(id) AS (
-             SELECT id FROM subtree
-             UNION ALL
-             SELECT r.repo FROM subtree b
-             CROSS JOIN repository_plans r ON r.id=b.repository AND r.selected=1
-             WHERE b.depth=0 AND b.id=b.repository
-         )",
-        crate::work::ancestry::subtree("?1")
-    )
 }
 
 /// Read the saved rows for a selected family using the same snapshot as its links.

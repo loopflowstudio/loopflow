@@ -28,37 +28,45 @@ pub struct WorkMachine {
 }
 
 fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<WorkMachine>> {
-    let Some(id) = id else {
-        return Ok(Vec::new());
-    };
+    let id = id.unwrap_or(WorkId::PERSONAL_ROOT_ID);
     let mut query = conn.prepare_cached(&format!(
         "{}, placements AS (
             SELECT l.id, row_number() OVER (ORDER BY l.depth DESC) AS depth,
-                   t.short_name, t.repository_id
+                   t.short_name, l.repository
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
-         SELECT p.id,p.depth,s.value_json FROM placements p
-         LEFT JOIN work_settings s ON s.work_id=p.id AND s.key='machine'
-         WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository_id=p.id
-         ORDER BY p.depth",
-        crate::work::ancestry::lineage("?1"),
+         SELECT p.id,p.depth,s.key,s.value_json FROM placements p
+         LEFT JOIN work_settings s ON s.work_id=p.id AND s.key>='machine' AND s.key<'machine/'
+             AND (s.key='machine' OR s.key GLOB 'machine.*')
+         WHERE s.value_json IS NOT NULL OR p.short_name IS NOT NULL OR p.repository=p.id OR p.repository IS NULL
+         ORDER BY p.depth,s.key",
+        crate::work::ancestry::full_lineage("?1"),
     ))?;
-    let rows = query.query_map([id], |row| {
-        Ok((
-            row.get(0)?,
-            row.get::<_, u32>(1)?,
-            row.get::<_, Option<String>>(2)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (id, depth, value) = row?;
-        Ok(WorkMachine {
-            id,
-            depth: depth as usize,
-            value: value.as_deref().map(serde_json::from_str).transpose()?,
-        })
-    })
-    .collect()
+    let mut rows = query.query([id])?;
+    let mut machines: Vec<WorkMachine> = Vec::new();
+    while let Some(row) = rows.next()? {
+        let id: WorkId = row.get(0)?;
+        if machines.last().is_none_or(|item| item.id != id) {
+            machines.push(WorkMachine {
+                id,
+                depth: row.get::<_, u32>(1)? as usize,
+                value: None,
+            });
+        }
+        if let Some(key) = row.get::<_, Option<String>>(2)? {
+            let value = serde_json::from_str(&row.get::<_, String>(3)?)?;
+            let machine = &mut machines
+                .last_mut()
+                .expect("the declaration has an owner")
+                .value;
+            if let Some(path) = key.strip_prefix("machine.") {
+                super::work_records::insert_leaf(machine.get_or_insert_default(), path, value);
+            } else {
+                *machine = Some(value);
+            }
+        }
+    }
+    Ok(machines)
 }
 
 pub(crate) fn address_in(conn: &Connection, scope: &DefaultScope) -> StoreResult<ScopeAddress> {

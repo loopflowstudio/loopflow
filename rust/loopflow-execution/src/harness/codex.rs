@@ -202,6 +202,14 @@ impl CodexStream {
         let decoded = self.decoder.outbound(rpc);
         self.writer.write(&decoded)
     }
+
+    fn interrupt_pending(&mut self, thread: AgentSessionId) {
+        if let Some(ended) = self.decoder.interrupt_pending(thread) {
+            if let Err(error) = self.writer.write(&[ended]) {
+                tracing::warn!(%error, "could not record Codex's interrupted turn");
+            }
+        }
+    }
 }
 
 pub struct Driver {
@@ -908,12 +916,7 @@ impl Driver {
                         return;
                     }
                 };
-                let mut stream = stream.blocking_lock();
-                if let Some(ended) = stream.decoder.interrupt_pending(thread) {
-                    if let Err(error) = stream.writer.record(&[ended]) {
-                        tracing::warn!(%error, "could not record Codex's interrupted turn");
-                    }
-                }
+                stream.blocking_lock().interrupt_pending(thread);
             });
         }
 
@@ -1062,6 +1065,17 @@ impl Driver {
 
             turn_in_progress.store(false, Ordering::Relaxed);
             if !shutdown_requested.load(Ordering::Relaxed) {
+                if mode == Mode::Headless {
+                    let thread = agent_session
+                        .lock()
+                        .expect("codex provider session id lock poisoned")
+                        .clone();
+                    if let Some(thread) = thread {
+                        // A fallback may never reopen this thread to settle the
+                        // interrupted turn. Record it before reporting the loss.
+                        stream.lock().await.interrupt_pending(thread);
+                    }
+                }
                 let _ = event_tx.send(ConversationEvent::Error {
                     code: "codex_disconnected".to_string(),
                     message: format!(

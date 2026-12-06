@@ -444,17 +444,21 @@ esac
 echo '{"jsonrpc":"2.0","id":2,"result":{"thread":{"id":"0197f00d-aaaa-7000-8000-000000000001"}}}'
 read -r turn_start
 printf 'codex %s\n' "$method" >> "$LF_HOME/launches"
-echo '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"turn"}}}'
-echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"inProgress"}}}'
+turn=$(awk 'END {print NR}' "$LF_HOME/launches")
+printf '{"jsonrpc":"2.0","id":3,"result":{"turn":{"id":"%s"}}}\n' "$turn"
+printf '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"inProgress"}}}\n' "$turn"
 if [ -e "$LF_HOME/refusal" ]; then
-    echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"failed","error":{"message":"You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.","codexErrorInfo":"usageLimitExceeded"}}}}'
+    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"failed","error":{"message":"You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.","codexErrorInfo":"usageLimitExceeded"}}}}\n' "$turn"
 elif [ -e "$LF_HOME/persistent" ]; then
-    echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"failed","error":{"message":"stream disconnected before completion","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}}}}}}'
+    # The last server disappears without completing its turn. No later Codex
+    # resume will settle it once the Graph moves to Claude.
+    if [ "$turn" = 5 ]; then exit 0; fi
+    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"failed","error":{"message":"stream disconnected before completion","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}}}}}}\n' "$turn"
 elif [ "$method" = start ]; then
     exit 0
 else
-    echo '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"turn","itemId":"message","delta":"finished on Codex"}}'
-    echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"turn","status":"completed"}}}'
+    printf '{"jsonrpc":"2.0","method":"item/agentMessage/delta","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turnId":"%s","itemId":"message","delta":"finished on Codex"}}\n' "$turn"
+    printf '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"0197f00d-aaaa-7000-8000-000000000001","turn":{"id":"%s","status":"completed"}}}\n' "$turn"
 fi
 while read -r line; do :; done
 "#,
@@ -509,12 +513,17 @@ while read -r line; do :; done
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{case}: {stdout}\n{stderr}");
         assert!(stdout.contains(answer), "{case}: {stdout}\n{stderr}");
+        let move_evidence = if case == "persistent" {
+            "codex_disconnected: codex app-server disconnected"
+        } else {
+            evidence
+        };
         let mut launches = format!("codex start\n{}", "codex resume\n".repeat(retries));
         if let Some(move_line) = move_line {
             launches.push_str("claude\n");
             assert!(
                 stderr.contains(&format!(
-                    "codex:gpt-6.2-astra: {move_line} ({evidence}); continuing on claude:fable"
+                    "codex:gpt-6.2-astra: {move_line} ({move_evidence}); continuing on claude:fable"
                 )),
                 "{stderr}"
             );
@@ -544,8 +553,19 @@ while read -r line; do :; done
         if move_line.is_some() {
             let moved = log.lines().find(|line| line.contains("moving to the next agent"));
             assert!(moved.is_some_and(|line| {
-                line.contains(evidence) && line.contains("next=claude:fable")
+                line.contains(move_evidence) && line.contains("next=claude:fable")
             }), "{log}");
+        }
+        if case == "persistent" {
+            let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
+            let status: Option<String> = history
+                .query_row(
+                    "SELECT status FROM turns WHERE provider = 'codex' AND provider_turn = '5'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(status.as_deref(), Some("interrupted"));
         }
         let store =
             loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();

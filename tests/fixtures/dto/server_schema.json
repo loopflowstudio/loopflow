@@ -12587,6 +12587,65 @@
         },
         {
           "additionalProperties": false,
+          "description": "One Session: its presence, owner Work and Workspace, current provider\nthread, live views here, and reported usage. Null when this Machine\nnever recorded it.",
+          "examples": [
+            {
+              "kind": "session.get",
+              "session": "session_5e55105e000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.get",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Session"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "actual_agent": "claude",
+            "agent_session_id": "0f9c2d4e-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
+            "fallback_reason": null,
+            "interactive": true,
+            "presence": {
+              "availability": "available",
+              "id": "session_5e55105e000040008000000000000001",
+              "state": "active",
+              "title": "MTG-419 parser"
+            },
+            "routed_agent": null,
+            "usage": {
+              "cost_usd": null,
+              "input_tokens": 182400,
+              "output_tokens": 9150
+            },
+            "viewers": {
+              "size_owner": "4f2a9c1e7b3d",
+              "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
+              "viewer_count": 2
+            },
+            "work_id": "task_00000000000040008000000000000001",
+            "workspace_id": "ws_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "A page of the steers a Session can read or has read, with why any are waiting.",
           "examples": [
             {
@@ -13089,6 +13148,87 @@
           }
         }
       ]
+    },
+    "Session": {
+      "additionalProperties": false,
+      "properties": {
+        "actual_agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agent_session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentSessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "presence": {
+          "$ref": "#/$defs/SessionStatus"
+        },
+        "routed_agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "viewers": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Viewers"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "work_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspace_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "presence",
+        "work_id",
+        "workspace_id",
+        "interactive",
+        "agent_session_id",
+        "routed_agent",
+        "actual_agent",
+        "fallback_reason",
+        "viewers",
+        "usage"
+      ],
+      "type": "object"
     },
     "SessionAction": {
       "description": "What opening a Session does here, as a person reads it. Every opening is\n`lf resume`: it adds a view, resumes saved history, or takes the\nconversation over from a client lf can't share.",
@@ -20034,6 +20174,40 @@
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
     },
+    "Usage": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "cost_usd"
+      ],
+      "type": "object"
+    },
     "UsageRollupState": {
       "additionalProperties": false,
       "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
@@ -20290,6 +20464,32 @@
         "slots",
         "contents",
         "viewer"
+      ],
+      "type": "object"
+    },
+    "Viewers": {
+      "additionalProperties": false,
+      "properties": {
+        "size_owner": {
+          "description": "The view currently allowed to set the terminal size, if any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "terminal_id": {
+          "$ref": "#/$defs/TerminalId"
+        },
+        "viewer_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "terminal_id",
+        "viewer_count",
+        "size_owner"
       ],
       "type": "object"
     },

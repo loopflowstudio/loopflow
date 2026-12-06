@@ -1,0 +1,31 @@
+{
+  "type": "response",
+  "id": "session-get-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "presence": {
+      "id": "session_5e55105e000040008000000000000001",
+      "title": "MTG-419 parser",
+      "state": "active",
+      "availability": "available"
+    },
+    "work_id": "task_00000000000040008000000000000001",
+    "workspace_id": "ws_00000000000000000000000000000001",
+    "interactive": true,
+    "agent_session_id": "0f9c2d4e-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
+    "routed_agent": null,
+    "actual_agent": "claude",
+    "fallback_reason": null,
+    "viewers": {
+      "terminal_id": "7c1d9a40-e5b2-4f6a-8d3e-2b1c0f9a8e7d",
+      "viewer_count": 2,
+      "size_owner": "4f2a9c1e7b3d"
+    },
+    "usage": {
+      "input_tokens": 182400,
+      "output_tokens": 9150,
+      "cost_usd": null
+    }
+  },
+  "revisions": null
+}

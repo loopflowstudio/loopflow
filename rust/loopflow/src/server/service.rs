@@ -2502,6 +2502,18 @@ async fn served(
             })
             .await
         }
+        Operation::Server(ServerOperation::SessionGet { session }) => {
+            with_machine_store(reservation, move |store| {
+                Ok(serde_json::to_value(
+                    loopflow_execution::ops::session::session_get(
+                        store,
+                        session.as_str(),
+                        terminals.as_deref(),
+                    )?,
+                )?)
+            })
+            .await
+        }
         Operation::Server(ServerOperation::SessionSteers {
             session,
             after,

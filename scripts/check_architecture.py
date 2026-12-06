@@ -150,12 +150,9 @@ LEAVING_REFERENCES = {
 }
 # Delete entries when producers import these DTOs.
 UNPRODUCED_CONTRACTS = {
-    "Session",
     "SkillUsage",
     "TaskSpend",
-    "Usage",
     "UsageReport",
-    "Viewers",
     "WorkspaceList",
 }
 

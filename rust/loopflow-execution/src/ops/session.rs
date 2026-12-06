@@ -1903,6 +1903,43 @@ pub(crate) fn viewed_summary(
     Ok(Some(summary))
 }
 
+/// One Session as `session.get` serves it: who it is, where it works, its
+/// current provider thread, who watches it here, and its reported usage.
+/// Routing and fallback are not recorded, so they stay null.
+pub fn session_get(
+    store: &SqliteStore,
+    id: &str,
+    terminals: Option<&crate::transport::registry::Registry>,
+) -> Result<Option<loopflow_model::contract::Session>> {
+    let now = loopflow_storage::rows::now_unix();
+    let Some(summary) = session_projection::session_summary(store, id, now)? else {
+        return Ok(None);
+    };
+    let root = crate::git::worktree_root(&summary.cwd).unwrap_or_else(|_| summary.cwd.clone());
+    let workspace_id = store.workspace_at(&root)?.map(|workspace| workspace.id);
+    let viewers = terminals
+        .map(|registry| registry.viewers(&summary.id))
+        .transpose()?
+        .flatten();
+    Ok(Some(loopflow_model::contract::Session {
+        presence: loopflow_model::contract::SessionStatus {
+            id: summary.id.clone(),
+            title: summary.title.clone(),
+            state: session_state(&summary),
+            availability: session_availability(&summary),
+        },
+        work_id: session_work_id(summary.task_id.as_ref(), summary.wave_id.as_ref()),
+        workspace_id,
+        interactive: summary.interactive,
+        agent_session_id: store.session_thread(&summary.id)?,
+        routed_agent: None,
+        actual_agent: summary.provider.clone(),
+        fallback_reason: None,
+        viewers,
+        usage: store.session_usage(&summary.id)?,
+    }))
+}
+
 fn session_work_id(
     task: Option<&loopflow_model::durable::TaskId>,
     wave: Option<&loopflow_model::id::WaveId>,

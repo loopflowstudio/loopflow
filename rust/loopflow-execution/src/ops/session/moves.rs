@@ -996,6 +996,11 @@ mod tests {
         assert!(serde_json::from_value::<Move>(missing_scratch.clone()).is_err());
         let old = Move::decode(&serde_json::to_vec(&missing_scratch).unwrap()).unwrap();
         assert!(old.checkout.unwrap().scratch.is_none());
+        let mut released: serde_json::Value = serde_json::from_str(json).unwrap();
+        released["task"].as_object_mut().unwrap().remove("move_id");
+        assert!(serde_json::from_value::<Move>(released.clone()).is_err());
+        let minted = Move::decode(&serde_json::to_vec(&released).unwrap()).unwrap();
+        assert_ne!(minted.task.unwrap().move_id, moved.task.as_ref().unwrap().move_id);
         let task = moved.task.unwrap();
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));

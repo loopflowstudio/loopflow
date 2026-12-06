@@ -26,6 +26,7 @@
   },
   "task": {
     "task_id": "task_00000000000040008000000000000001",
+    "move_id": "move_00000000000040008000000000000003",
     "identifier": "LOO-12",
     "ownership_marker": "Jack handed this off to home_00000000000040008000000000000002\n\n<!-- loopflow-ownership:{} -->",
     "graph": {

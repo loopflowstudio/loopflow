@@ -91,12 +91,12 @@ WORKSPACE_STORAGE = Path("rust/loopflow-storage/src/sqlite/workspaces.rs")
 WORKSPACE_OPS = Path("rust/loopflow-execution/src/ops/workspace.rs")
 GIT_WORKTREES = Path("rust/loopflow-execution/src/git/worktrees.rs")
 APPLY_PLACEMENT = re.compile(r"\bapply_placement_plan\b")
-UNOWNED_WORKSPACE_WRITES = {
+WORKSPACE_WRITES = {
     "reserve_workspace",
-    "record_unowned_sync",
-    "reserve_unowned_pr",
-    "attach_unowned_pr",
-    "record_unowned_pr_copy",
+    "sync_workspace",
+    "reserve_workspace_pr",
+    "attach_workspace_pr",
+    "record_workspace_pr_copy",
     "settle_unowned_pr",
     "end_unowned_workspace",
 }
@@ -580,7 +580,7 @@ def _words(names: set[str], flags: int = 0) -> re.Pattern[str]:
 def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
     """Workspace owns DML. Task lifecycle transactions compose its storage primitives."""
     errors = []
-    writes = _words(UNOWNED_WORKSPACE_WRITES)
+    writes = _words(WORKSPACE_WRITES)
     for path, source in sources.items():
         if path == WORKSPACE_STORAGE:
             continue
@@ -600,7 +600,7 @@ def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
             line = code.count("\n", 0, call.start()) + 1
             errors.append(f"Workspace write {call[0]} outside ops/workspace at {path}:{line}")
         for call in APPLY_PLACEMENT.finditer(code):
-            if path == GIT_WORKTREES and code[:call.start()].rstrip().endswith("fn"):
+            if path == GIT_WORKTREES and code[: call.start()].rstrip().endswith("fn"):
                 continue
             line = code.count("\n", 0, call.start()) + 1
             errors.append(f"apply_placement_plan outside ops/workspace at {path}:{line}")

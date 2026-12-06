@@ -352,12 +352,20 @@ def test_only_workspace_storage_can_write_its_tables(repo: Path, sql: str, table
     assert f"Workspace SQL writes {table} outside its storage module at {path}:1" in _errors(repo)
 
 
-def test_only_workspace_ops_can_call_unowned_writes(repo: Path) -> None:
+@pytest.mark.parametrize(
+    "writer",
+    [
+        "sync_workspace",
+        "reserve_workspace_pr",
+        "attach_workspace_pr",
+        "record_workspace_pr_copy",
+        "end_unowned_workspace",
+    ],
+)
+def test_only_workspace_ops_can_call_workspace_writes(repo: Path, writer: str) -> None:
     path = "rust/loopflow-execution/src/ops/other_writer.rs"
-    _write(repo, path, "fn write() { SqliteStore::end_unowned_workspace(store, id) }\n")
-    assert f"Workspace write end_unowned_workspace outside ops/workspace at {path}:1" in _errors(
-        repo
-    )
+    _write(repo, path, f"fn write() {{ SqliteStore::{writer}(store, id) }}\n")
+    assert f"Workspace write {writer} outside ops/workspace at {path}:1" in _errors(repo)
 
 
 def test_only_workspace_ops_can_apply_placement(repo: Path) -> None:

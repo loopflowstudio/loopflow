@@ -845,6 +845,10 @@ mod tests {
 
     #[test]
     fn workspace_delivery_uses_partial_indexes_with_a_large_ended_history() {
+        use crate::sqlite::workspaces::{
+            ATTACH_WORKSPACE_PR, RECORD_WORKSPACE_PR_COPY, RESERVE_WORKSPACE_PR, WORKSPACE_PR,
+        };
+
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
@@ -902,20 +906,32 @@ mod tests {
                     .unwrap();
                 assert_eq!(id, "ws_00000000000000000000000000000000");
             }
+            for (sql, parameter_count) in [
+                (WORKSPACE_PR, 1),
+                (RESERVE_WORKSPACE_PR, 2),
+                (ATTACH_WORKSPACE_PR, 6),
+                (RECORD_WORKSPACE_PR_COPY, 6),
+            ] {
+                let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+                let plan = explain
+                    .query_map(
+                        rusqlite::params_from_iter(std::iter::repeat_n(
+                            "ws_00000000000000000000000000000000",
+                            parameter_count,
+                        )),
+                        |r| r.get::<_, String>(3),
+                    )
+                    .unwrap()
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .unwrap();
+                assert!(
+                    plan.iter()
+                        .any(|step| step.starts_with("SEARCH pull_requests")
+                            && step.contains("pull_requests_current_workspace")),
+                    "{plan:?}"
+                );
+            }
         }
-        let current = "SELECT github_number FROM pull_requests WHERE workspace_id=?1
-            AND historical=0 AND workspace_id IS NOT NULL";
-        let plan: String = conn
-            .query_row(
-                &format!("EXPLAIN QUERY PLAN {current}"),
-                ["ws_00000000000000000000000000000000"],
-                |r| r.get(3),
-            )
-            .unwrap();
-        assert!(
-            plan.starts_with("SEARCH") && plan.contains("pull_requests_current_workspace"),
-            "{plan}"
-        );
         assert!(conn.execute(
             "INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
              SELECT 'pr_ffffffffffffffffffffffffffffffff',id,work_id,2002,slug,branch,base_commit,1,1 FROM workspaces

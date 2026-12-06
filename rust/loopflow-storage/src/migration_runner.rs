@@ -15,6 +15,9 @@ use rusqlite::OptionalExtension;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
+#[path = "work_shadow_preflight.rs"]
+mod work_shadow_preflight;
+
 /// Saved identity at the migration frontier, before canonicalization.
 #[derive(Debug)]
 pub struct MigrationProcess {
@@ -310,6 +313,7 @@ fn apply_sqlite_transaction(
         before_migration(conn)?;
         apply_set_with_purpose(build, conn, MIGRATIONS, guards, purpose, observers)?;
         validate_foreign_keys(conn)?;
+        validate_quick_check(conn)?;
         validate_persisted_json(conn)
     })
 }
@@ -708,6 +712,20 @@ fn validate_foreign_keys(conn: &rusqlite::Connection) -> StoreResult<()> {
     Ok(())
 }
 
+fn validate_quick_check(conn: &rusqlite::Connection) -> StoreResult<()> {
+    let mut statement = conn.prepare("PRAGMA quick_check")?;
+    let results = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if results != ["ok"] {
+        return Err(StoreError::InvalidData(format!(
+            "migration failed SQLite quick_check: {}",
+            results.join(", ")
+        )));
+    }
+    Ok(())
+}
+
 /// Apply every migration in `set` the database has not seen, in id order, exactly
 /// once. Taking the set as an argument is what lets the fixtures below drive
 /// synthetic release histories without a test-only seam in the store.
@@ -757,17 +775,31 @@ fn apply_set_with_purpose(
     adopt_permuted_history(build, conn, set)?;
 
     let applied = applied_versions(conn)?;
+    let mut repaired_hubs = Vec::new();
     for (offset, migration) in pending_migrations(build, conn, &applied, set)?
         .iter()
         .enumerate()
     {
         let parent_history = migration_prefix_fingerprint(&set[..applied.len() + offset]);
         migration_preflight(conn, migration, guards, purpose, observers)?;
-        conn.execute_batch(migration.sql)?;
+        let sql = if migration_contains(migration, "unify_work_tree") {
+            // A released batch can carry other cuts before unification.
+            let (before, unify) = migration
+                .sql
+                .split_once("-- draft: unify_work_tree\n")
+                .unwrap_or(("", migration.sql));
+            conn.execute_batch(before)?;
+            repaired_hubs = work_shadow_preflight::preflight(conn)?;
+            unify
+        } else {
+            migration.sql
+        };
+        conn.execute_batch(sql)?;
         convert_released_data(conn, migration.sql)?;
         backfill_known_checksums(conn, set)?;
         insert_applied_migration(build, conn, migration, &parent_history)?;
     }
+    work_shadow_preflight::gate_uploads(conn, repaired_hubs)?;
 
     validate_applied_checksums(conn, set)?;
     validate_applied_schema(build, conn, set, &applied_versions(conn)?)

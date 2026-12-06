@@ -56,7 +56,9 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
 pub struct PlanCarrier {
     /// The hub’s Machine id.
     pub peer: String,
+    /// The first read has finished, so imports preserve unsent edits.
     pub bootstrapped: bool,
+    replay_before_upload: bool,
     /// The last hub sequence imported in full.
     pub seen_seq: Option<i64>,
     pub error: Option<String>,
@@ -65,6 +67,12 @@ pub struct PlanCarrier {
     /// What its last read brought that could not be written here; `None`
     /// when it took everything.
     pub not_taken: Option<NotTaken>,
+}
+
+impl PlanCarrier {
+    pub fn may_upload(&self) -> bool {
+        self.bootstrapped && !self.replay_before_upload
+    }
 }
 
 /// What the selected hub last reported, and why a refresh failed, if it did.
@@ -237,14 +245,16 @@ pub(super) fn has_carrier(conn: &Connection, repo: &str) -> StoreResult<bool> {
 
 fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>> {
     Ok(conn
-        .query_row(
-            "SELECT peer,bootstrapped,seen_seq,error,failing_since,not_taken,not_taken_reason
+        .prepare_cached(
+            "SELECT peer,bootstrapped,seen_seq,error,failing_since,not_taken,not_taken_reason,replay_before_upload
              FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
-            [repo],
+        )?
+        .query_row([repo],
             |row| {
                 Ok(PlanCarrier {
                     peer: row.get(0)?,
                     bootstrapped: row.get(1)?,
+                    replay_before_upload: row.get(7)?,
                     seen_seq: row.get(2)?,
                     error: row.get(3)?,
                     failing_since: row.get(4)?,
@@ -258,6 +268,23 @@ fn carrier_in(conn: &Connection, repo: &str) -> StoreResult<Option<PlanCarrier>>
             },
         )
         .optional()?)
+}
+
+fn carrier_for_hub(conn: &Connection, repo: &str, hub: &str) -> StoreResult<Option<PlanCarrier>> {
+    let held = carrier_in(conn, repo)?;
+    if held.as_ref().is_some_and(|carrier| carrier.peer != hub) {
+        return Err(StoreError::InvalidAuthority("the plan hub changed".into()));
+    }
+    Ok(held)
+}
+
+fn ensure_upload_allowed(conn: &Connection, repo: &str, hub: &str) -> StoreResult<()> {
+    if carrier_for_hub(conn, repo, hub)?.is_some_and(|held| held.replay_before_upload) {
+        return Err(StoreError::InvalidAuthority(
+            "local uploads are held until this hub's plan replay finishes".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
@@ -392,7 +419,7 @@ impl SqliteStore {
                 "INSERT INTO plan_carriers(repo,carrier,peer) VALUES(?1,'hub',?2)
                  ON CONFLICT(repo,carrier) DO UPDATE SET peer=excluded.peer,
                    bootstrapped=0,seen_seq=NULL,error=NULL,failing_since=NULL,not_taken=NULL,not_taken_reason=NULL,
-                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL",
+                   tracker_reading=NULL,tracker_read_at=NULL,tracker_read_error=NULL,replay_before_upload=0",
                 params![repo, peer],
             )?;
             super::tracker_actions::retire_replica_actions(&tx, repo)?;
@@ -527,20 +554,23 @@ impl SqliteStore {
         after: Option<&PendingCursor>,
         budget: usize,
     ) -> StoreResult<Option<(i64, PendingPlanPage)>> {
-        if let Some(upload) = staged_upload(
-            &self.conn.lock().expect("store mutex poisoned"),
-            channel_id,
-            hub,
-        )? {
-            return Ok(Some(upload));
+        {
+            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let snapshot = conn.savepoint()?;
+            ensure_upload_allowed(&snapshot, repo, hub)?;
+            if let Some(upload) = staged_upload(&snapshot, channel_id, hub)? {
+                return Ok(Some(upload));
+            }
         }
         let page = self.pending_plan_records(repo, after, budget)?;
         if page.records.is_empty() {
             return Ok(None);
         }
         let encoded = serde_json::to_string(&page)?;
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let seq = conn
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure_upload_allowed(&tx, repo, hub)?;
+        let seq = tx
             .prepare_cached(
                 "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,?2,1,?3)
                  ON CONFLICT(repository_id) DO UPDATE SET hub_id=excluded.hub_id,seq=seq+1,page=excluded.page
@@ -549,10 +579,12 @@ impl SqliteStore {
             )?
             .query_row(params![channel_id, hub, encoded], |row| row.get(0))
             .optional()?;
-        match seq {
-            Some(seq) => Ok(Some((seq, page))),
-            None => staged_upload(&conn, channel_id, hub),
-        }
+        let upload = match seq {
+            Some(seq) => Some((seq, page)),
+            None => staged_upload(&tx, channel_id, hub)?,
+        };
+        tx.commit()?;
+        Ok(upload)
     }
 
     fn pending_plan_records(
@@ -785,10 +817,14 @@ impl SqliteStore {
         records: &[PlanRecord],
         seq: i64,
         names: &MachineNames,
+        hub: &str,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
+        let held = carrier_for_hub(&tx, repo, hub)?.ok_or(StoreError::NotFound)?;
+        if held.seen_seq.is_some_and(|seen| seen > seq) {
+            return Ok(Vec::new());
+        }
         let skipped = import_hub_page(&mut tx, repo, &held, records, seq, true, names)?;
         tx.commit()?;
         Ok(skipped)
@@ -805,12 +841,9 @@ impl SqliteStore {
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let held = carrier_in(&tx, repo)?.ok_or(StoreError::NotFound)?;
-        if held.peer != hub {
-            return Err(StoreError::InvalidData("the plan hub changed".into()));
-        }
+        let held = carrier_for_hub(&tx, repo, hub)?.ok_or(StoreError::NotFound)?;
         if held.seen_seq.is_some_and(|seen| seen > page.seq)
-            || (held.bootstrapped && page.records.is_empty() && held.seen_seq == Some(page.seq))
+            || (held.may_upload() && page.records.is_empty() && held.seen_seq == Some(page.seq))
         {
             return Ok(Vec::new());
         }
@@ -943,9 +976,16 @@ fn import_hub_page(
         }
     }
     tx.execute(
-        "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END
+        "UPDATE plan_carriers SET bootstrapped=bootstrapped OR ?4,
+             seen_seq=CASE WHEN ?3 THEN ?2 ELSE seen_seq END,
+             replay_before_upload=CASE WHEN ?3 AND ?4 THEN 0 ELSE replay_before_upload END
          WHERE repo=?1 AND carrier='hub'",
-        params![repo, seq, skipped.is_empty(), final_page && skipped.is_empty()],
+        params![
+            repo,
+            seq,
+            skipped.is_empty(),
+            final_page && skipped.is_empty()
+        ],
     )?;
     Ok(skipped)
 }
@@ -1630,7 +1670,7 @@ mod tests {
             let hub = machine(&dir, "hub");
             let held = laptop.select_carrier(REPO, "hub").unwrap();
             laptop
-                .import_hub_records(REPO, &[], 0, &Default::default())
+                .import_hub_records(REPO, &[], 0, &Default::default(), &held.peer)
                 .unwrap();
 
             let (_, task) = task(&laptop, "Offline task");
@@ -1946,6 +1986,51 @@ mod tests {
     }
 
     #[test]
+    fn repair_replay_holds_a_frozen_upload_until_the_selected_hubs_empty_final_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let spoke = machine(&dir, "spoke");
+        let hub = "hub";
+        spoke.select_carrier(REPO, hub).unwrap();
+        spoke
+            .import_hub_records(REPO, &[], 5, &Default::default(), hub)
+            .unwrap();
+        task(&spoke, "queued before replay");
+        let frozen = stage_upload(&spoke);
+        spoke
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE plan_carriers SET replay_before_upload=1 WHERE repo=?1 AND carrier='hub'",
+                [REPO],
+            )
+            .unwrap();
+
+        let last = PlanChangesResponse {
+            protocol_version: loopflow_model::plan::PLAN_PROTOCOL_VERSION,
+            records: Vec::new(),
+            seq: 5,
+            more: false,
+        };
+        assert!(spoke
+            .apply_replica_page(REPO, &last, &Default::default(), "another hub")
+            .is_err());
+        assert!(spoke
+            .import_hub_records(REPO, &[], last.seq, &Default::default(), "another hub")
+            .is_err());
+        assert!(matches!(
+            spoke.stage_plan_upload(REPO, hub, None, usize::MAX),
+            Err(crate::StoreError::InvalidAuthority(_))
+        ));
+
+        assert!(spoke
+            .apply_replica_page(REPO, &last, &Default::default(), hub)
+            .unwrap()
+            .is_empty());
+        assert_eq!(stage_upload(&spoke), frozen);
+    }
+
+    #[test]
     fn a_follow_up_reaches_another_machine_under_its_parent() {
         let dir = tempfile::tempdir().unwrap();
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
@@ -2012,7 +2097,13 @@ mod tests {
             .cloned()
             .collect::<Vec<_>>();
         let refused = rental
-            .import_hub_records(REPO, &without_parent, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &without_parent,
+                page.seq,
+                &Default::default(),
+                hub_id.as_str(),
+            )
             .unwrap();
         assert_eq!(refused.len(), 1, "{refused:?}");
         assert_eq!(refused[0].id, child.as_str());
@@ -2021,7 +2112,13 @@ mod tests {
         assert_eq!(rental.plan_carrier(REPO).unwrap().unwrap().seen_seq, None);
 
         let refused = rental
-            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .import_hub_records(
+                REPO,
+                &page.records,
+                page.seq,
+                &Default::default(),
+                hub_id.as_str(),
+            )
             .unwrap();
         assert!(refused.is_empty());
         let received = rental.task(&child).unwrap().unwrap();
@@ -2342,7 +2439,7 @@ mod tests {
         let work = WorkId::parse(id.as_str()).unwrap();
         let carrier = store.select_carrier(REPO_PATH, "hub").unwrap();
         store
-            .import_hub_records(REPO_PATH, &[], 0, &Default::default())
+            .import_hub_records(REPO_PATH, &[], 0, &Default::default(), &carrier.peer)
             .unwrap();
         crate::test_fixture::edit(
             &store,
@@ -2555,7 +2652,7 @@ mod tests {
         let personal = loopflow_model::id::WorkId::personal_root();
         store.select_carrier(PERSONAL_CHANNEL, "hub").unwrap();
         store
-            .import_hub_records(PERSONAL_CHANNEL, &[], 0, &Default::default())
+            .import_hub_records(PERSONAL_CHANNEL, &[], 0, &Default::default(), "hub")
             .unwrap();
         for (channel, id) in [
             (PERSONAL_CHANNEL, personal),
@@ -2683,7 +2780,7 @@ mod tests {
             .unwrap();
         let page = hub.plan_records_since(REPO, seen, usize::MAX).unwrap();
         laptop
-            .import_hub_records(REPO, &page.records, page.seq, &Default::default())
+            .import_hub_records(REPO, &page.records, page.seq, &Default::default(), "hub")
             .unwrap();
         assert_eq!(title(&laptop, &task), "edited again");
         exchange(&laptop, &hub);
@@ -2975,7 +3072,7 @@ mod tests {
             .clone();
         let arrival = |records: &[PlanRecord]| {
             laptop
-                .import_hub_records(REPO, records, page.seq, &Default::default())
+                .import_hub_records(REPO, records, page.seq, &Default::default(), "hub")
                 .unwrap()
         };
         assert!(arrival(&[new]).is_empty());

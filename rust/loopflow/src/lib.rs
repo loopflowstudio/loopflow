@@ -52,3 +52,6 @@ mod wave_resolution_tests;
 
 #[cfg(test)]
 mod adapter_tests;
+#[cfg(test)]
+#[path = "../tests/support/work_shadow.rs"]
+mod work_shadow;

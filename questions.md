@@ -13,3 +13,6 @@
 8. **Dirty and unrecognized version strings fall back to plain `lf install`.** Stripping `.dirty` would advertise the clean CI package as the remote's exact build. `build_identity::{release_tag, revision_pin}` now validates both hint arguments and can be reused for the install flags. `build.rs` also appends `-dirty` to `source_revision`, so package selection must distinguish the actual installed revision from a Git SHA usable for artifact lookup.
 
 9. **Keep Machine identity in the update caller, build identity in shared promotion.** The rental bootstrap has no registered Machine ID yet. Pass 3 verifies the registered ID before upload and after promotion and passes the existing public CLI entry, not its resolved helper. A dirty version is not enough to skip the update.
+
+10. **Do not widen protocol negotiation in the headless build.** Pass 4 requires an explicit "keep" decision and none is recorded. Leave 18–18 intact and carry that decision into ship review rather than assuming neighboring build numbers imply compatible wire shapes.
+11. **Keep standalone private CLI copying separate from Machine-addressed replacement.** Only addressed private promotion additionally checks its selected store and refuses bundle changes. The regular shared installer keeps its existing lock and preflight.

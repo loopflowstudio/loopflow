@@ -67,18 +67,7 @@ The one-step protocol window (`MIN_REVISION = 17`) from the Task brief is challe
 
 - **Pass 2 done (`578d473ba`).** Exact pins preserve the stream, and rental bootstrap now shares bounded promotion in `install/remote.rs` and package resolution in `install/published.rs`. Eight focused unit tests and the hub-rental fixture passed. The remote script checks the staged revision before mutation and reads the installed revision afterward. Pass 3 supplies pinned SSH, the public CLI/app paths, and Machine identity checks. Do not use a canonicalized app helper as the CLI target or treat two dirty versions as proof of an exact match. The real signed DMG and loopback update remain unexercised.
 
-### Pass 3: `lf machine update <name>`, loopback SSH tests, and docs
-- Add `MachineCommand::Update { label: String }` in `rust/loopflow/src/lf/mod.rs` and implement it in `rust/loopflow/src/lf/commands/machine.rs`:
-  - Resolve Machine, refuse local Machine and ended rentals, preserve `private` redaction for live rentals.
-  - Run one bounded remote probe (`lf_remote_path()`): verify `MachineId`, read `os`, `arch`, `version`, `install_dir`, `app_path`.
-  - Short-circuit if remote already matches driver build; otherwise print `<name>: <remote> → <local>` and converge, whichever is newer.
-  - Call Pass 2's remote-install function: raw binary for CLI-only, or tar (`lf` + `Loopflow.dmg`) with `hdiutil verify` + read-only mount + `codesign` + `spctl` when `app_path` is present.
-  - Surface store-ahead promotion refusals with the pinned `lf install --revision` / `--version` command for this Machine.
-- Add integration tests in `rust/loopflow/tests/machine_commands.rs` and `rust/loopflow/tests/transport/ssh_shells.rs`:
-  - End-to-end `lf machine update` over loopback OpenSSH with stripped non-login `PATH` (proving `lf machine status` -> `lf machine update` -> `lf machine status` succeeds).
-  - Store-ahead promotion refusal, already-current no-op, MachineId mismatch abort, and ended-rental refusal.
-- Reconcile the drafted user docs (listed under **User docs** below) with the final CLI output and flags.
-- **Verify:** focused `cargo test`, `scripts/check_architecture.py`, `scripts/check_repo_rules.py`, and `lf security-review`.
+- **Pass 3 done (`08f9ce678d`).** Registered Machines use the shared installer with identity checks before transfer and after promotion. Addressed private promotion needed its own selected-store check because normal private promotion just copies a CLI. Three shell unit tests, three CLI fixtures, formatting, and architecture/repository rules passed. The stripped-PATH store-ahead → update → status test compiles in `rust/loopflow/tests/transport/ssh_shells.rs`; run `machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver` on disposable Linux CI. Signed DMG promotion also remains to verify on disposable macOS. See `security-review.md`.
 
 ### Pass 4 (challenged; build only if `questions.md` question 5 is answered "keep"): one-step protocol skew
 - Lower `MIN_REVISION` to `17` in `rust/loopflow-execution/src/machine/wire.rs` and `ServerProtocol.minRevision` to `17` in `swift/Loopflow/Services/ServerProtocol.swift`; regenerate `tests/fixtures/dto/server_schema.json` and update `rust/loopflow-execution/tests/fixtures/dto/server/{hello,welcome,status}.json`.

@@ -67,6 +67,41 @@ turn reported it, and `completeness: "partial"` when only some did.
   Run admitted by an earlier receipt was later replaced, recovery reports
   `outcome_unknown` instead of replaying stale state.
 
+## Steer delivery read
+
+`steer.delivery` is a served-only `Read` (no CLI subcommand) that supports both
+one-shot `request` and live `subscribe` frames:
+
+```json
+{"type":"subscribe","id":"sd-1","operation":{"kind":"steer.delivery","steer":"0199a2f1","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+```
+
+Each `reading` carries a `SteerDelivery` with a finished, non-empty `sentence`
+matching `session.steer`'s `SteerReceipt.delivery.sentence`:
+
+```json
+{
+  "reached": "owner",
+  "runs_on": null,
+  "sentence": "Saved 0199a2f1 · \"LOO-12\" already received it",
+  "sessions": [
+    {
+      "session": "session_00000000000000000000000000000001",
+      "sentence": "\"LOO-12\" already received it"
+    }
+  ]
+}
+```
+
+- `task` is required-nullable (`null` for local Session steers, or a Task ID to
+  route to the Machine running that Task). When `task` is non-null, a live
+  subscription follows Task moves and emits an `unavailable` frame naming the
+  peer Machine on outage.
+- Readings run with the server's held-terminal registry so idle wake/draft
+  readiness matches `session.steer`, and emit a new `reading` whenever the
+  delivery state changes (for example, from `is set to wake` to
+  `already received it`). Unchanged readings are suppressed.
+
 ## Client contract invariants
 
 - `session.open` sends startup updates as `progress` frames with the

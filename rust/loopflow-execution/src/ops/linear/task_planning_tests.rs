@@ -50,11 +50,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
             .is_none());
 
         std::fs::create_dir_all(repo.join(".lf/graphs")).unwrap();
-        std::fs::write(
-            repo.join(".lf/graphs/proof.yaml"),
-            "- interactive: {name: demo, id: review}\n",
-        )
-        .unwrap();
+        std::fs::write(repo.join(".lf/graphs/proof.yaml"), "- breakpoint: review\n").unwrap();
         super::test_fixture::commit_planning_repo(repo);
         // Keep the Team's owner/repo claim while all Git transport stays local.
         let origin = fixture.directory.path().join("loopflowstudio/fixture.git");
@@ -74,11 +70,20 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         git(&["branch", "-M", "main"]);
         git(&["push", "--set-upstream", "origin", "main"]);
 
-        let imported = task::admit_task_run(&request, |_| false)
-            .unwrap()
-            .answer()
-            .unwrap();
-        assert_eq!(imported.state, RunState::Waiting);
+        // Even a Graph beginning at a breakpoint needs a carrier to record the
+        // arrival. Drive the admission under the same Process scope as the CLI.
+        let admit = || {
+            crate::journal::with_test_ledger(fixture.database.clone(), || {
+                crate::journal::with_runtime(
+                    repo,
+                    &["lf".into(), "task".into(), "admit".into()],
+                    || task::admit_task_run(&request, |_| false)?.answer(),
+                )
+                .unwrap()
+            })
+        };
+        let imported = admit();
+        assert_eq!(imported.state, RunState::Running);
         assert!(Path::new(&imported.workspace.path).join(".git").is_file());
         let saved = fixture
             .store
@@ -89,10 +94,9 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         assert_eq!(imported.work_id.as_str(), saved.id.as_str());
         let calls = runtime.block_on(state.lock()).requests;
 
-        let retry = task::admit_task_run(&request, |_| false)
-            .unwrap()
-            .answer()
-            .unwrap();
+        // The first Process ended before Graph registration. The next Process
+        // recovers the same Run without importing the Work again.
+        let retry = admit();
         assert_eq!(retry, imported);
         let changed = RunAdmitRequest {
             work: "not-retained".into(),

@@ -1,37 +1,31 @@
 import SwiftUI
 
-/// The workflow track and Task controls both Task workspaces share: a fixed
-/// ▶/⏸ button, the Graph's steps with the current one grown into a chip that
-/// opens the workflow menu, then Auto and Complete at the far end.
-public struct TaskWorkflowControls<Items: View>: View {
+/// The workflow track and controls shared by both Task workspaces.
+public struct TaskWorkflowControls: View {
     let task: RoadmapTask
     let actions: TaskActions
     let pending: String?
-    let run: (String?) -> Void
-    let pause: (TaskActions.Pause) -> Void
-    let interrupt: () -> Void
+    let run: (_ from: String?, _ atArrival: String?) -> Void
+    let pause: () -> Void
     let toggleAuto: () -> Void
     let complete: () -> Void
-    @ViewBuilder let items: () -> Items
     @Environment(\.palette) private var palette
 
-    public init(task: RoadmapTask, actions: TaskActions, pending: String?, run: @escaping (String?) -> Void,
-                pause: @escaping (TaskActions.Pause) -> Void, interrupt: @escaping () -> Void,
-                toggleAuto: @escaping () -> Void, complete: @escaping () -> Void, @ViewBuilder items: @escaping () -> Items) {
+    public init(task: RoadmapTask, actions: TaskActions, pending: String?,
+                run: @escaping (_ from: String?, _ atArrival: String?) -> Void,
+                pause: @escaping () -> Void, toggleAuto: @escaping () -> Void, complete: @escaping () -> Void) {
         self.task = task
         self.actions = actions
         self.pending = pending
         self.run = run
         self.pause = pause
-        self.interrupt = interrupt
         self.toggleAuto = toggleAuto
         self.complete = complete
-        self.items = items
     }
 
     public var body: some View {
         HStack(spacing: Spacing.sm) {
-            primary
+            if actions.breakpointBlocker == nil { primary }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Spacing.xs) { track(folded: false) }
                 HStack(spacing: Spacing.xs) { track(folded: true) }
@@ -41,6 +35,13 @@ public struct TaskWorkflowControls<Items: View>: View {
             .accessibilityElement(children: .contain)
             .accessibilityHint(actions.sentence ?? "")
             .accessibilityIdentifier("task-workflow-track")
+            if let blocker = actions.breakpointBlocker {
+                Text(blocker)
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.warning)
+                    .lineLimit(1)
+                    .help(blocker)
+            }
             Spacer(minLength: Spacing.md)
             HStack(spacing: Spacing.md) {
                 auto
@@ -58,84 +59,75 @@ public struct TaskWorkflowControls<Items: View>: View {
             if index == actions.chip {
                 chip
             } else if !folded {
-                stepButton(step, index: index)
+                if step.kind == .breakpoint {
+                    stepLabel(step, index: index)
+                        .fixedSize()
+                        .help("Breakpoint: \(step.name)")
+                        .accessibilityIdentifier("task-workflow-step-\(index)")
+                } else {
+                    stepButton(step, index: index)
+                }
             }
         }
         if actions.chip >= actions.track.count { chip }
     }
 
-    private var jumpDisabled: Bool {
-        task.isCompleted || pending != nil || actions.runRefusal != nil
-            || actions.control?.action == .pause || actions.control?.action == .pausing
+    private func stepLabel(_ step: TaskGraph.Step, index: Int) -> some View {
+        WorkflowStepLabel(step: step, outlinedBreakpoint: actions.auto == .on && index > actions.chip)
+            .foregroundStyle(index < actions.chip && !quietTrack ? palette.textSecondary : palette.textTertiary)
+            .padding(.horizontal, Spacing.xs)
+            .frame(height: transport)
     }
 
     private func stepButton(_ step: TaskGraph.Step, index: Int) -> some View {
-        Button { run(step.name) } label: {
-            HStack(spacing: Spacing.xxs) {
-                if step.interactive {
-                    Image(systemName: "person.fill").font(Typography.meta)
-                        .accessibilityLabel("you take part")
-                }
-                Text(step.name)
-            }
-            .foregroundStyle(index < actions.chip ? palette.textSecondary : palette.textTertiary)
-            .padding(.horizontal, Spacing.xs)
-            .frame(height: transport)
-            .contentShape(Rectangle())
+        Button { run(step.name, nil) } label: {
+            stepLabel(step, index: index).contentShape(Rectangle())
         }
         .buttonStyle(StepButtonStyle())
         .fixedSize()
-        .disabled(jumpDisabled)
+        .disabled(pending != nil || !actions.canStartFrom)
         .help("Start from \(step.name)")
         .accessibilityIdentifier("task-workflow-step-\(index)")
     }
 
     private var chip: some View {
-        Menu {
-            if !task.isCompleted {
-                if !actions.steps.isEmpty {
-                    Section("Start from") {
-                        ForEach(actions.steps, id: \.self) { step in
-                            Button(step) { run(step) }
-                                .disabled(jumpDisabled)
-                                .accessibilityIdentifier("task-workflow-move-\(step)")
-                        }
-                    }
-                }
-                if actions.control?.action == .pause {
-                    Button("Interrupt step") { interrupt() }.disabled(pending != nil)
-                } else if actions.pause == .pause {
-                    Button("Pause") { pause(.pause) }.disabled(pending != nil)
-                }
+        HStack {
+            if pending == nil, actions.control?.action == .continue,
+               actions.track.indices.contains(actions.chip), actions.track[actions.chip].kind != .stage {
+                WorkflowStepLabel(step: actions.track[actions.chip])
+            } else {
+                Text(pending ?? actions.control?.label ?? "Reading workflow…")
             }
-            items()
-        } label: {
-            HStack(spacing: Spacing.xs) {
-                // Folded on a narrow pane, the chip truncates before Auto and ✓ move.
-                Text(pending ?? actions.control?.label ?? "Reading workflow…").lineLimit(1).truncationMode(.tail)
-                    .font(Typography.textStrong)
-                Image(systemName: "chevron.down").imageScale(.small)
-            }
-            .foregroundStyle(ink)
-            .padding(.horizontal, Spacing.sm)
-            .frame(height: transport)
-            .background(RoundedRectangle(cornerRadius: 6).fill(ink.opacity(0.12)))
-            .contentShape(Rectangle())
         }
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
+        .font(Typography.textStrong)
+        .lineLimit(1)
+        .foregroundStyle(quietTrack ? palette.textSecondary : ink)
+        .padding(.horizontal, Spacing.sm)
+        .frame(height: transport)
+        .background(RoundedRectangle(cornerRadius: 6).fill(quietTrack ? palette.surfaceMuted : ink.opacity(0.12)))
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("task-workflow-move")
+        .accessibilityIdentifier("task-workflow-position-chip")
     }
 
     // MARK: ▶/⏸
 
-    /// The fill says what the Task is doing: running (green with Auto on),
-    /// held, done, or waiting for a click.
+    private var breakpointReady: Bool {
+        actions.control?.action == .continue && !task.runControl.held
+    }
+
+    private var quietTrack: Bool {
+        guard task.lifecycle == .idle else { return false }
+        switch actions.control?.action {
+        case .run, .continue, .wait, nil: return !breakpointReady
+        case .pause, .pausing, .done: return false
+        }
+    }
+
     private var ink: Color {
         switch actions.control?.action {
+        case .continue where breakpointReady: palette.accentInk
         case .pause: actions.auto == .on ? palette.success : palette.working
-        case .pausing, .resume, .unpause: palette.warning
+        case .pausing: palette.warning
         case .done: palette.success
         default: palette.text
         }
@@ -143,7 +135,8 @@ public struct TaskWorkflowControls<Items: View>: View {
 
     private var filled: Bool {
         switch actions.control?.action {
-        case .pause, .pausing, .resume, .unpause, .done: true
+        case .continue: breakpointReady
+        case .pause, .pausing, .done: true
         default: false
         }
     }
@@ -159,31 +152,28 @@ public struct TaskWorkflowControls<Items: View>: View {
     private var primary: some View {
         let control = actions.control
         let title: String = switch control?.action {
+        case .continue: "Continue"
         case .pause: "Pause"
         case .pausing: "Pausing"
-        case .unpause: "Unpause"
-        case .resume: "Unpause and run"
         case .wait: "Turn on Auto to land"
         default: control?.label ?? "Reading workflow"
         }
-        // A pending pause already shows the held glyph; a pending unpause the running one.
         let glyph = switch (control?.action, pending) {
         case (.done, _): "checkmark"
         case (_, PendingChanges.pausing?), (.pause, nil), (.pausing, _): "pause.fill"
         default: "play.fill"
         }
         let primaryAction: (() -> Void)? = switch control?.action {
-        case .run: { run(nil) }
-        case .pause: { pause(.pause) }
-        case .unpause, .resume: { pause(.unpause) }
+        case .run, .continue: { run(nil, actions.breakpointArrival) }
+        case .pause: { pause() }
         case .done, .wait, .pausing, nil: nil
         }
         return Button { primaryAction?() } label: {
             Image(systemName: glyph)
                 .imageScale(.small)
-                .foregroundStyle(filled ? palette.background : ink)
+                .foregroundStyle(breakpointReady ? palette.accentText : filled ? palette.background : ink)
                 .frame(width: transport, height: transport)
-                .background(RoundedRectangle(cornerRadius: 6).fill(filled ? ink : ink.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(breakpointReady ? palette.accent : filled ? ink : ink.opacity(0.08)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -204,7 +194,7 @@ public struct TaskWorkflowControls<Items: View>: View {
             #else
             .frame(width: 65)
             #endif
-            .opacity(task.lifecycle == .paused ? 0.65 : 1)
+            .opacity(task.runControl.held ? 0.65 : 1)
             .disabled(actions.auto == nil || (actions.auto != .on && pending != nil) || actions.autoRefusal != nil)
             .help(actions.autoRefusal ?? actions.auto?.help(issue: task.task.identifier) ?? "Auto")
             .accessibilityIdentifier("task-auto")
@@ -221,6 +211,27 @@ public struct TaskWorkflowControls<Items: View>: View {
         .disabled(task.isCompleted)
         .accessibilityLabel("Complete Task").help("Complete Task")
         .accessibilityIdentifier("task-complete")
+    }
+}
+
+/// Jump directly to one of the Task's runnable steps, including its start.
+public struct TaskStartFromMenu: View {
+    let steps: [String]
+    let run: (String) -> Void
+
+    public init(steps: [String], run: @escaping (String) -> Void) {
+        self.steps = steps
+        self.run = run
+    }
+
+    public var body: some View {
+        Menu("Start from…") {
+            ForEach(steps, id: \.self) { step in
+                Button(step) { run(step) }
+                    .accessibilityIdentifier("task-workflow-move-\(step)")
+            }
+        }
+        .accessibilityIdentifier("task-workflow-move")
     }
 }
 

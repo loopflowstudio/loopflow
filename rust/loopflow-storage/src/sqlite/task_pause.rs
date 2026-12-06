@@ -49,8 +49,8 @@ pub(super) fn clear_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     Ok(conn.execute("DELETE FROM task_pauses WHERE task_id=?1", [task.as_str()])? != 0)
 }
 
-pub fn run_refusal(issue: &str) -> String {
-    format!("Task is paused; run `lf task unpause {issue}` to lift the hold")
+pub fn paused_sentence(issue: &str) -> String {
+    format!("Task is paused. `lf task run {issue}` continues it.")
 }
 
 pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
@@ -64,7 +64,7 @@ pub(super) fn is_paused_in(conn: &Connection, task: &TaskId) -> StoreResult<bool
 pub(super) fn require_unpaused_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     if is_paused_in(conn, task)? {
         let issue = children::short_task_id(conn, task)?.unwrap_or_else(|| task.to_string());
-        return Err(StoreError::InvalidData(run_refusal(&issue)));
+        return Err(StoreError::InvalidData(paused_sentence(&issue)));
     }
     Ok(())
 }
@@ -93,6 +93,10 @@ fn settle_carrier(conn: &Connection, task: &TaskId) -> StoreResult<()> {
 impl SqliteStore {
     pub fn require_task_unpaused(&self, task: &TaskId) -> StoreResult<()> {
         require_unpaused_in(&self.conn.lock().expect("store mutex poisoned"), task)
+    }
+
+    pub fn is_task_held(&self, task: &TaskId) -> StoreResult<bool> {
+        is_paused_in(&self.conn.lock().expect("store mutex poisoned"), task)
     }
 
     pub fn stopping_sessions(&self, task: &TaskId) -> StoreResult<Option<Vec<StoppingSession>>> {
@@ -155,10 +159,10 @@ impl SqliteStore {
                     "Task is closed; nothing to pause".into(),
                 ))
             }
-            TaskState::Paused => {
-                return Ok(stopping_sessions_in(&tx, task)?.unwrap_or_default());
-            }
             _ => {}
+        }
+        if is_paused_in(&tx, task)? {
+            return Ok(stopping_sessions_in(&tx, task)?.unwrap_or_default());
         }
         tx.execute("INSERT INTO task_pauses(task_id,paused_at,paused_by,stopping_sessions) VALUES(?1,?2,?3,?4)",
             params![task.as_str(), now_unix(), serde_json::to_string(by)?, serde_json::to_string(&sessions)?])?;
@@ -181,27 +185,11 @@ impl SqliteStore {
         tx.commit()?;
         Ok(())
     }
-
-    pub fn release_task_pause(&self, task: &TaskId, settle_step: Option<&str>) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !clear_in(&tx, task)? {
-            return Err(StoreError::InvalidData("Task is not paused".into()));
-        }
-        match settle_step {
-            Some(step) => {
-                super::task_work::set_step_in(&tx, task, step)?;
-            }
-            None => settle_carrier(&tx, task)?,
-        }
-        tx.commit()?;
-        Ok(())
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::run_refusal;
+    use super::paused_sentence;
     use crate::sqlite::durable::task_state_sql;
 
     #[test]
@@ -236,7 +224,7 @@ mod tests {
         // The refusal names the Task the way people type it, not its stored key.
         let refusal = store.require_task_unpaused(&id).unwrap_err().to_string();
         assert!(
-            refusal.ends_with(&run_refusal(&task.identifier)),
+            refusal.ends_with(&paused_sentence(&task.identifier)),
             "{refusal}"
         );
         store.reopen_task(&id, None, false).unwrap();
@@ -262,7 +250,7 @@ mod tests {
         use crate::execution::TaskState;
         use crate::graph_process::ExecutionStart;
         use crate::process::Starter;
-        use crate::sqlite::task_work::END;
+        use crate::sqlite::task_work::{TaskGraphClaim, END};
         use loopflow_model::id::{LfProcessId, TraceId};
 
         let (_home, store, fixture, _) = crate::test_fixture::task();
@@ -278,9 +266,8 @@ mod tests {
                 due_date: None,
             })
             .unwrap();
-        store
-            .take_up_task_graph(&id, r#"{"name":"landing","steps":[]}"#)
-            .unwrap();
+        let graph = r#"{"name":"landing","steps":[]}"#;
+        store.take_up_task_graph(&id, graph).unwrap();
         let carrier = LfProcessId::new();
         {
             let conn = store.conn.lock().unwrap();
@@ -293,9 +280,13 @@ mod tests {
         assert!(store
             .start_task_graph_run(
                 &id,
-                "start",
-                None,
-                r#"{"index":0}"#,
+                TaskGraphClaim {
+                    graph,
+                    step: "start",
+                    stopped: None,
+                    arrival: None,
+                },
+                (r#"{"index":0}"#, None),
                 (&carrier, &ExecutionStart::reserved(1)),
             )
             .unwrap());
@@ -303,8 +294,8 @@ mod tests {
             .begin_task_pause(&id, &Starter::Person { name: None }, vec![])
             .unwrap();
 
-        assert!(store.arrive_task_graph(&id, &carrier, END).unwrap());
-        assert_eq!(store.task_state(&id).unwrap(), TaskState::Paused);
+        assert!(store.arrive_task_graph(&id, &carrier, END, None).unwrap());
+        assert_eq!(store.task_state(&id).unwrap(), TaskState::Idle);
         assert!(store.task_pause(&id).unwrap().is_some());
         assert!(store.task_completion_pending(&id).unwrap().is_none());
         let row = store.task_graph_row(&id).unwrap().unwrap();
@@ -312,21 +303,10 @@ mod tests {
         assert!(row.run.is_none());
 
         store.settle_task_pause(&id, false).unwrap();
-        // Settling a dead stop cursor on release clears the hold and run cursor together.
-        assert!(store
-            .start_task_graph_run(
-                &id,
-                END,
-                None,
-                r#"{"index":0}"#,
-                (&carrier, &ExecutionStart::reserved(1)),
-            )
-            .unwrap());
-        store.release_task_pause(&id, Some("ship-review")).unwrap();
+        // An explicit run at the end clears the hold and requests completion.
+        assert!(store.end_task_graph(&id, None, None).unwrap());
         assert!(store.task_pause(&id).unwrap().is_none());
-        let settled = store.task_graph_row(&id).unwrap().unwrap();
-        assert_eq!(settled.step, "ship-review");
-        assert!(settled.run.is_none());
+        assert!(store.task_completion_pending(&id).unwrap().is_some());
     }
 
     #[test]
@@ -348,7 +328,7 @@ mod tests {
              SELECT task_id,1,'{\"kind\":\"person\",\"name\":\"test\"}' FROM task_checkouts WHERE worktree LIKE '/work/%';
              ANALYZE main;").unwrap();
         let query = format!(
-            "SELECT count(*) FROM tasks t WHERE ({})='paused'",
+            "SELECT count(*) FROM tasks t WHERE t.issue_identifier LIKE 'OPS-%' AND ({})='idle'",
             task_state_sql("t")
         );
         let plan = conn
@@ -367,6 +347,6 @@ mod tests {
         let now = std::time::Instant::now();
         let count = conn.query_row(&query, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(count, 1000);
-        eprintln!("{count} paused among 10,000 Tasks in {:?}", now.elapsed());
+        eprintln!("{count} idle among 10,000 Tasks in {:?}", now.elapsed());
     }
 }

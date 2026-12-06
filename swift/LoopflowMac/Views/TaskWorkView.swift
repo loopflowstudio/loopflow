@@ -90,15 +90,10 @@ struct TaskWorkflowBar: View {
                                   outline: model.workflowOutline(task.graphName),
                                   autoPending: model.pendingChanges.autoRequest(for: task.task.identifier))
         TaskWorkflowControls(task: task, actions: actions, pending: model.pendingChanges.controlRequest(for: task.task.identifier),
-                             run: { model.startTaskFromInput(nil, from: $0, task: task) },
-                             pause: { model.setPause($0, task: task) }, interrupt: { model.interruptStep(task) },
+                             run: { model.startTaskFromInput(nil, from: $0, arrival: $1, task: task) },
+                             pause: { model.pauseTask(task) },
                              toggleAuto: { if actions.auto == .on { model.turnAutoOff(task) } else { model.turnAutoOn(task) } },
-                             complete: { model.beginComplete(task) }) {
-            TaskLifecycleItems(model: model, task: task)
-            if let overview = work.value, overview.graph == nil, !task.isCompleted {
-                TaskStartGraphMenu(model: model, task: task)
-            }
-        }
+                             complete: { model.beginComplete(task) })
         .disabled(model.changeRefusal != nil)
         .padding(.horizontal, Spacing.md)
         .frame(height: 34)
@@ -111,19 +106,6 @@ struct TaskWorkflowBar: View {
         .task(id: work.value != nil && work.value?.graph == nil) {
             if work.value != nil, work.value?.graph == nil { await model.loadGraphCatalog() }
         }
-    }
-}
-
-private struct TaskStartGraphMenu: View {
-    let model: WorkModel
-    let task: RoadmapTask
-
-    var body: some View {
-        Menu("Start with…") {
-            StartFlowItems(model: model, chosen: task.graphName) { model.startTaskFromInput($0, task: task) }
-        }
-        .disabled(model.runRefusal(task) != nil)
-        .accessibilityIdentifier("task-workflow-choose")
     }
 }
 
@@ -178,23 +160,28 @@ struct TaskActionItems: View {
     var body: some View {
         let actions = TaskActions(work: work, row: task, execution: model.taskExecution[task.id].value)
         if work?.graph != nil {
-            Menu("Start from…") {
-                ForEach(actions.steps, id: \.self) { step in
-                    Button(step) { model.startTaskFromInput(nil, from: step, task: task) }
-                        .accessibilityIdentifier("task-workflow-move-\(step)")
-                }
-            }
-            .disabled(model.runRefusal(task) != nil || actions.control?.action == .pause || actions.control?.action == .pausing)
-            .accessibilityIdentifier("task-workflow-move")
+            TaskStartFromMenu(steps: actions.steps) { model.startTaskFromInput(nil, from: $0, task: task) }
+                .disabled(!actions.canStartFrom || model.runRefusal(task) != nil)
         } else if work != nil, !task.isCompleted {
-            TaskStartGraphMenu(model: model, task: task)
-        }
-        if let action = actions.pause {
-            Button(action == .pause ? "Pause" : "Unpause") {
-                model.setPause(action, task: task)
+            Menu("Start with…") {
+                StartFlowItems(model: model, chosen: task.graphName) { model.startTaskFromInput($0, task: task) }
             }
-            .disabled(model.changeRefusal != nil || model.pendingChanges.controlRequest(for: task.task.identifier) != nil
-                      || task.runControl.pausing || actions.control?.action == .pausing)
+            .disabled(model.runRefusal(task) != nil)
+            .accessibilityIdentifier("task-workflow-choose")
+        }
+        if actions.control?.action == .pause {
+            Button("Interrupt step") { model.interruptStep(task) }
+                .disabled(model.changeRefusal != nil || model.pendingChanges.controlRequest(for: task.task.identifier) != nil)
+        }
+        if actions.canPause {
+            Button("Pause") { model.pauseTask(task) }
+                .disabled(model.changeRefusal != nil || model.pendingChanges.controlRequest(for: task.task.identifier) != nil)
+        } else if task.runControl.held && !task.runControl.pausing {
+            Button(actions.breakpointArrival == nil ? "Run" : "Continue") {
+                model.startTaskFromInput(nil, arrival: actions.breakpointArrival, task: task)
+            }
+            .disabled(model.runRefusal(task) != nil || actions.breakpointBlocker != nil
+                      || actions.control?.action == .done || actions.control?.action == .wait)
         }
         TaskLifecycleItems(model: model, task: task)
         if !task.isCompleted {
@@ -803,6 +790,7 @@ struct GraphProcessView: View {
     private var tone: WorkTone? {
         switch graph.state {
         case .current: .running
+        case .breakpoint: .available
         case .stopped: .stopped
         case .completed: nil
         }
@@ -812,6 +800,9 @@ struct GraphProcessView: View {
     private var detail: some View {
         Text(graph.id).font(Typography.mono).foregroundStyle(palette.textTertiary)
             .accessibilityIdentifier("graph-process-id-\(graph.id)")
+        if let next = graph.continuedBy {
+            Text("Continued by \(next)").foregroundStyle(palette.textSecondary)
+        }
         if let run {
             Text([run.presentation.reason, graphIterationLabel(run.iterations)]
                 .compactMap { $0 }.joined(separator: " · "))

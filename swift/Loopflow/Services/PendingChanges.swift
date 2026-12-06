@@ -15,7 +15,6 @@ public enum PendingCommand: Equatable, Sendable {
     /// if it was started; with no viewer, the section moves only.
     case claim(task: String, owner: TaskOwner?)
     case pause(task: String)
-    case unpause(task: String)
     /// The switch shows `on`; a Working row with auto on is Shipping.
     case auto(task: String, on: Bool)
     /// The workflow control says the run is starting or the step is stopping;
@@ -35,7 +34,7 @@ public enum PendingCommand: Equatable, Sendable {
     public var task: String? {
         switch self {
         case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task, _), .unassign(let task),
-             .move(let task, _), .pause(let task), .unpause(let task), .auto(let task, _), .run(let task),
+             .move(let task, _), .pause(let task), .auto(let task, _), .run(let task),
              .interrupt(let task): task
         case .renameSession, .reorder, .memory: nil
         }
@@ -102,7 +101,6 @@ public final class PendingChanges {
     // MARK: Making changes
 
     public static let pausing = "Pausing…"
-    public static let unpausing = "Unpausing…"
     public static let starting = "Starting…"
     public static let interrupting = "Interrupting…"
 
@@ -112,7 +110,6 @@ public final class PendingChanges {
         for change in changes.reversed() where change.command.task == issue {
             switch change.command {
             case .pause: return Self.pausing
-            case .unpause: return Self.unpausing
             case .run: return Self.starting
             case .interrupt: return Self.interrupting
             default: continue
@@ -129,17 +126,10 @@ public final class PendingChanges {
         return nil
     }
 
-    public func setPause(_ action: TaskActions.Pause, issue: String, directory: String, notices: NoticeCenter,
-                         show: Notice.Action?, answered: @escaping @MainActor () async -> Void) {
-        let change: (command: PendingCommand, write: ServedWrite, verb: String) = switch action {
-        case .pause:
-            (.pause(task: issue), .taskPause(directory: directory, issue: issue), "paused")
-        case .unpause:
-            // The Machine reads the saved step: a run resumes, a human step keeps waiting.
-            (.unpause(task: issue), .taskUnpause(directory: directory, issue: issue, run: true), "unpaused")
-        }
-        make(change.command, subject: issue, verb: change.verb, write: change.write,
-             notices: notices, show: show, answered: answered)
+    public func pause(issue: String, directory: String, notices: NoticeCenter,
+                      show: Notice.Action?, answered: @escaping @MainActor () async -> Void) {
+        make(.pause(task: issue), subject: issue, verb: "paused",
+             write: .taskPause(directory: directory, issue: issue), notices: notices, show: show, answered: answered)
     }
 
     /// Show `command` on every list now and send `write` under its request ID,
@@ -361,16 +351,17 @@ public final class PendingChanges {
                     states.inSection(Self.started(states) ? .working : .backlog).union([.open])
                 }
             case .pause:
-                contents.updateStates(of: matches) { $0.pausing() }
-            case .unpause:
-                contents.updateStates(of: matches) { $0.unpausing() }
+                contents.updateStates(of: matches) { $0.holding() }
+                for index in contents.indices where matches.contains(contents[index].work) {
+                    contents[index].workingGroup = .active
+                }
             case .claim:
                 contents.updateStates(of: matches) { states in
                     Self.started(states) ? states.inSection(.working) : states
                 }
             case .unassign:
                 contents.updateStates(of: matches) { states in
-                    states.unpausing().inSection(.backlog)
+                    states.inSection(.backlog)
                 }
             case .auto(_, let on):
                 contents.updateStates(of: matches) { on ? $0.union([.auto]) : $0.subtracting([.auto]) }
@@ -415,24 +406,18 @@ public final class PendingChanges {
                 tasks[index].lifecycle = checkedOut ? .idle : .unstarted
                 tasks[index].section = checkedOut && tasks[index].runtime?.owner != nil ? .working : .backlog
             case .pause:
-                tasks[index].lifecycle = .paused
-                tasks[index].selectionStates = tasks[index].selectionStates.pausing()
-                if tasks[index].section == .working { tasks[index].workingGroup = .paused }
-            case .unpause:
-                guard tasks[index].lifecycle == .paused else { continue }
-                tasks[index].selectionStates = tasks[index].selectionStates.unpausing()
                 tasks[index].lifecycle = .idle
+                tasks[index].selectionStates = tasks[index].selectionStates.holding()
+                tasks[index].workingGroup = .active
+                tasks[index].section = .working
+                tasks[index].runControl.held = true
             case .claim(_, let owner):
                 if let owner { tasks[index].runtime?.owner = owner }
                 if tasks[index].lifecycle.isWorking {
                     tasks[index].section = .working
-                    if tasks[index].lifecycle == .paused { tasks[index].workingGroup = .paused }
                 }
             case .unassign:
-                if tasks[index].lifecycle == .paused {
-                    tasks[index].lifecycle = .idle
-                    tasks[index].selectionStates = tasks[index].selectionStates.unpausing()
-                }
+                tasks[index].runControl.held = false
                 tasks[index].workingGroup = nil
                 tasks[index].runtime?.owner = nil
                 tasks[index].section = .backlog
@@ -467,7 +452,7 @@ public final class PendingChanges {
     }
 
     private static func started(_ states: Set<WorkSelectionState>) -> Bool {
-        !states.isDisjoint(with: [.idle, .active, .moving, .paused])
+        !states.isDisjoint(with: [.idle, .active, .moving])
     }
 
     private func prune() {
@@ -484,12 +469,8 @@ private struct WeakNoticeCenter {
 }
 
 private extension Set<WorkSelectionState> {
-    func pausing() -> Self {
-        subtracting([.moving, .active, .idle]).union([.paused])
-    }
-
-    func unpausing() -> Self {
-        contains(.paused) ? subtracting([.paused]).union([.idle]) : self
+    func holding() -> Self {
+        subtracting([.moving, .active, .breakpoint]).union([.idle]).inSection(.working)
     }
 
     func inSection(_ section: WorkSelectionState) -> Self {
@@ -503,7 +484,6 @@ private extension [WorkViewPlan.Content] {
         for index in indices where members.contains(self[index].work) {
             let next = update(Set(self[index].states))
             if !next.contains(.working) { self[index].workingGroup = nil }
-            else if next.contains(.paused) { self[index].workingGroup = .paused }
             else if self[index].workingGroup == nil {
                 self[index].workingGroup = next.contains(.auto) ? .shipping : .active
             }

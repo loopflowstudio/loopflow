@@ -371,6 +371,21 @@ fn session_metadata_reads_its_graph_from_the_process_that_captured_its_input() {
         )
         .unwrap();
     assert_eq!(graph_state(), GraphProcessSummaryState::Completed);
+    store
+        .park_graph(&graph_process, r#"{"graph":{"name":"retained"}}"#)
+        .unwrap();
+    assert_eq!(graph_state(), GraphProcessSummaryState::Breakpoint);
+    let successor = store.test_graph("retained", "/unavailable", &[], None);
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE graph_processes SET continued_by=?2 WHERE lf_process_id=?1",
+            params![graph_process, successor],
+        )
+        .unwrap();
+    assert_eq!(graph_state(), GraphProcessSummaryState::Completed);
 }
 
 #[test]

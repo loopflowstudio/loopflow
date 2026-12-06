@@ -60,7 +60,7 @@ pub struct TaskEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRowGraph {
     pub name: String,
-    /// The step it stands at (`start`, `end` or an interactive step); `null` while a run carries it.
+    /// The step it stands at (`start`, `end`, a breakpoint or a landing wait); `null` while a run carries it.
     pub step: Option<String>,
 }
 
@@ -192,6 +192,8 @@ pub struct TaskGraphRow {
     pub id: String,
     pub name: String,
     pub state: GraphProcessSummaryState,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub continued_by: Option<loopflow_model::id::LfProcessId>,
     /// The current or last step's position, "implement · pass 2"; `null` before a first step.
     pub step: Option<String>,
     /// When its latest step started, or its Graph process exited.
@@ -208,6 +210,7 @@ impl TaskGraphRow {
             id: summary.id,
             name: summary.name,
             state: summary.state,
+            continued_by: summary.continued_by,
         }
     }
 }
@@ -278,8 +281,8 @@ impl TaskEvidence {
 
 fn next_command(id: &str, task: &RoadmapTask) -> Option<String> {
     match task.lifecycle {
-        TaskState::Done | TaskState::Abandoned | TaskState::Paused | TaskState::Moving => None,
-        _ if task.runs_on.is_some() => None,
+        TaskState::Done | TaskState::Abandoned | TaskState::Moving => None,
+        _ if task.run_control.held || task.runs_on.is_some() => None,
         _ if task.finished.is_some() => task
             .conducting
             .is_none()

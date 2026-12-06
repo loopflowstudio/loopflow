@@ -292,7 +292,7 @@ public enum TaskSection: String, Codable, Sendable, Hashable {
 }
 
 public enum WorkingGroup: String, Codable, CaseIterable, Sendable {
-    case active, shipping, paused
+    case active, shipping
 
     public var title: String { rawValue.capitalized }
 }
@@ -315,7 +315,8 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     public let graphSource: String?
     public let latestGraphProcess: GraphProcessDetail?
     public let execution: TaskExecutionSnapshot?
-    public let runControl: TaskRunControl
+    public internal(set) var runControl: TaskRunControl
+    public let breakpointArrival: String?
     public let pr: PrSnapshot?
     public internal(set) var section: TaskSection
     /// Whether its owner is you, decided in Rust; false when nobody owns it.
@@ -330,6 +331,7 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
         case graphSource = "graph_source"
         case latestGraphProcess = "latest_graph_process"
         case runControl = "run_control"
+        case breakpointArrival = "breakpoint_arrival"
         case nextMove = "next_move"
     }
 
@@ -349,6 +351,7 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
         latestGraphProcess = try c.decodeIfPresent(GraphProcessDetail.self, forKey: .latestGraphProcess)
         execution = try c.decodeIfPresent(TaskExecutionSnapshot.self, forKey: .execution)
         runControl = try c.decode(TaskRunControl.self, forKey: .runControl)
+        breakpointArrival = try c.decode(String?.self, forKey: .breakpointArrival)
         pr = try c.decodeIfPresent(PrSnapshot.self, forKey: .pr)
         section = try c.decode(TaskSection.self, forKey: .section)
         ownedByYou = try c.decode(Bool.self, forKey: .ownedByYou)
@@ -388,10 +391,12 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     /// Whether the Task needs someone. A pause takes effect while the Machine
     /// is still returning the condition from before the hold.
     public var need: TaskConditionState? {
-        guard lifecycle != .paused else { return nil }
+        guard !runControl.held else { return nil }
         return switch condition.state {
         case .clear: nil
-        case .waiting: isCompleted || (!graphHasRun && actions.recommended == .run) ? nil : .waiting
+        case .waiting:
+            isCompleted || (!selectionStates.contains(.breakpoint) && !graphHasRun && actions.recommended == .run)
+                ? nil : .waiting
         case .blocked: .blocked
         case .unknown: .unknown
         }
@@ -400,7 +405,7 @@ public struct RoadmapTask: Decodable, Sendable, Identifiable, Hashable {
     /// Where a Task that never ran its Graph stands, as the server reads it:
     /// starting that Graph, or why its setup stopped.
     public var setupPosition: String? {
-        guard lifecycle != .paused, let execution, [.starting, .blocked].contains(execution.state) else { return nil }
+        guard !runControl.held, let execution, [.starting, .blocked].contains(execution.state) else { return nil }
         return execution.reason
     }
 

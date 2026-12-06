@@ -11,7 +11,7 @@ use super::{auto, block_on_task, retirement, task_error, task_store, SharedStore
 use crate::engine::Error;
 use crate::harness::agent_process;
 use crate::ops::{OpsError, OpsResult};
-use crate::store::ownership::{task_execution_route, task_pause_route, TaskRoute};
+use crate::store::ownership::task_pause_route;
 use crate::store::StoreError;
 
 pub(super) fn admission(task: &TaskId) -> OpsResult<File> {
@@ -25,7 +25,21 @@ pub(crate) fn admit_launch(store: &SqliteStore, task: &TaskId) -> OpsResult<File
     Ok(lock)
 }
 
-/// The hold's own refusals (paused, not paused, closed) change nothing, so
+/// Explicit runs can take the saved stop once cleanup has drained.
+pub(super) fn admit_run(store: &SqliteStore, task: &Task) -> OpsResult<File> {
+    let lock = admission(&task.id)?;
+    if store.is_task_held(&task.id).map_err(task_error)? {
+        settle_if_idle(store, task)?;
+        if let Some(run) = draining(store, &task.id)? {
+            return Err(
+                Error::conflict(format!("{} is still finishing {run}", task.identifier)).into(),
+            );
+        }
+    }
+    Ok(lock)
+}
+
+/// The hold's own refusals change nothing, so
 /// they carry `conflict` rather than an unknown outcome.
 fn refused(error: StoreError) -> OpsError {
     match error {
@@ -47,7 +61,7 @@ pub(crate) fn cleanup_lock(task: &TaskId) -> OpsResult<File> {
     lock(cleanup_lock_file(task)?)
 }
 
-async fn resolve(issue: &str, route: TaskRoute) -> OpsResult<(SharedStore, Task, File)> {
+async fn resolve(issue: &str) -> OpsResult<(SharedStore, Task, File)> {
     let store = task_store().await?;
     let task = store
         .get_task_by_issue(issue)
@@ -55,7 +69,7 @@ async fn resolve(issue: &str, route: TaskRoute) -> OpsResult<(SharedStore, Task,
         .map_err(task_error)?
         .ok_or_else(|| crate::ops::OpsError::TaskNotFound(issue.to_owned()))?;
     let cleanup = cleanup_lock(&task.id)?;
-    let route = route(&store.sqlite, &task.id).map_err(task_error)?;
+    let route = task_pause_route(&store.sqlite, &task.id).map_err(task_error)?;
     if route.machine_id != store.local_machine().await.map_err(task_error)?.id {
         return Err(
             Error::conflict(format!("Task {issue} runs on Machine {}", route.machine_id)).into(),
@@ -88,10 +102,9 @@ fn draining(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
 
 pub fn pause(issue: &str) -> OpsResult<String> {
     block_on_task(async {
-        let (store, task, _cleanup) = resolve(issue, task_pause_route).await?;
+        let (store, task, _cleanup) = resolve(issue).await?;
         let sqlite = &store.sqlite;
-        // Serialize cleanup and unpause independently of run admission. Runs
-        // see the hold as soon as the interrupt commits, even during a stop.
+        // Publish the hold before stopping the worker. Run admission observes it immediately.
         let sessions = {
             let _admission = admission(&task.id)?;
             let by = auto::caller(&store, &task)?;
@@ -166,7 +179,7 @@ fn finish_if_jobs_exited(store: &SqliteStore, task: &Task) -> OpsResult<()> {
     Ok(())
 }
 
-pub(crate) fn before_unassign(store: &SqliteStore, task: &Task) -> OpsResult<()> {
+pub(crate) fn settle_if_idle(store: &SqliteStore, task: &Task) -> OpsResult<()> {
     if store
         .stopping_sessions(&task.id)
         .map_err(task_error)?
@@ -183,177 +196,4 @@ pub(crate) fn before_unassign(store: &SqliteStore, task: &Task) -> OpsResult<()>
         finish_if_jobs_exited(store, task)?;
     }
     Ok(())
-}
-
-pub fn unpause(issue: &str, merges: fn(&[String]) -> bool) -> OpsResult<()> {
-    release(issue, false, merges).map(drop)
-}
-
-/// Where a Task that `lf task unpause --run` left in place waits, and the
-/// command that moves it: past a human step, past a landing stop with auto
-/// off, or to completion at its end.
-pub fn parked(issue: &str) -> OpsResult<Option<String>> {
-    use crate::task_graph::WorkflowAction;
-    block_on_task(async {
-        let store = task_store().await?;
-        let Some(task) = store.get_task_by_issue(issue).await.map_err(task_error)? else {
-            return Ok(None);
-        };
-        let Some(graph) =
-            crate::store::task_work::task_graph(&store.sqlite, &task.id).map_err(task_error)?
-        else {
-            return Ok(None);
-        };
-        let id = &task.identifier;
-        let next = match graph.control.action {
-            WorkflowAction::Run => format!("`lf work run {id}` continues past it."),
-            WorkflowAction::Wait => format!("`lf task auto on {id}` lands it."),
-            WorkflowAction::Done => format!("`lf task complete {id}` finishes it."),
-            WorkflowAction::Pause
-            | WorkflowAction::Pausing
-            | WorkflowAction::Unpause
-            | WorkflowAction::Resume => return Ok(None),
-        };
-        Ok(Some(format!("{} {next}", graph.sentence)))
-    })
-}
-
-/// Keep admission through placement when the detached unpause carries on as the run.
-pub(super) fn release(
-    issue: &str,
-    resume: bool,
-    merges: fn(&[String]) -> bool,
-) -> OpsResult<Option<(TaskId, File)>> {
-    block_on_task(async {
-        let (store, task, _cleanup) = resolve(issue, task_execution_route).await?;
-        finish_if_jobs_exited(&store.sqlite, &task)?;
-        let admission = admission(&task.id)?;
-        if let Some(run) = draining(&store.sqlite, &task.id)? {
-            return Err(
-                Error::conflict(format!("{} is still finishing {run}", task.identifier)).into(),
-            );
-        }
-        let row =
-            crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
-        let effect = row
-            .as_ref()
-            .map_or(crate::task_graph::UnpauseEffect::Resume, |row| {
-                row.graph.unpause_effect(
-                    &row.step,
-                    row.run.as_ref().map(|(cursor, _)| cursor),
-                    row.auto,
-                    merges,
-                )
-            });
-        let settle_step = match &effect {
-            crate::task_graph::UnpauseEffect::Park(step) => step.as_deref(),
-            crate::task_graph::UnpauseEffect::Resume => None,
-        };
-        let start = resume && effect == crate::task_graph::UnpauseEffect::Resume;
-        store
-            .sqlite
-            .release_task_pause(&task.id, settle_step)
-            .map_err(refused)?;
-        Ok(start.then_some((task.id, admission)))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parked;
-    use crate::store::{open_ephemeral_store, StorageConfig};
-    use crate::task_graph::CapturedGraph;
-    use loopflow_storage::process::Starter;
-    use loopflow_storage::sqlite::{Auto, AutoState};
-    use loopflow_storage::work::task::{NewTask, TaskId};
-
-    #[test]
-    fn parked_names_the_command_for_human_stops_landing_waits_and_end() {
-        let _lock = crate::journal::test_env_lock();
-        let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
-        let home = tempfile::tempdir().unwrap();
-        let repo = tempfile::tempdir().unwrap();
-        std::env::set_var("LF_HOME", home.path());
-
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let store = runtime
-            .block_on(open_ephemeral_store(&StorageConfig::sqlite(
-                home.path().join("loopflow.db"),
-            )))
-            .unwrap();
-        let repository_id = crate::repository::location::ensure_repository(
-            &store.sqlite,
-            &repo.path().display().to_string(),
-        )
-        .unwrap();
-        let task = store
-            .sqlite
-            .create_task(&NewTask {
-                id: TaskId::new(),
-                repository_id,
-                parent_task_id: None,
-                project_id: None,
-                title: "Parked check".into(),
-                description: String::new(),
-                due_date: None,
-            })
-            .unwrap();
-        let id = &task.identifier;
-
-        let graph = CapturedGraph::load("code", repo.path()).unwrap().unwrap();
-        store
-            .sqlite
-            .take_up_task_graph(&task.id, &serde_json::to_string(&graph).unwrap())
-            .unwrap();
-
-        store
-            .sqlite
-            .set_task_graph_step(&task.id, "ship-review")
-            .unwrap();
-        assert_eq!(
-            parked(id).unwrap().as_deref(),
-            Some(
-                format!("Waiting for you at ship-review. `lf work run {id}` continues past it.")
-                    .as_str()
-            )
-        );
-
-        let person = Starter::Person {
-            name: Some("Maya".into()),
-        };
-        store
-            .sqlite
-            .set_task_auto(
-                &task.id,
-                &Auto {
-                    state: AutoState::Off,
-                    at: 0,
-                    by: person.clone(),
-                },
-                false,
-            )
-            .unwrap();
-        store.sqlite.set_task_graph_step(&task.id, "land").unwrap();
-        assert_eq!(
-            parked(id).unwrap().as_deref(),
-            Some(
-                format!("Waiting at land: auto is off. `lf task auto on {id}` lands it.").as_str()
-            )
-        );
-
-        store.sqlite.set_task_graph_step(&task.id, "end").unwrap();
-        assert_eq!(
-            parked(id).unwrap().as_deref(),
-            Some(format!("At its end. `lf task complete {id}` finishes it.").as_str())
-        );
-
-        // Still paused -> parked returns None.
-        store
-            .sqlite
-            .begin_task_pause(&task.id, &person, Vec::new())
-            .unwrap();
-        assert_eq!(parked(id).unwrap(), None);
-        store.sqlite.settle_task_pause(&task.id, false).unwrap();
-        assert_eq!(parked(id).unwrap(), None);
-    }
 }

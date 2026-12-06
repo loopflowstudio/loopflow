@@ -787,171 +787,179 @@ fn graph_parsing_parity() {
     assert!(!graph.items[1].interactive);
 }
 
+fn standalone_review(output: &std::process::Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    stderr.into_owned()
+}
+
+fn continuation_id(text: &str) -> &str {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Continue with `lf graph continue "))
+        .and_then(|rest| rest.strip_suffix("`."))
+        .unwrap_or_else(|| panic!("No continuation in {text}"))
+}
+
 #[test]
-fn interactive_graph_keeps_input_and_advances_only_after_each_provider_exits() {
-    use std::io::Write;
-    use std::os::fd::FromRawFd;
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
+fn standalone_graph_continues_its_capture_once_from_another_directory() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let capture = "- cmd: graph show research\n- breakpoint: first\n- cmd: graph show repo-proof\n- breakpoint: second\n- cmd: graph show code\n- breakpoint: last\n";
+    write_graph(repo.path(), "conversation", capture);
+    write_graph(repo.path(), "repo-proof", "- cmd: help graph\n");
 
-    for (flags, stop) in [
-        (vec!["-i", "graph", "conversation"], false),
-        (vec!["graph", "conversation", "-i"], false),
-        (vec!["-i", "graph", "conversation"], true),
-    ] {
-        let repo = loopflow_test_support::TestRepo::new();
-        let home = TempDir::new().unwrap();
-        let bin = home.path().join("bin");
-        fs::create_dir(&bin).unwrap();
-        for name in ["first", "second"] {
-            write_skill(repo.path(), name, "Ask for input, then exit.");
-        }
-        write_graph(repo.path(), "conversation", "- first\n- second\n");
-        write_executable(
-            &bin.join("claude"),
-            r#"#!/bin/sh
-set -eu
-if [ "${1-}" = --version ]; then echo '2.1.0 (fixture)'; exit 0; fi
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --print|--output-format) echo 'unexpected headless launch' >&2; exit 1;;
-        --append-system-prompt-file|--settings) shift;;
-    esac
-    shift
-done
-first_turn=$(cat)
-case "$first_turn" in
-    *'<lf:skill:first>'*) step=first;;
-    *'<lf:skill:second>'*) step=second;;
-    *) exit 2;;
-esac
-touch "$LF_HOME/$step.ready"
-IFS= read -r answer < /dev/tty
-printf '%s' "$answer" > "$LF_HOME/$step.answer"
-[ "$answer" != stop ] || exit 130
-"#,
-        );
-
-        let path = format!("{}:/usr/bin:/bin", bin.display());
-        // First-open migrations in a debug build take most of the deadline;
-        // finish them before the clock starts.
-        let migrated = lf_command(
+    let start = run_lf(repo.path(), home.path(), &["graph", "conversation"], None);
+    let first = standalone_review(&start);
+    assert!(first.contains("Breakpoint first"), "{first}");
+    assert!(
+        first.contains("Continuing runs graph show repo-proof."),
+        "{first}"
+    );
+    assert!(!first.contains("op: graph show repo-proof"), "{first}");
+    let first_id = continuation_id(&first);
+    let show = |id: &str| {
+        let output = run_lf(elsewhere.path(), home.path(), &["graph", "show", id], None);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    assert!(show(first_id).contains("Breakpoint"));
+    assert_eq!(continuation_id(&show(first_id)), first_id);
+    let detail = lf_json(
+        repo.path(),
+        home.path(),
+        &["graph", "show", first_id, "--json"],
+    );
+    assert_eq!(detail["entry"]["state"], "breakpoint");
+    assert_eq!(detail["entry"]["continued_by"], serde_json::Value::Null);
+    assert_eq!(detail["current"], 1);
+    assert_eq!(detail["completed"], serde_json::json!([0]));
+    let waiting = || {
+        let filtered = lf_json(
             repo.path(),
             home.path(),
-            &["desktop", "portfolio", "--json"],
-            Some(&path),
-        )
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-        assert!(
-            migrated.status.success(),
-            "{}",
-            String::from_utf8_lossy(&migrated.stderr)
+            &["graph", "list", "--runs", "--state", "breakpoint", "--json"],
         );
+        let all = lf_json(
+            repo.path(),
+            home.path(),
+            &["graph", "list", "--runs", "--json"],
+        );
+        let displayed: Vec<_> = all["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["state"] == "breakpoint")
+            .cloned()
+            .collect();
+        assert_eq!(filtered["entries"], serde_json::json!(displayed));
+        filtered
+    };
+    assert_eq!(waiting()["entries"][0]["id"], first_id);
 
-        let mut master = -1;
-        let mut slave = -1;
-        // SAFETY: valid output pointers; null selects default terminal settings.
-        let rc = unsafe {
-            libc::openpty(
-                &mut master,
-                &mut slave,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-            )
-        };
-        assert_eq!(rc, 0);
-        // SAFETY: openpty returned two fresh independently owned descriptors.
-        let mut master = unsafe { fs::File::from_raw_fd(master) };
-        // SAFETY: slave is the other fresh descriptor returned by openpty.
-        let slave = unsafe { fs::File::from_raw_fd(slave) };
-        let log_path = home.path().join("output");
-        let log = fs::File::create(&log_path).unwrap();
-        let mut command = lf_command(repo.path(), home.path(), &flags, Some(&path));
-        command
-            .args(["-a", "claude"])
-            .env_remove("ANTHROPIC_API_KEY")
-            .stdin(Stdio::from(slave))
-            .stdout(Stdio::from(log.try_clone().unwrap()))
-            .stderr(Stdio::from(log));
-        // SAFETY: the child owns the PTY slave on stdin; setsid/ioctl are
-        // async-signal-safe and establish its native controlling terminal.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        let mut child = command.spawn().unwrap();
-        drop(command);
-        // Drain terminal echo so the session leader can close its controlling PTY.
-        let mut terminal = master.try_clone().unwrap();
-        let reader = std::thread::spawn(move || {
-            let _ = std::io::copy(&mut terminal, &mut std::io::sink());
-        });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let mut wait = |ready: &dyn Fn() -> bool| {
-            while !ready() {
-                let exited = child.try_wait().unwrap();
-                if exited.is_some() || std::time::Instant::now() > deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    panic!(
-                        "{flags:?}: {exited:?}\n{}",
-                        fs::read_to_string(&log_path).unwrap()
-                    );
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-        };
-        wait(&|| home.path().join("first.ready").exists());
-        assert!(!home.path().join("second.ready").exists());
-        master
-            .write_all(if stop { b"stop\n" } else { b"blue\n" })
-            .unwrap();
-        if !stop {
-            wait(&|| home.path().join("second.ready").exists());
-            assert_eq!(
-                fs::read_to_string(home.path().join("first.answer")).unwrap(),
-                "blue"
-            );
-            master.write_all(b"green\n").unwrap();
-            wait(&|| home.path().join("second.answer").exists());
-        }
-        let status = loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                break status;
-            }
-            if std::time::Instant::now() > deadline {
-                child.kill().unwrap();
-                child.wait().unwrap();
-                panic!(
-                    "Graph did not finish: {}",
-                    fs::read_to_string(&log_path).unwrap()
-                );
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        reader.join().unwrap();
-        assert_eq!(
-            status.success(),
-            !stop,
-            "{}",
-            fs::read_to_string(log_path).unwrap()
-        );
-        if stop {
-            assert!(!home.path().join("second.ready").exists());
-        } else {
-            assert_eq!(
-                fs::read_to_string(home.path().join("second.answer")).unwrap(),
-                "green"
-            );
-        }
-    }
+    // A bad request leaves the review available, and edits to the authored
+    // Graph cannot move a run's saved cursor.
+    let bad_move = run_lf(
+        elsewhere.path(),
+        home.path(),
+        &["graph", "continue", first_id, "--decision", "iterate"],
+        None,
+    );
+    assert!(!bad_move.status.success());
+    assert!(String::from_utf8_lossy(&bad_move.stderr).contains("no loop decision"));
+    write_graph(repo.path(), "conversation", "- cmd: graph show missing\n");
+
+    let args = ["graph", "continue", first_id];
+    let winner = std::thread::scope(|scope| {
+        let a = scope.spawn(|| run_lf(elsewhere.path(), home.path(), &args, None));
+        let b = run_lf(elsewhere.path(), home.path(), &args, None);
+        let a = a.join().unwrap();
+        assert_ne!(a.status.success(), b.status.success(), "{a:?}\n{b:?}");
+        let (winner, loser) = if a.status.success() { (a, b) } else { (b, a) };
+        assert!(String::from_utf8_lossy(&loser.stderr).contains("already been continued"));
+        winner
+    });
+    let second = standalone_review(&winner);
+    assert!(second.contains("op: graph show repo-proof"), "{second}");
+    assert!(second.contains("Breakpoint second"), "{second}");
+    assert!(!second.contains("op: graph show research"), "{second}");
+    assert!(!second.contains("op: graph show code"), "{second}");
+    let second_id = continuation_id(&second);
+    assert_ne!(first_id, second_id);
+    let retry = run_lf(elsewhere.path(), home.path(), &args, None);
+    assert!(!retry.status.success());
+    assert!(String::from_utf8_lossy(&retry.stderr)
+        .contains(&format!("has already been continued by {second_id}")));
+    let shown = show(first_id);
+    assert!(
+        shown.contains(&format!(
+            "{first_id}  Completed  conversation · continued by {second_id}"
+        )),
+        "{shown}"
+    );
+    assert!(!shown.contains("Continue with"), "{shown}");
+    let detail = lf_json(
+        repo.path(),
+        home.path(),
+        &["graph", "show", first_id, "--json"],
+    );
+    assert_eq!(detail["entry"]["state"], "completed");
+    assert_eq!(detail["entry"]["continued_by"], second_id);
+    assert_eq!(detail["current"], 1);
+    assert_eq!(detail["completed"], serde_json::json!([0]));
+    assert_eq!(waiting()["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(waiting()["entries"][0]["id"], second_id);
+
+    let end = run_lf(
+        elsewhere.path(),
+        home.path(),
+        &["-b", "graph", "continue", second_id],
+        None,
+    );
+    let end = standalone_review(&end);
+    assert!(end.contains("op: graph show code"), "{end}");
+    assert!(!end.contains("Continue with"), "{end}");
+    assert!(waiting()["entries"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn standalone_graph_continues_with_the_requested_loop_direction() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let (_bin, path) = scripted_provider(home.path(), &[ADVANCE, ADVANCE]);
+    let run = |args: &[&str]| run_lf(repo.path(), home.path(), args, Some(&path));
+    let first = standalone_review(&run(&[
+        "-a",
+        "codex",
+        "graph",
+        "research",
+        "Find alternatives",
+    ]));
+    assert!(first.contains("Continuing finishes the Graph."), "{first}");
+    let second = standalone_review(&run(&[
+        "-a",
+        "codex",
+        "graph",
+        "continue",
+        continuation_id(&first),
+        "--decision",
+        "iterate",
+        "--reason",
+        "Compare keyboard use",
+    ]));
+    assert!(second.contains("Breakpoint after-research"), "{second}");
+    let contexts = received_contexts(home.path());
+    assert_eq!(contexts.len(), 2);
+    assert!(contexts[1].contains("Decision pass 2"), "{}", contexts[1]);
+    assert!(contexts[1].contains("Find alternatives"), "{}", contexts[1]);
+    assert!(
+        contexts[1].contains("Compare keyboard use"),
+        "{}",
+        contexts[1]
+    );
+    let completed = standalone_review(&run(&["graph", "continue", continuation_id(&second)]));
+    assert!(!completed.contains("Continue with"), "{completed}");
+    assert_eq!(received_contexts(home.path()).len(), 2);
 }
 
 #[test]
@@ -1627,8 +1635,7 @@ fn bound_graphs_keep_task_context_and_leave_other_graphs_and_shared_edits_alone(
             1
         );
     }
-    // `--batch` runs an interactive step headless too, standing in for the
-    // person, then the steps after it.
+    // Batch runs the worker and crosses the breakpoint from the released spelling.
     write_graph(
         repo.path(),
         "review-contribution",
@@ -2186,18 +2193,417 @@ fn three_nested_loops_each_return_to_their_own_first_step() {
     );
 }
 
-#[test]
-fn the_research_graph_stops_at_its_findings_then_reaches_end() {
+fn install_review_primary(home: &Path, checkout: &Path, task: &support::RegisteredTask) -> String {
+    let (session, thread) = support::stopped_claude_conversation(home, checkout);
+    let store = &task.store.sqlite;
+    let captured = store.session(&session).unwrap().unwrap().captured;
+    loopflow_execution::store::sessions::bind_session(store, &session, captured, &task.task.id)
+        .unwrap();
+    store.choose_task_primary(&task.task.id, &session).unwrap();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET agent_exit_code=0,agent_ended_at=1 WHERE id=?1",
+            [&session],
+        )
+        .unwrap();
+    thread
+}
+
+fn start_review_server(home: &Path) -> MachineServer {
+    fs::write(home.join("config.yaml"), "default_agent: codex\n").unwrap();
+    let path = format!("{}:/usr/bin:/bin", home.join("bin").display());
+    MachineServer::start_with_path(lf_binary(), home, &path)
+}
+
+/// A fresh feature Task on a private Machine with a quit primary conversation.
+fn with_feature_task(test: impl FnOnce(&Path, &Path, &support::RegisteredTask)) {
     let repo = loopflow_test_support::TestRepo::new();
     support::bind_task_planning(&repo);
-    let home = TempDir::new().unwrap();
+    let checkout = repo.path().canonicalize().unwrap();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let task = support::register_task_without_pr(
+        home.path(),
+        &checkout,
+        "feature-review",
+        &repo.head_sha(),
+    );
+    install_review_primary(home.path(), &checkout, &task);
+    let _server = start_review_server(home.path());
+    observe_planning(&task, &checkout);
+    repo.create_branch("feature-review");
+    test(&checkout, home.path(), &task);
+}
+
+// Wait for the handoff at the primary, not just the parked cursor.
+fn first_explore_review(
+    home: &Path,
+    task: &support::RegisteredTask,
+    expected: &[&str],
+) -> loopflow_execution::store::task_work::BreakpointArrival {
+    let presented = support::first_inputs(home, 1);
+    let store = &task.store.sqlite;
+    let row = store.task_graph_row(&task.task.id).unwrap().unwrap();
+    assert_eq!(row.step, "after-explore");
+    let stop: loopflow_execution::store::task_work::BreakpointArrival =
+        serde_json::from_str(row.breakpoint.as_ref().unwrap()).unwrap();
+    let review = store
+        .steer_by_source(&format!("breakpoint:{}", task.task.id), stop.id.as_str())
+        .unwrap()
+        .unwrap();
+    for &expected in expected {
+        assert!(review.text.contains(expected), "{}", review.text);
+    }
+    assert!(presented.contains(&review.text), "{presented}");
+    stop
+}
+
+#[test]
+fn breakpoint_runs_the_released_pending_worker_once() {
+    with_feature_task(|checkout, home, task| {
+        let store = &task.store.sqlite;
+        let history = store.test_graph(
+            "old-feature",
+            checkout.to_str().unwrap(),
+            &[
+                ("explore", Some("succeeded")),
+                ("explore", Some("succeeded")),
+            ],
+            Some("succeeded"),
+        );
+        // Only the pending one of these identically named workers may run.
+        let capture = serde_json::json!({"name":"old-feature","steps":[
+            {"Skill":{"skill":{"name":"explore","content":"A finished prefix."},"id":null,"interactive":false,"returns":null,"sources":["old-feature"]}},
+            {"Skill":{"skill":{"name":"explore","content":"Explore the captured layout."},"id":null,"human":true,"returns":null,"sources":["old-feature"]}}
+        ]});
+        store
+            .take_up_task_graph(&task.task.id, &capture.to_string())
+            .unwrap();
+        store.set_task_graph_step(&task.task.id, "explore").unwrap();
+
+        let result = "Compare the two layouts in scratch/explore.html.";
+        let (_bin, path) = scripted_provider(home, &[result]);
+        let resume = || {
+            let output = run_lf(checkout, home, &["task", "run", "INF-123"], Some(&path));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        resume();
+        assert_eq!(first_explore_review(home, task, &[result]).cursor.index, 2);
+        let previous = lf_json(
+            checkout,
+            home,
+            &["graph", "show", history.as_str(), "--json"],
+        );
+        assert_eq!(step_fields(&previous, "key"), [0, 1]);
+        assert_eq!(step_fields(&previous, "label"), ["explore", "explore"]);
+        let runs = || lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
+        let waiting_runs = runs();
+        let waiting_entries = waiting_runs["entries"].as_array().unwrap();
+        let parked = waiting_entries
+            .iter()
+            .find(|entry| entry["state"] == "breakpoint")
+            .unwrap();
+        let parked_id = parked["id"].as_str().unwrap();
+        assert!(parked["continued_by"].is_null());
+        let text = run_lf(checkout, home, &["task", "runs", "INF-123"], Some(&path));
+        assert!(String::from_utf8_lossy(&text.stdout).contains(&format!("{parked_id}  Breakpoint")));
+        let waiting = lf_json(
+            checkout,
+            home,
+            &[
+                "graph",
+                "list",
+                "--runs",
+                "--state",
+                "breakpoint",
+                "--for-task",
+                "INF-123",
+                "--json",
+            ],
+        );
+        assert_eq!(waiting["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(waiting["entries"][0]["id"], parked_id);
+        resume();
+        assert_eq!(
+            store.task_graph_row(&task.task.id).unwrap().unwrap().step,
+            "end"
+        );
+        let contexts = received_contexts(home);
+        assert_eq!(contexts.len(), 1);
+        assert!(contexts[0].contains("Explore the captured layout."));
+        let settled_runs = runs();
+        let settled_entries = settled_runs["entries"].as_array().unwrap();
+        assert_eq!(settled_entries.len(), waiting_entries.len());
+        let settled = settled_entries
+            .iter()
+            .find(|entry| entry["id"] == parked_id)
+            .unwrap();
+        assert_eq!(settled["state"], "completed");
+        assert!(settled["continued_by"].is_null());
+        let waiting = lf_json(
+            checkout,
+            home,
+            &[
+                "graph",
+                "list",
+                "--runs",
+                "--state",
+                "breakpoint",
+                "--for-task",
+                "INF-123",
+                "--json",
+            ],
+        );
+        assert!(waiting["entries"].as_array().unwrap().is_empty());
+    });
+}
+
+#[derive(Clone, Copy)]
+enum LayoutChoice {
+    Reply,
+    Continue,
+    Auto,
+}
+
+#[test]
+fn breakpoint_feature_kickoff_receives_the_chosen_layout() {
+    run_layout_choice(LayoutChoice::Reply);
+}
+
+#[test]
+fn breakpoint_feature_kickoff_receives_the_recommendation_on_continue() {
+    run_layout_choice(LayoutChoice::Continue);
+}
+
+#[test]
+fn breakpoint_feature_kickoff_receives_the_recommendation_on_auto() {
+    run_layout_choice(LayoutChoice::Auto);
+}
+
+fn run_layout_choice(choice: LayoutChoice) {
+    let recommendation = "Plan the roomy layout so each row can show a preview.";
+    let reply = "1b — use the compact layout and keep the keyboard shortcuts";
+    let result =
+        format!("Compare .lf/scratch/explore.html. {recommendation} 1a Roomy. 1b Compact.");
+    with_feature_task(|checkout, home, task| {
+        let (_bin, path) = scripted_provider(home, &[&result, WORK]);
+        // Explore writes its artifacts during its turn. Hold kickoff once it has
+        // read its input so the real feature Graph never runs build or delivery.
+        fs::write(
+            home.join("tool_turn.py"),
+            format!(
+                r#"
+import json, os, pathlib
+home = pathlib.Path(os.environ["LF_HOME"])
+turn = json.loads((home / "prompts").read_text().splitlines()[-1])[1]["params"]["input"][0]["text"]
+if "<lf:skill:explore>" in turn:
+    scratch = pathlib.Path(".lf/scratch")
+    scratch.mkdir(parents=True, exist_ok=True)
+    (scratch / "explore.html").write_text("<h1>Task layouts</h1><p>1a Roomy. 1b Compact.</p>")
+    (scratch / "direction.md").write_text("Recommendation: {recommendation}")
+elif "<lf:skill:kickoff>" in turn:
+    (home / "hold-turn").touch()
+"#
+            ),
+        )
+        .unwrap();
+        let check = |args: &[&str]| {
+            let output = run_lf(checkout, home, args, Some(&path));
+            assert!(
+                output.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        let mut continued = None;
+        if matches!(choice, LayoutChoice::Auto) {
+            check(&["task", "auto", "on", "INF-123", "--graph", "feature"]);
+        } else {
+            check(&["task", "run", "INF-123", "feature"]);
+            let artifact = checkout.join(".lf/scratch/explore.html");
+            let link = format!(
+                "Artifacts:\n- .lf/scratch/explore.html ({})",
+                artifact.display()
+            );
+            let stop = first_explore_review(home, task, &[&result, &link]);
+            assert_eq!(stop.cursor.index, 1);
+            assert!(artifact.is_file());
+            assert_eq!(received_contexts(home).len(), 1);
+            let status = run_lf(checkout, home, &["task", "status", "INF-123"], Some(&path));
+            assert!(
+                String::from_utf8_lossy(&status.stdout).contains(
+                    "latest Graph: Graph feature stopped at breakpoint after-explore; \
+                     `lf task run INF-123` continues it"
+                ),
+                "{}",
+                String::from_utf8_lossy(&status.stdout)
+            );
+            let parked = stop.graph_process.as_ref().unwrap();
+            assert!(String::from_utf8_lossy(&status.stdout)
+                .contains(&format!("Graph: {parked}  feature  Breakpoint")));
+            let status = lf_json(checkout, home, &["task", "status", "INF-123", "--json"]);
+            assert!(status["graph_processes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["id"] == parked.as_str()
+                    && entry["state"] == "breakpoint"
+                    && entry["continued_by"].is_null()));
+            match choice {
+                LayoutChoice::Reply => check(&[
+                    "task",
+                    "run",
+                    "INF-123",
+                    "--at-arrival",
+                    stop.id.as_str(),
+                    "--reason",
+                    reply,
+                ]),
+                _ => check(&["task", "run", "INF-123"]),
+            }
+            continued = stop.graph_process;
+        }
+        wait_for("kickoff to read its planning input", || {
+            home.join("holding").exists()
+        });
+        if let Some(previous) = continued {
+            let runs = lf_json(checkout, home, &["task", "runs", "INF-123", "--json"]);
+            let entries = runs["entries"].as_array().unwrap();
+            let parked = entries
+                .iter()
+                .find(|entry| entry["id"] == previous.as_str())
+                .unwrap();
+            let next = entries
+                .iter()
+                .find(|entry| entry["state"] == "current")
+                .unwrap();
+            assert_eq!(parked["state"], "completed");
+            assert_eq!(parked["continued_by"], next["id"]);
+            let status = run_lf(checkout, home, &["task", "status", "INF-123"], Some(&path));
+            assert!(String::from_utf8_lossy(&status.stdout).contains(&format!(
+                "Graph: {previous}  feature  Completed · continued by {}",
+                next["id"].as_str().unwrap()
+            )));
+        }
+        check(&["task", "interrupt", "INF-123"]);
+        fs::remove_file(home.join("hold-turn")).unwrap();
+        wait_for("the feature Graph to stop", || {
+            support::recorded_graphs(home)
+                .last()
+                .is_some_and(|(end, _)| end.is_some())
+        });
+        let contexts = received_contexts(home);
+        assert_eq!(contexts.len(), 2);
+        assert!(contexts[0].contains("<lf:skill:explore>"));
+        let kickoff = &contexts[1];
+        assert!(kickoff.contains("<lf:skill:kickoff>"));
+        assert!(
+            kickoff.contains(&format!("Recommendation: {recommendation}")),
+            "{kickoff}"
+        );
+        if matches!(choice, LayoutChoice::Reply) {
+            assert!(
+                kickoff.contains(&format!(
+                    "Previous step feedback or iteration direction:\n{reply}"
+                )),
+                "{kickoff}"
+            );
+            assert_eq!(
+                kickoff.matches(reply).count(),
+                1,
+                "breakpoint reply must reach kickoff once without double-steering:\n{kickoff}"
+            );
+            assert!(task
+                .store
+                .task_comments(&task.task.id)
+                .unwrap()
+                .comments
+                .iter()
+                .any(|c| c.body.starts_with(reply) && c.body.contains("loopflow-breakpoint:")));
+        } else {
+            assert!(!kickoff.contains(reply));
+        }
+    });
+}
+
+#[test]
+fn breakpoint_batch_accepts_the_verdict_without_parking() {
+    let repo = loopflow_test_support::TestRepo::new();
+    support::bind_task_planning(&repo);
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let checkout = repo.path().canonicalize().unwrap();
+    let task = support::register_task_without_pr(
+        home.path(),
+        &checkout,
+        "batch-research",
+        &repo.head_sha(),
+    );
+    let _server = start_codex_fixture_server(home.path());
+    observe_planning(&task, &checkout);
+    repo.create_branch("batch-research");
+    let (_bin, path) = scripted_provider(home.path(), &[ADVANCE]);
+    let run = run_lf(
+        &checkout,
+        home.path(),
+        &["-b", "task", "run", "INF-123", "research"],
+        Some(&path),
+    );
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let row = task
+        .store
+        .sqlite
+        .task_graph_row(&task.task.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.step, "end");
+    assert!(row.breakpoint.is_none());
+    assert!(task
+        .store
+        .sqlite
+        .task_auto(&task.task.id)
+        .unwrap()
+        .is_none());
+    assert_eq!(received_contexts(home.path()).len(), 1);
+    let runs = lf_json(
+        &checkout,
+        home.path(),
+        &["task", "runs", "INF-123", "--json"],
+    );
+    let entry = &runs["entries"][0];
+    let detail = lf_json(
+        &checkout,
+        home.path(),
+        &["graph", "show", entry["id"].as_str().unwrap(), "--json"],
+    );
+    assert_eq!(detail["entry"]["state"], "completed");
+    assert!(detail["current"].is_null());
+}
+
+#[test]
+fn breakpoint_presents_finished_work() {
+    let repo = loopflow_test_support::TestRepo::new();
+    support::bind_task_planning(&repo);
+    let home = tempfile::tempdir_in("/tmp").unwrap();
     let checkout = repo.path().canonicalize().unwrap();
     let task =
         support::register_task_without_pr(home.path(), &checkout, "research-end", &repo.head_sha());
-    let _server = start_codex_fixture_server(home.path());
+    let thread = install_review_primary(home.path(), &checkout, &task);
+    let start_server = || start_review_server(home.path());
+    let server = start_server();
     observe_planning(&task, &checkout);
     repo.create_branch("research-end");
-    let (_bin, path) = scripted_provider(home.path(), &[WORK]);
+    let answer = r#"{"decision":"advance","summary":"Findings in scratch/research.md. 1a Finish. 1b Compare keyboard use.","reason":null}"#;
+    let (_bin, path) = scripted_provider(home.path(), &[answer, ADVANCE]);
     let run = |args: &[&str]| run_lf(repo.path(), home.path(), args, Some(&path));
     let position = || {
         lf_json(
@@ -2207,33 +2613,145 @@ fn the_research_graph_stops_at_its_findings_then_reaches_end() {
         )["execution"]["work"]["graph"]["position"]
             .clone()
     };
-    let ran = run(&["task", "run", "INF-123", "research"]);
-    assert!(
-        ran.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    // A bare run may return as its Graph registers; it stops before the
-    // interactive research step.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while position()["kind"] != "at" {
-        assert!(std::time::Instant::now() < deadline, "{}", position());
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
+    let wait_for_review = |previous: Option<&str>| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            let current = position();
+            if current["kind"] == "breakpoint" && current["arrival"].as_str() != previous {
+                assert_eq!(current["step"], "after-research");
+                return current["arrival"].as_str().unwrap().to_owned();
+            }
+            assert!(std::time::Instant::now() < deadline, "{current}");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    let check = |args: &[&str]| {
+        let output = run(args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    check(&["task", "run", "INF-123", "research"]);
+    let first = wait_for_review(None);
+    let review = task
+        .store
+        .sqlite
+        .steer_by_source(&format!("breakpoint:{}", task.task.id), &first)
+        .unwrap()
+        .unwrap();
+    assert!(review
+        .text
+        .contains("scratch/research.md. 1a Finish. 1b Compare keyboard use."));
+    assert!(review.text.contains("Continuing finishes the Graph."));
+    let presented = support::first_inputs(home.path(), 1);
+    assert!(presented.contains(&review.text), "{presented}");
     assert_eq!(
-        position(),
-        serde_json::json!({"kind": "at", "step": "research"})
+        fs::read_to_string(home.path().join("resumed-thread"))
+            .unwrap()
+            .trim(),
+        thread
     );
-    // Nothing runs after the findings: the next run reaches end.
-    let ended = run(&["task", "run", "INF-123"]);
+    drop(server);
+    let _server = start_server();
+    let reply = "1b — compare keyboard use";
+    let iterated = run(&[
+        "task",
+        "run",
+        "INF-123",
+        "--at-arrival",
+        &first,
+        "--decision",
+        "iterate",
+        "--reason",
+        reply,
+    ]);
+    let launched = String::from_utf8_lossy(&iterated.stdout);
     assert!(
-        ended.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ended.stderr)
+        launched.contains("research from research running"),
+        "the continued run names where it sets out: {launched}{}",
+        String::from_utf8_lossy(&iterated.stderr)
     );
+    let second = wait_for_review(Some(&first));
+    let contexts = received_contexts(home.path());
+    assert_eq!(contexts.len(), 2);
+    assert!(
+        contexts[1].contains("Decision pass 2.") && contexts[1].contains(reply),
+        "{}",
+        contexts[1]
+    );
+    let stale = run(&["task", "run", "INF-123", "--at-arrival", &first]);
+    assert!(!stale.status.success());
+    assert_eq!(position()["arrival"], second);
+    assert_eq!(
+        fs::read_to_string(home.path().join("turns"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    check(&["task", "run", "INF-123"]);
     assert_eq!(position(), serde_json::json!({"kind": "at", "step": "end"}));
     // Running the Graph left its prompt files; ending kept them.
     assert!(checkout.join(".lf/prompts").exists());
+}
+
+#[test]
+fn breakpoint_direct_graph_in_task_checkout_leaves_task_alone() {
+    with_feature_task(|checkout, home, task| {
+        let result = "Explore result in scratch/explore.html.";
+        let (_bin, path) = scripted_provider(home, &[result, ADVANCE]);
+        let run = run_lf(
+            checkout,
+            home,
+            &["task", "run", "INF-123", "feature"],
+            Some(&path),
+        );
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let stop = first_explore_review(home, task, &[result]);
+
+        // Run a direct Graph with a breakpoint inside the Task checkout.
+        let direct = run_lf(checkout, home, &["graph", "research"], Some(&path));
+        let review = standalone_review(&direct);
+        let run = continuation_id(&review);
+        let detail = lf_json(checkout, home, &["graph", "show", run, "--json"]);
+        assert_eq!(detail["entry"]["task_id"], task.task.id.as_str());
+        let shown = run_lf(checkout, home, &["graph", "show", run], Some(&path));
+        assert!(shown.status.success(), "{shown:?}");
+        assert_eq!(
+            continuation_id(&String::from_utf8_lossy(&shown.stdout)),
+            run
+        );
+        let direct = run_lf(checkout, home, &["graph", "continue", run], Some(&path));
+        assert!(
+            direct.status.success(),
+            "{}",
+            String::from_utf8_lossy(&direct.stderr)
+        );
+
+        // The Task's Graph, step, parked arrival and breakpoint steers stay untouched.
+        let row = task
+            .store
+            .sqlite
+            .task_graph_row(&task.task.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.step, "after-explore");
+        let after: loopflow_execution::store::task_work::BreakpointArrival =
+            serde_json::from_str(row.breakpoint.as_ref().unwrap()).unwrap();
+        assert_eq!(after.id, stop.id);
+        assert!(task
+            .store
+            .sqlite
+            .task_completion_pending(&task.task.id)
+            .unwrap()
+            .is_none());
+    });
 }
 
 #[test]

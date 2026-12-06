@@ -3,6 +3,7 @@
     "id": "numeric-nested-capture",
     "name": "nested",
     "state": "current",
+    "continued_by": null,
     "task_id": null,
     "wave_id": null,
     "updated_at": 1,
@@ -17,7 +18,6 @@
         "id": "begin",
         "label": "patch",
         "kind": "skill",
-        "interactive": false,
         "returns_to": null,
         "sources": [],
         "paths": []
@@ -27,7 +27,6 @@
         "id": null,
         "label": "route",
         "kind": "xor",
-        "interactive": false,
         "returns_to": null,
         "sources": [],
         "paths": [
@@ -40,7 +39,6 @@
                 "id": "begin",
                 "label": "patch",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [],
                 "paths": []
@@ -50,7 +48,6 @@
                 "id": null,
                 "label": "route",
                 "kind": "xor",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [],
                 "paths": [
@@ -63,7 +60,6 @@
                         "id": "begin",
                         "label": "patch",
                         "kind": "skill",
-                        "interactive": false,
                         "returns_to": null,
                         "sources": [],
                         "paths": []
@@ -73,7 +69,6 @@
                         "id": "check",
                         "label": "check",
                         "kind": "skill",
-                        "interactive": false,
                         "returns_to": 4,
                         "sources": [],
                         "paths": []
@@ -87,7 +82,6 @@
                 "id": "check",
                 "label": "check",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": 2,
                 "sources": [],
                 "paths": []
@@ -103,7 +97,6 @@
                 "id": "begin",
                 "label": "patch",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": null,
                 "sources": [],
                 "paths": []
@@ -113,7 +106,6 @@
                 "id": "check",
                 "label": "check",
                 "kind": "skill",
-                "interactive": false,
                 "returns_to": 7,
                 "sources": [],
                 "paths": []
@@ -127,7 +119,6 @@
         "id": "check",
         "label": "check",
         "kind": "skill",
-        "interactive": false,
         "returns_to": 0,
         "sources": [],
         "paths": []

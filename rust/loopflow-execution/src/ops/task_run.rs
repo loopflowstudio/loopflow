@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRunControl {
     pub unavailable: Option<String>,
-    /// A pause is still stopping work. Unpause must wait.
+    /// A hold suppresses automatic execution until the next explicit run.
+    pub held: bool,
+    /// A pause is still stopping work.
     pub pausing: bool,
 }
 
@@ -14,18 +16,16 @@ pub struct TaskRunControl {
 #[derive(Debug)]
 pub struct TaskRunEvidence<'a> {
     pub status: TaskState,
-    pub issue: &'a str,
+    pub held: bool,
     pub running_step: Option<&'a str>,
     pub pause_cleanup: Option<PauseCleanup>,
-    /// Unpausing restarts the saved run rather than leaving it at a stop.
-    pub resumes_on_unpause: bool,
     pub plan_terminal_reason: Option<&'a str>,
     pub worktree_blocker: Option<&'a str>,
     pub launch_refusal: Option<&'a str>,
 }
 
 pub fn task_run_control(evidence: &TaskRunEvidence) -> TaskRunControl {
-    if evidence.status == TaskState::Paused {
+    if evidence.held {
         let stopping = match (evidence.running_step, evidence.pause_cleanup) {
             (Some(step), _) => Some(format!("Task is pausing; {step} is still running")),
             (
@@ -39,19 +39,13 @@ pub fn task_run_control(evidence: &TaskRunEvidence) -> TaskRunControl {
             (_, Some(_)) => Some("Task is pausing; cleanup is in progress".into()),
             (_, None) => None,
         };
-        return TaskRunControl {
-            pausing: stopping.is_some(),
-            unavailable: Some(stopping.unwrap_or_else(|| {
-                if evidence.resumes_on_unpause {
-                    format!(
-                        "Task is paused; run `lf task unpause --run {}` to resume it",
-                        evidence.issue
-                    )
-                } else {
-                    loopflow_storage::sqlite::task_pause::run_refusal(evidence.issue)
-                }
-            })),
-        };
+        if stopping.is_some() {
+            return TaskRunControl {
+                unavailable: stopping,
+                held: true,
+                pausing: true,
+            };
+        }
     }
     let unavailable = match evidence.status {
         TaskState::Done => Some("Task is complete".into()),
@@ -64,6 +58,7 @@ pub fn task_run_control(evidence: &TaskRunEvidence) -> TaskRunControl {
     };
     TaskRunControl {
         unavailable,
+        held: evidence.held,
         pausing: false,
     }
 }
@@ -77,13 +72,12 @@ mod tests {
     #[test]
     fn a_pausing_task_names_the_work_to_wait_for() {
         let mut evidence = TaskRunEvidence {
-            status: TaskState::Paused,
-            issue: "FIX-1",
+            status: TaskState::Idle,
+            held: true,
             running_step: Some("land"),
             pause_cleanup: Some(PauseCleanup {
                 worker_session: Some(42),
             }),
-            resumes_on_unpause: false,
             plan_terminal_reason: None,
             worktree_blocker: Some("checkout is initializing"),
             launch_refusal: None,
@@ -99,15 +93,9 @@ mod tests {
         assert!(task_run_control(&evidence).pausing);
         evidence.pause_cleanup = None;
         assert!(!task_run_control(&evidence).pausing);
-        assert_eq!(
-            refusal(&evidence),
-            "Task is paused; run `lf task unpause FIX-1` to lift the hold"
-        );
-        evidence.resumes_on_unpause = true;
-        assert_eq!(
-            refusal(&evidence),
-            "Task is paused; run `lf task unpause --run FIX-1` to resume it"
-        );
+        assert_eq!(refusal(&evidence), "checkout is initializing");
+        evidence.worktree_blocker = None;
+        assert!(task_run_control(&evidence).unavailable.is_none());
     }
 
     #[test]
@@ -139,10 +127,9 @@ mod tests {
         ] {
             let control = task_run_control(&TaskRunEvidence {
                 status,
-                issue: "FIX-1",
+                held: false,
                 running_step: None,
                 pause_cleanup: None,
-                resumes_on_unpause: false,
                 plan_terminal_reason: plan,
                 worktree_blocker: checkout,
                 launch_refusal: process,

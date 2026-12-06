@@ -3,10 +3,10 @@ extends: builtin
 ---
 ## A step that keeps failing
 
-**The second failure for one cause is yours to repair.** Once a step fails
-twice for the same reason, read its log, wait until no run is live, make the
-routine fix (for quota, `lf task run <issue> -a <agent>`), and report the
-relaunch and next stop.
+**The second failure for one cause is yours to repair.** Read the log, wait
+until no run is live, make the routine fix (for provider failures, `--setting
+default_agent=<agent>` — not `-a`, which disables `agents` failover), and
+report the relaunch and next stop.
 
 ## Scope added mid-run
 
@@ -17,8 +17,7 @@ chooses to include it here, update the brief and steer the run.
 ## Review answers that ask for building
 
 When answers to a blocked `realign` or a `ship-review` call for code changes,
-record them in the plan, steer them and run `lf task run <issue> --from implement`.
-Plain `lf task run <issue>` at `ship-review` proceeds to delivery.
+record them in the plan and run `lf work run <issue> --at-arrival <arrival> --decision iterate --reason "<direction>"` at the breakpoint after `ship-review`. Plain Run takes the worker’s proposed continuation.
 
 ## Asking for a decision
 

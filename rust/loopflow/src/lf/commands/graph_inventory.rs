@@ -8,7 +8,7 @@ use loopflow_execution::durable::{GraphProcessDetail, GraphProcessFilter, GraphP
 use loopflow_execution::session::GraphProcessSummaryState;
 use loopflow_execution::store::{open_store, storage_config_from_env};
 
-#[derive(Debug, Default, Args)]
+#[derive(Debug, Default, PartialEq, Eq, Args)]
 pub struct GraphProcessInventoryArgs {
     /// List Graph runs instead of reusable templates
     #[arg(long)]
@@ -25,8 +25,9 @@ pub struct GraphProcessInventoryArgs {
     /// Literal name or identity containment
     #[arg(long)]
     pub search: Option<String>,
-    #[arg(long, value_parser = ["current", "completed", "stopped"])]
-    pub state: Option<String>,
+    /// Filter runs by state. Breakpoint means waiting at a breakpoint
+    #[arg(long, value_enum)]
+    pub state: Option<GraphProcessSummaryState>,
     /// Retained Task ID or issue identifier, including completed Tasks
     #[arg(long, conflicts_with = "taskless")]
     pub for_task: Option<String>,
@@ -39,15 +40,7 @@ pub struct GraphProcessInventoryArgs {
 
 impl GraphProcessInventoryArgs {
     pub fn is_empty(&self) -> bool {
-        !self.runs
-            && !self.all
-            && self.limit.is_none()
-            && self.after.is_none()
-            && self.search.is_none()
-            && self.state.is_none()
-            && self.for_task.is_none()
-            && self.for_wave.is_none()
-            && !self.taskless
+        self == &Self::default()
     }
 }
 
@@ -57,10 +50,7 @@ pub fn list(args: &GraphProcessInventoryArgs, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&page)?);
     } else {
         for entry in page.entries {
-            println!(
-                "{}  {:?}  {}",
-                entry.summary.id, entry.summary.state, entry.summary.name,
-            );
+            print_summary(&entry.summary);
         }
         if let Some(next) = page.next {
             println!("Continue with --after '{}' and the same filters", next);
@@ -104,11 +94,7 @@ pub fn page(directory: &Path, args: &GraphProcessInventoryArgs) -> Result<GraphP
                         .context("Wave was not found")
                 })
                 .transpose()?,
-            state: args.state.as_deref().map(|state| match state {
-                "completed" => GraphProcessSummaryState::Completed,
-                "stopped" => GraphProcessSummaryState::Stopped,
-                _ => GraphProcessSummaryState::Current,
-            }),
+            state: args.state,
             repo,
             taskless: args.taskless,
             search: args.search.clone(),
@@ -124,34 +110,58 @@ pub fn page(directory: &Path, args: &GraphProcessInventoryArgs) -> Result<GraphP
     })
 }
 
-/// Prints one Graph that ran, with each step and how it exited.
-pub fn print(detail: &GraphProcessDetail, json: bool) -> Result<()> {
-    if json {
-        println!("{}", serde_json::to_string_pretty(detail)?);
-        return Ok(());
-    }
-    let summary = &detail.entry.summary;
-    println!("{}  {:?}  {}", summary.id, summary.state, summary.name);
-    for step in &detail.steps {
-        println!(
-            "  {}  {}  {}",
-            step.lf_process_id,
-            step.position(),
-            step.outcome.as_deref().unwrap_or("no recorded exit"),
-        );
-    }
-    Ok(())
+/// Show the run the selector names, if one was recorded.
+pub fn show_run(selector: &str, json: bool) -> Result<bool> {
+    loopflow_execution::runtime::block_on(async {
+        let store = open_store(&storage_config_from_env()?).await?;
+        let Some(detail) = store.graph_detail(selector).await? else {
+            return Ok(false);
+        };
+        if json {
+            println!("{}", serde_json::to_string_pretty(&detail)?);
+            return Ok(true);
+        }
+        let summary = &detail.entry.summary;
+        print_summary(summary);
+        for step in &detail.steps {
+            println!(
+                "  {}  {}  {}",
+                step.lf_process_id,
+                step.position(),
+                step.outcome.as_deref().unwrap_or("no recorded exit"),
+            );
+        }
+        if summary.state == GraphProcessSummaryState::Breakpoint
+            && store
+                .sqlite
+                .parked_graph(&summary.id.parse()?)?
+                .is_some_and(|run| run.continued_by.is_none())
+        {
+            println!("Continue with `lf graph continue {}`.", summary.id);
+        }
+        Ok(true)
+    })
+}
+
+fn print_summary(summary: &loopflow_execution::session::GraphProcessSummary) {
+    let continuation = summary
+        .continued_by
+        .as_ref()
+        .map(|next| format!(" · continued by {next}"))
+        .unwrap_or_default();
+    println!(
+        "{}  {:?}  {}{continuation}",
+        summary.id, summary.state, summary.name
+    );
 }
 
 /// `lf graph show <selector>`: one Graph that ran, with its steps.
 pub fn detail(selector: &str) -> Result<GraphProcessDetail> {
-    find(selector)?.with_context(|| format!("no Graph run {selector} was recorded"))
-}
-
-/// The Graph run `selector` names, if one was recorded.
-pub fn find(selector: &str) -> Result<Option<GraphProcessDetail>> {
     loopflow_execution::runtime::block_on(async {
         let store = open_store(&storage_config_from_env()?).await?;
-        Ok(store.graph_detail(selector).await?)
+        store
+            .graph_detail(selector)
+            .await?
+            .with_context(|| format!("no Graph run {selector} was recorded"))
     })
 }

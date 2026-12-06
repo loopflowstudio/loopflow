@@ -11,12 +11,9 @@ pub struct GraphNode {
     pub key: u32,
     /// Authored occurrence id, when the definition names one.
     pub id: Option<String>,
-    /// Literal skill name, operation, or XOR router.
+    /// Literal skill name, operation, breakpoint, or XOR router.
     pub label: String,
     pub kind: GraphNodeKind,
-    // Retained Graph records predate the public field rename.
-    #[serde(alias = "human")]
-    pub interactive: bool,
     /// Key of the earlier node this deciding occurrence can return to.
     pub returns_to: Option<u32>,
     /// Composed Graphs this occurrence was compiled from, outermost first.
@@ -28,6 +25,7 @@ pub struct GraphNode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GraphNodeKind {
+    Breakpoint,
     Skill,
     Op,
     Xor,
@@ -65,6 +63,15 @@ impl CompiledGraph {
     }
 }
 
+/// The occurrence a step or breakpoint reached, including returns at each nesting level.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphPosition {
+    pub key: u32,
+    /// Return counts in authored order for each body from root to leaf.
+    /// An empty level keeps the following counts aligned with their XOR path.
+    pub iterations: Vec<Vec<u32>>,
+}
+
 /// Where a recorded step stands inside its compiled Graph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionProjection {
@@ -76,13 +83,11 @@ pub struct PositionProjection {
     pub returns: Vec<GraphReturn>,
 }
 
-/// Project the step at `key`, which recorded `iterations` (see
-/// `graph_iterations`), onto `graph`. Deciders outside the step's own path
+/// Project a recorded position onto its Graph. Deciders outside its path
 /// report no traversals.
 pub fn project_position(
     compiled: &CompiledGraph,
-    key: u32,
-    iterations: &[Vec<u32>],
+    position: &GraphPosition,
     finished: bool,
 ) -> PositionProjection {
     fn contains(node: &GraphNode, key: u32) -> bool {
@@ -139,7 +144,13 @@ pub fn project_position(
         completed: Vec::new(),
         returns: Vec::new(),
     };
-    walk(&compiled.steps, key, iterations, true, &mut projection);
+    walk(
+        &compiled.steps,
+        position.key,
+        &position.iterations,
+        true,
+        &mut projection,
+    );
     if finished {
         projection.current = None;
         projection.completed = compiled.steps.iter().map(|node| node.key).collect();
@@ -148,14 +159,15 @@ pub fn project_position(
 }
 
 pub fn loop_passes(iterations: &[Vec<u32>]) -> Option<String> {
-    let counts: Vec<u32> = iterations.iter().flatten().copied().collect();
-    let passes: Vec<String> = counts
+    let loops: usize = iterations.iter().map(Vec::len).sum();
+    let passes: Vec<String> = iterations
         .iter()
+        .flatten()
         .enumerate()
         .filter(|(_, count)| **count > 0)
         .map(|(index, count)| {
             let pass = u64::from(*count) + 1;
-            if counts.len() == 1 {
+            if loops == 1 {
                 format!("pass {pass}")
             } else {
                 format!("loop {} pass {pass}", index + 1)
@@ -163,4 +175,19 @@ pub fn loop_passes(iterations: &[Vec<u32>]) -> Option<String> {
         })
         .collect();
     (!passes.is_empty()).then(|| passes.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loop_passes;
+
+    #[test]
+    fn pass_labels_number_loops_across_nesting_levels() {
+        assert_eq!(loop_passes(&[vec![], vec![2]]).as_deref(), Some("pass 3"));
+        assert_eq!(
+            loop_passes(&[vec![2, 0], vec![1]]).as_deref(),
+            Some("loop 1 pass 3, loop 3 pass 2")
+        );
+        assert_eq!(loop_passes(&[vec![0, 0]]), None);
+    }
 }

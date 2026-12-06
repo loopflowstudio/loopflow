@@ -163,7 +163,7 @@ lf work status LOO-12
   quit until you resume them or steer the Session or its Task.
 - **Paused Tasks** (`lf work pause`) keep their primary conversation open.
   Conversation recovery and steers work as usual. Graph runs and worker
-  retries wait for [`lf work unpause`](work.md#pause-a-task).
+  retries wait for [`lf work run`](work.md#pause-a-task).
 - **Backoff.** After a reboot, the server brings Tasks back one at a time, most
   recently active first. Repeated deaths back off from 1 minute up to 30
   minutes and stop after 5 attempts without a finished turn or step, printing
@@ -312,7 +312,7 @@ pending until delivery is recorded.
   they were closed as soon as the provider starts, before you type.
 - **A Task's conversation** also hears about the
   [follow-ups filed from it](work.md#file-follow-ups-from-a-task) when one
-  stops at an interactive step, fails, merges or closes, not at each step. A
+  reaches a breakpoint, fails, merges or closes. A
   steer for a child stays with the child.
 - **Graph steps** show in a Task's open work sessions as the run moves, and
   none of them takes a turn or a token. Leave a Pi conversation open over an

@@ -55,6 +55,8 @@ struct WorkAdmissionVerticalSliceTests {
                 FROM creation_receipts WHERE request_id='req-1' AND milestone='complete'
                 """)
             try #require(!committed.isEmpty)
+            // Admitting the Run and recording its breakpoint are distinct.
+            _ = try await fixture.run(["work", "wait", work, "--until", "breakpoint", "--timeout", "15s"])
             let worktrees = try await worktreeList()
             let desktop = fixture.lf.query(server)
             let recovered = try await desktop.admitRun(request)

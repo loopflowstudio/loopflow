@@ -4,16 +4,15 @@ use std::path::Path;
 
 use crate::ops::{OpsError, OpsResult};
 use crate::store::StoreResult;
-use loopflow_model::durable::{MachineId, TaskId, TaskOwnership, TaskRunsOn};
+use loopflow_model::durable::{MachineId, TaskId, TaskOwnership, TaskOwnershipEntry, TaskRunsOn};
 use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::work::task::Task;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnershipChange {
     Claim,
-    /// A registered Machine label or a Machine id.
-    Move(String),
     /// Nobody owns it, and Linear shows no assignee.
     Unassign,
 }
@@ -52,18 +51,17 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
             OwnershipChange::Claim => {
                 crate::store::ownership::claim_task(&store.sqlite, &task.id).map_err(message)?;
             }
-            OwnershipChange::Move(target) => {
-                let target = resolve_machine(&store.sqlite, target)?;
-                crate::store::ownership::move_claim(&store.sqlite, &task.id, &target)
-                    .map_err(message)?;
-            }
             OwnershipChange::Unassign => {
                 super::task::pause::settle_if_idle(&store.sqlite, &task)?;
-                crate::store::ownership::unassign_task(&store.sqlite, &task.id).map_err(message)?;
-                store
-                    .sqlite
-                    .assign_task_owner(&task.id, None)
-                    .map_err(message)?;
+                if crate::store::ownership::unassign_task(&store.sqlite, &task.id)
+                    .map_err(message)?
+                    .is_none()
+                {
+                    store
+                        .sqlite
+                        .assign_task_owner(&task.id, None)
+                        .map_err(message)?;
+                }
             }
         }
         // The assignee and its sync run after a served answer, as one job.
@@ -90,6 +88,40 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
         }
         crate::store::ownership::task_ownership(&store.sqlite, &task.id).map_err(message)
     })
+}
+
+/// Place a Task and keep the exact claim, even if planning learns a later one.
+pub fn hand_off(
+    store: &crate::store::Store,
+    task: &Task,
+    target: &MachineId,
+) -> OpsResult<TaskOwnershipEntry> {
+    let repo = super::task::repository_for_task(store, task)?;
+    let entry =
+        crate::store::ownership::move_claim(&store.sqlite, &task.id, target).map_err(message)?;
+    crate::runtime::block_on(super::planning_sync::sync_after_save(
+        store,
+        &repo.to_string_lossy(),
+        Some(&ActionOwner::Task(task.id.clone())),
+    ));
+    Ok(entry)
+}
+
+/// Undo a placement after the destination confirmed nothing started there.
+pub fn release_placement(
+    store: &crate::store::Store,
+    task: &Task,
+    sent: &TaskOwnershipEntry,
+) -> OpsResult<TaskOwnershipEntry> {
+    let repo = super::task::repository_for_task(store, task)?;
+    let entry =
+        crate::store::ownership::hand_back(&store.sqlite, &task.id, sent).map_err(message)?;
+    crate::runtime::block_on(super::planning_sync::sync_after_save(
+        store,
+        &repo.to_string_lossy(),
+        Some(&ActionOwner::Task(task.id.clone())),
+    ));
+    Ok(entry)
 }
 
 /// While this Machine holds an unsuperseded claim, Linear shows its person as

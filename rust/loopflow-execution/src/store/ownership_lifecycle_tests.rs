@@ -257,6 +257,68 @@ impl Pair {
 }
 
 #[test]
+fn a_failed_placement_restores_the_previous_owner_on_both_machines() {
+    use crate::store::{machines, ownership};
+
+    for claimed in [false, true] {
+        let pair = Pair::new();
+        let task = &pair.task;
+        let local = &pair.laptop.store;
+        let remote = &pair.mini.store;
+        let laptop = machines::local_machine(local).unwrap().id;
+        let mini = machines::local_machine(remote).unwrap().id;
+        machines::add_machine(local, &mini, "mini", "mini").unwrap();
+        pair.exchange();
+        local.assign_task_owner(task, Some("assignee")).unwrap();
+        if claimed {
+            ownership::claim_task(local, task).unwrap().unwrap();
+        }
+        let sent = ownership::move_claim(local, task, &mini).unwrap();
+        pair.exchange();
+        assert!(remote.task_claimed_here(task).unwrap());
+        let returned = ownership::hand_back(local, task, &sent).unwrap();
+        pair.exchange();
+
+        assert_eq!(
+            returned.kind,
+            if claimed {
+                OwnershipKind::Claim
+            } else {
+                OwnershipKind::Unassign
+            }
+        );
+        for side in [local, remote] {
+            let ownership = ownership::task_ownership(side, task).unwrap();
+            assert_eq!(
+                ownership.owner.and_then(|owner| owner.machine.id),
+                claimed.then(|| laptop.clone())
+            );
+            let assignee: Option<String> = side
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT planning_assignee FROM tasks WHERE id=?1",
+                    [task.as_str()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(assignee.as_deref(), claimed.then_some("assignee"));
+        }
+        assert!(ownership::hand_back(local, task, &sent).is_err());
+        assert_eq!(
+            ownership::task_ownership(local, task)
+                .unwrap()
+                .log
+                .last()
+                .unwrap()
+                .id,
+            returned.id
+        );
+    }
+}
+
+#[test]
 fn of_two_claims_made_apart_the_first_holds_and_a_claim_that_saw_it_takes_over() {
     let pair = Pair::new();
     let task = &pair.task;

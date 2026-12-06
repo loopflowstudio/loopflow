@@ -2507,7 +2507,14 @@ pub fn registered_task(store: &SqliteStore, repo: &Path, selector: &str) -> OpsR
         .and_then(|id| id.map(|id| store.task(&id)).transpose())
         .map_err(task_error)?
         .flatten()
-        .ok_or_else(|| task_error(format!("Work {selector:?} is not registered")))
+        .ok_or_else(|| {
+            crate::engine::Error::new(
+                crate::engine::ErrorCode::NotFound,
+                format!("Work {selector:?} is not registered"),
+            )
+            .with(serde_json::json!({ "task": selector }))
+            .into()
+        })
 }
 
 pub fn repository_root_work(

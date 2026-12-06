@@ -517,7 +517,8 @@ Graph, Skills, and config from the Git commit the checkout will hold
 Machine's default clone. Commit and push `.lf/` changes before starting a new
 Task. A stale clone on a pool machine does not interfere. If a remote launch
 fails before any Graph starts, Loopflow confirms with the remote server and
-releases the claim and slot. When a rented run ends, its Sessions and Graph
+releases the claim and slot. If the Graph started or the remote cannot answer,
+the claim stays on that Machine. When a rented run ends, its Sessions and Graph
 history copy back to your machine before the box is returned. See [Machines](ops.md#machines).
 
 ## Work briefs

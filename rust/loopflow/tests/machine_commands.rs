@@ -8277,6 +8277,84 @@ fn entry_input(record: &Path) -> (Value, Value) {
 }
 
 #[test]
+fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let task = plan.local_task();
+    plan.exchange();
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let _mini = served_mini(&fixture);
+    let run = |task: &loopflow_model::durable::TaskId, graph: &str| {
+        fixture
+            .command(&["-b", "task", "run", task.as_str(), graph, "--pool", "lab"])
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+
+    // Both an idle Task and a Task missing from mini's plan free the slot.
+    for task in [&task, &plan.local_task()] {
+        let failed = run(task, "nonexistent");
+        assert!(!failed.status.success(), "{failed:?}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(stderr.contains("now unowned"), "{stderr}");
+        assert!(ownership::task_ownership(&plan.local, task)
+            .unwrap()
+            .owner
+            .is_none());
+        assert_eq!(
+            fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+            serde_json::json!([])
+        );
+    }
+
+    // A failed step after the Graph was taken up leaves the claim in place.
+    let graphs = plan.local_path.join(".lf/graphs");
+    fs::create_dir_all(&graphs).unwrap();
+    fs::write(
+        graphs.join("fails.yaml"),
+        "- cmd: graph show no-such-graph\n",
+    )
+    .unwrap();
+    git(&plan.local_path, &["add", ".lf/graphs/fails.yaml"]);
+    git(
+        &plan.local_path,
+        &["commit", "-qm", "Fail after the graph starts"],
+    );
+    git(&plan.local_path, &["push", "-q", "origin", "main"]);
+    plan.exchange();
+    let failed = run(&task, "fails");
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("graph not found: no-such-graph"),
+        "{stderr}"
+    );
+    let status = mini_command(&fixture, &["task", "status", task.as_str(), "--json"])
+        .current_dir(&plan.remote_path)
+        .output()
+        .unwrap();
+    assert_success(&status);
+    let detail: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(detail["graph"]["name"], "fails", "{detail}");
+    assert_eq!(detail["graph"]["position"]["running"], false, "{detail}");
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let owner = ownership::task_ownership(&plan.local, &task)
+        .unwrap()
+        .owner
+        .unwrap();
+    assert_eq!(owner.machine.id, Some(mini));
+    assert_eq!(
+        fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+        serde_json::json!([task])
+    );
+}
+
+#[test]
 fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);

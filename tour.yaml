@@ -1,0 +1,66 @@
+at: e3d6db50d72136efb1f41e87cada5c11d7318105
+first:
+  - path: docs/ops.md
+    why: Pool slots, base-revision definitions, and failed-launch release behavior
+  - path: docs/orchestration.md
+  - path: docs/dev/reference.md
+  - path: rust/loopflow-storage/src/migrations/pool_machine_slots.sql
+    why: Add pool_machines.slots column and ownership index
+  - path: rust/loopflow-storage/SCHEMA.md
+  - path: rust/loopflow-storage/src/rental.rs
+    why: Ownership slots, partial updates, and least-loaded free_machine
+  - path: tests/fixtures/dto/pool_machine_ownership.json
+    why: Wire fixture pinning slots in pool ownership JSON
+  - path: rust/loopflow-storage/src/error.rs
+  - path: rust/loopflow-storage/src/sqlite/rentals.rs
+    why: Atomic pool slot admission and merging ownership updates
+  - path: rust/loopflow-storage/src/sqlite/task_ownership.rs
+    why: Take-back restores prior owner or unassigns on both Machines
+  - path: rust/loopflow-execution/src/store/rentals.rs
+    why: Store wrappers for atomic pool placement and slot edits
+  - path: rust/loopflow-execution/src/store/machines.rs
+  - path: rust/loopflow-execution/src/ops/task_ownership.rs
+    why: Synced pool placement, hand-off, and failed-launch release
+  - path: rust/loopflow-execution/src/ops/task/definitions.rs
+    why: Extract committed Graph, Skill, and config roots via Git
+  - path: rust/loopflow-execution/src/git/read.rs
+    why: Shared streaming git cat-file batch reader
+  - path: rust/loopflow-execution/src/git/mod.rs
+  - path: rust/loopflow-execution/src/git/scratch/backup.rs
+    why: Reuse shared batch blob reader for scratch restore
+  - path: rust/loopflow-execution/src/task_graph.rs
+    why: Rebase extracted Skill source paths onto target checkout
+  - path: rust/loopflow-execution/src/ops/workspace.rs
+    why: Carry selected checkout commit into restore_task_checkout
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: Load Graphs and auto settings from DefinitionRoot
+  - path: rust/loopflow-execution/src/ops/task/auto.rs
+  - path: rust/loopflow-execution/src/ops/task/explain.rs
+  - path: rust/loopflow-execution/src/ops/run/admission.rs
+  - path: rust/loopflow-execution/src/ops/run/legacy.rs
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Add --slots to machine add and pool slots command
+  - path: rust/loopflow/src/lf/commands/machine.rs
+  - path: rust/loopflow/src/lf/commands/rental.rs
+    why: Atomic pool placement, slot resizing, and unstarted-launch release
+  - path: rust/loopflow/src/lf/commands/work_route.rs
+    why: Release newly placed Task when forwarded launch fails
+  - path: rust/loopflow/src/bin/lf.rs
+  - path: rust/loopflow/src/server/service.rs
+  - path: rust/loopflow-execution/src/machine/connection.rs
+    why: Show SSH destination for registered non-rental Machines
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: End-to-end pool slots, stale clone, and release tests
+  - path: rust/loopflow/tests/work_admission_vertical_slice.rs
+    why: Unplaced work run and admit revision resolution tests
+  - path: rust/loopflow-storage/src/rental_tests.rs
+    why: Pool scheduling, refusal copy, and wire fixture tests
+  - path: rust/loopflow-storage/src/sqlite/rentals_tests.rs
+    why: Migration, merge updates, and concurrent slot admission tests
+  - path: rust/loopflow-execution/src/store/ownership_lifecycle_tests.rs
+    why: Two-Machine take-back convergence tests
+  - path: rust/loopflow-execution/src/store/rental_lifecycle_tests.rs
+  - path: rust/loopflow-execution/src/ops/task/tests.rs
+  - path: .lf/qa/pooled-machines.md
+    why: Two-Machine loopback OpenSSH QA procedure
+hide: []

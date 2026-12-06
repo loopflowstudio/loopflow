@@ -157,7 +157,8 @@ pub fn run_pool(cmd: &PoolCommand) -> anyhow::Result<()> {
                     ..Default::default()
                 },
             )?;
-            println!("{} holds up to {slots} unfinished Tasks", machine.name());
+            let noun = if *slots == 1 { "Task" } else { "Tasks" };
+            println!("{} holds up to {slots} unfinished {noun}", machine.name());
         }
         PoolCommand::Off { name } => {
             loopflow_execution::store::rentals::set_pool_off(sqlite, name, true)?;
@@ -1116,12 +1117,16 @@ fn release(placed: &PlacedTask) -> anyhow::Result<()> {
     }
     let returned = task_ownership::release_placement(&store, &task, &placed.sent)?;
     let name = placed.machine.name();
+    let label = if task.identifier.is_empty() {
+        task.id.as_str()
+    } else {
+        task.identifier.as_str()
+    };
     match returned.kind {
-        OwnershipKind::Unassign => eprintln!("{} did not start on {name}; now unowned", task.id),
-        OwnershipKind::Claim => eprintln!(
-            "{} did not start on {name}; ownership restored here",
-            task.id
-        ),
+        OwnershipKind::Unassign => eprintln!("{label} did not start on {name}; now unowned"),
+        OwnershipKind::Claim => {
+            eprintln!("{label} did not start on {name}; ownership restored here")
+        }
     }
     if sqlite.rental_for_machine(&placed.machine.id)?.is_some() {
         crate::server::plan_sync::drain_rental(sqlite, &placed.machine)

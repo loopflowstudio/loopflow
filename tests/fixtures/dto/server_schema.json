@@ -7380,151 +7380,153 @@
             "$ref": "#/$defs/SessionTranscriptPage"
           },
           "x-result-example": {
-            "agent_session_id": "0199a213",
-            "harness": "claude",
-            "retention": {
-              "expires_after": 1799100000,
-              "path": "/tmp/0199a213.jsonl",
-              "policy": {
-                "days": 30,
-                "kind": "claude_cleanup",
-                "settings": null
-              }
-            },
-            "session_id": "session_00000000000000000000000000000001",
-            "source_state": {
-              "kind": "read"
-            },
-            "turns": [
-              {
-                "continuation": false,
-                "ended_at": null,
-                "id": null,
-                "items": [
+            "conversation": {
+              "agent_session_id": "0199a213",
+              "content": {
+                "kind": "read",
+                "turns": [
                   {
-                    "at": "2026-12-05T18:10:04Z",
-                    "content": {
-                      "body": {
-                        "more": "v1:chunk",
-                        "text": "résumé",
-                        "total_bytes": 20028
+                    "continuation": false,
+                    "ended_at": null,
+                    "id": null,
+                    "items": [
+                      {
+                        "at": "2026-12-05T18:10:04Z",
+                        "content": {
+                          "body": {
+                            "more": "v1:chunk",
+                            "text": "résumé",
+                            "total_bytes": 20028
+                          },
+                          "kind": "thought"
+                        },
+                        "key": {
+                          "part_ordinal": 0,
+                          "record_locator": "142100:612",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": "msg_01"
                       },
-                      "kind": "thought"
-                    },
-                    "key": {
-                      "part_ordinal": 0,
-                      "record_locator": "142100:612",
-                      "source_gen": "gen_a91c"
-                    },
-                    "native_id": "msg_01"
+                      {
+                        "at": null,
+                        "content": {
+                          "kind": "omitted_record",
+                          "reason": "record exceeds the transcript parse limit",
+                          "source_bytes": 20000000
+                        },
+                        "key": {
+                          "part_ordinal": 1,
+                          "record_locator": "142100:612",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": null
+                      }
+                    ],
+                    "key": null,
+                    "model": null,
+                    "started_at": null,
+                    "state": "running",
+                    "usage": null
                   },
                   {
-                    "at": null,
-                    "content": {
-                      "kind": "omitted_record",
-                      "reason": "record exceeds the transcript parse limit",
-                      "source_bytes": 20000000
-                    },
-                    "key": {
-                      "part_ordinal": 1,
-                      "record_locator": "142100:612",
-                      "source_gen": "gen_a91c"
-                    },
-                    "native_id": null
-                  }
-                ],
-                "key": null,
-                "model": null,
-                "started_at": null,
-                "state": "running",
-                "usage": null
-              },
-              {
-                "continuation": false,
-                "ended_at": "2026-12-05T18:10:19Z",
-                "id": "turn_42",
-                "items": [
-                  {
-                    "at": null,
-                    "content": {
-                      "body": {
-                        "more": null,
-                        "text": "Check the retry",
-                        "total_bytes": 15
+                    "continuation": false,
+                    "ended_at": "2026-12-05T18:10:19Z",
+                    "id": "turn_42",
+                    "items": [
+                      {
+                        "at": null,
+                        "content": {
+                          "body": {
+                            "more": null,
+                            "text": "Check the retry",
+                            "total_bytes": 15
+                          },
+                          "from": "person",
+                          "kind": "request"
+                        },
+                        "key": {
+                          "part_ordinal": 0,
+                          "record_locator": "149200:300",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": null
                       },
-                      "from": "person",
-                      "kind": "request"
-                    },
+                      {
+                        "at": null,
+                        "content": {
+                          "body": {
+                            "more": null,
+                            "text": "Check the retry",
+                            "total_bytes": 15
+                          },
+                          "kind": "message",
+                          "phase": null
+                        },
+                        "key": {
+                          "part_ordinal": 0,
+                          "record_locator": "149500:300",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": null
+                      },
+                      {
+                        "at": null,
+                        "content": {
+                          "duration_ms": 420,
+                          "effect": "runs",
+                          "input": null,
+                          "kind": "tool",
+                          "name": "shell",
+                          "output": {
+                            "more": "v1:chunk",
+                            "text": "résumé",
+                            "total_bytes": 20028
+                          },
+                          "status": "completed"
+                        },
+                        "key": {
+                          "part_ordinal": 0,
+                          "record_locator": "149800:300",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": null
+                      }
+                    ],
                     "key": {
                       "part_ordinal": 0,
                       "record_locator": "149200:300",
                       "source_gen": "gen_a91c"
                     },
-                    "native_id": null
-                  },
-                  {
-                    "at": null,
-                    "content": {
-                      "body": {
-                        "more": null,
-                        "text": "Check the retry",
-                        "total_bytes": 15
-                      },
-                      "kind": "message",
-                      "phase": null
-                    },
-                    "key": {
-                      "part_ordinal": 0,
-                      "record_locator": "149500:300",
-                      "source_gen": "gen_a91c"
-                    },
-                    "native_id": null
-                  },
-                  {
-                    "at": null,
-                    "content": {
-                      "duration_ms": 420,
-                      "effect": "runs",
-                      "input": null,
-                      "kind": "tool",
-                      "name": "shell",
-                      "output": {
-                        "more": "v1:chunk",
-                        "text": "résumé",
-                        "total_bytes": 20028
-                      },
-                      "status": "completed"
-                    },
-                    "key": {
-                      "part_ordinal": 0,
-                      "record_locator": "149800:300",
-                      "source_gen": "gen_a91c"
-                    },
-                    "native_id": null
+                    "model": "claude-sonnet",
+                    "started_at": "2026-12-05T18:10:04Z",
+                    "state": "ended",
+                    "usage": {
+                      "cached_input_tokens": 38000,
+                      "input_tokens": 41200,
+                      "output_tokens": 1100
+                    }
                   }
-                ],
-                "key": {
-                  "part_ordinal": 0,
-                  "record_locator": "149200:300",
-                  "source_gen": "gen_a91c"
-                },
-                "model": "claude-sonnet",
-                "started_at": "2026-12-05T18:10:04Z",
-                "state": "ended",
-                "usage": {
-                  "cached_input_tokens": 38000,
-                  "input_tokens": 41200,
-                  "output_tokens": 1100
+                ]
+              },
+              "harness": "claude",
+              "retention": {
+                "expires_after": 1799100000,
+                "path": "/tmp/0199a213.jsonl",
+                "policy": {
+                  "days": 30,
+                  "kind": "claude_cleanup",
+                  "settings": null
                 }
+              },
+              "window": {
+                "last_written_at": 1796508000,
+                "older": "v1:older",
+                "source_bytes": 148200,
+                "source_gen": "gen_a91c",
+                "trailing_partial": true
               }
-            ],
-            "window": {
-              "last_written_at": 1796508000,
-              "older": "v1:older",
-              "source_bytes": 148200,
-              "source_gen": "gen_a91c",
-              "trailing_partial": true
-            }
+            },
+            "session_id": "session_00000000000000000000000000000001"
           }
         },
         {
@@ -13202,49 +13204,23 @@
     "SessionTranscriptPage": {
       "additionalProperties": false,
       "properties": {
-        "agent_session_id": {
+        "conversation": {
           "anyOf": [
             {
-              "$ref": "#/$defs/AgentSessionId"
+              "$ref": "#/$defs/TranscriptConversation"
             },
             {
               "type": "null"
             }
           ]
         },
-        "harness": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "retention": {
-          "$ref": "#/$defs/TranscriptRetention"
-        },
         "session_id": {
           "$ref": "#/$defs/LfSessionId"
-        },
-        "source_state": {
-          "$ref": "#/$defs/TranscriptSourceState"
-        },
-        "turns": {
-          "items": {
-            "$ref": "#/$defs/TranscriptTurn"
-          },
-          "type": "array"
-        },
-        "window": {
-          "$ref": "#/$defs/TranscriptWindow"
         }
       },
       "required": [
         "session_id",
-        "harness",
-        "agent_session_id",
-        "source_state",
-        "retention",
-        "window",
-        "turns"
+        "conversation"
       ],
       "type": "object"
     },
@@ -18335,6 +18311,109 @@
       ],
       "type": "object"
     },
+    "TranscriptContent": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "read",
+              "type": "string"
+            },
+            "turns": {
+              "items": {
+                "$ref": "#/$defs/TranscriptTurn"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "turns"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facts": {
+              "items": {
+                "$ref": "#/$defs/TranscriptTurnFact"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "facts_only",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "facts"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "facts": {
+              "items": {
+                "$ref": "#/$defs/TranscriptTurnFact"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "unreadable",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason",
+            "facts"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TranscriptConversation": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_session_id": {
+          "$ref": "#/$defs/AgentSessionId"
+        },
+        "content": {
+          "$ref": "#/$defs/TranscriptContent"
+        },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retention": {
+          "$ref": "#/$defs/TranscriptRetention"
+        },
+        "window": {
+          "$ref": "#/$defs/TranscriptWindow"
+        }
+      },
+      "required": [
+        "harness",
+        "agent_session_id",
+        "retention",
+        "window",
+        "content"
+      ],
+      "type": "object"
+    },
     "TranscriptItem": {
       "additionalProperties": false,
       "properties": {
@@ -18636,84 +18715,6 @@
             "kind",
             "days",
             "settings"
-          ],
-          "type": "object"
-        }
-      ]
-    },
-    "TranscriptSourceState": {
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "no_conversation",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "read",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "facts": {
-              "items": {
-                "$ref": "#/$defs/TranscriptTurnFact"
-              },
-              "type": "array"
-            },
-            "kind": {
-              "const": "facts_only",
-              "type": "string"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "reason",
-            "facts"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "facts": {
-              "items": {
-                "$ref": "#/$defs/TranscriptTurnFact"
-              },
-              "type": "array"
-            },
-            "kind": {
-              "const": "unreadable",
-              "type": "string"
-            },
-            "reason": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "reason",
-            "facts"
           ],
           "type": "object"
         }
@@ -22982,8 +22983,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 18,
-  "x-revision": 18,
+  "x-min-revision": 19,
+  "x-revision": 19,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

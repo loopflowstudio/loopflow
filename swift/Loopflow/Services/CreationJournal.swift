@@ -115,8 +115,8 @@ public actor CreationSubmissions {
         }
         var receipt = try await receipt(record)
         if receipt == nil || receipt?.disposition == .continue {
-            // Revisions 15 and 16 encode the same creation requests.
-            guard record.version == 15 || record.version == ServerProtocol.revision else {
+            // The transcript page reshape did not change revision 18's creation requests.
+            guard [15, 18, ServerProtocol.revision].contains(record.version) else {
                 throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
             }
             _ = try await send(record.payload)

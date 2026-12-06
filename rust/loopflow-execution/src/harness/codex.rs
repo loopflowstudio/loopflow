@@ -63,6 +63,17 @@ fn build_thread_request(
     }
 }
 
+fn startup_rejection(method: &str, error: &Value) -> anyhow::Error {
+    let message = error["message"].as_str().unwrap_or("codex rpc error");
+    let message = loopflow_harness::sanitize_error_message(message);
+    anyhow!("codex {method} rejected: {message}")
+}
+
+fn stderr_detail(diagnostic: &Mutex<String>) -> String {
+    let diagnostic = diagnostic.lock().expect("stderr diagnostic lock poisoned");
+    loopflow_harness::sanitize_error_message(&crate::os_process::exit_reason(&diagnostic))
+}
+
 /// What an AgentProcess started by `command` would inherit, including the
 /// native configuration and any wrapper's overrides, read from a short-lived
 /// stdio app-server started the same way.
@@ -212,9 +223,9 @@ pub struct Driver {
     /// Request id of the in-flight `initialize` call; the reader completes the
     /// handshake when the matching response arrives. 0 = none pending.
     initialize_request_id: Arc<AtomicI64>,
-    /// Request id of the in-flight `thread/start` call; the reader mines the
-    /// matching response for the vendor thread id. 0 = none pending.
-    thread_start_request_id: Arc<AtomicI64>,
+    /// Request id of the in-flight `thread/start` or `thread/resume` call.
+    /// 0 = none pending.
+    thread_request_id: Arc<AtomicI64>,
     launch: AgentConfig,
     should_seed_prompt: bool,
     /// Retain the group from spawn through failed startup, before `child` is
@@ -254,7 +265,7 @@ impl Driver {
             resume_agent_session: launch.start.thread(),
             current_turn_id: Arc::new(Mutex::new(None)),
             initialize_request_id: Arc::new(AtomicI64::new(0)),
-            thread_start_request_id: Arc::new(AtomicI64::new(0)),
+            thread_request_id: Arc::new(AtomicI64::new(0)),
             launch: launch.config.clone(),
             should_seed_prompt: true,
             child_group: None,
@@ -296,6 +307,35 @@ impl Driver {
         .await
         .map_err(|_| anyhow!("codex writer task unavailable"))?;
         Ok(())
+    }
+
+    async fn await_startup_response<T>(
+        &mut self,
+        method: &str,
+        deadline: Duration,
+        response: oneshot::Receiver<Result<T>>,
+        diagnostic: &Mutex<String>,
+    ) -> Result<T> {
+        let message = match tokio::time::timeout(deadline, response).await {
+            Ok(Ok(result)) => return result,
+            Ok(Err(_)) => {
+                // Stderr can trail socket EOF. Give the collector a bounded
+                // chance to read it before stop() tears down the process.
+                if let Some(mut task) = self.stderr_task.take() {
+                    if tokio::time::timeout(Duration::from_secs(1), &mut task)
+                        .await
+                        .is_err()
+                    {
+                        task.abort();
+                        let _ = task.await;
+                    }
+                }
+                format!("codex app-server disconnected while waiting for {method} response")
+            }
+            Err(_) => format!("timed out waiting for codex {method} response"),
+        };
+        Err(anyhow::Error::new(AgentFailure::Transport)
+            .context(format!("{message}{}", stderr_detail(diagnostic))))
     }
 
     fn turn_id(&self) -> Option<String> {
@@ -878,7 +918,7 @@ impl Driver {
         }
 
         let (initialized_tx, initialized_rx) = oneshot::channel::<Result<()>>();
-        let (thread_id_tx, thread_id_rx) = oneshot::channel::<AgentSessionId>();
+        let (thread_id_tx, thread_id_rx) = oneshot::channel::<Result<AgentSessionId>>();
         let turn_in_progress = self.turn_in_progress.clone();
         let shutdown_requested = self.shutdown_requested.clone();
         let event_tx = self.events.clone();
@@ -887,7 +927,7 @@ impl Driver {
         let agent_session = self.agent_session.clone();
         let current_turn_id = self.current_turn_id.clone();
         let initialize_request_id = self.initialize_request_id.clone();
-        let thread_start_request_id = self.thread_start_request_id.clone();
+        let thread_request_id = self.thread_request_id.clone();
         let reader_owner = owner.clone();
         let diagnostic = Arc::new(Mutex::new(String::new()));
         let stderr_task = stderr
@@ -924,6 +964,7 @@ impl Driver {
                     }
                     decoded
                 };
+                let mut observed_thread = None;
                 for item in decoded {
                     match item {
                         Decoded::Display(event) => {
@@ -947,9 +988,7 @@ impl Driver {
                                 .lock()
                                 .expect("codex provider session id lock poisoned") =
                                 Some(thread_id.clone());
-                            if let Some(tx) = thread_id_tx.take() {
-                                let _ = tx.send(thread_id);
-                            }
+                            observed_thread = Some(thread_id);
                         }
                         Decoded::Fact(_) => {}
                     }
@@ -982,25 +1021,22 @@ impl Driver {
                     initialize_request_id.store(0, Ordering::Relaxed);
                     if let Some(tx) = initialized_tx.take() {
                         let result = match value.get("error") {
-                            Some(error) => {
-                                let message =
-                                    error["message"].as_str().unwrap_or("codex rpc error");
-                                let message = loopflow_harness::sanitize_error_message(message);
-                                Err(anyhow!("codex initialize rejected: {message}"))
-                            }
+                            Some(error) => Err(startup_rejection("initialize", error)),
                             None => Ok(()),
                         };
                         let _ = tx.send(result);
                     }
                     continue;
                 }
-                if let Some(error) = value.get("error") {
-                    let _ = event_tx.send(codex_decode::rpc_error(error));
-                    continue;
-                }
-                // The thread/start response may resume a turn already running.
-                if id.is_some() && id == Some(thread_start_request_id.load(Ordering::Relaxed)) {
-                    thread_start_request_id.store(0, Ordering::Relaxed);
+                if id.is_some() && id == Some(thread_request_id.load(Ordering::Relaxed)) {
+                    thread_request_id.store(0, Ordering::Relaxed);
+                    if let Some(error) = value.get("error") {
+                        if let Some(tx) = thread_id_tx.take() {
+                            let _ = tx.send(Err(startup_rejection(thread_method, error)));
+                        }
+                        continue;
+                    }
+                    // Restore a turn already running before releasing startup.
                     if let Some(turn) = value
                         .pointer("/result/thread/turns")
                         .and_then(Value::as_array)
@@ -1012,21 +1048,25 @@ impl Driver {
                             turn.clone();
                         stream.lock().await.decoder.resume_turn(turn);
                     }
+                    if let Some(tx) = thread_id_tx.take() {
+                        let _ = tx.send(observed_thread.ok_or_else(|| {
+                            anyhow!("codex {thread_method} response did not contain a thread id")
+                        }));
+                    }
+                    continue;
+                }
+                if let Some(error) = value.get("error") {
+                    let _ = event_tx.send(codex_decode::rpc_error(error));
                 }
             }
 
             turn_in_progress.store(false, Ordering::Relaxed);
             if !shutdown_requested.load(Ordering::Relaxed) {
-                let detail = crate::os_process::exit_reason(
-                    &reader_diagnostic
-                        .lock()
-                        .expect("stderr diagnostic lock poisoned"),
-                );
                 let _ = event_tx.send(ConversationEvent::Error {
                     code: "codex_disconnected".to_string(),
                     message: format!(
                         "codex app-server disconnected{}",
-                        loopflow_harness::sanitize_error_message(&detail)
+                        stderr_detail(&reader_diagnostic)
                     ),
                     evidence: None,
                 });
@@ -1049,40 +1089,14 @@ impl Driver {
                 "version": crate::build_identity::version(),
             }
         });
-        let initialized = async {
-            self.send_request("initialize", initialize).await?;
-            tokio::time::timeout(Duration::from_secs(15), initialized_rx)
-                .await
-                .map_err(|_| {
-                    anyhow::Error::new(AgentFailure::Transport)
-                        .context("timed out waiting for codex initialize response")
-                })?
-                .map_err(|_| {
-                    anyhow::Error::new(AgentFailure::Transport)
-                        .context("codex initialize channel closed")
-                })?
-        }
-        .await;
-        if let Err(error) = initialized {
-            if let Some(mut task) = self.stderr_task.take() {
-                if tokio::time::timeout(Duration::from_secs(1), &mut task)
-                    .await
-                    .is_err()
-                {
-                    task.abort();
-                }
-            }
-            let diagnostic = diagnostic.lock().expect("stderr diagnostic lock poisoned");
-            let detail = crate::os_process::exit_reason(&diagnostic);
-            if detail.is_empty() {
-                return Err(error);
-            }
-            let message = format!(
-                "{error}{}",
-                loopflow_harness::sanitize_error_message(&detail)
-            );
-            return Err(error.context(message));
-        }
+        self.send_request("initialize", initialize).await?;
+        self.await_startup_response(
+            "initialize",
+            Duration::from_secs(15),
+            initialized_rx,
+            &diagnostic,
+        )
+        .await?;
         self.send_notification("initialized").await?;
 
         if self.mode == Mode::Interactive {
@@ -1101,44 +1115,37 @@ impl Driver {
         // Publish the request id before sending so the reader can match the
         // response even if it races the send.
         let request_id = self.next_request_id;
-        self.thread_start_request_id
-            .store(request_id, Ordering::Relaxed);
+        self.thread_request_id.store(request_id, Ordering::Relaxed);
         self.send_request(thread_method, Value::Object(thread_params))
             .await?;
 
-        // The vendor thread id arrives either in the thread/start response or
-        // a thread/started notification. Wait briefly so callers can persist
-        // it before the first turn; a miss degrades to agent_session()
-        // returning None rather than failing startup.
-        match tokio::time::timeout(Duration::from_secs(10), thread_id_rx).await {
-            Ok(Ok(thread_id)) => {
-                let Recording {
-                    store,
-                    session,
-                    attachment,
-                } = &owner;
-                if let Some(context) = &launch.conversation_context {
-                    store.with_session_attachment(session, attachment, || {
-                        let mut context = context.clone();
-                        context.identify(store, session)?;
-                        Ok(context.bind_codex_session(thread_id.as_str()))
-                    })??;
-                }
-                store.record_session_connection(
-                    session,
-                    attachment,
-                    &endpoint.to_string_lossy(),
-                    &thread_id,
-                )?;
-                tracing::debug!(thread_id = %thread_id, "codex thread started");
-            }
-            Ok(Err(_)) => {
-                tracing::warn!("codex reader ended before announcing a thread id");
-            }
-            Err(_) => {
-                tracing::warn!("timed out waiting for codex thread id; agent_session unavailable");
-            }
+        let thread_id = self
+            .await_startup_response(
+                thread_method,
+                Duration::from_secs(10),
+                thread_id_rx,
+                &diagnostic,
+            )
+            .await?;
+        let Recording {
+            store,
+            session,
+            attachment,
+        } = &owner;
+        if let Some(context) = &launch.conversation_context {
+            store.with_session_attachment(session, attachment, || {
+                let mut context = context.clone();
+                context.identify(store, session)?;
+                Ok(context.bind_codex_session(thread_id.as_str()))
+            })??;
         }
+        store.record_session_connection(
+            session,
+            attachment,
+            &endpoint.to_string_lossy(),
+            &thread_id,
+        )?;
+        tracing::debug!(%thread_id, method = thread_method, "codex thread ready");
 
         Ok(())
     }

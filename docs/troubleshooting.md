@@ -134,16 +134,17 @@ interrupted update, run `lf install` to finish recovery.
 
 ## Rate limits and usage refusals
 
-Headless runs retry transient failures (request rate limits, overload,
-temporary 5xx errors, disconnects, closed event streams, and startup timeouts)
-4 times (2 s, 5 s, 15 s, 30 s) on the same agent before moving to the next
-entry in `agents` (without entering the usage-limit wait). Classified refusals
-(usage limit, revoked login, unavailable model) move immediately through
-`agents`; once all entries are spent on a usage limit, Graph steps wait 5, 15,
-30, then 60 minutes before stopping.
+For headless Claude and Codex runs, Loopflow retries transient failures
+such as request rate limits, overload, and temporary 5xx errors. For Codex,
+this includes app-server disconnects and startup timeouts. Loopflow retries
+the same agent 4 times (2 s, 5 s, 15 s, 30 s) before moving to the next entry
+in `agents` without entering the usage-limit wait. An explicit Codex startup
+rejection stops with Codex's error. Pi, OpenCode, and Antigravity handle
+their own upstream retries.
 
-Pi, OpenCode, and Antigravity handle their own upstream retries. Loopflow
-retries if their event stream closes.
+Classified refusals (usage limit, revoked login, unavailable model) fall back
+without retrying the same agent. If all entries are spent on a usage limit,
+Graph steps wait 5, 15, 30, then 60 minutes before stopping.
 
 Every retry, fallback, wait, and stop logs the sanitized raw provider error
 beside its classification in `~/.lf/logs/lf.log`, and every fallback prints it
@@ -166,7 +167,7 @@ Graph log and `~/.lf/logs/lf.log` without marking the Machine refused.
 | `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries same agent 4 times (2–30 s), then moves to next `agents` entry (no usage-limit wait) |
 | `provider_capacity:` | Provider overloaded or capacity unavailable | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
 | `provider_unavailable:` | Temporary server error (5xx) | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
-| `provider_transport:`, `codex_disconnected:` | Connection dropped or event stream closed. Startup and initialize timeouts are also transport failures and show their own diagnostic. | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
+| `provider_transport:`, `codex_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts also count as transport failures and show their own diagnostic. | Retries same agent 4 times, then moves to next `agents` entry (no usage-limit wait) |
 | `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
 | `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized error stops the step |
 

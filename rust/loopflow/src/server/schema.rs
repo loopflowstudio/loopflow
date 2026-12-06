@@ -96,6 +96,8 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_ci.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retract.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_open.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"),
@@ -241,6 +243,16 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "steer_retracted",
         "steer.retract",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_retracted.json"),
+    ),
+    (
+        "checkpoint_replied",
+        "checkpoint.reply",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_replied.json"),
+    ),
+    (
+        "work_opened",
+        "work.open",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_opened.json"),
     ),
     (
         "skill_entries",

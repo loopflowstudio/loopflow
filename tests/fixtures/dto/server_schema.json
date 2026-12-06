@@ -695,6 +695,76 @@
       ],
       "type": "object"
     },
+    "CheckpointAnswer": {
+      "additionalProperties": false,
+      "description": "The winning answer, also returned to a second device that lost the race.",
+      "properties": {
+        "answered_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "answered_from": {
+          "type": "string"
+        },
+        "answered_value": {
+          "type": "string"
+        },
+        "generation": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_step_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_step_id",
+        "generation",
+        "answered_at",
+        "answered_value",
+        "answered_from"
+      ],
+      "type": "object"
+    },
+    "CheckpointReplyResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/CheckpointAnswer"
+            },
+            "kind": {
+              "const": "accepted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "answer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/CheckpointAnswer"
+            },
+            "kind": {
+              "const": "already_answered",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "answer"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ChildBodyHandoff": {
       "description": "Typed audit record for a body handoff. Work and Run identity are intentionally\nabsent: they do not change during this transition.",
       "properties": {
@@ -21068,6 +21138,102 @@
               "work_id": "00000000-0000-4000-8000-000000000004"
             }
           }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Answer a waiting checkpoint once, by its exact step and generation:\nthe winner advances the Run, a late or concurrent reply reads the\nwinning answer, and a stale generation is a `conflict`.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "generation": 2,
+              "kind": "checkpoint.reply",
+              "run_step_id": "step_00000000000000000000000000000001",
+              "value": "continue"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "generation": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "checkpoint.reply",
+              "type": "string"
+            },
+            "run_step_id": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "run_step_id",
+            "generation",
+            "value"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/CheckpointReplyResult"
+          },
+          "x-result-example": {
+            "answer": {
+              "answered_at": 1796507000,
+              "answered_from": "home_00000000000000000000000000000002",
+              "answered_value": "continue",
+              "generation": 2,
+              "run_step_id": "step_00000000000000000000000000000001"
+            },
+            "kind": "already_answered"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Open the Work to the person on this Machine, or close it: its\ncheckpoints then address the person, or an open ancestor's Session.\nOne Machine-local fact; nothing else changes. Answers when it was\nopened here, `null` once closed.",
+          "examples": [
+            {
+              "directory": "/repo",
+              "kind": "work.open",
+              "open": true,
+              "work": "task_00000000000040008000000000000001"
+            }
+          ],
+          "properties": {
+            "directory": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "work.open",
+              "type": "string"
+            },
+            "open": {
+              "type": "boolean"
+            },
+            "work": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "directory",
+            "work",
+            "open"
+          ],
+          "type": "object",
+          "x-result": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "x-result-example": 1796507000
         },
         {
           "additionalProperties": false,

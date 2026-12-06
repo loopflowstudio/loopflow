@@ -1,4 +1,5 @@
 mod admission;
+pub mod checkpoint;
 mod legacy;
 
 pub(super) use admission::admit;

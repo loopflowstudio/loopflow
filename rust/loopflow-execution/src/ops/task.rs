@@ -767,6 +767,17 @@ pub fn admit_task_run(
     })
 }
 
+/// `checkpoint.reply`: answer the exact waiting step and generation once.
+pub fn reply_checkpoint(
+    request: &loopflow_model::contract::CheckpointReplyRequest,
+    merges: fn(&[String]) -> bool,
+) -> anyhow::Result<super::run::checkpoint::CheckpointReply> {
+    crate::runtime::block_on(async {
+        let store = task_store().await?;
+        super::run::checkpoint::reply(&store, request, merges).await
+    })
+}
+
 /// Place the Task, record `reason` as a steer, and select where the run begins.
 /// Agent selection belongs to this execution only. A Task keeps the
 /// graph it took up; naming another takes that one up, and a Task with none

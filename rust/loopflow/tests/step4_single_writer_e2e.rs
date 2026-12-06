@@ -1,0 +1,171 @@
+//! Step 4's acceptance demo, carried across real CLI and server processes on
+//! a private Machine: one writer answers each checkpoint, once.
+
+mod isolated_lf;
+mod support;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use isolated_lf::{isolated_read as read, Server};
+use loopflow::lf::commands::write::Write;
+use loopflow::server::wire::Operation;
+use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::machine::client::Connection;
+use loopflow_model::contract::{CheckpointReplyRequest, CheckpointReplyResult};
+use loopflow_model::id::{RunStepId, WorkId};
+use loopflow_test_support::TestRepo;
+use serde_json::Value;
+
+fn json_cli(repo: &Path, home: &Path, args: &[&str]) -> Value {
+    serde_json::from_str(&read(repo, home, args, None)).unwrap()
+}
+
+fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(value) = read() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "the Machine did not settle");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Demo step 2: of two devices replying to one waiting checkpoint, exactly
+/// one advances the Run; the other reads the winner's answer, and a stale
+/// generation is a conflict. Opening the Work writes one Machine-local fact.
+#[test]
+fn two_replies_to_one_checkpoint_advance_the_run_once() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let home = home.path().canonicalize().unwrap();
+    std::env::set_var("LF_HOME", &home);
+    support::seed_store(&home);
+    let repo = TestRepo::new();
+    repo.create_file(
+        ".lf/graphs/proof.yaml",
+        "- cmd: graph show proof\n- breakpoint: review\n- breakpoint: second\n",
+    );
+    repo.stage_all();
+    repo.commit("A Graph which runs one command then waits twice");
+    repo.push();
+    let path = repo.path();
+    let created = json_cli(path, &home, &["work", "create", "Reply proof", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap().to_owned();
+    let _server = Server::start(path, &home);
+    json_cli(
+        path,
+        &home,
+        &[
+            "work",
+            "admit",
+            &work,
+            "proof",
+            "--request-id",
+            "req-1",
+            "--json",
+        ],
+    );
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let waiting = |step: &str| -> (RunStepId, u64) {
+        wait_for(|| {
+            db.query_row(
+                "SELECT s.id,s.stop_generation FROM run_steps s JOIN standing_runs r USING(run_id)
+                 WHERE r.task_id=?1 AND r.step=?2 AND s.stop_kind='checkpoint'
+                   AND s.ended_at IS NULL",
+                [work.as_str(), step],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .ok()
+            .map(|(id, generation)| (RunStepId::parse(&id).unwrap(), generation as u64))
+        })
+    };
+    let (stop, generation) = waiting("review");
+    let reply = |generation, value: &str| {
+        Operation::Write(Write::CheckpointReply {
+            directory: path.to_owned(),
+            reply: CheckpointReplyRequest {
+                run_step_id: stop.clone(),
+                generation,
+                value: value.into(),
+            },
+        })
+    };
+
+    let mut first = Connection::open().unwrap();
+    let refused = |value: &str, generation| {
+        let error = Connection::open()
+            .unwrap()
+            .request(reply(generation, value))
+            .unwrap_err();
+        error.downcast_ref::<Error>().expect("typed refusal").code
+    };
+    assert_eq!(refused("continue", generation + 1), ErrorCode::Conflict);
+    // `review` closes no loop, so only the step's own proposal answers it.
+    assert_eq!(refused("advance", generation), ErrorCode::Invalid);
+
+    let barrier = std::sync::Barrier::new(2);
+    let race = |connection: &mut Connection, value: &str| -> CheckpointReplyResult {
+        barrier.wait();
+        serde_json::from_value(connection.request(reply(generation, value)).unwrap().result)
+            .unwrap()
+    };
+    let mut second = Connection::open().unwrap();
+    let (left, right) = std::thread::scope(|scope| {
+        let other = scope.spawn(|| race(&mut second, "continue"));
+        (race(&mut first, "continue"), other.join().unwrap())
+    });
+    let (winner, loser) = match (left, right) {
+        (
+            CheckpointReplyResult::Accepted { answer },
+            CheckpointReplyResult::AlreadyAnswered { answer: seen },
+        )
+        | (
+            CheckpointReplyResult::AlreadyAnswered { answer: seen },
+            CheckpointReplyResult::Accepted { answer },
+        ) => (answer, seen),
+        results => panic!("exactly one reply must advance the Run: {results:?}"),
+    };
+    assert_eq!(winner, loser, "the loser reads the winning answer");
+    waiting("second");
+    let late: CheckpointReplyResult =
+        serde_json::from_value(first.request(reply(generation, "iterate")).unwrap().result)
+            .unwrap();
+    assert_eq!(
+        late,
+        CheckpointReplyResult::AlreadyAnswered { answer: winner }
+    );
+    let attempts: i64 = db
+        .query_row(
+            "SELECT count(*) FROM run_attempts a JOIN runs r USING(run_id) WHERE r.task_id=?1",
+            [work.as_str()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        attempts, 2,
+        "one admitted attempt and one advanced by the winner"
+    );
+
+    let mut open = |open: bool| -> Option<i64> {
+        serde_json::from_value(
+            first
+                .request(Operation::Write(Write::WorkOpen {
+                    directory: path.to_owned(),
+                    work: WorkId::parse(&work).unwrap(),
+                    open,
+                }))
+                .unwrap()
+                .result,
+        )
+        .unwrap()
+    };
+    let opened = open(true).expect("open Work answers when it opened");
+    assert_eq!(
+        open(true),
+        Some(opened),
+        "opening again keeps the first time"
+    );
+    assert_eq!(open(false), None);
+}

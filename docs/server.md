@@ -90,9 +90,11 @@ writes:
 ```json
 // checkpoint.reply request
 {
+  "kind": "checkpoint.reply",
+  "directory": "/repo",
   "run_step_id": "step_00000000000000000000000000000001",
   "generation": 2,
-  "value": "ship"
+  "value": "continue"
 }
 
 // checkpoint.reply result — winning caller receives `accepted`;
@@ -103,9 +105,8 @@ writes:
     "run_step_id": "step_00000000000000000000000000000001",
     "generation": 2,
     "answered_at": 1796507000,
-    "answered_value": "ship",
-    "answered_from": "home_00000000000000000000000000000002",
-    "answered_by": { "kind": "person", "name": "Maya" }
+    "answered_value": "continue",
+    "answered_from": "home_00000000000000000000000000000002"
   }
 }
 ```
@@ -116,9 +117,9 @@ writes:
 | `ready.list` | Strictly Flow-driven `ReadyList`: unanswered `checkpoint` stops addressed to you, `landing_blocked` PR landings, and exhausted `quota_limit` recoveries. Never includes Session turn completions (those stay on `SessionStatus`) or `external_wait` stops. |
 | `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, routing/fallback agent, viewers, and `Usage`), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
 | `steer.preview` | Runs the same eligibility resolver as steer delivery and reports unreachable peer Machines explicitly instead of dropping them. |
-| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`). Refuses a parent Session with `conflict` once you open the child Work. |
+| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`); a generation that no longer waits is a `conflict`. `value` is `continue` (take the step's own proposal) or a loop decision (`advance`, `iterate`, `blocked`) where the checkpoint closes a loop; anything else is `invalid`. The winner's Run starts in a detached `lf task reply` process. Refuses a parent Session with `conflict` once you open the child Work. |
 | `steer.retract` | Atomically retracts a steer before any Session claims it; refused once claimed. |
-| `work.open` | Toggles a Work's Machine-local `open \| closed` state (bumping `planning` only, never `runs` or `sessions`). |
+| `work.open` | Sets a Work's Machine-local `open \| closed` state (bumping `planning` only, never `runs` or `sessions`) and answers when it was opened here, `null` once closed. Opening an open Work keeps its first time. |
 
 Cross-Machine reads wrap peer payloads in `Remote<T>` (`live`, `cached`, or
 `unreachable` with `last_seen_at` and `reason`), so an unreachable peer never

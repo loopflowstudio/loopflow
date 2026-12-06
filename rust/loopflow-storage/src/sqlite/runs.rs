@@ -66,7 +66,7 @@ impl SqliteStore {
         next: &InitialRun,
     ) -> StoreResult<CheckpointReplyResult> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        if let CheckpointState::Answered(answer) = checkpoint_in(&conn, reply)? {
+        if let CheckpointReading::Answered(answer) = checkpoint_in(&conn, reply)? {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -76,9 +76,17 @@ impl SqliteStore {
         }
         Ok(result)
     }
+
+    /// Whose checkpoint this is while it waits, or the answer that ended it.
+    /// `Stale` when this exact step and generation never waited here.
+    pub fn checkpoint(&self, reply: &CheckpointReplyRequest) -> StoreResult<CheckpointReading> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        checkpoint_in(&conn, reply)
+    }
 }
 
-enum CheckpointState {
+#[derive(Debug)]
+pub enum CheckpointReading {
     Waiting {
         task: TaskId,
         run_id: String,
@@ -94,7 +102,7 @@ fn stale(reply: &CheckpointReplyRequest) -> StoreError {
 fn checkpoint_in(
     conn: &Connection,
     reply: &CheckpointReplyRequest,
-) -> StoreResult<CheckpointState> {
+) -> StoreResult<CheckpointReading> {
     let generation = i64::try_from(reply.generation).map_err(|_| stale(reply))?;
     let Some((ended, run_id, task, arrival, answer)) = conn
         .query_row(
@@ -130,12 +138,12 @@ fn checkpoint_in(
         return Err(stale(reply));
     };
     if let Some(answer) = answer {
-        return Ok(CheckpointState::Answered(answer));
+        return Ok(CheckpointReading::Answered(answer));
     }
     let arrival = arrival
         .filter(|_| ended.is_none())
         .ok_or_else(|| stale(reply))?;
-    Ok(CheckpointState::Waiting {
+    Ok(CheckpointReading::Waiting {
         task: TaskId::from_raw(task),
         run_id,
         arrival,
@@ -149,10 +157,10 @@ fn answer_in(
     next: &InitialRun,
 ) -> StoreResult<CheckpointReplyResult> {
     let (task, run_id, arrival) = match checkpoint_in(tx, reply)? {
-        CheckpointState::Answered(answer) => {
+        CheckpointReading::Answered(answer) => {
             return Ok(CheckpointReplyResult::AlreadyAnswered { answer });
         }
-        CheckpointState::Waiting {
+        CheckpointReading::Waiting {
             task,
             run_id,
             arrival,

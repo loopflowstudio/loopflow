@@ -1248,6 +1248,7 @@ impl TaskCommand {
             | Self::Auto { .. }
             | Self::Pause { .. }
             | Self::Admit { .. }
+            | Self::Reply { .. }
             | Self::Interrupt { .. } => true,
         }
     }
@@ -2324,6 +2325,19 @@ pub enum TaskCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Answer a waiting checkpoint by its exact step and generation, and
+    /// carry the run it advances (`checkpoint.reply`)
+    #[command(hide = true)]
+    Reply {
+        #[arg(value_name = "RUN_STEP")]
+        step: loopflow_model::id::RunStepId,
+        #[arg(long)]
+        generation: u64,
+        /// `continue`, or a loop decision: advance, iterate, blocked
+        value: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Admit a new primary Run under an immutable request ID
     #[command(hide = true)]
     Admit {
@@ -2781,6 +2795,7 @@ impl TaskCommand {
             Self::List { .. }
             | Self::Create { .. }
             | Self::Tree { .. }
+            | Self::Reply { .. }
             | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
             | Self::Status { issue, .. }
@@ -2828,6 +2843,7 @@ impl TaskCommand {
             Self::List { .. }
             | Self::Create { .. }
             | Self::Tree { .. }
+            | Self::Reply { .. }
             | Self::SyncStatus { .. } => None,
             Self::Retire { issue, .. }
             | Self::Status { issue, .. }

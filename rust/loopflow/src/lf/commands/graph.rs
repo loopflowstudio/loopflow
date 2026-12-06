@@ -485,6 +485,53 @@ pub fn admit_task_run(
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
 }
 
+/// `checkpoint.reply` answers through this process so an advanced run has
+/// its carrier: the winning reply is reported once its Graph registers.
+pub fn reply_checkpoint(
+    cli: &Cli,
+    directory: &Path,
+    request: loopflow_model::contract::CheckpointReplyRequest,
+    json: bool,
+) -> Result<()> {
+    use loopflow_execution::{engine::launch, ops::task};
+    if !launch::expected() {
+        let super::write::WriteResult::CheckpointReply(reply) =
+            super::write::Write::CheckpointReply {
+                directory: directory.to_path_buf(),
+                reply: request,
+            }
+            .run()?
+        else {
+            unreachable!("checkpoint.reply answers with a CheckpointReplyResult")
+        };
+        if json {
+            println!("{}", serde_json::to_string(&reply)?);
+        } else {
+            use loopflow_model::contract::CheckpointReplyResult::*;
+            match &*reply {
+                Accepted { answer } => println!("Answered {}.", answer.answered_value),
+                AlreadyAnswered { answer } => {
+                    println!("Already answered {}.", answer.answered_value)
+                }
+                _ => println!("{}", serde_json::to_string(&reply)?),
+            }
+        }
+        return Ok(());
+    }
+    let reply = task::reply_checkpoint(&request, crate::lf::navigation::command_merges)?;
+    let Some((task, label, cursor)) = reply.start else {
+        launch::report(Ok(&reply.result));
+        return Ok(());
+    };
+    let mut pending = Some(reply.result);
+    run_task_graph_for(cli, &task, &label, cursor, &mut |_, _| {
+        let result = pending.take().expect("one first Graph registration");
+        launch::report(Ok(&result));
+        Ok(())
+    })?;
+    Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
+}
+
 /// `lf task run`: place the Task and carry its run in this process. What the
 /// run set out to do is announced once, as `task.run` returns it: printed,
 /// and reported to the launcher that started this process detached.

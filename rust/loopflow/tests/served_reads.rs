@@ -2076,6 +2076,10 @@ fn server_operations_match_their_lf_commands() {
         | Write::SessionSteer { .. }
         // Retracting answers from the steer row; sqlite::steers pins it.
         | Write::SteerRetract { .. }
+        // step4_single_writer_e2e answers a migrated checkpoint and races two replies.
+        | Write::CheckpointReply { .. }
+        // Opening answers from work_local; sqlite::work_local pins it.
+        | Write::WorkOpen { .. }
         | Write::SessionRename { .. }
         | Write::SessionBind { .. }
         // program_status_cli_observes_available_without_completing_work drives its spelling.
@@ -3160,7 +3164,9 @@ fn spelled(write: &loopflow::lf::commands::write::Write) -> Vec<String> {
         | Write::WaveSync { .. }
         | Write::WavePlanConnect { .. }
         | Write::WavePlanReteam { .. }
-        | Write::SteerRetract { .. } => unreachable!("Desktop-only write"),
+        | Write::SteerRetract { .. }
+        | Write::CheckpointReply { .. }
+        | Write::WorkOpen { .. } => unreachable!("Desktop-only write"),
         Write::GraphCustomize { directory, name } => (
             path(directory),
             words(&["graph", "customize", name, "--json"]),

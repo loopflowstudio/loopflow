@@ -1094,6 +1094,21 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             request_id,
             *json,
         ),
+        TaskCommand::Reply {
+            step,
+            generation,
+            value,
+            json,
+        } => loopflow::lf::commands::graph::reply_checkpoint(
+            cli,
+            repo,
+            loopflow_model::contract::CheckpointReplyRequest {
+                run_step_id: step.clone(),
+                generation: *generation,
+                value: value.clone(),
+            },
+            *json,
+        ),
         TaskCommand::Run { .. } => unreachable!("task run dispatches as an ordinary run"),
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")
@@ -2509,7 +2524,9 @@ fn dispatch_here(
         || matches!(
             cli.command,
             Some(Commands::Task {
-                cmd: TaskCommand::Run { .. } | TaskCommand::Admit { .. }
+                cmd: TaskCommand::Run { .. }
+                    | TaskCommand::Admit { .. }
+                    | TaskCommand::Reply { .. }
             }) | Some(Commands::Wt {
                 cmd: loopflow::lf::WtCommand::Sync(_) | loopflow::lf::WtCommand::Land { .. }
             }) | Some(Commands::Skill {

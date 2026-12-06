@@ -11,12 +11,15 @@ use super::memory::{self, Change as MemoryChange, MemorySaved, Target as MemoryT
 use anyhow::{anyhow, Context};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
+use loopflow_execution::engine::launch;
 use loopflow_execution::engine::steer::{
     SteerDeliveryContext, SteerReached, SteerReaders, SteerReceipt,
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult};
+use loopflow_model::contract::{
+    CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult,
+};
 
 /// Moving a Task changes its Wave membership or its Machine ownership.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -241,6 +244,42 @@ writes! {
         Some(remote) => remote.call()?,
         None => task::admit(request, environment)?,
     },
+
+    /// Answer a waiting checkpoint once, by its exact step and generation:
+    /// the winner advances the Run, a late or concurrent reply reads the
+    /// winning answer, and a stale generation is a `conflict`.
+    #[serde(rename = "checkpoint.reply")]
+    CheckpointReply {
+        directory: PathBuf,
+        #[serde(flatten)]
+        reply: CheckpointReplyRequest,
+    } => CheckpointReplyResult;
+    { reply, .. } => launch::start_with(directory, &[
+        "task".into(),
+        "reply".into(),
+        "--json".into(),
+        format!("--generation={}", reply.generation),
+        "--".into(),
+        reply.run_step_id.to_string(),
+        reply.value.clone(),
+    ], environment)?,
+
+    /// Open the Work to the person on this Machine, or close it: its
+    /// checkpoints then address the person, or an open ancestor's Session.
+    /// One Machine-local fact; nothing else changes. Answers when it was
+    /// opened here, `null` once closed.
+    #[serde(rename = "work.open")]
+    WorkOpen {
+        directory: PathBuf,
+        work: loopflow_model::id::WorkId,
+        open: bool,
+    } => Option<i64>;
+    { work, open, .. } => loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        store.sqlite.set_work_open(work, *open)?;
+        let task = loopflow_model::durable::TaskId::from_raw(work.as_str().to_owned());
+        anyhow::Ok(store.sqlite.task_open_at(&task)?)
+    })?,
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
     /// detached: the Graph process it started, or where the Task now waits.
@@ -987,6 +1026,8 @@ macro_rules! directory_of {
             | Write::TaskSave { directory, .. }
             | Write::SessionSteer { directory, .. }
             | Write::SteerRetract { directory, .. }
+            | Write::CheckpointReply { directory, .. }
+            | Write::WorkOpen { directory, .. }
             | Write::SessionRename { directory, .. }
             | Write::SessionBind { directory, .. }
             | Write::SessionStatus { directory, .. }
@@ -1607,6 +1648,8 @@ mod tests {
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
+            r#"{"kind":"checkpoint.reply","directory":"/r","run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue"}"#,
+            r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","open":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,

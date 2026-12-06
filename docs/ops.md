@@ -381,6 +381,9 @@ lf versions differ: remote 0.17.0+0c85961b13, local 0.17.0+e7966415a2.
 
 $ lf machine update mini
 mini: 0.17.0+0c85961b13 → 0.17.0+e7966415a2
+
+$ lf machine status mini
+mini  reachable  remote lf 0.17.0+e7966415a2 / local lf 0.17.0+e7966415a2
 ```
 
 When two Machines run different builds or fail protocol negotiation, Loopflow
@@ -406,7 +409,8 @@ On macOS remotes with `Loopflow.app`, `lf machine update` verifies and promotes
 a signed `Loopflow.dmg` from a GitHub Release or `Packages (main)` CI run (if
 this Machine runs a local or expired dev build, update it with
 `lf install --dev` first). For CLI-only remotes on the same OS and architecture,
-a local build falls back to streaming this Machine's own `lf` binary.
+a local build falls back to streaming this Machine's own `lf` binary. Update
+`Loopflow.app` from the remote Machine's main Home, not a private Home.
 
 ## Updates and scheduling
 

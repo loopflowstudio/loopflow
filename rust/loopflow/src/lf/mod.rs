@@ -1583,6 +1583,7 @@ impl MachineCommand {
             | Self::Logout { .. }
             | Self::Public { .. }
             | Self::Add { .. }
+            | Self::Update { .. }
             | Self::Rename { .. }
             | Self::Remove { .. }
             | Self::End { .. } => true,
@@ -3232,6 +3233,8 @@ pub enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Install this build on one added remote Machine
+    Update { label: String },
     /// Show this Machine's hub, or select an added Machine as its hub
     Hub {
         machine: Option<String>,

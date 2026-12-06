@@ -626,9 +626,7 @@ fn attach(
         }
         None => super::install::install_matching_remote(
             first_contact(route),
-            ("linux", arch.trim()),
-            None,
-            None,
+            super::install::RemoteTarget::RentalBootstrap { arch: arch.trim() },
             has_lease,
         )
         .with_context(|| format!(

@@ -86,7 +86,7 @@ impl Ssh {
         std::fs::create_dir_all(&remote_bin).unwrap();
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_lf"), remote_bin.join("lf")).unwrap();
         let forced = root.join("destination");
-        script(&forced, &format!("#!/bin/sh\ncd {} || exit 1\nexec /usr/bin/env -i HOME={} LF_HOME={} LF_BIN={} PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/bash TERM=xterm-256color /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n", quote(destination.home.path()), quote(destination.home.path()), quote(destination.home.path()), quote(Path::new(env!("CARGO_BIN_EXE_lf")))));
+        script(&forced, &format!("#!/bin/sh\ncd {home} || exit 1\nexec /usr/bin/env -i HOME={home} LF_HOME={home} LF_BIN={lf} LF_APPLICATIONS_DIR={home}/Applications PATH=/usr/bin:/bin:/usr/sbin:/sbin SHELL=/bin/bash TERM=xterm-256color /bin/sh -c \"$SSH_ORIGINAL_COMMAND\"\n", home = quote(destination.home.path()), lf = quote(Path::new(env!("CARGO_BIN_EXE_lf")))));
         let daemon_config = root.join("sshd_config");
         std::fs::write(&daemon_config, format!("Port {port}\nListenAddress 127.0.0.1\nHostKey {}\nPidFile {}\nAuthorizedKeysFile {}\nStrictModes no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nPermitRootLogin yes\nAllowUsers {user}\nForceCommand {}\nLogLevel ERROR\n", root.join("host").display(), root.join("sshd.pid").display(), root.join("client.pub").display(), forced.display())).unwrap();
         let host = std::fs::read_to_string(root.join("host.pub")).unwrap();
@@ -410,6 +410,100 @@ impl Drop for Pane {
         unsafe { libc::kill(-(self.child.id() as i32), libc::SIGTERM) };
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "promotion needs a disposable Machine and sshd cannot nest inside test_network.py"
+)]
+fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {
+    let fixture = Ssh::new();
+    // The old CLI is reachable only after the non-login PATH preamble.
+    let home = fixture.destination.home.path();
+    let entry = home.join(".local/bin/lf");
+    std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    let previous = home.join("lf's old entry");
+    script(
+        &previous,
+        &format!(
+            "#!/bin/sh\ncase \"$*\" in\n '--version') echo 'lf 0.17.0+0c85961b13' ;;\n 'machine id') echo '{}' ;;\n *) exit 2 ;;\nesac\n",
+            fixture.machine
+        ),
+    );
+    std::os::unix::fs::symlink(&previous, &entry).unwrap();
+    script(&fixture.bin.join("gh"), "#!/bin/sh\nexit 1\n");
+
+    let status = || {
+        fixture
+            .source_command(&["machine", "status", "fixture"])
+            .output()
+            .unwrap()
+    };
+    let before = status();
+    assert!(before.status.success(), "{before:?}");
+    let warning = String::from_utf8_lossy(&before.stderr);
+    assert!(warning.contains("lf versions differ"), "{warning}");
+    assert!(warning.contains("lf machine update fixture"), "{warning}");
+    assert!(
+        warning.contains("lf install --revision 0c85961b13"),
+        "{warning}"
+    );
+
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO schema_migrations (version, applied_at) VALUES ('9.0.001_future', unixepoch() + 1)",
+        [],
+    )
+    .unwrap();
+    let update = || fixture.source_command(&["machine", "update", "fixture"]);
+    let refused = update().output().unwrap();
+    assert!(!refused.status.success(), "{refused:?}");
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(error.contains("every target is unchanged"), "{error}");
+    assert!(error.contains("9.0.001_future"), "{error}");
+    assert!(
+        error.contains("lf install --revision 0c85961b13"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read_link(&entry).unwrap(), previous);
+    db.execute(
+        "DELETE FROM schema_migrations WHERE version = '9.0.001_future'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    let local = loopflow::build_info::BUILD_VERSION;
+    assert_eq!(
+        success(update()),
+        format!("fixture: 0.17.0+0c85961b13 → {local}\n")
+    );
+    let digest = loopflow_execution::installation::file_sha256;
+    assert_eq!(
+        digest(&entry).unwrap(),
+        digest(Path::new(env!("CARGO_BIN_EXE_lf"))).unwrap()
+    );
+    assert!(std::fs::read_to_string(previous)
+        .unwrap()
+        .contains("0c85961b13"));
+    let after = status();
+    assert!(after.status.success(), "{after:?}");
+    assert!(
+        String::from_utf8_lossy(&after.stdout)
+            .contains(&format!("reachable  remote lf {local} / local lf {local}")),
+        "{after:?}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&after.stderr).contains("lf versions differ"),
+        "{after:?}"
+    );
+    if !local.ends_with(".dirty") {
+        assert_eq!(
+            success(update()),
+            format!("fixture: already running lf {local}\n")
+        );
     }
 }
 

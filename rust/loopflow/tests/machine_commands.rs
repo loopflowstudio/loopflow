@@ -820,6 +820,30 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
 }
 
 #[test]
+fn machine_update_refuses_unregistered_local_and_changed_identities() {
+    let fixture = Machines::new();
+    for (label, expected) in [
+        ("missing", "is not added"),
+        ("local", "run `lf install` to update this Machine"),
+    ] {
+        let output = fixture.run(&["machine", "update", label]);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_success(&fixture.run(&["machine", "add", "mini"]));
+    fixture.remote("0.17.0+0c85961b13", "home_22222222222222222222222222222222");
+    let entry = fixture.root.path().join("remote/.local/bin/lf");
+    let previous = fs::read(&entry).unwrap();
+    let output = fixture.run(&["machine", "update", "mini"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("remote machine identity changed"), "{error}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(fs::read(&entry).unwrap(), previous);
+}
+
+#[test]
 fn explicit_machine_dispatch_requires_registration_but_does_not_preflight_identity() {
     let fixture = Machines::uninitialized();
     let unregistered = fixture.run(&["--machine", "mini", "session", "list"]);
@@ -9659,6 +9683,10 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
         fixture.json(&["machine", "status", "mini", "--json"])[0]["state"],
         "ended_rental"
     );
+    let update = fixture.run(&["machine", "update", "mini"]);
+    assert!(!update.status.success());
+    let error = String::from_utf8_lossy(&update.stderr);
+    assert!(error.contains("mini: rental ended"), "{error}");
     let ondemands = fixture.json(&["ondemand", "list", "--json"]);
     let rentals = &ondemands[0]["rentals"];
     assert_eq!(rentals[0]["machine"], "mini", "{ondemands}");

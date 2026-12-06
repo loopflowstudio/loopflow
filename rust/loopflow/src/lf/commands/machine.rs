@@ -1,17 +1,19 @@
 //! Register Machines and manage their connections.
 
-use anyhow::{anyhow, Context};
+use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use std::io::{self, IsTerminal, Write};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use crate::lf::MachineCommand;
 use loopflow_execution::machine::connection::{
-    find_machine, install_command, local_machine, probe, probe_machine, report_version,
-    update_command, verify_identity, ConnectionFailure, FailureKind, INSTALL_COMMAND,
+    find_machine, install_command, local_machine, pinned_install_command, probe, probe_machine,
+    report_version, update_command, verify_identity, ConnectionFailure, FailureKind,
+    INSTALL_COMMAND,
 };
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
+use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
@@ -23,6 +25,7 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
         MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
         MachineCommand::Prune { json } => return prune(*json),
+        MachineCommand::Update { label } => return update(label),
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Login { machines, .. } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
@@ -450,8 +453,9 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         MachineCommand::End { .. }
         | MachineCommand::Prune { .. }
         | MachineCommand::Pool { .. }
-        | MachineCommand::Ondemand { .. } => {
-            unreachable!("machine end, pool and ondemand dispatch before the store opens")
+        | MachineCommand::Ondemand { .. }
+        | MachineCommand::Update { .. } => {
+            unreachable!("rental operations, prune and update dispatch before the store opens")
         }
     }
     Ok(())
@@ -588,6 +592,61 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
         local_version: crate::build_info::BUILD_VERSION.to_owned(),
         machine,
     })
+}
+
+fn update(label: &str) -> anyhow::Result<()> {
+    use super::install::{install_matching_remote, RemoteInstall, RemoteTarget};
+
+    let local_only = || anyhow!("run `lf install` to update this Machine");
+    if label == "local" {
+        return Err(local_only());
+    }
+    let (machine, private) = loopflow_execution::runtime::block_on(async {
+        let store = loopflow_execution::store::read_existing_registry()?.with_context(|| {
+            format!("machine {label:?} is not added; run `lf machine add {label}` first")
+        })?;
+        let local = store.sqlite.saved_local_machine()?.id;
+        if local.as_str() == label {
+            return Err(local_only());
+        }
+        let machine = find_machine(&store, label).await?;
+        if machine.is_local() || machine.id == local {
+            return Err(local_only());
+        }
+        let rental = store.sqlite.rental_for_machine(&machine.id)?;
+        if rental
+            .as_ref()
+            .is_some_and(|rental| !rental.state.is_live())
+        {
+            bail!("{}: rental ended", machine.name());
+        }
+        Ok((machine, rental.is_some()))
+    })?;
+    let name = machine.name();
+    let ssh_args = bounded_ssh_args(&machine.route, false)?;
+    let ssh = || {
+        let mut command = Command::new("ssh");
+        command.args(&ssh_args);
+        command
+    };
+    let remote = RemoteInstall::probe(ssh(), &machine.id, private)
+        .with_context(|| format!("inspect {name} before updating it"))?;
+    let local = crate::build_info::BUILD_VERSION;
+    let pin = pinned_install_command(&remote.version);
+    if remote.version == local && pin.is_some() {
+        println!("{name}: already running lf {local}");
+        return Ok(());
+    }
+    println!("{name}: {} → {local}", remote.version);
+    install_matching_remote(ssh(), RemoteTarget::Registered(&remote), private).with_context(
+        || match pin {
+            Some(command) => format!(
+                "could not update {name}; to install its build on this Machine, run `{command}`"
+            ),
+            None => format!("could not update {name}; to update this Machine, run `lf install`"),
+        },
+    )?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]

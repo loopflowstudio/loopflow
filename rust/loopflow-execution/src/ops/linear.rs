@@ -20,6 +20,7 @@ use crate::provider_auth::{
 use crate::repository::RepoId;
 use crate::store::{
     LinearIssueState, PlanningState, ProviderToken, ProviderTokenReplacement, StorageConfig, Store,
+    StoreError,
 };
 use crate::work::wave::Wave;
 use loopflow_model::id::WaveId;
@@ -316,11 +317,7 @@ fn credential_deadline(provider: Provider) -> OpsError {
 }
 
 fn usable_token(provider: Provider, token: ProviderToken) -> OpsResult<ProviderToken> {
-    if token.access_token.trim().is_empty()
-        || token
-            .expires_at
-            .is_some_and(|expiry| expiry <= time::OffsetDateTime::now_utc().unix_timestamp())
-    {
+    if !token.is_usable_at(time::OffsetDateTime::now_utc().unix_timestamp()) {
         return Err(credential_retry(
             provider,
             &format!(
@@ -382,7 +379,10 @@ async fn resolve_planning_token_from_store(
         store
             .get_provider_token(provider.as_str())
             .await
-            .map_err(|_| credential_retry(provider, "Could not read the credential"))
+            .map_err(|error| match error {
+                StoreError::ProviderTokenRead(_) => credential_retry(provider, &error.to_string()),
+                _ => credential_retry(provider, "Could not read the credential"),
+            })
     };
     let initial = read().await?.ok_or_else(|| missing_credential(provider))?;
     if !due(&initial) {

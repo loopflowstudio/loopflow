@@ -608,16 +608,6 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.relocate_waves(&updates)).await
     }
 
-    pub(crate) async fn provider_auth_snapshot(
-        &self,
-        provider: Provider,
-    ) -> StoreResult<Option<crate::provider_auth::ProviderAuthSnapshot>> {
-        run_sqlite(&self.sqlite, move |store| {
-            store.provider_auth_snapshot(provider)
-        })
-        .await
-    }
-
     pub async fn get_provider_token(&self, provider: &str) -> StoreResult<Option<ProviderToken>> {
         let provider = provider.to_string();
         run_sqlite(&self.sqlite, move |store| {

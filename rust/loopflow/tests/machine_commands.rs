@@ -4452,6 +4452,113 @@ fn task_move_carries_ownership_graph_and_session() {
     assert_eq!(resumed["workspace"]["machine_id"], mini.as_str());
 }
 
+/// Step 4 demo step 4: a steer retracted before any Session claimed it stays
+/// behind, and a move whose arrival answer was lost delivers again under the
+/// same move ID. Mini hands back the receipt it issued the first time, and
+/// nothing it holds for the Work is doubled.
+#[test]
+fn a_retried_move_after_a_lost_arrival_answer_returns_the_first_receipt() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let (task, worktree) = placed_task(&plan, "lost-receipt");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
+    let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a61");
+    let work = loopflow_model::durable::WorkRef::Task(task.clone());
+    let author = loopflow_model::durable::Author::Named("Jack".into());
+    plan.local
+        .save_steer(&work, &author, "keep existing session keys valid")
+        .unwrap();
+    let withdrawn = plan
+        .local
+        .save_steer(&work, &author, "rotate every key tonight")
+        .unwrap();
+    assert!(matches!(
+        plan.local.retract_steer(&withdrawn.id).unwrap(),
+        Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+    ));
+
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    let args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let command = || {
+        fixture
+            .command(&args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    assert!(!command().status.success());
+    let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    assert!(matches!(
+        sent.stage,
+        loopflow_storage::sqlite::work_moves::MoveStage::Sent { .. }
+    ));
+    let first = plan.remote.task_arrival_on(&task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+
+    executable(&remote_lf, &working);
+    assert_success(&command());
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone()),
+        "the retry settles the laptop with mini's first receipt"
+    );
+    assert_eq!(
+        plan.remote.task_arrival_on(&task, &mini).unwrap(),
+        Some(first)
+    );
+    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
+
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    let count = |sql: &str, key: &str| -> i64 {
+        remote_db.query_row(sql, [key], |row| row.get(0)).unwrap()
+    };
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM work_moves WHERE work_id=?1",
+            task.as_str()
+        ),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str()
+        ),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM agent_sessions WHERE id=?1", &session),
+        1
+    );
+    let pending = plan.remote.pending_task_steers(&task).unwrap();
+    assert_eq!(
+        pending
+            .iter()
+            .map(|steer| steer.text.as_str())
+            .collect::<Vec<_>>(),
+        ["keep existing session keys valid"],
+        "the retracted steer stays behind, the other arrives once"
+    );
+}
+
 #[test]
 fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it() {
     let fixture = preview_machines();

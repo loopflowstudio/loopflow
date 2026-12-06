@@ -140,27 +140,17 @@ pub fn read_chunk(
     let CursorKind::More { field, offset } = cursor.kind else {
         return Err(CursorExpired.into());
     };
-    let text = match source {
-        Source::File(path) => file::read_text(harness, path, cursor, field)?,
-        Source::OpenCode { store, id } => {
-            return sqlite::read_chunk(store, id, cursor, field, offset)
-        }
-    };
-    if offset == 0 || offset >= text.len() || !text.is_char_boundary(offset) {
+    if offset == 0 {
         return Err(CursorExpired.into());
     }
     let TranscriptText {
         text,
         total_bytes,
         more,
-    } = slice(
-        &text[offset..],
-        offset,
-        CHUNK_BYTES,
-        text.len() as u64,
-        cursor,
-        field,
-    );
+    } = match source {
+        Source::File(path) => file::read_chunk(harness, path, cursor, field, offset)?,
+        Source::OpenCode { store, id } => sqlite::read_chunk(store, id, cursor, field, offset)?,
+    };
     Ok(TranscriptItemChunk {
         offset: offset as u64,
         text,
@@ -224,39 +214,58 @@ fn as_text(input: &serde_json::Value) -> String {
     }
 }
 
-fn normalized_text(
+fn normalized_chunk(
     harness: HarnessKind,
-    row: Row<'_>,
-    position: Position,
+    value: &serde_json::Value,
+    cursor: Cursor,
     field: Field,
-) -> Result<String> {
-    let output = matches!(field, Field::Output).then_some(position);
+    offset: usize,
+) -> Result<TranscriptText> {
+    let position = cursor.position;
+    let row = Row {
+        record: position.record,
+        value: Some(value),
+    };
+    let output = (field == Field::Output).then_some(position);
     let turns = normalize(harness, std::iter::once(row), output);
-    if output.is_some() {
-        return turns.selected_output.ok_or_else(|| CursorExpired.into());
-    }
-    let item = turns
-        .finish()
-        .into_iter()
-        .flat_map(|turn| turn.turn.items)
-        .find(|item| item.position == position)
-        .and_then(|item| item.item);
-    match (field, item) {
-        (Field::Body, Some(TurnItem::Request(request))) => Ok(request.text),
-        (
-            Field::Body,
-            Some(TurnItem::Agent(
-                ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
-            )),
-        ) => Ok(text),
-        (
-            Field::Input,
-            Some(TurnItem::Agent(ConversationItem::Tool {
-                input: Some(input), ..
-            })),
-        ) => Ok(as_text(&input)),
-        _ => Err(CursorExpired.into()),
-    }
+    let text = if field == Field::Output {
+        turns.selected_output.ok_or(CursorExpired)?
+    } else {
+        let item = turns
+            .finish()
+            .into_iter()
+            .flat_map(|turn| turn.turn.items)
+            .find(|item| item.position == position)
+            .and_then(|item| item.item);
+        match (field, item) {
+            (Field::Body, Some(TurnItem::Request(request))) => request.text,
+            (
+                Field::Body,
+                Some(TurnItem::Agent(
+                    ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
+                )),
+            ) => text,
+            (
+                Field::Input,
+                Some(TurnItem::Agent(ConversationItem::Tool {
+                    input: Some(input), ..
+                })),
+            ) => as_text(&input),
+            _ => return Err(CursorExpired.into()),
+        }
+    };
+    let fragment = text
+        .get(offset..)
+        .filter(|s| !s.is_empty())
+        .ok_or(CursorExpired)?;
+    Ok(slice(
+        fragment,
+        offset,
+        CHUNK_BYTES,
+        text.len() as u64,
+        cursor,
+        field,
+    ))
 }
 
 fn render_item(

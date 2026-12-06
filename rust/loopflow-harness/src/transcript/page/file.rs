@@ -8,12 +8,12 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{
-    assemble, digest, normalized_text, Cursor, CursorExpired, Field, PageRequest,
+    assemble, digest, normalized_chunk, Cursor, CursorExpired, Field, PageRequest,
     RawTranscriptPage, Seal, SourceStamp,
 };
 use crate::transcript::{normalize, pi, Position, Record, Row};
 use crate::HarnessKind;
-use loopflow_model::contract::TranscriptWindow;
+use loopflow_model::contract::{TranscriptText, TranscriptWindow};
 
 const BLOCK: u64 = 128 * 1024;
 const MAX_WINDOW: u64 = 8 * 1024 * 1024;
@@ -153,20 +153,31 @@ impl Lines {
         Ok(value)
     }
 
-    fn generation(&self, path: &Path, harness: HarnessKind, fork: Option<Record>) -> Result<u64> {
+    fn generation(
+        &mut self,
+        path: &Path,
+        harness: HarnessKind,
+    ) -> Result<(u64, Option<Vec<Record>>)> {
+        let (chain, fork) = if harness == HarnessKind::Pi {
+            let (chain, fork) = self.pi_branch()?;
+            (Some(chain), fork)
+        } else {
+            (None, None)
+        };
         let prefix = self.bytes(0, self.end.min(FINGERPRINT_BYTES))?;
         let first_line = prefix
             .split(|byte| *byte == b'\n')
             .next()
             .unwrap_or_default();
-        Ok(digest((
+        let generation = digest((
             path,
             harness,
             self.metadata.dev(),
             self.metadata.ino(),
             first_line,
             fork,
-        )))
+        ));
+        Ok((generation, chain))
     }
 
     fn seal(&self, end: u64) -> Result<u64> {
@@ -243,13 +254,7 @@ pub(super) fn read_page(
     request: &PageRequest<'_>,
 ) -> Result<RawTranscriptPage> {
     let mut lines = Lines::open(path)?;
-    let (chain, fork) = if harness == HarnessKind::Pi {
-        let (chain, fork) = lines.pi_branch()?;
-        (Some(chain), fork)
-    } else {
-        (None, None)
-    };
-    let generation = lines.generation(path, harness, fork)?;
+    let (generation, chain) = lines.generation(path, harness)?;
     if let Some(cursor) = before {
         check_cursor(&lines, generation, chain.as_deref(), cursor)?;
     }
@@ -383,25 +388,15 @@ fn check_cursor(
     lines.verified(record)
 }
 
-pub(super) fn read_text(
+pub(super) fn read_chunk(
     harness: HarnessKind,
     path: &Path,
     cursor: Cursor,
     field: Field,
-) -> Result<String> {
+    offset: usize,
+) -> Result<TranscriptText> {
     let mut lines = Lines::open(path)?;
-    let (chain, fork) = if harness == HarnessKind::Pi {
-        let (chain, fork) = lines.pi_branch()?;
-        (Some(chain), fork)
-    } else {
-        (None, None)
-    };
-    let generation = lines.generation(path, harness, fork)?;
+    let (generation, chain) = lines.generation(path, harness)?;
     let value = check_cursor(&lines, generation, chain.as_deref(), cursor)?.ok_or(CursorExpired)?;
-    let position = cursor.position;
-    let row = Row {
-        record: position.record,
-        value: Some(&value),
-    };
-    normalized_text(harness, row, position, field)
+    normalized_chunk(harness, &value, cursor, field, offset)
 }

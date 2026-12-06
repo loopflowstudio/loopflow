@@ -78,26 +78,24 @@ pub fn session_transcript_chunk(
     let Cursor::Provider { epoch, token } = cursor else {
         return Err(CursorExpired.into());
     };
-    let Some(reading) = session
-        .active
-        .as_ref()
-        .filter(|active| session.key(Some(&active.provider), &active.thread) == key)
-        .map(|active| session.conversation(Some(&active.provider), &active.thread))
-        .transpose()?
-    else {
-        let threads = session.threads()?;
-        let (thread, _) = session.pick(&threads, key)?;
-        let reading = session.conversation(thread.harness.as_deref(), &thread.thread)?;
-        return chunk(&reading, epoch, token);
+    let conversation = match &session.active {
+        Some(active) if session.key(Some(&active.provider), &active.thread) == key => {
+            session.conversation(Some(&active.provider), &active.thread)?
+        }
+        _ => {
+            let threads = session.threads()?;
+            let (thread, _) = session.pick(&threads, key)?;
+            session.conversation(thread.harness.as_deref(), &thread.thread)?
+        }
     };
-    chunk(&reading, epoch, token)
-}
-
-fn chunk(conversation: &Conversation, epoch: u64, token: &str) -> Result<TranscriptItemChunk> {
-    let (harness, source) = conversation.source()?;
-    check_epoch(harness, source, epoch)?;
-    let mut chunk =
-        read_chunk(harness, &observe::transcript_source(source), token).map_err(cursor_error)?;
+    let (harness, source) = conversation.cursor_source(epoch)?;
+    let mut chunk = read_chunk(harness, &source, token).map_err(|error| {
+        if observe::transcript_missing(&error) {
+            CursorExpired.into()
+        } else {
+            error
+        }
+    })?;
     conversation.wrap(&mut chunk.more, epoch);
     Ok(chunk)
 }
@@ -281,11 +279,11 @@ impl<'a> Session<'a> {
                 } else {
                     let reason = match (&conversation.located, conversation.harness) {
                         (Ok(Located::Gone(gap)), Some(harness)) => {
-                            let after = page.retention.expires_after;
-                            let now = after
-                                .filter(|after| observe::deadline(after.saturating_add(1)))
-                                .map_or(i64::MIN, |after| after.saturating_add(1));
-                            gone(harness, gap, after, now)
+                            let expired_at = page
+                                .retention
+                                .expires_after
+                                .filter(|at| at.checked_add(1).is_some_and(observe::deadline));
+                            gone(harness, gap, expired_at)
                         }
                         _ => format!("missing at {}", conversation.name),
                     };
@@ -312,13 +310,8 @@ struct Conversation {
 impl Conversation {
     fn read(&self, cursor: Cursor<'_>) -> Result<Page> {
         if let Cursor::Provider { epoch, token } = cursor {
-            let (harness, source) = self.source()?;
-            check_epoch(harness, source, epoch)?;
-            return match read_page(
-                harness,
-                &observe::transcript_source(source),
-                &observe::transcript_request(Some(token)),
-            ) {
+            let (harness, source) = self.cursor_source(epoch)?;
+            return match read_page(harness, &source, &observe::transcript_request(Some(token))) {
                 Ok(page) => Ok(Page::Provider { page, epoch }),
                 Err(error) if error.is::<CursorExpired>() => Err(error),
                 Err(error) => match TranscriptProblem::from(error) {
@@ -356,11 +349,15 @@ impl Conversation {
         Ok(Page::Facts { unreadable, before })
     }
 
-    fn source(&self) -> Result<(HarnessKind, &Source)> {
-        match (&self.located, self.harness) {
-            (Ok(Located::Found { source, .. }), Some(harness)) => Ok((harness, source)),
-            _ => Err(CursorExpired.into()),
+    fn cursor_source(&self, epoch: u64) -> Result<(HarnessKind, Source)> {
+        let (Ok(Located::Found { source, .. }), Some(harness)) = (&self.located, self.harness)
+        else {
+            return Err(CursorExpired.into());
+        };
+        if observe::transcript_file_epoch(harness, source).is_some_and(|current| current != epoch) {
+            return Err(CursorExpired.into());
         }
+        Ok((harness, observe::transcript_source(source)))
     }
 
     fn retention(&self, at: Option<i64>) -> TranscriptRetention {
@@ -507,25 +504,6 @@ impl<'a> Cursor<'a> {
             Self::Provider { epoch, token } => format!("s1:{key:016x}:{epoch:x}:{token}"),
             Self::Facts { index, stamp } => format!("s1:{key:016x}:facts:{index}:{stamp:016x}"),
         }
-    }
-}
-
-fn check_epoch(harness: HarnessKind, source: &Source, epoch: u64) -> Result<()> {
-    if observe::transcript_file_epoch(harness, source).is_some_and(|current| current != epoch) {
-        return Err(CursorExpired.into());
-    }
-    Ok(())
-}
-
-fn cursor_error(error: anyhow::Error) -> anyhow::Error {
-    if error.is::<loopflow_harness::transcript::page::SourceMissing>()
-        || error
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    {
-        CursorExpired.into()
-    } else {
-        error
     }
 }
 

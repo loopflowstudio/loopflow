@@ -634,27 +634,10 @@ filters; see [Work](work.md#see-where-everything-stands)).
 working. Raw provider sessions started outside `lf` appear with `"raw": true`
 and their provider conversation ID.
 
-**Session transcript page** (`lf session transcript <id> --json`, or one-shot
-`--before <token>` / `--more <token>`):
-
-```json
-{"session_id": "session_…", "harness": "claude", "agent_session_id": "0199a213-…",
- "source_state": {"kind": "read"},
- "retention": {"path": "…/0199a213.jsonl", "policy": {"kind": "claude_cleanup", "days": 30, "settings": null},
-               "expires_after": 1799100000},
- "window": {"source_gen": "gen_…", "older": "v1:…", "trailing_partial": false,
-            "source_bytes": 148200, "last_written_at": 1796508000},
- "turns": [{"key": {"source_gen": "gen_…", "record_locator": "142100:612", "part_ordinal": 0},
-            "id": "turn_42", "state": "ended", "started_at": "2026-12-05T18:10:04Z",
-            "ended_at": "2026-12-05T18:10:19Z", "model": "claude-opus-5-5",
-            "usage": {"input_tokens": 41200, "cached_input_tokens": 38000, "output_tokens": 1100},
-            "continuation": false, "items": []}]}
-```
-
-Each page stays within 64 items and 256 KiB (below the 1 MiB server message
-limit) and shares one cached tail observation across subscribers of the same
-conversation. See [Live bounded transcripts](telemetry.md#live-bounded-transcripts)
-for `source_state`, backward paging (`--before`), and chunked body reads (`--more`).
+`lf session transcript <id> --subscribe --json` streams replacement pages.
+Clients reading the same conversation share its cached tail. Each page holds
+up to 64 items and 256 KiB. For paging, text chunks, and the JSON contract, see
+[Live bounded transcripts](telemetry.md#live-bounded-transcripts).
 
 One-shot helpers for custom hosts (these work without macOS or Desktop):
 

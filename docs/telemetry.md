@@ -108,95 +108,31 @@ lf session transcript session_21fe… --more <token> --json     # next 64 KiB ch
 lf session transcript session_21fe… --subscribe --json        # stream live tail updates as NDJSON
 ```
 
-```json
-{
-  "session_id": "session_21fe…",
-  "harness": "claude",
-  "agent_session_id": "0199a213-81c0…",
-  "source_state": {"kind": "read"},
-  "retention": {
-    "path": "/Users/…/.claude/projects/…/0199a213.jsonl",
-    "policy": {"kind": "claude_cleanup", "days": 30, "settings": null},
-    "expires_after": 1799100000
-  },
-  "window": {
-    "source_gen": "gen_a91c…",
-    "older": "v1:…",
-    "trailing_partial": false,
-    "source_bytes": 148200,
-    "last_written_at": 1796508000
-  },
-  "turns": [
-    {
-      "key": {"source_gen": "gen_a91c…", "record_locator": "142100:612", "part_ordinal": 0},
-      "id": "turn_42",
-      "state": "ended",
-      "started_at": "2026-12-05T18:10:04Z",
-      "ended_at": "2026-12-05T18:10:19Z",
-      "model": "claude-opus-5-5",
-      "usage": {"input_tokens": 41200, "cached_input_tokens": 38000, "output_tokens": 1100},
-      "continuation": false,
-      "items": [
-        {
-          "key": {"source_gen": "gen_a91c…", "record_locator": "142100:612", "part_ordinal": 0},
-          "native_id": "msg_01…",
-          "at": "2026-12-05T18:10:04Z",
-          "content": {
-            "kind": "request",
-            "from": "person",
-            "body": {"text": "Check why the retry test flaked", "total_bytes": 31, "more": null}
-          }
-        },
-        {
-          "key": {"source_gen": "gen_a91c…", "record_locator": "142712:9480", "part_ordinal": 0},
-          "native_id": "toolu_01…",
-          "at": "2026-12-05T18:10:06Z",
-          "content": {
-            "kind": "tool",
-            "name": "Bash",
-            "status": "completed",
-            "input": {"text": "{\"command\":\"cargo test retry\"}", "total_bytes": 30, "more": null},
-            "output": {"text": "running 12 tests…", "total_bytes": 9120, "more": "v1:…"}
-          }
-        }
-      ]
-    }
-  ]
-}
-```
+Use the Loopflow Session ID on the Machine that recorded it. Pages hold up to
+64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
+For collected copies, use `lf session history show <id> --transcript`.
 
-`lf session transcript` reads the same provider stores read-only across Claude,
-Codex, OpenCode, Pi, and Antigravity, while bounding every page to 64 items and
-256 KiB and trimming long text fields to 4 KiB UTF-8 previews. Use the Loopflow
-Session ID on the Machine that recorded it. For collected copies, use
-`lf session history show <id> --transcript`.
-
-- **Paging and chunks.** Pass `window.older` to `--before` to walk backward;
-  when a page reaches a thread's first record, `older` continues into the
-  Session's earlier provider conversation (with that conversation's `harness`
-  and `agent_session_id` on the page) and is `null` only at the earliest
-  conversation's start. Pass any non-null `more` token to `--more` to read the
-  remaining text in 64 KiB UTF-8 chunks (`{"offset", "text", "total_bytes",
-  "more"}`) until `more` is `null`. Both tokens are opaque server strings and
-  fail with `cursor_expired` if their source generation or record no longer
-  matches, for example after replacing the file or forking a Pi branch.
-  Without `--json`, the page prints turns and any paging hints, while
-  `--more` writes just the chunk text.
-  In OpenCode, updating a tool result in place preserves its item key and
-  paging boundary but can expire a chunk token for the old text.
-  `--subscribe` streams live tail updates and cannot be combined with `--before`
-  or `--more`.
-- **Stable keys and partial turns.** Each item's composite `key`
-  (`source_gen`, `record_locator`, `part_ordinal`) stays stable while a pending
-  tool call resolves in place. When a turn began before the page window, the
-  page's first turn carries `"key": null`, `"started_at": null`, and
-  `"usage": null` rather than partial token totals; walk `window.older` to read
-  its opening items. Single JSONL records above 16 MiB appear as
-  `omitted_record` instead of disappearing.
-- **Explicit source state.** `source_state` distinguishes `no_conversation`,
-  `read`, `facts_only` (missing or expired provider files, carrying Loopflow's
-  recorded turn `facts`), and `unreadable` (open, query, or parse failure,
-  carrying recorded `facts` so live views can keep their last good page).
+- **Earlier pages.** Pass `window.older` to `--before` until it is null.
+  At a provider thread's start, the next page opens the preceding conversation
+  and names its `harness` and `agent_session_id`.
+- **Long text.** A field previews up to 4 KiB. Pass its `more` token to
+  `--more` for successive UTF-8 chunks of up to 64 KiB. Each chunk gives its
+  byte offset, text, total bytes, and next token. A null token marks the end.
+  Without `--json`, pages print paging hints and chunks print just their text.
+- **Live updates.** Subscribe to the tail with `--subscribe`. Each update
+  replaces the previous page. An item's key (`source_gen`, `record_locator`,
+  `part_ordinal`) stays stable as its tool result arrives. Echo paging and text
+  tokens verbatim. A stale token returns `cursor_expired`, for example after
+  file replacement or a Pi fork. An OpenCode row update preserves the paging
+  boundary and can expire a chunk token for the old text.
+- **Partial turns and records.** If the opening of a turn is on an earlier page,
+  its `key`, `started_at`, and `usage` are null. A JSONL record larger than
+  16 MiB appears as `omitted_record`.
+- **Source state.** `no_conversation` means the Session has no provider thread
+  yet. A `read` page contains provider turns. A missing or expired source
+  yields `facts_only`. An open, query, or parse failure yields `unreadable`.
+  Both carry Loopflow's recorded turn facts so a live view can retain its last
+  good page. [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
 Loopflow stores its own lightweight records separately from active state in
 `~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of

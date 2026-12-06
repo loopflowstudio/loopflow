@@ -325,13 +325,16 @@ pub(crate) enum TranscriptProblem {
     Unreadable(String),
 }
 
+pub(crate) fn transcript_missing(error: &anyhow::Error) -> bool {
+    error.is::<SourceMissing>()
+        || error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
 impl From<anyhow::Error> for TranscriptProblem {
     fn from(error: anyhow::Error) -> Self {
-        if error.is::<SourceMissing>()
-            || error
-                .downcast_ref::<io::Error>()
-                .is_some_and(|error| error.kind() == io::ErrorKind::NotFound)
-        {
+        if transcript_missing(&error) {
             Self::Missing
         } else {
             Self::Unreadable(format!("{error:#}"))

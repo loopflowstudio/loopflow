@@ -2,12 +2,12 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use anyhow::{anyhow, Result};
-use loopflow_model::contract::{TranscriptItemChunk, TranscriptText, TranscriptWindow};
+use loopflow_model::contract::{TranscriptText, TranscriptWindow};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::{
-    assemble, digest, normalized_text, slice, Cursor, CursorExpired, CursorKind, Field,
+    assemble, digest, normalized_chunk, slice, Cursor, CursorExpired, CursorKind, Field,
     PageRequest, RawTranscriptPage, Seal, SourceMissing, SourceStamp, TextLengths, CHUNK_BYTES,
     PREVIEW_BYTES,
 };
@@ -275,33 +275,22 @@ pub(super) fn read_chunk(
     cursor: Cursor,
     field: Field,
     offset: usize,
-) -> Result<TranscriptItemChunk> {
-    if offset == 0 || offset as u64 >= i64::MAX as u64 - 1 {
+) -> Result<TranscriptText> {
+    if offset as u64 >= i64::MAX as u64 - 1 {
         return Err(CursorExpired.into());
     }
     let mut connection = opencode::open(path)?;
     let snapshot = connection.savepoint()?;
     let store = Store::read(&snapshot, path, id)?;
     let message = store.verify(cursor)?;
-    let (text, total) = if message.bytes <= SMALL_ROW {
+    let chunk = if message.bytes <= SMALL_ROW {
         let data: String = store.db.query_row(
             "SELECT data FROM session_message WHERE session_id=?1 AND seq=?2",
             params![store.id, message.seq],
             |row| row.get(0),
         )?;
         let value = message.decode(&data)?;
-        let text = normalized_text(
-            HarnessKind::OpenCode,
-            Row {
-                record: cursor.position.record,
-                value: Some(&value),
-            },
-            cursor.position,
-            field,
-        )?;
-        let total = text.len() as u64;
-        let text = text.get(offset..).ok_or(CursorExpired)?.to_owned();
-        (text, total)
+        normalized_chunk(HarnessKind::OpenCode, &value, cursor, field, offset)?
     } else {
         let part = cursor.position.part;
         let mut fields = store.fields(
@@ -311,30 +300,21 @@ pub(super) fn read_chunk(
             CHUNK_BYTES,
             Some(field),
         )?;
-        fields
+        let (text, total) = fields
             .pop()
             .and_then(|part| match field {
                 Field::Body => part.body,
                 Field::Input => part.input,
                 Field::Output => part.output,
             })
-            .ok_or(CursorExpired)?
+            .ok_or(CursorExpired)?;
+        if offset as u64 >= total || text.is_empty() {
+            return Err(CursorExpired.into());
+        }
+        slice(&text, offset, CHUNK_BYTES, total, cursor, field)
     };
-    if offset as u64 >= total || text.is_empty() {
-        return Err(CursorExpired.into());
-    }
     snapshot.commit()?;
-    let TranscriptText {
-        text,
-        total_bytes,
-        more,
-    } = slice(&text, offset, CHUNK_BYTES, total, cursor, field);
-    Ok(TranscriptItemChunk {
-        offset: offset as u64,
-        text,
-        total_bytes,
-        more,
-    })
+    Ok(chunk)
 }
 
 // For large rows, build the same message shape consumed by the normalizer,
@@ -476,7 +456,7 @@ impl Store<'_> {
             parts.start,
             parts.end,
             offset as i64 + 1,
-            limit as i64 + 4,
+            limit as i64,
             selector
         ])?;
         let mut fields = Vec::new();
@@ -498,10 +478,7 @@ impl Store<'_> {
                     Err(_) if offset > 0 => return Err(CursorExpired.into()),
                     Err(error) => return Err(error.into()),
                 };
-                Ok(Some((
-                    text[..text.floor_char_boundary(limit.min(text.len()))].to_owned(),
-                    total,
-                )))
+                Ok(Some((text.to_owned(), total)))
             };
             fields.push(Part {
                 injected: row.get(0)?,

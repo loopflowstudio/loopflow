@@ -158,23 +158,24 @@ fn conversation(Thread { facts, located }: Thread, now: i64) -> Conversation {
             retention.after = facts
                 .last_at()
                 .and_then(|last| retention.policy.after(last));
-            retention.note = Some(gone(harness, &gap, retention.after, now));
+            let expired_at = retention.after.filter(|at| *at < now);
+            retention.note = Some(gone(harness, &gap, expired_at));
         }
     }
     conversation
 }
 
 /// Why a transcript is gone, claiming expiry only when the policy explains it.
-pub(super) fn gone(harness: HarnessKind, gap: &Gap, after: Option<i64>, now: i64) -> String {
+pub(super) fn gone(harness: HarnessKind, gap: &Gap, expired_at: Option<i64>) -> String {
     match gap {
         Gap::AccountHomeRemoved => "account home removed".into(),
-        Gap::FileMissing { .. } => match after {
-            Some(after) if after < now => format!(
+        Gap::FileMissing { .. } => match expired_at {
+            Some(after) => format!(
                 "gone at {}; removed after {}",
                 harness.as_str(),
                 loopflow_harness::transcript::date(after)
             ),
-            _ => format!("missing at {}", harness.as_str()),
+            None => format!("missing at {}", harness.as_str()),
         },
     }
 }

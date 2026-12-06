@@ -24,3 +24,4 @@
 - Pass 13 puts iPhone workflow and lifecycle actions in the existing Task overflow menu. Mac keeps them in the Task context menu. The workflow track highlights the saved position and ▶ continues it.
 - The refreshed review uses the recorded December 3 pause check and keeps the earlier standalone run IDs as historical output.
 - December 5 sync: keep main's Work tree, idempotent Run admission, direct held Session launch, and canonical CLI commands. Carry the saved breakpoint cursor and pause release through the Run admission transaction. Keep main's QA note removals.
+- CI repair assumes breakpoint inventory is verified after the durable arrival, not at launcher return. The live merge-warning fixture starts a fresh demo worker so its held run cannot pass the test on a stale turn.

@@ -1,0 +1,1 @@
+2026-12-06T17:48:40.962848Z  WARN loopflow_execution::agent: retrying the same agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected attempt=1 delay_ms=2000 resumed=true pid=91465 lf=0.16.1+220ad56f9.dirty rev=220ad56f9

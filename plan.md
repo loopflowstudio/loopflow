@@ -113,3 +113,13 @@ Done in `bae122e740`. `codex.rs` retries thread start/resume disconnects and tim
 - **Untyped disconnect prose under a 100% snapshot (`codex_decode.rs:989-1017`):** If an older Codex emits an untyped `codexErrorInfo: null` disconnect while a cached usage window is at 100%, `failed_turn_error` classifies it as `provider_usage_limit`. Codex 0.174.0 types disconnects as `responseStreamDisconnected`, which bypasses the snapshot fallback.
 - **Local WebSocket handshake error in `codex.rs:830`:** `connect_upstream(socket).await?` remains untyped; rare compared to socket-open, `initialize`, and `thread/start` timeouts/disconnects.
 - **Task status for transient moves (separate outcome if desired):** Transient moves intentionally write no `agent_limit_recoveries` row so `lf machine logins` never flags a disconnect as `refused`; surfacing transient moves in `lf work status` would require a recovery-kind column, one migration, and filtering `unanswered_refusal` on refusals only.
+
+## Live QA
+
+The rebuilt debug CLI retried a real Codex app-server loss on the same thread
+and moved to Claude after 2s, 5s, 15s and 30s on persistent loss. The rerun
+returned `QA_OK` from Claude without a Codex refusal. The first run exposed a
+history gap after a cross-provider move: the last Codex turn stayed open.
+Headless socket EOF now settles it as interrupted before reporting transport
+failure. The rerun settled all five interrupted Codex turns. See `qa.html` for
+the transcript and limits of the live check.

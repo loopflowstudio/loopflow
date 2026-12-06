@@ -1,0 +1,14 @@
+
+── graph check-recovery
+  answer-qa
+
+[1/1] answer-qa
+ WARN loopflow_execution::agent: retrying the same agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected attempt=1 delay_ms=2000 resumed=true
+ WARN loopflow_execution::agent: retrying the same agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected attempt=2 delay_ms=5000 resumed=true
+ WARN loopflow_execution::agent: retrying the same agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected attempt=3 delay_ms=15000 resumed=true
+ WARN loopflow_execution::agent: retrying the same agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected attempt=4 delay_ms=30000 resumed=true
+ WARN loopflow_execution::agent: moving to the next agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected next=claude:sonnet retries=4
+codex:gpt-6.2-sol: provider transport after 4 retries (codex_disconnected: codex app-server disconnected); continuing on claude:sonnet
+ WARN loopflow_execution::agent: waiting for the usage limit to clear agent=claude:sonnet failure=provider usage limit error=provider_usage_limit: rejected: five_hour · claude_result: You've hit your 5-hour limit · resets 12:40pm (America/Los_Angeles) attempt=1 delay_ms=300000
+claude: provider_usage_limit: rejected: five_hour · claude_result: You've hit your 5-hour limit · resets 12:40pm (America/Los_Angeles)
+Waiting until Dec 6 09:50 before trying again

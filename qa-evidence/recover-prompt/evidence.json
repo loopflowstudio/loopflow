@@ -1,0 +1,38 @@
+{
+  "case": "recover-prompt",
+  "seconds": 46.63,
+  "exit": 0,
+  "timed_out": false,
+  "cuts": [
+    {
+      "pid": 72759,
+      "thread_turn": [
+        "01a24c75-8497-7d02-8d29-b56834c777b1",
+        "01a24c75-84cd-7910-8efd-2dfeddc0752d"
+      ],
+      "at_s": 2.9
+    }
+  ],
+  "turns": [
+    [
+      "codex",
+      "01a24c75-8497-7d02-8d29-b56834c777b1",
+      "01a24c75-84cd-7910-8efd-2dfeddc0752d",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c75-8497-7d02-8d29-b56834c777b1",
+      "01a24c75-96d9-75c1-807c-ef72b0da5d49",
+      "completed"
+    ]
+  ],
+  "codex_login": {
+    "state": "signed_in",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [],
+  "leftover_pids": [],
+  "repo_clean": true
+}

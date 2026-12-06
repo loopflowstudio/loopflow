@@ -1,0 +1,37 @@
+{
+  "case": "interrupt",
+  "seconds": 4.01,
+  "exit": 130,
+  "timed_out": false,
+  "cuts": [
+    {
+      "pid": 71517,
+      "thread_turn": [
+        "01a24c75-3cb5-7883-a1ee-6519429514d6",
+        "01a24c75-3cec-7f21-ad67-057a0662bc9d"
+      ],
+      "at_s": 3.41
+    }
+  ],
+  "turns": [
+    [
+      "codex",
+      "01a24c75-3cb5-7883-a1ee-6519429514d6",
+      "01a24c75-3cec-7f21-ad67-057a0662bc9d",
+      "interrupted"
+    ]
+  ],
+  "codex_login": {
+    "state": "signed_in",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [],
+  "leftover_pids": [
+    71352,
+    71517,
+    71518,
+    71583
+  ],
+  "repo_clean": true
+}

@@ -1,0 +1,31 @@
+<h1>Codex disconnects, retries, and refusal evidence</h1>
+<p>Ran the debug <code>lf</code> with real Codex 0.174.0 and Claude clients in disposable Git repos and Loopflow homes. The transport fault was a signal to the test run’s own Codex app-server. No provider messages or database rows were injected during live QA.</p>
+
+<h2>Fixed an open turn after fallback</h2>
+<p>The initial move from Codex to Claude left the fifth Codex turn without a status or end time. A later Codex resume repaired earlier turns, but there was no later resume after a provider move. The headless socket reader now records the pending turn as interrupted before emitting the transport error. The native interactive path is unchanged.</p>
+<pre>Codex turn history after 5 app-server exits
+Before: interrupted, interrupted, interrupted, interrupted, &lt;open&gt;
+After:  interrupted, interrupted, interrupted, interrupted, interrupted
+Claude: completed, QA_OK, exit 0
+Recovery rows: 0
+QA child processes left: 0</pre>
+
+<h2>What the CLI showed</h2>
+<table>
+<thead><tr><th>Scenario</th><th>Observed result</th></tr></thead>
+<tbody>
+<tr><td>Clean Graph in a new home</td><td>Completed with <code>QA_OK</code>. No recovery rows or leftover processes.</td></tr>
+<tr><td>Signed-out Codex</td><td>Exit 1: <code>This Machine has no Codex login; run &#96;lf machine login codex&#96;</code>. No retry and no provider turn.</td></tr>
+<tr><td>One real disconnect</td><td>Waited 2 seconds, then returned <code>QA_OK</code> in the same provider thread. The first turn was interrupted and the next completed.</td></tr>
+<tr><td>One real disconnect during a bare prompt</td><td>Resumed under the same provider thread and returned the exact code from the original prompt, which was not in a repository file.</td></tr>
+<tr><td>Ctrl-C during a live turn</td><td>Exit 130. History marked the turn interrupted. No retry or refusal. No QA child remained.</td></tr>
+<tr><td>Persistent disconnect, same-provider fallback model</td><td>Retried after 2, 5, 15, and 30 seconds. Moved from <code>codex:gpt-6.2-sol</code> to <code>codex:gpt-6.2-astra</code> and completed on the same thread. The default <code>lf.log</code> named the agent, classification, Codex’s error, and next model.</td></tr>
+<tr><td>Persistent disconnect, cross-provider fallback</td><td>Moved to <code>claude:sonnet</code> only after four Codex retries. On the first run, Claude’s own five-hour refusal was recorded against Claude only and the wait was stopped. On the rerun, Claude completed and returned <code>QA_OK</code>, with no refusal rows.</td></tr>
+</tbody>
+</table>
+<pre>codex:gpt-6.2-sol: provider transport after 4 retries (codex_disconnected: codex app-server disconnected); continuing on claude:sonnet</pre>
+<pre>lf machine logins --json  # Codex fields from the same private home
+{"state":"signed_in","refused":null}</pre>
+
+<h2>Protocol cases checked with focused tests</h2>
+<p>Did not force a live Codex quota exhaustion or upstream HTTP error. Focused protocol tests covered typed usage refusals, untyped failures with full and non-full windows, an unauthorized disconnect, transient error codes, and startup timeout and rejection handling. The Graph regression checks the last interrupted turn after a move to Claude and confirms that only a typed usage refusal creates a Codex refusal row.</p>

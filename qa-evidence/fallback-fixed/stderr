@@ -1,0 +1,6 @@
+
+── graph check-recovery
+  answer-qa
+
+[1/1] answer-qa
+codex:gpt-6.2-sol: provider transport after 4 retries (codex_disconnected: codex app-server disconnected); continuing on claude:sonnet

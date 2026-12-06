@@ -32,3 +32,6 @@
 11. **Only the matching thread RPC response settles headless startup.** Codex's thread response contains `thread.id`. A separate `thread/started` notification still records the thread if it arrives first, but does not release startup before the request reports success or rejection.
 
 12. **Keep one retry schedule.** Focused tests capture waits through the existing callback, so they can exercise the production backoff without sleeping. Keep the real Graph fixture for log and refusal-record checks.
+
+13. **Settle the interrupted turn at headless socket EOF.** Live QA showed that native history repairs an open turn on the next Codex resume, but cannot repair the last turn after a move to Claude. Record it as interrupted before reporting transport failure. Leave the native interactive teardown alone.
+14. **Keep the live QA runs disposable.** Use the installed client logins without exporting credentials. Check true Codex quota and exact protocol rejections with focused fixtures instead of spending down a subscription or interfering with another Session.

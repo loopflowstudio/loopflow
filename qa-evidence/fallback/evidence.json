@@ -1,0 +1,101 @@
+{
+  "case": "fallback",
+  "seconds": 97.15,
+  "exit": 130,
+  "timed_out": false,
+  "cuts": [
+    {
+      "pid": 68583,
+      "thread_turn": [
+        "01a24c74-c314-74d0-bc09-4115c118fd77",
+        "01a24c74-c347-7850-b7a6-bb26cc636b2c"
+      ],
+      "at_s": 3.34
+    },
+    {
+      "pid": 69228,
+      "thread_turn": [
+        "01a24c74-c314-74d0-bc09-4115c118fd77",
+        "01a24c74-d594-7fb2-9397-c1a04ee9e4dc"
+      ],
+      "at_s": 7.9
+    },
+    {
+      "pid": 70003,
+      "thread_turn": [
+        "01a24c74-c314-74d0-bc09-4115c118fd77",
+        "01a24c74-f3a8-75e2-a0d5-195d08db6684"
+      ],
+      "at_s": 15.65
+    },
+    {
+      "pid": 71221,
+      "thread_turn": [
+        "01a24c74-c314-74d0-bc09-4115c118fd77",
+        "01a24c75-38b8-7830-93a0-d01f66e586e0"
+      ],
+      "at_s": 33.2
+    },
+    {
+      "pid": 74061,
+      "thread_turn": [
+        "01a24c74-c314-74d0-bc09-4115c118fd77",
+        "01a24c75-b77b-78d2-af9d-fdb45b08308c"
+      ],
+      "at_s": 65.67
+    }
+  ],
+  "turns": [
+    [
+      "codex",
+      "01a24c74-c314-74d0-bc09-4115c118fd77",
+      "01a24c74-c347-7850-b7a6-bb26cc636b2c",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c74-c314-74d0-bc09-4115c118fd77",
+      "01a24c74-d594-7fb2-9397-c1a04ee9e4dc",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c74-c314-74d0-bc09-4115c118fd77",
+      "01a24c74-f3a8-75e2-a0d5-195d08db6684",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c74-c314-74d0-bc09-4115c118fd77",
+      "01a24c75-38b8-7830-93a0-d01f66e586e0",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c74-c314-74d0-bc09-4115c118fd77",
+      "01a24c75-b77b-78d2-af9d-fdb45b08308c",
+      null
+    ],
+    [
+      "claude",
+      "15134eca-3af3-4114-b46d-25b27aeb464c",
+      "e5f99d7a-4be0-4ffd-86a3-6d38813d18a7",
+      "failed"
+    ]
+  ],
+  "codex_login": {
+    "state": "signed_in",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [
+    [
+      "claude",
+      "provider_usage_limit: rejected: five_hour \u00b7 claude_result: You've hit your 5-hour limit \u00b7 resets 12:40pm (America/Los_Angeles)"
+    ]
+  ],
+  "leftover_pids": [
+    68221
+  ],
+  "repo_clean": true
+}

@@ -1,0 +1,16 @@
+{
+  "case": "signed-out",
+  "seconds": 6.95,
+  "exit": 1,
+  "timed_out": false,
+  "cuts": [],
+  "turns": [],
+  "codex_login": {
+    "state": "signed_out",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [],
+  "leftover_pids": [],
+  "repo_clean": true
+}

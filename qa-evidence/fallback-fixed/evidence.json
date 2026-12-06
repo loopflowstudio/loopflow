@@ -1,0 +1,95 @@
+{
+  "case": "fallback",
+  "seconds": 76.66,
+  "exit": 0,
+  "timed_out": false,
+  "cuts": [
+    {
+      "pid": 92325,
+      "thread_turn": [
+        "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+        "01a24c78-e487-7523-b8af-ed1be5a75eb0"
+      ],
+      "at_s": 7.92
+    },
+    {
+      "pid": 93382,
+      "thread_turn": [
+        "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+        "01a24c78-f6bd-7a00-b6c1-f6fd3934d53b"
+      ],
+      "at_s": 12.47
+    },
+    {
+      "pid": 94392,
+      "thread_turn": [
+        "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+        "01a24c79-1444-7b71-bdef-e0eb03b99919"
+      ],
+      "at_s": 19.99
+    },
+    {
+      "pid": 97183,
+      "thread_turn": [
+        "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+        "01a24c79-58a8-7ed2-97aa-fce3788bad1f"
+      ],
+      "at_s": 37.53
+    },
+    {
+      "pid": 3982,
+      "thread_turn": [
+        "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+        "01a24c79-d806-7ae0-a613-12c194a424f0"
+      ],
+      "at_s": 70.03
+    }
+  ],
+  "stopped_on_usage_wait": false,
+  "turns": [
+    [
+      "codex",
+      "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+      "01a24c78-e487-7523-b8af-ed1be5a75eb0",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+      "01a24c78-f6bd-7a00-b6c1-f6fd3934d53b",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+      "01a24c79-1444-7b71-bdef-e0eb03b99919",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+      "01a24c79-58a8-7ed2-97aa-fce3788bad1f",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c78-e2c9-7ad1-bf3f-8ea8b9f70d2b",
+      "01a24c79-d806-7ae0-a613-12c194a424f0",
+      "interrupted"
+    ],
+    [
+      "claude",
+      "c369f3ba-ee42-498c-bba1-95ec5fc5079a",
+      "5ad93f81-192d-46a7-9e15-68a810bd51b1",
+      "completed"
+    ]
+  ],
+  "codex_login": {
+    "state": "signed_in",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [],
+  "leftover_pids": [],
+  "repo_clean": true
+}

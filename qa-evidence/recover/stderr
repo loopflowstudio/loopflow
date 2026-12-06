@@ -1,0 +1,6 @@
+
+── graph check-recovery
+  answer-qa
+
+[1/1] answer-qa
+ WARN loopflow_execution::agent: retrying the same agent agent=codex:gpt-6.2-sol failure=provider transport error=codex_disconnected: codex app-server disconnected attempt=1 delay_ms=2000 resumed=true

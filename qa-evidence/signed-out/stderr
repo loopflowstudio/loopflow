@@ -1,0 +1,4 @@
+ WARN loopflow_execution::agent: agent recovery exhausted agent=codex:gpt-6.2-sol failure=provider credential invalidated error=This Machine has no Codex login retries=0
+Error: agent stopped after provider credential invalidated.
+This Machine has no Codex login; run `lf machine login codex`
+Check /Users/jack/src/loopflow.386115-stop-labelling-codex/.lf/scratch/qa-evidence/signed-out/lf-home/runs/45/4533f390be724638a64ee0feb9ef3bd6 for details.

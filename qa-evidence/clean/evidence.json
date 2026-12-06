@@ -1,0 +1,23 @@
+{
+  "case": "clean",
+  "seconds": 12.21,
+  "exit": 0,
+  "timed_out": false,
+  "cuts": [],
+  "turns": [
+    [
+      "codex",
+      "01a24c74-9044-7602-9664-62a3767d180c",
+      "01a24c74-91c7-7890-a9b3-8044b85cf6f6",
+      "completed"
+    ]
+  ],
+  "codex_login": {
+    "state": "signed_in",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [],
+  "leftover_pids": [],
+  "repo_clean": true
+}

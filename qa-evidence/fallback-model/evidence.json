@@ -1,0 +1,94 @@
+{
+  "case": "fallback-model",
+  "seconds": 84.93,
+  "exit": 0,
+  "timed_out": false,
+  "cuts": [
+    {
+      "pid": 77664,
+      "thread_turn": [
+        "01a24c76-6013-7d62-b229-6f4b332b77d6",
+        "01a24c76-61ee-7f33-99f8-f694c43eefb1"
+      ],
+      "at_s": 3.81
+    },
+    {
+      "pid": 78061,
+      "thread_turn": [
+        "01a24c76-6013-7d62-b229-6f4b332b77d6",
+        "01a24c76-7613-7fe0-9882-8c788401fae7"
+      ],
+      "at_s": 8.81
+    },
+    {
+      "pid": 78942,
+      "thread_turn": [
+        "01a24c76-6013-7d62-b229-6f4b332b77d6",
+        "01a24c76-9487-7250-8589-f9251c40308a"
+      ],
+      "at_s": 16.6
+    },
+    {
+      "pid": 80916,
+      "thread_turn": [
+        "01a24c76-6013-7d62-b229-6f4b332b77d6",
+        "01a24c76-da17-7be2-96a2-142f8e09d680"
+      ],
+      "at_s": 34.44
+    },
+    {
+      "pid": 84270,
+      "thread_turn": [
+        "01a24c76-6013-7d62-b229-6f4b332b77d6",
+        "01a24c77-5918-70b0-ac1c-0393fa4d19a4"
+      ],
+      "at_s": 66.93
+    }
+  ],
+  "turns": [
+    [
+      "codex",
+      "01a24c76-6013-7d62-b229-6f4b332b77d6",
+      "01a24c76-61ee-7f33-99f8-f694c43eefb1",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c76-6013-7d62-b229-6f4b332b77d6",
+      "01a24c76-7613-7fe0-9882-8c788401fae7",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c76-6013-7d62-b229-6f4b332b77d6",
+      "01a24c76-9487-7250-8589-f9251c40308a",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c76-6013-7d62-b229-6f4b332b77d6",
+      "01a24c76-da17-7be2-96a2-142f8e09d680",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c76-6013-7d62-b229-6f4b332b77d6",
+      "01a24c77-5918-70b0-ac1c-0393fa4d19a4",
+      "interrupted"
+    ],
+    [
+      "codex",
+      "01a24c76-6013-7d62-b229-6f4b332b77d6",
+      "01a24c77-62c2-7192-9c04-8acc4184d0d4",
+      "completed"
+    ]
+  ],
+  "codex_login": {
+    "state": "signed_in",
+    "refused": null
+  },
+  "logins_exit": 0,
+  "rows": [],
+  "leftover_pids": [],
+  "repo_clean": true
+}

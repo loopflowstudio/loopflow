@@ -7,7 +7,7 @@ mod support;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use isolated_lf::{isolated_read as read, Server};
+use isolated_lf::{isolated_lf, isolated_read as read, Server};
 use loopflow::lf::commands::read::Read;
 use loopflow::lf::commands::write::Write;
 use loopflow::server::wire::Operation;
@@ -18,7 +18,7 @@ use loopflow_model::contract::{
     ReadyItemKind, ReadyList, Run, RunAdmitRequest, RunState, RunStepState, WorkState,
 };
 use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId};
-use loopflow_test_support::TestRepo;
+use loopflow_test_support::{MachineServer, TestRepo};
 use serde_json::Value;
 
 fn json_cli(repo: &Path, home: &Path, args: &[&str]) -> Value {
@@ -585,4 +585,118 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         panic!("the person answers: {answered:?}");
     };
     assert_eq!(answer.answered_by, CheckpointParty::Person);
+}
+
+/// Demo step 3: a Session's resumable input, its one Work, and its provider
+/// threads live in `loopflow.db`. With `history.db` deleted, the Session binds
+/// once, resumes its captured thread, and owns every thread it switches to;
+/// no other Session can claim one.
+#[test]
+fn a_session_binds_once_resumes_and_owns_its_threads_without_history() {
+    let home = tempfile::Builder::new()
+        .prefix("lf-step4-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let created = |title: &str| -> String {
+        json_cli(path, &home, &["work", "create", title, "--json"])["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let work = created("Session proof");
+    let other = created("Other proof");
+    let (session, thread) = support::stopped_claude_conversation(&home, path);
+    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+    let captured: i64 = db
+        .query_row(
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1 AND provider_thread=?2",
+            [&session, &thread],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(captured, 1, "the unbound Session's input is in loopflow.db");
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(home.join(format!("history.db{suffix}")));
+    }
+
+    let bind = |task: &str| {
+        isolated_lf(
+            path,
+            &home,
+            &["session", "bind", &session, "--task", task, "--json"],
+        )
+        .wait_with_output()
+        .unwrap()
+    };
+    let bound = bind(&work);
+    assert!(bound.status.success(), "{bound:?}");
+    let bound: Value = serde_json::from_slice(&bound.stdout).unwrap();
+    assert_eq!(bound["work"], work.as_str(), "{bound}");
+    let rebound = bind(&other);
+    let rebound = String::from_utf8_lossy(&rebound.stderr);
+    assert!(rebound.contains("already belongs to"), "{rebound}");
+    let refused = db
+        .execute(
+            "UPDATE agent_sessions SET task_id=?1 WHERE id=?2",
+            [&other, &session],
+        )
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("binding is permanent"),
+        "{refused}"
+    );
+
+    let lf_path = format!("{}:/usr/bin:/bin", home.join("bin").display());
+    let server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), &home, &lf_path);
+    let steered = isolated_lf(path, &home, &["steer", &session, "RESUME_WITHOUT_HISTORY"])
+        .wait_with_output()
+        .unwrap();
+    assert!(steered.status.success(), "{steered:?}");
+    let given = support::first_inputs(&home, 1);
+    assert!(given.contains("RESUME_WITHOUT_HISTORY"), "{given}");
+    assert_eq!(
+        std::fs::read_to_string(home.join("resumed-thread"))
+            .unwrap()
+            .trim(),
+        thread,
+        "the captured input resumes its thread with history.db gone"
+    );
+    drop(server);
+
+    let next = uuid::Uuid::new_v4().to_string();
+    db.execute(
+        "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
+        [&session, &next],
+    )
+    .unwrap();
+    let threads: Vec<String> = db
+        .prepare(
+            "SELECT provider_thread FROM session_threads WHERE session_id=?1
+             ORDER BY provider_thread",
+        )
+        .unwrap()
+        .query_map([&session], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut expected = vec![thread.clone(), next.clone()];
+    expected.sort();
+    assert_eq!(threads, expected, "one Session, two sequential threads");
+
+    let (stranger, _, _) = support::prepare_conversation(&home, path, "claude", "Stranger");
+    for claimed in [&thread, &next] {
+        let stolen = db
+            .execute(
+                "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
+                [&stranger, claimed],
+            )
+            .unwrap_err();
+        assert!(
+            stolen.to_string().contains("belongs to another Session"),
+            "{stolen}"
+        );
+    }
 }

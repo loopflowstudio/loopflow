@@ -669,7 +669,7 @@ mod tests {
         let admit = |session: &LfSessionId| -> anyhow::Result<_> {
             let record = fixture.store.session(session)?.unwrap();
             loopflow_execution::runtime::block_on(
-                loopflow_execution::ops::human_session::primary::admit_workspace(&shared, record),
+                loopflow_execution::ops::session::primary::admit_workspace(&shared, record),
             )
         };
         let session_dir = fixture

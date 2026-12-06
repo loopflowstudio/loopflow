@@ -1,7 +1,7 @@
 //! Contracts between typed operations and the CLI/presentation adapters.
 use loopflow_execution::ops::context::ContextFact;
 use loopflow_execution::ops::task::TaskProcessOptions;
-use loopflow_execution::test_support::human_session::SessionHome;
+use loopflow_execution::test_support::session::SessionHome;
 use std::fs;
 #[test]
 fn no_raw_leaves_raw_conversations_out_of_the_list() {
@@ -335,7 +335,7 @@ fn the_card_for_a_raw_conversation_carries_its_turn() {
     value["state"] = "active".into();
     value["turn"]["state"] = "running".into();
     value["turn"]["ended_at"] = serde_json::Value::Null;
-    let session: loopflow_execution::ops::human_session::SessionRecord =
+    let session: loopflow_execution::ops::session::SessionRecord =
         serde_json::from_value(value).unwrap();
     let card = SessionCard::from(session);
     assert!(card.session.raw);

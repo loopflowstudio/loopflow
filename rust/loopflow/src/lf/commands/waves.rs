@@ -1625,8 +1625,7 @@ async fn task_detail(
         .unwrap_or_default();
     let mut sessions = Vec::new();
     for session in overview_sessions {
-        if let Some(record) =
-            loopflow_execution::ops::human_session::listed(store, session.id.as_str())?
+        if let Some(record) = loopflow_execution::ops::session::listed(store, session.id.as_str())?
         {
             sessions.push(SessionFacts::of(record));
         }
@@ -1717,10 +1716,7 @@ fn task_conversation(
     else {
         return Ok(None);
     };
-    Ok(
-        loopflow_execution::ops::human_session::listed(store, session.id.as_str())?
-            .map(SessionFacts::of),
-    )
+    Ok(loopflow_execution::ops::session::listed(store, session.id.as_str())?.map(SessionFacts::of))
 }
 
 /// `lf task status`'s conversation line for `task`, as the server wrote it;
@@ -3491,7 +3487,7 @@ mod tests {
                     &shared,
                 )
                 .unwrap();
-                let sessions = loopflow_execution::ops::human_session::list(
+                let sessions = loopflow_execution::ops::session::list(
                     store,
                     &loopflow_execution::session::SessionFilter {
                         repo: Some("/repo".into()),

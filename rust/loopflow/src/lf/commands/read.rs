@@ -125,7 +125,7 @@ pub enum Read {
     /// one page (`--page --limit <limit> [--after <after>]`). Only the whole
     /// list has a subscription.
     #[serde(rename = "session.list")]
-    #[schemars(extend("x-result" = (crate::server::schema::either::<Vec<loopflow_execution::ops::human_session::SessionRecord>, loopflow_execution::ops::human_session::SessionPage>(generator))))]
+    #[schemars(extend("x-result" = (crate::server::schema::either::<Vec<loopflow_execution::ops::session::SessionRecord>, loopflow_execution::ops::session::SessionPage>(generator))))]
     SessionList {
         directory: PathBuf,
         headless: bool,

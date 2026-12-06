@@ -986,7 +986,7 @@ pub fn recorded_graphs(home: &Path) -> Vec<(Option<String>, Vec<serde_json::Valu
         .collect()
 }
 
-pub mod human_session;
+pub mod session;
 
 pub mod planning_tasks;
 

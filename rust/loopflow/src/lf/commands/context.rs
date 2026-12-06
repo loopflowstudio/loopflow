@@ -1,7 +1,7 @@
 //! Inspect Wave memory size targets without restricting launch input.
 
 pub mod preview;
-pub use loopflow_execution::ops::human_session::{
+pub use loopflow_execution::ops::session::{
     SessionResumeAction, SessionResumeExplanation, SessionResumeIntent,
 };
 
@@ -196,7 +196,7 @@ fn read_registry() -> Result<loopflow_execution::store::SharedStore> {
 
 /// Explain resume without admitting a provider conversation or acquiring its client.
 pub fn explain_session_resume(
-    target: loopflow_execution::ops::human_session::SessionTarget<'_>,
+    target: loopflow_execution::ops::session::SessionTarget<'_>,
     fork: bool,
     prepare_only: bool,
 ) -> Result<SessionResumeExplanation> {
@@ -204,7 +204,7 @@ pub fn explain_session_resume(
     Ok(loopflow_execution::runtime::block_on(async {
         match read_registry() {
             Ok(store) => {
-                loopflow_execution::ops::human_session::explain_resume(
+                loopflow_execution::ops::session::explain_resume(
                     &store,
                     &cwd,
                     target,

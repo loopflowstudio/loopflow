@@ -9,7 +9,7 @@ use loopflow_execution::machine::connection::resolve_target;
 use loopflow_execution::machine::ssh::{build_preamble, request, EXPECTED_MACHINE_ID_ENV};
 use loopflow_execution::machine::ssh::{run_ssh, ssh_argv};
 use loopflow_execution::machine::task::resolve_task_source;
-use loopflow_execution::ops::human_session::SessionRecord;
+use loopflow_execution::ops::session::SessionRecord;
 use loopflow_model::durable::{Machine, TaskId};
 use std::io::IsTerminal;
 

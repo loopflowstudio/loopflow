@@ -260,7 +260,7 @@ async fn turn_end(
         return Ok(());
     }
     tokio::time::sleep(MOVE_AFTER_STOP).await;
-    loopflow_execution::ops::human_session::moves_bulk::apply_pending_move(&store, &session).await
+    loopflow_execution::ops::session::moves_bulk::apply_pending_move(&store, &session).await
 }
 
 /// Read a Codex conversation's turns from its app-server into the Session's

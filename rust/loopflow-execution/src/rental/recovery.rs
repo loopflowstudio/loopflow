@@ -1,7 +1,7 @@
 //! Read-triggered rental recovery and returning Machines after their work drains.
 use crate::git::{scratch, worktrees};
 use crate::machine_records::CopyCounts;
-use crate::ops::human_session::moves::{self, MovedCheckout};
+use crate::ops::session::moves::{self, MovedCheckout};
 use crate::rental::sandbox::Sandboxes;
 use crate::store::Store;
 use anyhow::{anyhow, Context};

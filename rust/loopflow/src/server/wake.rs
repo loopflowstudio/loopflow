@@ -1990,7 +1990,7 @@ mod tests {
             let shared = std::sync::Arc::new(loopflow_execution::store::Store {
                 sqlite: fixture.store.clone(),
             });
-            loopflow_execution::ops::human_session::listed(&shared, "wake-denied")
+            loopflow_execution::ops::session::listed(&shared, "wake-denied")
                 .unwrap()
                 .unwrap()
                 .status_line

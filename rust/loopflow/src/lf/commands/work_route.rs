@@ -6,7 +6,7 @@ use crate::lf::{Cli, Commands, SessionCommand, TaskCommand};
 use anyhow::{anyhow, Result};
 use loopflow_execution::durable::TaskExecutionRoute;
 use loopflow_execution::machine::task::{read_registry, resolve_task_id};
-use loopflow_execution::ops::human_session::moves::other_machine;
+use loopflow_execution::ops::session::moves::other_machine;
 use loopflow_model::durable::{
     Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
 };
@@ -721,7 +721,7 @@ fn primary_session(cli: &Cli, args: &[String], directory: &Path) -> Result<Optio
     };
     let registry: loopflow_execution::store::SharedStore = std::sync::Arc::new(registry);
     let store = &registry.sqlite;
-    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    use loopflow_execution::ops::session::{connection_scope, SessionTarget};
     use loopflow_execution::session::PrimaryScope;
 
     let target = match cli.wave.as_deref() {

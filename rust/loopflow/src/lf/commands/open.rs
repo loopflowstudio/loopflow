@@ -377,7 +377,7 @@ pub(crate) fn selected_context(
 }
 
 fn checkout_named_work(directory: &Path) -> Result<Option<String>> {
-    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    use loopflow_execution::ops::session::{connection_scope, SessionTarget};
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
         return Ok(None);
     };
@@ -741,21 +741,20 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
         .or(cli.wave.as_deref())
         .map(loopflow_model::id::WorkId::parse)
         .transpose()?;
-    let records =
-        loopflow_execution::runtime::block_on(loopflow_execution::ops::human_session::list(
-            &store,
-            &loopflow_execution::session::SessionFilter {
-                work,
-                repo: if scoped {
-                    loopflow_execution::repository::current()?.map(|repo| repo.to_string())
-                } else {
-                    None
-                },
-                available: true,
-                limit: 0,
-                ..Default::default()
+    let records = loopflow_execution::runtime::block_on(loopflow_execution::ops::session::list(
+        &store,
+        &loopflow_execution::session::SessionFilter {
+            work,
+            repo: if scoped {
+                loopflow_execution::repository::current()?.map(|repo| repo.to_string())
+            } else {
+                None
             },
-        ))?;
+            available: true,
+            limit: 0,
+            ..Default::default()
+        },
+    ))?;
     let caller = loopflow_execution::journal::agent_caller().map(|caller| caller.session_id);
     let mut targets: Vec<Resolved> = Vec::new();
     let mut unknown = Vec::new();
@@ -780,7 +779,7 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
 
 fn available_target(
     store: &Store,
-    record: &loopflow_execution::ops::human_session::SessionRecord,
+    record: &loopflow_execution::ops::session::SessionRecord,
 ) -> Result<Resolved> {
     let session = store
         .sqlite

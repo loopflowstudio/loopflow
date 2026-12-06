@@ -248,11 +248,7 @@ impl Fixture {
 
     fn captures(&self) -> i64 {
         self.db()
-            .query_row(
-                "SELECT count(*) FROM session_inputs",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT count(*) FROM session_inputs", [], |row| row.get(0))
             .unwrap()
     }
 
@@ -272,9 +268,7 @@ impl Fixture {
                  FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  WHERE i.receipt_key=?1",
                 [run_id],
-                |row| {
-Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap_or_else(|error| panic!("Capture {run_id} has no Session: {error}"))
     }

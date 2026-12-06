@@ -33,7 +33,7 @@ pub async fn steer(
         .unwrap_or_else(|| "attribution unresolved".into());
     let steer = match scope {
         SteerScope::Session(id) => {
-            let session = crate::ops::human_session::session_by_id(store, id)
+            let session = crate::ops::session::session_by_id(store, id)
                 .await
                 .map_err(written)?
                 .ok_or_else(|| {

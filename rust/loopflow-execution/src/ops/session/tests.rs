@@ -807,9 +807,9 @@ fn session_metadata_keeps_unknown_position_visible() {
 
 use crate::store::SharedStore;
 
-use super::human_session_argv;
+use super::session_argv;
 use crate::session::LfSession;
-pub use crate::test_support::human_session::SessionHome;
+pub use crate::test_support::session::SessionHome;
 
 use loopflow_storage::work::task::TaskId;
 
@@ -1093,10 +1093,10 @@ fn old_captured_membership_keeps_its_provenance_without_a_fabricated_node() {
 }
 
 #[test]
-fn human_sessions_open_through_the_public_session_command() {
+fn sessions_open_through_the_public_session_command() {
     let _lock = crate::journal::test_env_lock();
     let home = SessionHome::new();
-    let argv = human_session_argv("session_123").unwrap();
+    let argv = session_argv("session_123").unwrap();
 
     assert_eq!(
         &argv[argv.len() - 3..],
@@ -1471,10 +1471,7 @@ fn preparing_a_consumed_first_launch_offers_try_again_and_changes_nothing() {
         .unwrap()
         .prepared()
         .unwrap();
-        assert_eq!(
-            first.open_argv,
-            super::human_session_argv(&record.id).unwrap()
-        );
+        assert_eq!(first.open_argv, super::session_argv(&record.id).unwrap());
         for refreshed in [
             super::surface(&store, &before).await.unwrap(),
             listed_session(&store, &record.id),

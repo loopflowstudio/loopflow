@@ -49,7 +49,7 @@ pub struct TaskExecutionSnapshot {
     /// server here starts it again at `at`, or leaves it to `command` for
     /// `reason`. `null` unless `died` says it did.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub outlook: Option<crate::ops::human_session::SessionOutlook>,
+    pub outlook: Option<crate::ops::session::SessionOutlook>,
 }
 
 /// A Task run's carrier died while the run was at a step.

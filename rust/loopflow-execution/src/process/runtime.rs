@@ -97,7 +97,7 @@ impl LfProcessRuntime {
         )?;
         // Continue the Session's attribution; the manifest still describes the
         // actual process cwd supplied by the caller.
-        spec.subjects = crate::ops::human_session::capture_subjects(&next);
+        spec.subjects = crate::ops::session::capture_subjects(&next);
         let result = SessionRecorder::begin_reserved_at(
             &home,
             spec,

@@ -392,7 +392,7 @@ writes! {
         directory: PathBuf,
         id: String,
         name: String,
-    } => loopflow_execution::ops::human_session::SessionRecord;
+    } => loopflow_execution::ops::session::SessionRecord;
     { id, name, .. } => super::session::renamed(id, name)?,
 
     /// `lf session observe-status --json <id> --terminal <terminal> --stream
@@ -442,7 +442,7 @@ writes! {
         task: Option<String>,
         wave: Option<String>,
         agent: Option<String>,
-    } => loopflow_execution::ops::human_session::SessionRecord;
+    } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
     /// `lf [--agent <agent>] session new <id> --prepare --json`: the
@@ -456,7 +456,7 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
         agent: Option<String>,
-    } => loopflow_execution::ops::human_session::SessionRecord;
+    } => loopflow_execution::ops::session::SessionRecord;
     { .. } => self.prepare_session(remote)?,
 
     #[serde(rename = "wave.rename")]
@@ -501,7 +501,7 @@ writes! {
         directory: PathBuf,
         on: Option<String>,
         agent: String,
-    } => loopflow_execution::ops::human_session::moves_bulk::MoveReport;
+    } => loopflow_execution::ops::session::moves_bulk::MoveReport;
     {
         on, agent, ..
     } => super::session::moved(on.as_deref(), agent)?,
@@ -1155,7 +1155,7 @@ impl Write {
     fn prepare_session(
         &self,
         remote: Option<Remote>,
-    ) -> anyhow::Result<loopflow_execution::ops::human_session::SessionRecord> {
+    ) -> anyhow::Result<loopflow_execution::ops::session::SessionRecord> {
         let Some(remote) = remote else {
             let (cli, _) = self.session_spelling()?;
             return super::session::prepared(&cli, self.directory());

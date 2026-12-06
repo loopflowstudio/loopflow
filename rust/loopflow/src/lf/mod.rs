@@ -1740,8 +1740,8 @@ impl SessionConnectionArgs {
         &'a self,
         cli: &'a Cli,
         id: Option<&'a str>,
-    ) -> anyhow::Result<loopflow_execution::ops::human_session::SessionTarget<'a>> {
-        use loopflow_execution::ops::human_session::SessionTarget;
+    ) -> anyhow::Result<loopflow_execution::ops::session::SessionTarget<'a>> {
+        use loopflow_execution::ops::session::SessionTarget;
         let target = SessionTarget::from_selectors(id, cli.task.as_deref(), cli.wave.as_deref())?;
         Ok(
             if matches!(target, SessionTarget::Context) && cli.selects_repository() {
@@ -4309,7 +4309,7 @@ mod tests {
             };
             assert!(matches!(
                 connection.target(&cli, id.as_deref()).unwrap(),
-                loopflow_execution::ops::human_session::SessionTarget::Session("session-id")
+                loopflow_execution::ops::session::SessionTarget::Session("session-id")
             ));
         }
         assert!(Cli::try_parse_from([

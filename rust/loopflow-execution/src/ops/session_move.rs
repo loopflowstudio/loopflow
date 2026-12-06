@@ -9,7 +9,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use crate::ops::human_session::moves::{self, Move};
+use crate::ops::session::moves::{self, Move};
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
@@ -25,7 +25,7 @@ pub fn move_session(id: &str, target: &str, run: ContinueRun) -> Result<()> {
             return Ok(None);
         };
         let store: SharedStore = std::sync::Arc::new(store);
-        let Some(session) = crate::ops::human_session::session_by_id(&store, id).await? else {
+        let Some(session) = crate::ops::session::session_by_id(&store, id).await? else {
             return Ok(None);
         };
         let target = crate::machine::connection::find_registered_machine(target).await?;

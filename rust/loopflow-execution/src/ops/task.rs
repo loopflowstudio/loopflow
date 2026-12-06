@@ -2014,11 +2014,9 @@ async fn creation_record(
     };
     let chosen = match (source.conversation(store, id)?, existing) {
         (Some(session), _) => Some(session),
-        (None, Some(task)) => {
-            crate::ops::human_session::primary::task_conversation(store, &task.id)
-                .await
-                .map_err(|error| task_error(format!("{error:#}")))?
-        }
+        (None, Some(task)) => crate::ops::session::primary::task_conversation(store, &task.id)
+            .await
+            .map_err(|error| task_error(format!("{error:#}")))?,
         (None, None) => None,
     };
     let session = match chosen {
@@ -2931,15 +2929,9 @@ pub fn prepare_conversation_beside(task: &Task) {
     let prepared = block_on_task(async {
         let store = task_store().await?;
         let worktree = task.worktree().map_err(task_error)?.clone();
-        crate::ops::human_session::primary::ensure_task(
-            &store,
-            &worktree,
-            task.id.as_str(),
-            None,
-            false,
-        )
-        .await
-        .map_err(task_error)?;
+        crate::ops::session::primary::ensure_task(&store, &worktree, task.id.as_str(), None, false)
+            .await
+            .map_err(task_error)?;
         Ok(())
     });
     if let Err(error) = prepared {

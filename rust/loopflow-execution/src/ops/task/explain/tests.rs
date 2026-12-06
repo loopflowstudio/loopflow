@@ -16,8 +16,8 @@ use std::fs;
 use std::path::Path;
 
 use crate::ops::context::ContextFact;
-use crate::ops::human_session::tests::SessionHome;
 use crate::ops::run::WorkSelection;
+use crate::ops::session::tests::SessionHome;
 use crate::ops::task::{
     explain_task_checkout, explain_task_run, TaskCheckoutBehavior, TaskCheckoutExplanation,
     TaskProcessOptions, TaskRunAction, TaskRunExplanation,

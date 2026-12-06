@@ -515,11 +515,11 @@ fn commit_skill_step(repo_root: &Path, skill: &str) {
 /// would in the conversation's directory with its agent and Work. This process
 /// stays the provider's launcher and its one LfProcess.
 fn launch_conversation(
-    launch: loopflow_execution::ops::human_session::ConversationLaunch,
+    launch: loopflow_execution::ops::session::ConversationLaunch,
     args: &[String],
 ) -> anyhow::Result<()> {
     use loopflow_execution::durable::WorkRef;
-    let loopflow_execution::ops::human_session::ConversationLaunch {
+    let loopflow_execution::ops::session::ConversationLaunch {
         agent,
         cwd,
         work,

@@ -295,9 +295,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
         ..Default::default()
     };
     for expected in ["a-alias", "b-subdir"] {
-        let page = crate::ops::human_session::list(&store, &filter)
-            .await
-            .unwrap();
+        let page = crate::ops::session::list(&store, &filter).await.unwrap();
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].id, expected);
         assert_eq!(page[0].task_ids, vec![task.clone()]);
@@ -308,9 +306,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
     filter.orphan = true;
     filter.after = Some(String::new());
     for expected in ["c-repo", "d-orphan"] {
-        let page = crate::ops::human_session::list(&store, &filter)
-            .await
-            .unwrap();
+        let page = crate::ops::session::list(&store, &filter).await.unwrap();
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].id, expected);
         assert!(page[0].task_ids.is_empty());

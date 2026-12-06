@@ -1267,11 +1267,7 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
         .unwrap();
     assert_eq!(sessions, if fork { 2 } else { 1 });
     let captures: i64 = sql
-        .query_row(
-            "SELECT count(*) FROM session_inputs",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT count(*) FROM session_inputs", [], |r| r.get(0))
         .unwrap();
     assert_eq!(captures, 2, "thread preparation was replayed");
     if fork {
@@ -1504,7 +1500,13 @@ fn headless_run(command: &[&str], resume: bool) {
         .unwrap();
     let launched = fixture.wait_file("launched");
     let sql = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
-    let (session, step): (String,String) = sql.query_row("SELECT session_id,lf_process_id FROM session_inputs WHERE receipt_key=?1", [launched.trim()], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let (session, step): (String, String) = sql
+        .query_row(
+            "SELECT session_id,lf_process_id FROM session_inputs WHERE receipt_key=?1",
+            [launched.trim()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
     // A Graph step or run settles on its own row with its exit; a bare run
     // ends with its agent, whose exit lf may not see.
     let graph_row = |id: &str| -> bool {

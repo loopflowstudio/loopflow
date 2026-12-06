@@ -28,7 +28,7 @@ fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmit
     issue["identifier"] = json!("FIX-2");
     provider.issues.push(issue);
     RunAdmitRequest {
-        directory: repo.to_str().unwrap().into(),
+        directory: repo.to_owned(),
         request_id: "import-run".into(),
         work: "FIX-2".into(),
         graph: Some("proof".into()),

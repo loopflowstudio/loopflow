@@ -149,7 +149,7 @@ pub fn admit(
     }
     args.extend(["--".into(), work.clone()]);
     args.extend(graph.iter().cloned());
-    launch::start_with(Path::new(directory), &args, environment)
+    launch::start_with(directory, &args, environment)
 }
 
 /// `task.auto.on`: turn auto on and start the Task's run detached, as

@@ -10,7 +10,7 @@ use crate::id::{LfSessionId, RunId, RunStepId, StopId, WorkId, WorkspaceId};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RunAdmitRequest {
-    pub directory: String,
+    pub directory: std::path::PathBuf,
     pub request_id: String,
     pub work: String,
     #[serde(deserialize_with = "Option::deserialize")]

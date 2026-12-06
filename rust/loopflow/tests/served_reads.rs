@@ -1788,7 +1788,7 @@ fn server_operations_match_their_lf_commands() {
         // compares the run, and comments differ by their saved IDs.
         | Write::TaskRun { .. }
         // The same body ID is compared across adapters in work_admission_vertical_slice.
-        | Write::RunAdmit { .. }
+        | Write::RunAdmit(_)
         | Write::TaskAutoOn { .. }
         | Write::TaskSteer { .. }
         | Write::TaskReport { .. }

@@ -38,7 +38,7 @@ fn wait_for<T>(mut read: impl FnMut() -> Option<T>) -> T {
 }
 
 fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
-    Write::RunAdmit {
+    Write::RunAdmit(loopflow_model::contract::RunAdmitRequest {
         directory: repo.to_owned(),
         request_id: id.to_owned(),
         work: work.to_owned(),
@@ -46,7 +46,7 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
         from: from.map(str::to_owned),
         agent: None,
         approve: false,
-    }
+    })
 }
 
 #[test]

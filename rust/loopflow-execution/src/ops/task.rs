@@ -742,8 +742,7 @@ pub fn admit_task_run(
     crate::runtime::block_on(async {
         crate::engine::creation::validate_id(&request.request_id)?;
         let store = task_store().await?;
-        let repo =
-            crate::git::worktrees::main_repo_root(Path::new(&request.directory))?.canonicalize()?;
+        let repo = crate::git::worktrees::main_repo_root(&request.directory)?.canonicalize()?;
         if store
             .sqlite
             .creation_receipt(&request.request_id)?

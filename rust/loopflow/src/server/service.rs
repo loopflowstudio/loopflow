@@ -2273,19 +2273,13 @@ async fn operate(
     }
     let measured = matches!(&operation, Operation::Measured(_));
     let remembered = request_id
-        .clone()
+        .as_ref()
         .filter(|_| {
-            use crate::lf::commands::write::Write;
-            operation.is_write()
-                && !matches!(
-                    &operation,
-                    Operation::Write(Write::RunAdmit { .. })
-                        | Operation::Measured(super::wire::MeasuredOperation::Write {
-                            change: Write::RunAdmit { .. }
-                        })
-                )
+            operation
+                .write()
+                .is_some_and(|change| change.remembers_answer())
         })
-        .map(|request_id| Remembered::new(request_id, &operation));
+        .map(|id| Remembered::new(id.clone(), &operation));
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {

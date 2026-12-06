@@ -381,7 +381,7 @@ pub fn admit_task_run(
     json: bool,
 ) -> Result<()> {
     use loopflow_execution::{engine::launch, ops::task};
-    let change = super::write::Write::RunAdmit {
+    let request = loopflow_model::contract::RunAdmitRequest {
         directory: directory.to_path_buf(),
         request_id: request_id.to_owned(),
         work: issue.to_owned(),
@@ -390,32 +390,20 @@ pub fn admit_task_run(
         agent: cli.agent.clone(),
         approve: cli.batch,
     };
-    let print = |reply: &loopflow_model::contract::RunAdmitResult| -> Result<()> {
+    if !launch::expected() {
+        let super::write::WriteResult::RunAdmit(reply) =
+            super::write::Write::RunAdmit(request).run()?
+        else {
+            unreachable!("run.admit answers with a RunAdmitResult")
+        };
         if json {
-            println!("{}", serde_json::to_string(reply)?);
+            println!("{}", serde_json::to_string(&reply)?);
         } else {
             println!("{}", reply.sentence);
         }
-        Ok(())
-    };
-    if !launch::expected() {
-        let super::write::WriteResult::RunAdmit(reply) = change.run()? else {
-            unreachable!("run.admit answers with a RunAdmitResult")
-        };
-        return print(&reply);
+        return Ok(());
     }
-    let admission = task::admit_task_run(
-        &loopflow_model::contract::RunAdmitRequest {
-            directory: directory.to_string_lossy().into_owned(),
-            request_id: request_id.to_owned(),
-            work: issue.to_owned(),
-            graph: graph.map(str::to_owned),
-            from: from.map(str::to_owned),
-            agent: cli.agent.clone(),
-            approve: cli.batch,
-        },
-        crate::lf::navigation::command_merges,
-    )?;
+    let admission = task::admit_task_run(&request, crate::lf::navigation::command_merges)?;
     let Some((label, cursor)) = admission.start.clone() else {
         launch::report(Ok(&admission.answer()?));
         return Ok(());

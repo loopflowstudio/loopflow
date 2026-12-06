@@ -2125,7 +2125,7 @@ mod tests {
                 ownership: &me,
                 placement: None,
                 graph: r#"{"name":"code","steps":[]}"#,
-                initial: super::super::run_admission::InitialRun::At("review"),
+                initial: &super::super::run_admission::InitialRun::At("review".into()),
                 expected_auto: None,
                 auto: None,
             })

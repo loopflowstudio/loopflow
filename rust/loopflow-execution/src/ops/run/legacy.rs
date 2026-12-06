@@ -11,7 +11,6 @@ use crate::ops::{workspace::TaskPlacement, OpsError, OpsResult};
 use crate::store::task_work::{carrier_may_run, decode_row};
 use crate::store::SharedStore;
 
-#[allow(clippy::too_many_arguments)]
 pub(in crate::ops) async fn continue_run(
     store: &SharedStore,
     main: &Path,
@@ -21,14 +20,13 @@ pub(in crate::ops) async fn continue_run(
     mode: TaskRunMode,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<(Task, TaskRunStart)> {
-    let message = |error: crate::store::StoreError| OpsError::Message(error.to_string());
     let sqlite = &store.sqlite;
-    let mut expected = sqlite.task_graph_row(&task.id).map_err(message)?;
+    let mut expected = sqlite.task_graph_row(&task.id).map_err(task::task_error)?;
     let mut row = expected
         .clone()
         .map(decode_row)
         .transpose()
-        .map_err(message)?;
+        .map_err(task::task_error)?;
     if let Some(standing) = row.as_ref().filter(|row| {
         opts.auto_on
             && opts
@@ -63,12 +61,12 @@ pub(in crate::ops) async fn continue_run(
             }
             // The carrier can stop while an auto request waits for its
             // registration. Select again from the position it left.
-            expected = sqlite.task_graph_row(&task.id).map_err(message)?;
+            expected = sqlite.task_graph_row(&task.id).map_err(task::task_error)?;
             row = expected
                 .clone()
                 .map(decode_row)
                 .transpose()
-                .map_err(message)?;
+                .map_err(task::task_error)?;
         }
     }
     if row.as_ref().is_some_and(|row| {
@@ -110,7 +108,7 @@ pub(in crate::ops) async fn continue_run(
     )?;
     let saved_auto = sqlite
         .task_auto(&task.id)
-        .map_err(message)?
+        .map_err(task::task_error)?
         .map(|mark| mark.state);
     let mark = if opts.auto_on {
         Some((
@@ -131,38 +129,14 @@ pub(in crate::ops) async fn continue_run(
     } else {
         saved_auto.or(mark.as_ref().map(|(auto, _)| auto.state))
     };
-    let stop = match &selection.start {
-        None => Some(crate::task_graph::END.to_string()),
-        Some(start) => {
-            super::admission::stop_at(&selection.graph, start, mode.runs_through(), auto, merges)
-        }
-    };
-    let (id, started, cursor);
-    let initial = if let Some(stop) = &stop {
-        InitialRun::At(stop)
-    } else {
-        (id, started) =
-            super::admission::carrier().map_err(|err| OpsError::Message(err.to_string()))?;
-        cursor = serde_json::to_string(
-            &selection
-                .start
-                .as_ref()
-                .expect("a Run with work remaining")
-                .cursor,
-        )
-        .map_err(|err| OpsError::Message(err.to_string()))?;
-        InitialRun::Carried {
-            cursor: &cursor,
-            id: &id,
-            started: &started,
-        }
-    };
-    let graph = serde_json::to_string(&selection.graph)
-        .map_err(|err| OpsError::Message(err.to_string()))?;
-    let ownership =
-        crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id).map_err(message)?)
-            .map_err(message)?;
-    let pr = placement.map(|p| p.pr(&task.id));
+    let initial = super::admission::initial_run(&selection, mode.runs_through(), auto, merges)
+        .map_err(task::task_error)?;
+    let graph = serde_json::to_string(&selection.graph).map_err(task::task_error)?;
+    let ownership = crate::store::ownership::acquire(
+        sqlite,
+        sqlite.task_scope(&task.id).map_err(task::task_error)?,
+    )
+    .map_err(task::task_error)?;
     sqlite
         .admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
@@ -171,24 +145,18 @@ pub(in crate::ops) async fn continue_run(
                 replace: selection.take_up && expected.is_some(),
             },
             ownership: &ownership,
-            placement: placement.zip(pr.as_ref()).map(|(p, pr)| {
-                (
-                    p.plan.worktree_path.as_path(),
-                    p.workspace_slug.as_str(),
-                    pr,
-                )
-            }),
+            placement: placement.map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),
             graph: &graph,
-            initial,
+            initial: &initial,
             expected_auto: saved_auto,
             auto: mark.as_ref().map(|(mark, unset)| (mark, *unset)),
         })
         .map_err(|error| crate::engine::Error::written(&error.into()))?;
 
-    let start = match (selection.start, stop) {
+    let start = match (selection.start, initial) {
         (None, _) => TaskRunStart::Ended,
-        (_, Some(step)) => TaskRunStart::Waiting(step),
-        (Some(start), None) => {
+        (_, InitialRun::At(step)) => TaskRunStart::Waiting(step),
+        (Some(start), InitialRun::Carried { .. }) => {
             let graph = &selection.graph;
             let step = if start.place == crate::task_graph::Place::default() {
                 format!("{} from start", graph.name)
@@ -200,7 +168,7 @@ pub(in crate::ops) async fn continue_run(
                 step,
                 interrupt_cursor: sqlite
                     .latest_task_event(&task.id)
-                    .map_err(message)?
+                    .map_err(task::task_error)?
                     .map_or(0, |event| event.id),
                 merges: auto != Some(AutoState::Off)
                     && graph.reaches_landing(&start.place, through, merges),
@@ -216,7 +184,7 @@ pub(in crate::ops) async fn continue_run(
     } else {
         sqlite
             .task(&task.id)
-            .map_err(message)?
+            .map_err(task::task_error)?
             .ok_or_else(|| OpsError::TaskNotFound(task.identifier.clone()))?
     };
     Ok((placed, start))

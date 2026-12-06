@@ -283,6 +283,7 @@ pub(crate) fn place_moved_task_graph(
         by,
     )
 }
+#[cfg(any(test, feature = "test-support"))]
 pub fn take_up_task_graph(
     store: &SqliteStore,
     task: &TaskId,

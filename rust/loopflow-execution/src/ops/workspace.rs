@@ -39,20 +39,9 @@ pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
     let pull_request = pr.map(|pr| PullRequest {
         id: pr.id.clone(),
         phase: pr.phase(),
-        number: pr
-            .publication
-            .as_ref()
-            .and_then(|p| p.github.as_ref())
-            .map(|p| p.number),
-        url: pr
-            .publication
-            .as_ref()
-            .and_then(|p| p.github.as_ref())
-            .map(|p| p.url.clone()),
-        head_sha: pr
-            .publication
-            .and_then(|p| p.github)
-            .and_then(|p| p.head_sha),
+        number: pr.github().map(|github| github.number),
+        url: pr.github().map(|github| github.url.clone()),
+        head_sha: pr.head_sha().map(str::to_owned),
     });
     let landing = landing.map(|l| Landing {
         id: l.id,

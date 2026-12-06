@@ -26,12 +26,12 @@ pub struct RunAdmissionIds {
 }
 
 #[derive(Debug)]
-pub enum InitialRun<'a> {
-    At(&'a str),
+pub enum InitialRun {
+    At(String),
     Carried {
-        cursor: &'a str,
-        id: &'a LfProcessId,
-        started: &'a ExecutionStart,
+        cursor: String,
+        id: LfProcessId,
+        started: ExecutionStart,
     },
 }
 
@@ -49,10 +49,10 @@ pub struct PreparedRunAdmission<'a> {
     pub task: &'a TaskId,
     pub standing: StandingRun<'a>,
     pub ownership: &'a OwnershipFacts,
-    /// Path, Workspace slug and initial PR evidence, if a reservation is needed.
-    pub placement: Option<(&'a Path, &'a str, &'a TaskPr)>,
+    /// Path and initial PR evidence, if a reservation is needed.
+    pub placement: Option<(&'a Path, TaskPr)>,
     pub graph: &'a str,
-    pub initial: InitialRun<'a>,
+    pub initial: &'a InitialRun,
     /// Auto state read when choosing which steps this Run meets.
     pub expected_auto: Option<AutoState>,
     /// A configured default (only when unset), or explicit auto on.
@@ -257,8 +257,8 @@ impl SqliteStore {
         if placed {
             super::task_ownership::claim_in(&tx, task, ownership)?;
         } else {
-            let (path, slug, pr) = placement.ok_or(StoreError::NotFound)?;
-            super::children::place_task_in(&tx, task, path, slug, pr, ownership)?;
+            let (path, pr) = placement.ok_or(StoreError::NotFound)?;
+            super::children::place_task_in(&tx, task, path, &pr.slug, &pr, ownership)?;
         }
 
         let initial_step = match initial {
@@ -424,25 +424,28 @@ mod tests {
             .unwrap();
         let me = fixture::ownership(&store, store.task_scope(&task.id).unwrap());
         let original = identity("original");
+        let carrier = LfProcessId::new();
+        let started = ExecutionStart::reserved(100);
+
+        let invalid = InitialRun::Carried {
+            cursor: "invalid JSON".into(),
+            id: carrier,
+            started,
+        };
+        let review = InitialRun::At("review".into());
+        let elsewhere = InitialRun::At("elsewhere".into());
         let prepared = |initial| PreparedRunAdmission {
             task: &task.id,
             standing: StandingRun::Refuse(&original),
             ownership: &me,
-            placement: Some((&path, "probe", &pr)),
+            placement: Some((&path, pr.clone())),
             graph: GRAPH,
             initial,
             expected_auto: None,
             auto: None,
         };
-        let carrier = LfProcessId::new();
-        let started = ExecutionStart::reserved(100);
-
         // This fails after both checkout reservation and Graph insertion.
-        let failed = store.admit_workspace_and_run(prepared(InitialRun::Carried {
-            cursor: "invalid JSON",
-            id: &carrier,
-            started: &started,
-        }));
+        let failed = store.admit_workspace_and_run(prepared(&invalid));
         assert!(matches!(failed, Err(StoreError::Sqlite(_))));
         assert!(store.task_checkout(&task.id).unwrap().is_none());
         assert!(store.task_graph_row(&task.id).unwrap().is_none());
@@ -451,11 +454,7 @@ mod tests {
         let mut ids = None;
         let traced = assert_no_empty_writes(&store, || {
             statements(&store, || {
-                ids = Some(
-                    store
-                        .admit_workspace_and_run(prepared(InitialRun::At("review")))
-                        .unwrap(),
-                );
+                ids = Some(store.admit_workspace_and_run(prepared(&review)).unwrap());
             })
         });
         assert_eq!(
@@ -481,9 +480,8 @@ mod tests {
         assert_eq!(receipt.disposition, RecoveryDisposition::Continue);
         assert_eq!(receipt.result, Some(serde_json::to_value(&ids).unwrap()));
         assert_eq!(
-            assert_no_empty_writes(&store, || store
-                .admit_workspace_and_run(prepared(InitialRun::At("review"))))
-            .unwrap(),
+            assert_no_empty_writes(&store, || store.admit_workspace_and_run(prepared(&review)))
+                .unwrap(),
             ids
         );
         let checkout = store.task(&task.id).unwrap().unwrap();
@@ -496,7 +494,7 @@ mod tests {
         for rejected in [&changed, &identity("fresh")] {
             let result = store.admit_workspace_and_run(PreparedRunAdmission {
                 standing: StandingRun::Refuse(rejected),
-                ..prepared(InitialRun::At("elsewhere"))
+                ..prepared(&elsewhere)
             });
             let Err(StoreError::Stale(message)) = result else {
                 panic!("{result:?}")
@@ -569,10 +567,10 @@ mod tests {
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
-                initial: InitialRun::Carried {
-                    cursor: r#"{"index":0}"#,
-                    id: &carrier,
-                    started: &ExecutionStart::reserved(100),
+                initial: &InitialRun::Carried {
+                    cursor: r#"{"index":0}"#.into(),
+                    id: carrier,
+                    started: ExecutionStart::reserved(100),
                 },
                 expected_auto: None,
                 auto: None,
@@ -622,10 +620,10 @@ mod tests {
                 ownership: &me,
                 placement: None,
                 graph: GRAPH,
-                initial: InitialRun::Carried {
-                    cursor: r#"{"index":0}"#,
-                    id: &old,
-                    started: &start,
+                initial: &InitialRun::Carried {
+                    cursor: r#"{"index":0}"#.into(),
+                    id: old.clone(),
+                    started: start.clone(),
                 },
                 expected_auto: None,
                 auto: None,

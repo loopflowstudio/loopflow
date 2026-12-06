@@ -821,6 +821,7 @@ impl SqliteStore {
 
     /// Take up `graph` for the Task as it is defined now, at `start`. It
     /// replaces the Task's earlier Graph.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_up_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         admit_run_in(&conn, task, graph, START, true)?;
@@ -830,6 +831,7 @@ impl SqliteStore {
     /// Put the Task on a run from `cursor`, carried by `by`. Returns false,
     /// writing nothing, when the Task no longer stands where `row` read it, so
     /// two runs cannot both set out.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_task_graph_run(
         &self,
         task: &TaskId,

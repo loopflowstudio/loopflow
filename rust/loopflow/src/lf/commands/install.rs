@@ -2938,6 +2938,7 @@ fn promote_from_installation(
         },
         app_was_running: false,
         disposable_store_owned: false,
+        server_fence: None,
     };
     loopflow_execution::installation::write_switch(&root, &switch)?;
     let in_place = artifacts.app_source.is_some() && artifacts.app_source == artifacts.app_target;
@@ -3380,6 +3381,7 @@ mod artifact_tests {
             activation,
             app_was_running: false,
             disposable_store_owned: false,
+            server_fence: None,
         }
     }
 

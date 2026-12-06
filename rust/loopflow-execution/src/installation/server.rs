@@ -34,6 +34,9 @@ pub fn ensure() -> Result<crate::machine::client::Status> {
         &std::env::current_exe()?,
     )?
     .sha256;
+    if let Some(refusal) = super::server_start_refusal(&selected)? {
+        anyhow::bail!("{refusal}");
+    }
     let installed = |status: &crate::machine::client::Status| {
         status.ready && status.executable_sha256.as_ref() == Some(&selected)
     };
@@ -94,8 +97,10 @@ fn register(home: &Path, executable: &Path, replace: bool) -> Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn register_default(_home: &Path, _executable: &Path, replace: bool) -> Result<()> {
-    register_bundled(replace)
+fn register_default(_home: &Path, _executable: &Path, _replace: bool) -> Result<()> {
+    // A booted-out job can still report Enabled. Re-register an approved job
+    // whenever the selected server is not ready, even without a live socket.
+    register_bundled()
 }
 
 #[cfg(target_os = "linux")]
@@ -174,7 +179,7 @@ pub fn retire_self_if_registered() {
 }
 
 #[cfg(target_os = "macos")]
-fn register_bundled(replace: bool) -> Result<()> {
+fn register_bundled() -> Result<()> {
     use std::ffi::CStr;
     unsafe extern "C" {
         fn lf_server_register(
@@ -191,7 +196,7 @@ fn register_bundled(replace: bool) -> Result<()> {
         lf_server_register(
             c"com.loopflow.server.plist".as_ptr(),
             c"com.loopflow.machine.plist".as_ptr(),
-            replace,
+            true,
             error.as_mut_ptr(),
             error.len(),
         )

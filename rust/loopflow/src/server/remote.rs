@@ -69,10 +69,14 @@ pub(super) async fn manage(
         ));
     }
 
-    loop {
+    while !server.stop.is_cancelled() {
         let result = tokio::select! {
+            _ = server.stop.cancelled() => break,
             request = requests.recv() => {
-                let Some(request) = request else { return Ok(()) };
+                let Some(request) = request else {
+                    if server.stop.is_cancelled() { break; }
+                    return Ok(());
+                };
                 let (requested, reply) = match request {
                     Control::Status { reply } => {
                         let mut reading = status.clone();
@@ -163,6 +167,12 @@ pub(super) async fn manage(
             }
         }
     }
+    bindings.abort_all();
+    drop(requests);
+    // Keep the listener's connection tasks alive until their admitted
+    // requests finish. The listener closes its sockets on the same signal.
+    server.sessions.wait().await;
+    Ok(())
 }
 
 struct Listener {
@@ -251,11 +261,12 @@ async fn run(bound: Listener, server: Arc<Server>) -> Result<()> {
     let owner = check_owner(&bound.host, &bound.config);
     tokio::pin!(owner);
     let mut tls = bound.tls;
-    loop {
+    while !server.stop.is_cancelled() {
         let accepted = futures_util::future::select_all(
             bound.sockets.iter().map(|socket| Box::pin(socket.accept())),
         );
         let (socket, peer) = tokio::select! {
+            _ = server.stop.cancelled() => break,
             (accepted, _, _) = accepted => accepted?,
             _ = connections.join_next(), if !connections.is_empty() => continue,
             checked = &mut owner => {
@@ -290,6 +301,9 @@ async fn run(bound: Listener, server: Arc<Server>) -> Result<()> {
             }
         });
     }
+    drop(bound.sockets);
+    server.sessions.wait().await;
+    Ok(())
 }
 
 fn reject(status: StatusCode) -> ErrorResponse {

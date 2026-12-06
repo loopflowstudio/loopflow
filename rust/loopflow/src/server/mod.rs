@@ -52,6 +52,14 @@ pub fn run() -> anyhow::Result<()> {
         .build()?;
     let _installed = loopflow_execution::runtime::install(runtime.handle().clone());
     let result = runtime.block_on(service::run());
-    runtime.shutdown_timeout(std::time::Duration::from_secs(2));
-    result
+    let shutdown = match result {
+        // A disconnected session may already have handed work to the blocking
+        // pool. Give it what's left of the same drain budget.
+        Ok(service::ShutdownReason::Terminated { deadline }) => {
+            deadline.saturating_duration_since(tokio::time::Instant::now())
+        }
+        _ => std::time::Duration::from_secs(2),
+    };
+    runtime.shutdown_timeout(shutdown);
+    result.map(|_| ())
 }

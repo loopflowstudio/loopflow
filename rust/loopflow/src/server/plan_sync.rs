@@ -24,6 +24,7 @@ use loopflow_storage::planning_sync::TrackerReading;
 use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier};
 use loopflow_storage::sqlite::SqliteStore;
 use tokio::sync::{mpsc, oneshot, watch, Notify};
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 const BUDGET: usize = loopflow_execution::machine::wire::MAX_MESSAGE / 2;
@@ -68,13 +69,27 @@ impl Handle {
     }
 }
 
-pub(super) fn start() -> Result<Handle> {
+pub(super) struct Exit {
+    wake: StoreWaker,
+    exited: oneshot::Receiver<()>,
+}
+
+impl Exit {
+    pub(super) async fn finish(self) {
+        self.wake.wake();
+        let _ = self.exited.await;
+    }
+}
+
+pub(super) fn start(stop: CancellationToken) -> Result<(Handle, Exit)> {
     let path = store::default_db_path();
     let changes = StoreChanges::watch(&path);
     let wake = changes.waker();
     let (requests, incoming) = mpsc::channel(16);
     let (sequence, reading) = watch::channel(None);
+    let (finished, exited) = oneshot::channel();
     let reload = Arc::new(AtomicBool::new(true));
+    let worker = Worker::new(wake.clone(), stop);
     let handle = Handle {
         requests,
         wake: wake.clone(),
@@ -84,12 +99,13 @@ pub(super) fn start() -> Result<Handle> {
     std::thread::Builder::new()
         .name("plan-sync".into())
         .spawn(move || {
+            let _finished = finished;
             loopflow_execution::journal::request::isolate(|| {
-                watch(path, changes, incoming, reload, sequence, wake)
+                watch(path, changes, incoming, reload, sequence, worker)
             });
         })?;
     tokio::spawn(watch_trackers(handle.sequence.clone()));
-    Ok(handle)
+    Ok((handle, Exit { wake, exited }))
 }
 
 /// The hub checks the trackers for its bound repositories even while its
@@ -131,12 +147,11 @@ fn watch(
     mut incoming: mpsc::Receiver<SyncRequest>,
     reload: Arc<AtomicBool>,
     sequence: watch::Sender<Option<i64>>,
-    wake: StoreWaker,
+    mut worker: Worker,
 ) {
     let mut sqlite = None;
-    let mut worker = Worker::new(wake);
     let mut probe = SystemTime::now();
-    loop {
+    while !worker.stop.is_cancelled() {
         let now = SystemTime::now();
         let mut request = match incoming.try_recv() {
             Ok(request) => Some(request),
@@ -170,7 +185,11 @@ fn watch(
             });
             let hub_nudged = worker.hub.as_mut().is_some_and(PlanConnection::check_watch);
             if let Some(request) = request.take() {
-                let result = worker.sync(store, &request.directory);
+                let result = if worker.stop.is_cancelled() {
+                    Err(anyhow!("Loopflow server is stopping"))
+                } else {
+                    worker.sync(store, &request.directory)
+                };
                 let _ = request.reply.send(result);
             }
             let hub_due = worker.tick(store, refresh, plan_changed, hub_nudged)?;
@@ -199,6 +218,7 @@ fn watch(
 
 struct Worker {
     wake: StoreWaker,
+    stop: CancellationToken,
     hub: Option<PlanConnection>,
     hub_retry: Retry,
     repositories: BTreeMap<String, Retry>,
@@ -207,9 +227,10 @@ struct Worker {
 }
 
 impl Worker {
-    fn new(wake: StoreWaker) -> Self {
+    fn new(wake: StoreWaker, stop: CancellationToken) -> Self {
         Self {
             wake,
+            stop,
             hub: None,
             hub_retry: Retry::default(),
             repositories: BTreeMap::new(),
@@ -260,6 +281,9 @@ impl Worker {
         changed: bool,
         nudged: bool,
     ) -> Result<Option<SystemTime>> {
+        if self.stop.is_cancelled() {
+            return Ok(None);
+        }
         let Some(client) = self.hub.as_mut() else {
             return Ok(None);
         };
@@ -275,6 +299,9 @@ impl Worker {
         let repos = store.plan_sync_repositories()?;
         self.repositories.retain(|repo, _| repos.contains_key(repo));
         for (repo, unsent) in repos {
+            if self.stop.is_cancelled() {
+                break;
+            }
             if !Path::new(&repo).is_dir() {
                 self.repositories.remove(&repo);
                 continue;
@@ -309,6 +336,9 @@ impl Worker {
         refresh: bool,
         plan_changed: bool,
     ) -> Result<Option<SystemTime>> {
+        if self.stop.is_cancelled() {
+            return Ok(None);
+        }
         if refresh || plan_changed {
             let mut peers = HashMap::new();
             for rental in loopflow_execution::rental::recovery::live_rentals(store)? {
@@ -339,6 +369,9 @@ impl Worker {
             self.rentals = peers;
         }
         for (id, peer) in &mut self.rentals {
+            if self.stop.is_cancelled() {
+                break;
+            }
             let nudged = peer.client.check_watch();
             if !peer.retry.ready(SystemTime::now(), nudged || plan_changed) {
                 continue;

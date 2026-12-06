@@ -382,6 +382,12 @@ impl ActivationTargets {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ServerFence {
+    pub target_planning_epoch: u32,
+    pub was_running: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SwitchReceipt {
     pub schema_version: u32,
     pub id: String,
@@ -399,6 +405,8 @@ pub struct SwitchReceipt {
     pub activation: ActivationTargets,
     pub app_was_running: bool,
     pub disposable_store_owned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_fence: Option<ServerFence>,
 }
 
 impl SwitchReceipt {
@@ -514,6 +522,12 @@ impl SwitchReceipt {
                 self.id
             ));
         }
+        if self.server_fence.is_some() && self.recovery_owner != RecoveryOwner::Candidate {
+            bail!(
+                "install switch {} fences the server without candidate recovery ownership",
+                self.id
+            );
+        }
         if self.phase.order() >= SwitchPhase::Advancing.order()
             && !self.target_store_advance_started
         {
@@ -552,6 +566,7 @@ impl SwitchReceipt {
             || self.coordinator != prior.coordinator
             || self.candidate != prior.candidate
             || self.activation != prior.activation
+            || self.server_fence != prior.server_fence
             || self.target.installation_id != prior.target.installation_id
             || self.target.source != prior.target.source
             || self.target.store != prior.target.store
@@ -989,10 +1004,7 @@ fn same_build(a: &Path, b: &Path) -> bool {
 }
 
 pub fn read_state(root: &Path) -> Result<InstallationState> {
-    let switch_path = root.join(SWITCH_FILE);
-    if path_exists(&switch_path)? {
-        let receipt: SwitchReceipt = read_json(&switch_path)?;
-        receipt.validate()?;
+    if let Some(receipt) = read_switch(root)? {
         return Ok(InstallationState::Switching(Box::new(receipt)));
     }
     let active_path = root.join(ACTIVE_FILE);
@@ -1002,6 +1014,54 @@ pub fn read_state(root: &Path) -> Result<InstallationState> {
         return Ok(InstallationState::Settled(Box::new(active)));
     }
     Ok(InstallationState::Legacy)
+}
+
+fn read_switch(root: &Path) -> Result<Option<SwitchReceipt>> {
+    let receipt: SwitchReceipt = match read_json(&root.join(SWITCH_FILE)) {
+        Ok(receipt) => receipt,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.kind() == ErrorKind::NotFound) =>
+        {
+            return Ok(None)
+        }
+        Err(error) => return Err(error),
+    };
+    receipt.validate()?;
+    Ok(Some(receipt))
+}
+
+/// The receipt protects the store being switched, including aliases of it.
+/// Existing clients and non-server commands do not use this startup gate.
+pub fn server_start_refusal(executable_sha256: &str) -> Result<Option<String>> {
+    server_start_refusal_at(
+        &root()?,
+        &crate::store::default_db_path(),
+        executable_sha256,
+    )
+}
+
+fn server_start_refusal_at(
+    root: &Path,
+    store: &Path,
+    executable_sha256: &str,
+) -> Result<Option<String>> {
+    let Some(receipt) = read_switch(root)? else {
+        return Ok(None);
+    };
+    let Some(fence) = &receipt.server_fence else {
+        return Ok(None);
+    };
+    if !crate::store::same_database_file(store, &receipt.target.store)?
+        || (receipt.target_store_advanced && receipt.candidate.sha256 == executable_sha256)
+    {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "Loopflow server cannot start during the switch to planning epoch {}. Run `lf install` to finish or recover the switch.",
+        fence.target_planning_epoch
+    )))
 }
 
 /// The install selection ordinary startup should use while a switch receipt is
@@ -1663,6 +1723,7 @@ mod tests {
             },
             app_was_running: false,
             disposable_store_owned: false,
+            server_fence: None,
         }
     }
 
@@ -1673,6 +1734,74 @@ mod tests {
             root_for_home(account_home),
             Path::new("/Users/example/.lf-machine/install")
         );
+    }
+
+    #[test]
+    fn server_start_refusal_uses_the_fenced_store_and_candidate_build() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("installation");
+        let prior = selection(directory.path(), "prior", InstallSource::Published);
+        let mut target = selection(directory.path(), "target", InstallSource::Published);
+        target.store = prior.store.clone();
+        let mut receipt = switch(prior.clone(), target, prior.artifact_set.clone());
+        let old_sha = receipt.coordinator.sha256.clone();
+        let new_sha = receipt.candidate.sha256.clone();
+        let store = receipt.target.store.clone();
+        let refusal = |store: &Path, sha: &str| server_start_refusal_at(&root, store, sha).unwrap();
+
+        // Schema 1 from a released coordinator has no fence field.
+        let released = serde_json::to_value(&receipt).unwrap();
+        assert!(released.get("server_fence").is_none());
+        assert_eq!(
+            serde_json::from_value::<SwitchReceipt>(released)
+                .unwrap()
+                .server_fence,
+            None
+        );
+        write_switch(&root, &receipt).unwrap();
+        assert_eq!(refusal(&store, &old_sha), None);
+        clear_switch(&root, &receipt.id).unwrap();
+
+        receipt.server_fence = Some(ServerFence {
+            target_planning_epoch: 2,
+            was_running: true,
+        });
+        assert!(write_switch(&root, &receipt).is_err());
+        receipt.recovery_owner = RecoveryOwner::Candidate;
+        write_switch(&root, &receipt).unwrap();
+        // The released reader ignores the new key. Its schema and coordinator
+        // stay unchanged, and recovery is routed to the pinned candidate.
+        let mut released = serde_json::to_value(&receipt).unwrap();
+        released.as_object_mut().unwrap().remove("server_fence");
+        let released: SwitchReceipt = serde_json::from_value(released).unwrap();
+        released.validate().unwrap();
+        assert_eq!(released.schema_version, 1);
+        assert_eq!(released.coordinator.sha256, old_sha);
+        assert_eq!(released.recovery_owner, RecoveryOwner::Candidate);
+        for sha in [&old_sha, &new_sha] {
+            let message = refusal(&store, sha).unwrap();
+            assert!(message.contains("planning epoch 2") && message.contains("lf install"));
+        }
+        assert_eq!(
+            refusal(&directory.path().join("private.db"), &old_sha),
+            None
+        );
+        fs::write(&store, "").unwrap();
+        let alias = directory.path().join("alias.db");
+        fs::hard_link(&store, &alias).unwrap();
+        assert!(refusal(&alias, &old_sha).is_some());
+
+        let mut erased = receipt.clone();
+        erased.server_fence = None;
+        assert!(write_switch(&root, &erased).is_err());
+        receipt.phase = SwitchPhase::Advancing;
+        receipt.target_store_advance_started = true;
+        write_switch(&root, &receipt).unwrap();
+        assert!(refusal(&store, &new_sha).is_some());
+        receipt.target_store_advanced = true;
+        write_switch(&root, &receipt).unwrap();
+        assert!(refusal(&store, &old_sha).is_some());
+        assert_eq!(refusal(&store, &new_sha), None);
     }
 
     #[test]

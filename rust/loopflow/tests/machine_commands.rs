@@ -2123,6 +2123,66 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
 }
 
 #[test]
+fn sigterm_finishes_the_current_plan_sync_exchange() {
+    use loopflow_test_support::MachineServer;
+    use std::time::{Duration, Instant};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let root = fixture.root.path();
+    let flags = root.join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let _mini = MachineServer::start(env!("CARGO_BIN_EXE_lf"), &root.join("remote/store"));
+    let hold = flags.join("hold-tracker");
+    fs::write(&hold, "Ownership demo").unwrap();
+    let task = plan.local_task();
+    let (mut spoke, socket) = served(&fixture);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !flags.join("hold-tracker.waiting").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the spoke did not start the exchange"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(plan.remote.task(&task).unwrap().is_some());
+    let repo = plan.local_path.to_str().unwrap();
+    let peer = plan.local.plan_carrier(repo).unwrap().unwrap().peer;
+    assert!(!plan
+        .local
+        .plan_unsent(repo, &peer, 1)
+        .unwrap()
+        .first
+        .is_empty());
+
+    // SAFETY: the fixture's own spoke server process.
+    assert_eq!(
+        unsafe { libc::kill(spoke.0.id() as libc::pid_t, libc::SIGTERM) },
+        0
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Path::new(&socket).exists() {
+        assert!(
+            Instant::now() < deadline,
+            "the spoke did not stop accepting"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        spoke.0.try_wait().unwrap().is_none(),
+        "the exchange is still held"
+    );
+    fs::remove_file(hold).unwrap();
+    assert!(spoke.0.wait().unwrap().success());
+    let delivery = plan.local.plan_unsent(repo, &peer, 1).unwrap();
+    assert!(
+        delivery.first.is_empty(),
+        "the spoke must save the hub's acknowledgment"
+    );
+}
+
+#[test]
 fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::{client::Connection, wire::ServerOperation};

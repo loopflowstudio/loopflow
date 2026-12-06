@@ -9,8 +9,12 @@ pub mod wire;
 use std::path::PathBuf;
 
 pub fn socket_path() -> anyhow::Result<PathBuf> {
+    socket_path_at(&crate::store::lf_home_dir())
+}
+
+pub fn socket_path_at(home: &std::path::Path) -> anyhow::Result<PathBuf> {
     // Keep the installed endpoint stable across upgrades.
-    Ok(crate::transport::private_directory()?.join("machine.sock"))
+    Ok(crate::transport::private_directory_at(home)?.join("machine.sock"))
 }
 
 pub mod credentials;

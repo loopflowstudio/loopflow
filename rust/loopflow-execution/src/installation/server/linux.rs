@@ -1,10 +1,155 @@
 use anyhow::{Context, Result};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{checked, detached, label};
+
+#[derive(Debug)]
+pub(super) struct SupervisorJob {
+    name: String,
+    directory: PathBuf,
+    has_manager: bool,
+    pub(super) pid: Option<libc::pid_t>,
+    active: bool,
+}
+
+impl SupervisorJob {
+    fn enabled_link(&self) -> PathBuf {
+        self.directory.join("default.target.wants").join(&self.name)
+    }
+
+    fn parked_link(&self) -> PathBuf {
+        self.directory.join(format!("{}.lf-fenced", self.name))
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled_link().exists()
+            && self
+                .directory
+                .join(&self.name)
+                .canonicalize()
+                .is_ok_and(|path| path != Path::new("/dev/null"))
+    }
+
+    pub(super) fn was_running(&self) -> bool {
+        self.pid.is_some()
+            || self.active
+            || self.enabled()
+            || self.parked_link().symlink_metadata().is_ok()
+    }
+
+    pub(super) fn stop(&self) -> Result<()> {
+        if self.enabled() {
+            // Move our enablement link out of systemd's wants directory. The
+            // link itself records whose enablement to restore after a crash.
+            // Disabled and masked units have no enablement to restore.
+            let enabled = self.enabled_link();
+            fs::rename(&enabled, self.parked_link())?;
+            fs::File::open(&self.directory)?.sync_all()?;
+            fs::File::open(
+                enabled
+                    .parent()
+                    .expect("enablement link has a wants directory"),
+            )?
+            .sync_all()?;
+        }
+        if self.has_manager {
+            checked(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
+            checked(Command::new("systemctl").args(["--user", "stop", "--no-block", &self.name]))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn wait_stopped(&self) -> Result<()> {
+        if self.has_manager {
+            // The pinned processes have exited. Wait for systemd to finish
+            // the stop job too, including a start that raced the PID sample.
+            checked(Command::new("systemctl").args(["--user", "stop", &self.name]))?;
+        }
+        Ok(())
+    }
+
+    fn restore(&self) -> Result<bool> {
+        if self.parked_link().symlink_metadata().is_err() {
+            return Ok(false);
+        }
+        if self.directory.join(&self.name).canonicalize()? == Path::new("/dev/null") {
+            fs::remove_file(self.parked_link())?;
+            return Ok(false);
+        }
+        fs::rename(self.parked_link(), self.enabled_link())?;
+        Ok(true)
+    }
+}
+
+pub(super) fn supervisor_jobs(home: &Path) -> Result<Vec<SupervisorJob>> {
+    let directory = crate::installation::account_home()?.join(".config/systemd/user");
+    let units = ["server", "machine"]
+        .into_iter()
+        .map(|namespace| format!("{}.service", label(home, namespace)))
+        .filter(|name| directory.join(name).symlink_metadata().is_ok())
+        .collect::<Vec<_>>();
+    if units.is_empty() {
+        return Ok(Vec::new());
+    }
+    let has_manager = user_manager()?;
+    units
+        .into_iter()
+        .map(|name| {
+            let mut job = SupervisorJob {
+                name,
+                directory: directory.clone(),
+                has_manager,
+                pid: None,
+                active: false,
+            };
+            if has_manager {
+                let output = Command::new("systemctl")
+                    .args([
+                        "--user",
+                        "show",
+                        "--property=MainPID,ActiveState",
+                        &job.name,
+                    ])
+                    .env("LC_ALL", "C")
+                    .output()
+                    .context("inspect Loopflow systemd unit")?;
+                anyhow::ensure!(
+                    output.status.success(),
+                    "Server supervisor: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+                for line in String::from_utf8_lossy(&output.stdout).lines() {
+                    if let Some(pid) = line.strip_prefix("MainPID=") {
+                        let pid: libc::pid_t = pid.parse()?;
+                        job.pid = (pid > 0).then_some(pid);
+                    }
+                    if let Some(state) = line.strip_prefix("ActiveState=") {
+                        job.active = matches!(state, "active" | "activating" | "reloading");
+                    }
+                }
+            }
+            Ok(job)
+        })
+        .collect()
+}
+
+/// Restore only enablement taken by promotion, never a person's disabled unit.
+pub(super) fn restore_enablement(home: &Path, start: bool) -> Result<bool> {
+    let mut started = false;
+    for job in supervisor_jobs(home)? {
+        if job.restore()? && job.has_manager {
+            checked(Command::new("systemctl").args(["--user", "daemon-reload"]))?;
+            if start {
+                checked(Command::new("systemctl").args(["--user", "start", &job.name]))?;
+                started = true;
+            }
+        }
+    }
+    Ok(started)
+}
 
 pub(super) fn user_manager() -> Result<bool> {
     let result = Command::new("systemctl")
@@ -125,6 +270,7 @@ pub(super) fn retire_legacy_custom_home(home: &Path) -> Result<()> {
                 .output();
         }
         let _ = fs::remove_file(directory.join(name));
+        let _ = fs::remove_file(directory.join(format!("{name}.lf-fenced")));
     }
     if has_manager {
         let _ = Command::new("systemctl")
@@ -140,4 +286,45 @@ pub(super) fn retire_self_if_registered() {
     }
     let home = crate::store::lf_home_dir();
     let _ = retire_legacy_custom_home(&home);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn fencing_preserves_the_difference_between_parked_disabled_and_masked_units() {
+        let temp = tempfile::tempdir().unwrap();
+        let job = SupervisorJob {
+            name: "loopflow.test.service".into(),
+            directory: temp.path().into(),
+            has_manager: false,
+            pid: None,
+            active: false,
+        };
+        let unit = job.directory.join(&job.name);
+        let enabled = job.enabled_link();
+        fs::create_dir(enabled.parent().unwrap()).unwrap();
+        fs::File::create(&unit).unwrap();
+        assert!(!job.was_running());
+        job.stop().unwrap();
+        assert!(
+            !job.restore().unwrap(),
+            "the disabled unit was not ours to enable"
+        );
+
+        symlink(&unit, &enabled).unwrap();
+        assert!(job.was_running());
+        job.stop().unwrap();
+        assert!(!enabled.exists());
+        assert!(job.restore().unwrap());
+        assert_eq!(fs::read_link(&enabled).unwrap(), unit);
+
+        job.stop().unwrap();
+        fs::remove_file(&unit).unwrap();
+        symlink("/dev/null", &unit).unwrap();
+        assert!(!job.restore().unwrap());
+        assert!(!enabled.exists(), "the masked unit must remain masked");
+    }
 }

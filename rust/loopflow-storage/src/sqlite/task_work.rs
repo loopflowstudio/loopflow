@@ -152,8 +152,9 @@ pub enum PauseStage {
 /// The Task's Graph row: the graph it took up, the step it stands at or its
 /// run left, and that run with the cursor its next attempt sets out from: where
 /// it began, then the step after the last one it finished.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedTaskGraphRow {
+    pub run_id: loopflow_model::id::RunId,
     pub graph: String,
     pub step: String,
     pub run: Option<(String, crate::graph_process::TaskCarrier)>,
@@ -172,16 +173,16 @@ pub struct SavedTaskGraphRecord {
     pub run_start: Option<String>,
 }
 
-fn task_graph_row(
+pub(super) fn task_graph_row(
     conn: &rusqlite::Connection,
     task: &TaskId,
 ) -> StoreResult<Option<SavedTaskGraphRow>> {
     let mut query = conn.prepare_cached(
-        "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,
+        "SELECT graph,step,run_start,lf_process_id,run_pid,run_os_started_at,run_died_at,run_id,
                 (SELECT stopping_sessions IS NOT NULL FROM task_pauses WHERE task_id=?1)
          FROM task_graphs WHERE task_id=?1",
     )?;
-    let Some((graph, step, start, carrier, stopping)) = query
+    let Some((graph, step, start, carrier, run_id, stopping)) = query
         .query_row([task.as_str()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -197,7 +198,8 @@ fn task_graph_row(
                         })
                     })
                     .transpose()?,
-                row.get::<_, Option<bool>>(7)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, Option<bool>>(8)?,
             ))
         })
         .optional()?
@@ -207,6 +209,7 @@ fn task_graph_row(
     let run = start.zip(carrier);
     let auto = auto_in(conn, task)?.map(|mark| mark.state);
     Ok(Some(SavedTaskGraphRow {
+        run_id: loopflow_model::id::RunId::from_raw(run_id),
         graph,
         step,
         run,
@@ -224,7 +227,7 @@ fn task_graph_row(
 /// Put the Task on a run from `cursor`, carried by `by` as it started at
 /// `start`, if it still stands where the caller read it: at `step`, with `stopped` the run that last left
 /// it, if any.
-fn start_run_in(
+pub(super) fn start_run_in(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
     (step, stopped): (&str, Option<&LfProcessId>),
@@ -247,6 +250,26 @@ fn start_run_in(
         ],
     )?;
     Ok(left > 0)
+}
+
+/// Take up a new Graph at `step`. Replacing the row also replaces its Run ID.
+pub(super) fn admit_run_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    graph: &str,
+    step: &str,
+    replace: bool,
+) -> StoreResult<bool> {
+    let sql = if replace {
+        "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)"
+    } else {
+        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)
+         ON CONFLICT(task_id) DO NOTHING"
+    };
+    Ok(conn.execute(
+        sql,
+        rusqlite::params![task.as_str(), graph, step, crate::rows::now_unix()],
+    )? > 0)
 }
 
 /// How many times a Task's run was carried again after its carrier died, since
@@ -357,6 +380,28 @@ pub(super) fn auto_in(conn: &rusqlite::Connection, task: &TaskId) -> StoreResult
         at,
         by: serde_json::from_str(&by)?,
     }))
+}
+
+pub(super) fn set_task_auto_in(
+    conn: &rusqlite::Connection,
+    task: &TaskId,
+    mark: &Auto,
+    unset_only: bool,
+) -> StoreResult<Option<Auto>> {
+    let before = auto_in(conn, task)?;
+    if unset_only && before.is_some() {
+        return Ok(before);
+    }
+    write_auto_in(conn, task, mark, "REPLACE")?;
+    if before.as_ref().map(|before| before.state) != Some(mark.state) {
+        let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
+        super::children::insert_task_event_in(
+            conn,
+            task,
+            &crate::work::task::TaskEventKind::Progress { summary },
+        )?;
+    }
+    Ok(before)
 }
 
 /// The run `carrier` started stopped at `step`, or reached `end`: put the
@@ -776,28 +821,17 @@ impl SqliteStore {
 
     /// Take up `graph` for the Task as it is defined now, at `start`. It
     /// replaces the Task's earlier Graph.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_up_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT OR REPLACE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)",
-            rusqlite::params![task.as_str(), graph, START, crate::rows::now_unix()],
-        )?;
+        admit_run_in(&conn, task, graph, START, true)?;
         Ok(())
-    }
-
-    /// Take `graph` up for a Task that has none. Returns false, writing
-    /// nothing, when it has one: another run took its Graph up first.
-    pub fn take_up_first_task_graph(&self, task: &TaskId, graph: &str) -> StoreResult<bool> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.execute(
-            "INSERT OR IGNORE INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,?3,?4)",
-            rusqlite::params![task.as_str(), graph, START, crate::rows::now_unix()],
-        )? > 0)
     }
 
     /// Put the Task on a run from `cursor`, carried by `by`. Returns false,
     /// writing nothing, when the Task no longer stands where `row` read it, so
     /// two runs cannot both set out.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn start_task_graph_run(
         &self,
         task: &TaskId,
@@ -889,19 +923,7 @@ impl SqliteStore {
     ) -> StoreResult<Option<Auto>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let before = auto_in(&tx, task)?;
-        let on_conflict = if unset_only { "IGNORE" } else { "REPLACE" };
-        if write_auto_in(&tx, task, mark, on_conflict)? == 0 {
-            return Ok(before);
-        }
-        if before.as_ref().map(|before| before.state) != Some(mark.state) {
-            let summary = format!("auto {}: {}", mark.state.as_str(), mark.by);
-            super::children::insert_task_event_in(
-                &tx,
-                task,
-                &crate::work::task::TaskEventKind::Progress { summary },
-            )?;
-        }
+        let before = set_task_auto_in(&tx, task, mark, unset_only)?;
         tx.commit()?;
         Ok(before)
     }

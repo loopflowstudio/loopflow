@@ -20,13 +20,17 @@ pub enum Operation {
 }
 
 impl Operation {
+    pub(super) fn write(&self) -> Option<&Write> {
+        match self {
+            Self::Write(change) | Self::Measured(MeasuredOperation::Write { change }) => {
+                Some(change)
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn is_write(&self) -> bool {
-        matches!(
-            self,
-            Self::Write(_)
-                | Self::Measured(MeasuredOperation::Write { .. })
-                | Self::Server(ServerOperation::RentalRent { .. })
-        )
+        self.write().is_some() || matches!(self, Self::Server(ServerOperation::RentalRent { .. }))
     }
 }
 

@@ -5,7 +5,7 @@
 cargo test -p loopflow --test integration dto_fixtures::
 
 # Target contract fixtures (Rust + headless Swift)
-cargo test -p loopflow --test integration dto_fixtures::contract_
+cargo test -p loopflow-model --lib contract::
 swift test --disable-sandbox --package-path swift --filter ContractFixtureTests
 ```
 

@@ -526,3 +526,12 @@ def test_contract_ratchet_expires_when_production_adopts_the_type(
     assert architecture.check_repository(repo).ok
     _write(repo, "rust/loopflow/src/producer.rs", "use loopflow_model::{contract::{\n Draft}};")
     assert "stale unproduced-contract entry: Draft" in _errors(repo)
+
+
+@pytest.mark.parametrize("name", ["WorkRecord", "MachineReading", "RunAdmitResponse"])
+def test_contract_types_reject_filler_suffixes(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _write(repo, f"{architecture.CONTRACTS}/work.rs", f"pub struct {name};")
+    monkeypatch.setattr(architecture, "UNPRODUCED_CONTRACTS", {name})
+    assert f"contract type {name} uses filler suffix" in _errors(repo)

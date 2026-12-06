@@ -34,6 +34,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case desktopViewList(directory: String)
     case sessionList(directory: String, headless: Bool, after: String?, limit: Int?, task: String?)
     case taskGet(directory: String, issue: String)
+    case workGet(directory: String, work: String)
     case viewSelect(expression: String?)
     case taskDetail(directory: String, issue: String)
     case taskChanges(issue: String, base: String, head: String?)
@@ -95,6 +96,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             return ["task", "detail", issue, "--json"]
         case .taskGet(_, let issue):
             return ["task", "show", issue, "--json"]
+        case .workGet(_, let work):
+            return ["work", "get", work, "--json"]
         case .taskChanges(let issue, let base, let head):
             return ["task", "changes", issue, "--base", base, "--json"] + (head.map { ["--head", $0] } ?? [])
         case .taskDiff(let issue, let path, let base, let head, let draft):
@@ -195,6 +198,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("task.detail", ["directory": directory, "issue": issue])
         case .taskGet(let directory, let issue):
             TaggedFields("task.get", ["directory": directory, "issue": issue])
+        case .workGet(let directory, let work):
+            TaggedFields("work.get", ["directory": directory, "work": work])
         case .taskChanges(let issue, let base, let head):
             TaggedFields("task.changes", ["issue": issue, "base": base, "head": head])
         case .taskDiff(let issue, let path, let base, let head, let draft):
@@ -283,6 +288,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskUpdate(directory: String, issue: String, notes: String?, rank: Int?)
     case taskClaim(directory: String, issue: String)
     case taskUnassign(directory: String, issue: String)
+    case runAdmit(RunAdmitRequest)
     /// Start the Task's run detached; `approve` runs every step headless to
     /// `end`, turning auto on, as `-b` does.
     case taskRun(directory: String, issue: String, graph: String?, from: String?, agent: String?, approve: Bool)
@@ -358,6 +364,11 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                 + (rank.map { ["--rank=\($0)"] } ?? []) + ["--json"]
         case .taskClaim(_, let issue): return ["task", "claim", issue, "--json"]
         case .taskUnassign(_, let issue): return ["task", "unassign", issue, "--json"]
+        case .runAdmit(let request):
+            var argv = request.approve ? ["--batch"] : []
+            argv += argument("--agent", request.agent) + ["work", "admit", "--json", "--request-id=\(request.requestId)"]
+            if let from = request.from { argv.append("--from=\(from)") }
+            return argv + ["--", request.work] + argument(nil, request.graph)
         case .taskRun(_, let issue, let graph, let from, let agent, let approve):
             var argv = approve ? ["--batch"] : []
             argv += argument("--agent", agent) + ["task", "run", issue]
@@ -469,6 +480,10 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("task.claim", ["directory": directory, "issue": issue])
         case .taskUnassign(let directory, let issue):
             TaggedFields("task.unassign", ["directory": directory, "issue": issue])
+        case .runAdmit(let request):
+            TaggedFields("run.admit", ["directory": request.directory, "request_id": request.requestId,
+                "work": request.work, "graph": request.graph, "from": request.from, "agent": request.agent,
+                "approve": request.approve])
         case .taskRun(let directory, let issue, let graph, let from, let agent, let approve):
             TaggedFields("task.run", ["directory": directory, "issue": issue, "graph": graph, "from": from, "agent": agent,
                                       "approve": approve])
@@ -844,6 +859,17 @@ public struct RegistryQuery: Sendable {
     /// Session is the Task's saved primary.
     public func taskDetail(issue: String) async throws -> TaskDetail {
         try await serve(.taskDetail(directory: "/", issue: issue)).decode(TaskDetail.self)
+    }
+
+    /// Planning and local spend, without the Machine's Workspace or Run.
+    public func workDetail(directory: String, work: String) async throws -> WorkDetail {
+        try await serve(.workGet(directory: directory, work: work)).decode(WorkDetail.self)
+    }
+
+    /// After a lost reply, resubmit the exact request to the same Machine.
+    /// The body identifies the admission. Its answer describes the Run now.
+    public func admitRun(_ request: RunAdmitRequest) async throws -> RunAdmitResult {
+        try await Self.decode(RunAdmitResult.self, from: write(.runAdmit(request)))
     }
 
     public func sessionHistoryText(id: String) async throws -> String {

@@ -29,7 +29,7 @@ mod lifecycle_tests;
 pub mod retirement;
 pub use lifecycle::{notice_retained_task, record_abandoned_pr};
 pub use lifecycle::{task_abandon, task_delete, task_repository};
-mod delivery;
+pub(super) mod delivery;
 pub use delivery::{
     attach_task_github_pr, clear_task_pr_merge_before_head_mutation, fetch_task_refs,
     lock_task_pr_mutation, matching_task_pr_merge_request, reconcile_checkout_pr,
@@ -39,18 +39,17 @@ pub use delivery::{
     task_diff_base, task_pr_context, validate_task_pr_range_for_integration, TaskPrContext,
 };
 use delivery::{
-    authority_store, local_upstream_base, missing_task_registry, reconcile_task_pr_observation,
-    resolve_managed_task, resolve_upstream_base, ManagedTask,
+    authority_store, missing_task_registry, reconcile_task_pr_observation, resolve_managed_task,
+    resolve_upstream_base, ManagedTask,
 };
-mod snapshot;
+pub(super) mod snapshot;
 pub use snapshot::task_workspace_context;
 pub use snapshot::{
     checkout_file_diff, task_changes, task_diff, task_file, task_snapshot, MAX_BINARY_DATA_BYTES,
     MAX_FILE_BYTES,
 };
 use snapshot::{
-    file_snapshot, git_output, git_output_bytes, read_task_snapshot, resolve_file_base,
-    validate_task_relative_path,
+    file_snapshot, git_output, read_task_snapshot, resolve_file_base, validate_task_relative_path,
 };
 pub mod auto;
 mod file_save;
@@ -64,24 +63,26 @@ use loopflow_model::comment::TaskComments;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::durable::TaskState;
-use crate::git::worktree_name::WorktreeName;
-use crate::git::worktrees::{
-    plan_branch_placement, PlacementPlan, PlacementStrategy, WorktreeSegment,
+#[cfg(test)]
+use super::workspace::prepare_task_placement;
+use super::workspace::{
+    checkout_path_exists, plan_task_placement, prepare_new_checkout, prepare_placement,
+    restore_task_checkout, TaskPlacement,
 };
-use crate::git::{fetch, merge_base, ref_exists, rev_parse};
-use crate::naming::git_user;
+use crate::durable::TaskState;
+use crate::git::worktrees::WorktreeSegment;
+use crate::git::{merge_base, ref_exists, rev_parse};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::ops::task_actions::TaskActionModel;
 use crate::store::{open_existing_store, SharedStore, Store};
 use crate::work::wave::Wave;
+use loopflow_model::contract::RunAdmitRequest;
 use loopflow_model::durable::WorkStatus;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
 use loopflow_storage::work::task::{
-    GithubPr, Observation, PrMergeMode, PrPhase, PrPublication, Task, TaskEventKind, TaskPr,
-    TaskPrId,
+    Observation, PrMergeMode, PrPhase, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 use time::format_description::well_known::Rfc3339;
 
@@ -119,7 +120,7 @@ pub struct TaskProcessOptions {
 }
 
 impl TaskProcessOptions {
-    fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {
+    pub(super) fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {
         if let Some(text) = &self.directive {
             if text.trim().is_empty() {
                 return Err(task_error("directive cannot be empty"));
@@ -421,7 +422,7 @@ fn comparison_context(issue: &str, base: &str) -> OpsResult<(TaskCheckout, Strin
     Ok((checkout, base))
 }
 
-fn task_error(message: impl std::fmt::Display) -> OpsError {
+pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
     OpsError::Message(message.to_string())
 }
 
@@ -431,7 +432,7 @@ pub(super) fn block_on_task<T>(
     crate::runtime::block_on(future)
 }
 
-async fn task_store() -> OpsResult<SharedStore> {
+pub(super) async fn task_store() -> OpsResult<SharedStore> {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(store) = super::linear::LINEAR_TEST_CONTEXT.try_with(|context| context.store.clone())
     {
@@ -733,6 +734,32 @@ pub enum TaskRunStart {
     Ended,
 }
 
+/// Import an unknown Work before admission. A receipt needs recovery, not planning refresh.
+pub fn admit_task_run(
+    request: &RunAdmitRequest,
+    merges: fn(&[String]) -> bool,
+) -> anyhow::Result<super::run::Admission> {
+    crate::runtime::block_on(async {
+        crate::engine::creation::validate_id(&request.request_id)?;
+        let store = task_store().await?;
+        let repo = crate::git::worktrees::main_repo_root(&request.directory)?.canonicalize()?;
+        if store
+            .sqlite
+            .creation_receipt(&request.request_id)?
+            .is_none()
+            && super::planning_sync::find_task(&store, &repo.to_string_lossy(), &request.work)?
+                .is_none()
+        {
+            fetch_from_tracker(&repo, &request.work, super::linear::LinearRefresh::Auto).await?;
+        }
+        let admission = super::run::admit(&store, &repo, request, merges).await?;
+        if admission.newly_ended {
+            settle_pending_completion(&store, &mut admission.task.clone()).await?;
+        }
+        Ok(admission)
+    })
+}
+
 /// Place the Task, record `reason` as a steer, and select where the run begins.
 /// Agent selection belongs to this execution only. A Task keeps the
 /// graph it took up; naming another takes that one up, and a Task with none
@@ -785,38 +812,72 @@ fn place_task_run(
     merges: fn(&[String]) -> bool,
     admit: impl FnOnce(&SharedStore, &Task) -> OpsResult<std::fs::File>,
 ) -> OpsResult<(Task, TaskRunStart)> {
-    let TaskProcessOptions {
-        graph,
-        from,
-        reason,
-        auto_on,
-        ..
-    } = options.clone();
+    options.validate_directive(None)?;
     let source = remote::source_for_task(issue)?;
-    let (mut task, _admission) = prepare_task_with(repo, issue, options, None, source, admit)?;
     block_on_task(async {
         let store = task_store().await?;
-        let reason = reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|reason| !reason.is_empty());
-        store
-            .sqlite
-            .require_task_launch(&task.id)
-            .map_err(task_error)?;
-        let start = start_task_run(
+        if let Some(source) = &source {
+            source.require_pushed(repo)?;
+        }
+        let main = crate::git::worktrees::main_repo_root(repo)?;
+        let (task, fetched) = resolve_task_preparation(&store, &main, issue).await?;
+        let _admission = admit(&store, &task)?;
+        validate_task_target(&store, &main, &task, &options, fetched).await?;
+        let had_checkout = task
+            .worktree
+            .as_ref()
+            .is_some_and(|path| path.join(".git").exists());
+        let placement = if task.worktree.is_none() {
+            Some(prepare_new_checkout(&store, &main, &task, &options, source.as_ref()).await?)
+        } else {
+            None
+        };
+        let (mut task, start) = super::run::continue_run(
             &store,
-            &mut task,
-            graph.as_deref(),
-            from.as_deref(),
+            &main,
+            task,
+            placement.as_ref(),
+            &options,
             mode,
-            auto_on,
             merges,
         )
         .await?;
-
-        if let Some(reason) = reason {
+        if placement.is_some() {
+            if let Some(direction) = options.directive.as_deref().map(str::trim) {
+                append_task_comment(&store, &task, direction, true)?;
+            }
+            if !options.from_last_fetch {
+                let repository = repository_for_task(&store, &task)?;
+                super::task_ownership::assert_assignee(&store.sqlite, &repository, &task.id).await;
+            }
+        } else if let Some(parent) = options.stack_on.as_deref() {
+            let stacked = stack_existing_task(&store, &main, &task, parent).await?;
+            eprintln!(
+                "{stacked}\nRun `lf sync` in {} to merge it.",
+                task.worktree()?.display()
+            );
+        }
+        restore_task_checkout(
+            &store,
+            &task,
+            None,
+            placement.is_none() && !options.from_last_fetch,
+        )
+        .await?;
+        if let Some(source) = &source {
+            source.require_checkout(&task)?;
+            remote::install_launch_scratch(task.worktree()?, had_checkout)?;
+        }
+        if let Some(reason) = options
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|reason| !reason.is_empty())
+        {
             append_task_comment(&store, &task, reason, true)?;
+        }
+        if start == TaskRunStart::Ended {
+            settle_pending_completion(&store, &mut task).await?;
         }
         Ok((task, start))
     })
@@ -977,10 +1038,38 @@ pub fn select_task_run(
     stands_in: bool,
     merges: fn(&[String]) -> bool,
 ) -> OpsResult<TaskRunSelection> {
+    let saved =
+        crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
+    select_task_run_at(
+        store, task, checkout, requested, from, stands_in, merges, saved,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn select_task_run_at(
+    store: &SharedStore,
+    task: &Task,
+    checkout: &Path,
+    requested: Option<&str>,
+    from: Option<&str>,
+    stands_in: bool,
+    merges: fn(&[String]) -> bool,
+    current: Option<crate::store::task_work::TaskGraphRow>,
+) -> OpsResult<TaskRunSelection> {
     use crate::task_graph::{END, START};
     let issue = &task.identifier;
-    let current =
-        crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
+    if let Some(row) = current.as_ref() {
+        if row
+            .run
+            .as_ref()
+            .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
+        {
+            return Err(task_error(format!(
+                "Task {issue} is running graph {} from {}; read `lf task status {issue}`, or `lf task interrupt {issue}` to stop it",
+                row.graph.name, row.step,
+            )));
+        }
+    }
     let (graph, row) = match (current, requested) {
         (Some(row), None) => (row.graph.clone(), Some(row)),
         (Some(row), Some(name)) if name == row.graph.name => (row.graph.clone(), Some(row)),
@@ -995,14 +1084,6 @@ pub fn select_task_run(
         }
     };
     let take_up = row.is_none();
-    if let Some((_, carrier)) = row.as_ref().and_then(|row| row.run.as_ref()) {
-        if crate::store::task_work::carrier_may_run(carrier) {
-            return Err(task_error(format!(
-                "Task {issue} is running graph {} from {}; read `lf task status {issue}`, or `lf task interrupt {issue}` to stop it",
-                graph.name, row.as_ref().expect("a run belongs to a row").step
-            )));
-        }
-    }
     // A Graph that was running in the checkout before the Task adopted it.
     if let Some(execution) =
         crate::ops::task_execution::open_graph_execution(&store.sqlite, &task.id)
@@ -1064,185 +1145,6 @@ pub fn select_task_run(
         take_up,
         start,
     })
-}
-
-/// Put the Task where `lf work run` sets out: on a run carried by this
-/// process, at the interactive step `--from` names, or at `end` when nothing
-/// remains. What the run asks of auto is written once the Task has its Graph.
-/// Two runs setting out together leave one: the other reads the Task again.
-async fn start_task_run(
-    store: &SharedStore,
-    task: &mut Task,
-    requested: Option<&str>,
-    from: Option<&str>,
-    mode: TaskRunMode,
-    auto_on: bool,
-    merges: fn(&[String]) -> bool,
-) -> OpsResult<TaskRunStart> {
-    loop {
-        if let Some(start) =
-            try_start_task_run(store, task, requested, from, mode, auto_on, merges).await?
-        {
-            return Ok(start);
-        }
-    }
-}
-
-/// `None` when another run moved the Task while this one was setting out.
-async fn try_start_task_run(
-    store: &SharedStore,
-    task: &mut Task,
-    requested: Option<&str>,
-    from: Option<&str>,
-    mode: TaskRunMode,
-    auto_on: bool,
-    merges: fn(&[String]) -> bool,
-) -> OpsResult<Option<TaskRunStart>> {
-    let standing = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)
-        .map_err(task_error)?
-        .filter(|row| auto_on && requested.is_none_or(|name| name == row.graph.name));
-    match standing.as_ref().map(|row| (row, &row.run)) {
-        // A live run reads auto at each interactive step, so it stands in
-        // from here without being started again. The mark is written before
-        // the wait for its Graph, so a slow registration cannot lose it.
-        Some((row, Some((cursor, carrier))))
-            if crate::store::task_work::carrier_may_run(carrier) =>
-        {
-            auto::turn_on(store, task)?;
-            if let Some(graph_process) = auto::running_graph(store, task, &carrier.id).await? {
-                let place = row.graph.place_of(cursor);
-                let at = place.as_ref().map(|place| row.graph.step_name(place));
-                return Ok(Some(TaskRunStart::Live {
-                    run: format!(
-                        "{} at {}",
-                        row.graph.name,
-                        at.as_deref().unwrap_or(&row.step)
-                    ),
-                    merges: place
-                        .is_some_and(|place| row.graph.reaches_landing(&place, true, merges)),
-                    graph_process,
-                }));
-            }
-        }
-        Some((row, None)) if row.step == crate::task_graph::END && from.is_none() => {
-            return Ok(Some(TaskRunStart::Ended));
-        }
-        _ => {}
-    }
-    let selection = select_task_run(
-        store,
-        task,
-        task.worktree()?,
-        requested,
-        from,
-        auto_on,
-        merges,
-    )?;
-    let TaskRunSelection {
-        graph,
-        take_up,
-        start,
-    } = selection;
-    let issue = task.identifier.clone();
-    let (process, carrier) = crate::journal::current_lf_process_id()
-        .zip(crate::journal::current_execution_start())
-        .ok_or_else(|| task_error("a Task run requires a registered Process"))?;
-    // This lf carries the run; it ends with this lf.
-    crate::journal::mark_run_owner(loopflow_storage::graph_process::RunOwner::TaskCarrier);
-    if take_up {
-        let graph = serde_json::to_string(&graph).map_err(task_error)?;
-        // A Task with no Graph takes its first one up once; naming another
-        // replaces the one it has.
-        if requested.is_some() {
-            store
-                .sqlite
-                .take_up_task_graph(&task.id, &graph)
-                .map_err(task_error)?;
-        } else if !store
-            .sqlite
-            .take_up_first_task_graph(&task.id, &graph)
-            .map_err(task_error)?
-        {
-            return Ok(None);
-        }
-        auto::configured(store, task)?;
-    }
-    if auto_on {
-        auto::turn_on(store, task)?;
-    }
-    // Auto on runs through the interactive steps, standing in at each;
-    // off, no run merges.
-    let auto_state = store
-        .sqlite
-        .task_auto(&task.id)
-        .map_err(task_error)?
-        .map(|mark| mark.state);
-    let through =
-        mode.runs_through() || auto_state == Some(loopflow_storage::sqlite::AutoState::On);
-    let row = crate::store::task_work::task_graph_row(&store.sqlite, &task.id)
-        .map_err(task_error)?
-        .ok_or_else(|| task_error(format!("Task {issue} lost its graph while starting")))?;
-    // The start below replaces the carrier this row names. One that set out
-    // since the selection was read is live, not stopped: read the Task again.
-    if row
-        .run
-        .as_ref()
-        .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
-    {
-        return Ok(None);
-    }
-    let Some(start) = start else {
-        if store.sqlite.end_task_graph(&task.id).map_err(task_error)? {
-            settle_pending_completion(store, task).await?;
-        }
-        return Ok(Some(TaskRunStart::Ended));
-    };
-    // Starting at a step this run stops before (interactive without running
-    // through, or landing with auto off) waits there without spawning a Graph.
-    let interactive = graph.interactive_at(&start.place);
-    let stop = interactive
-        .filter(|_| !through)
-        .map(str::to_owned)
-        .or_else(|| {
-            (auto_state == Some(loopflow_storage::sqlite::AutoState::Off))
-                .then(|| graph.landing_at(&start.place, merges))
-                .flatten()
-        });
-    if let Some(step) = stop {
-        store
-            .sqlite
-            .set_task_graph_step(&task.id, &step)
-            .map_err(task_error)?;
-        return Ok(Some(TaskRunStart::Waiting(step)));
-    }
-    let can_merge = auto_state != Some(loopflow_storage::sqlite::AutoState::Off)
-        && graph.reaches_landing(&start.place, through, merges);
-    let label = if start.place == crate::task_graph::Place::default() {
-        format!("{} from start", graph.name)
-    } else {
-        format!("{} from {}", graph.name, graph.step_name(&start.place))
-    };
-    if !crate::store::task_work::start_task_graph_run(
-        &store.sqlite,
-        &task.id,
-        &row,
-        &start.cursor,
-        (&process, &carrier),
-    )
-    .map_err(task_error)?
-    {
-        return Ok(None);
-    }
-    Ok(Some(TaskRunStart::Run {
-        step: label,
-        interrupt_cursor: store
-            .sqlite
-            .latest_task_event(&task.id)
-            .map_err(task_error)?
-            .map_or(0, |event| event.id),
-        merges: can_merge,
-        stands_in: interactive.filter(|_| auto_on).map(str::to_owned),
-    }))
 }
 
 /// The run this process carried ended; settle a completion its arrival at
@@ -1350,18 +1252,6 @@ fn prepare_task(
     recover_from: Option<&str>,
     source: Option<remote::TaskSource>,
 ) -> OpsResult<Task> {
-    prepare_task_with(repo, issue, options, recover_from, source, |_, _| Ok(()))
-        .map(|(task, ())| task)
-}
-
-fn prepare_task_with<T>(
-    repo: &Path,
-    issue: &str,
-    options: TaskProcessOptions,
-    recover_from: Option<&str>,
-    source: Option<remote::TaskSource>,
-    admit: impl FnOnce(&SharedStore, &Task) -> OpsResult<T>,
-) -> OpsResult<(Task, T)> {
     options.validate_directive(None)?;
     block_on_task(async {
         let store = task_store().await?;
@@ -1369,43 +1259,8 @@ fn prepare_task_with<T>(
             source.require_pushed(repo)?;
         }
         let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-        let saved = super::planning_sync::find_task(&store, &main.to_string_lossy(), issue)?;
-        let fetched = saved.is_none();
-        let task = match saved {
-            Some(task) => task,
-            None => fetch_from_tracker(&main, issue, super::linear::LinearRefresh::Auto).await?,
-        };
-        let admission = admit(&store, &task)?;
-        let destination = store
-            .task_execution_route(&task.id)
-            .await
-            .map_err(task_error)?;
-        if destination.machine_id != store.local_machine().await.map_err(task_error)?.id {
-            return Err(task_error(format!(
-                "Task {} is owned on Machine {}; launch it through `lf --task {}` so the command reaches its owner",
-                task.identifier, destination.machine_id, task.id,
-            )));
-        }
-        let wave = owning_wave(&store, &task).await?;
-        let canonical = crate::repository::discover(&main).map_err(task_error)?;
-        if crate::repository::discover(&repository_for_task(&store, &task)?).map_err(task_error)?
-            != canonical
-        {
-            return Err(task_error("Task belongs to another repository"));
-        }
-        if options
-            .wave
-            .as_deref()
-            .is_some_and(|expected| Some(expected) != wave.as_ref().map(Wave::slug))
-        {
-            return Err(task_error(format!(
-                "requested Wave does not own Task {}",
-                task.identifier
-            )));
-        }
-        validate_task_preparation(&store, &task).await?;
-        options.validate_directive((!fetched).then_some(&task))?;
-        options.validate_workspace_name(&task)?;
+        let (task, fetched) = resolve_task_preparation(&store, &main, issue).await?;
+        validate_task_target(&store, &main, &task, &options, fetched).await?;
         if recover_from.is_some() && task.worktree.is_none() {
             return Err(task_error(
                 "Recovery needs the Task's recorded checkout and branch",
@@ -1424,18 +1279,8 @@ fn prepare_task_with<T>(
                     return Err(task_error(format!("graph {graph:?} is not defined")));
                 }
             }
-            // A retained provider branch may already own Git work. It is metadata,
-            // not a reason to reacquire planning or allocate another Task.
-            let branch = options
-                .branch
-                .clone()
-                .or(source.as_ref().map(|source| source.branch.clone()))
-                .or(store
-                    .sqlite
-                    .task_issue_branch(&task.id)
-                    .map_err(task_error)?);
             let placement =
-                prepare_task_placement(&store, &main, &task, branch.as_deref(), &options).await?;
+                prepare_new_checkout(&store, &main, &task, &options, source.as_ref()).await?;
             let task = place_prepared_task(&store, &task.id, placement, &options).await?;
             // The checkout claimed the Task; Linear learns who took it.
             if !options.from_last_fetch {
@@ -1458,8 +1303,60 @@ fn prepare_task_with<T>(
             source.require_checkout(&task)?;
             remote::install_launch_scratch(task.worktree()?, already_placed)?;
         }
-        Ok((task, admission))
+        Ok(task)
     })
+}
+
+async fn resolve_task_preparation(
+    store: &Store,
+    repo: &Path,
+    issue: &str,
+) -> OpsResult<(Task, bool)> {
+    match super::planning_sync::find_task(store, &repo.to_string_lossy(), issue)? {
+        Some(task) => Ok((task, false)),
+        None => Ok((
+            fetch_from_tracker(repo, issue, super::linear::LinearRefresh::Auto).await?,
+            true,
+        )),
+    }
+}
+
+pub(super) async fn validate_task_target(
+    store: &SharedStore,
+    main: &Path,
+    task: &Task,
+    options: &TaskProcessOptions,
+    fetched: bool,
+) -> OpsResult<()> {
+    let destination = store
+        .task_execution_route(&task.id)
+        .await
+        .map_err(task_error)?;
+    if destination.machine_id != store.local_machine().await.map_err(task_error)?.id {
+        return Err(crate::engine::Error::conflict(format!(
+            "Task {} is owned on Machine {}; launch it through `lf --task {}` so the command reaches its owner",
+            task.identifier, destination.machine_id, task.id,
+        )).into());
+    }
+    let wave = owning_wave(store, task).await?;
+    if crate::repository::discover(&repository_for_task(store, task)?).map_err(task_error)?
+        != crate::repository::discover(main).map_err(task_error)?
+    {
+        return Err(crate::engine::Error::conflict("Task belongs to another repository").into());
+    }
+    if options
+        .wave
+        .as_deref()
+        .is_some_and(|expected| Some(expected) != wave.as_ref().map(Wave::slug))
+    {
+        return Err(task_error(format!(
+            "requested Wave does not own Task {}",
+            task.identifier
+        )));
+    }
+    validate_task_preparation(store, task).await?;
+    options.validate_directive((!fetched).then_some(task))?;
+    options.validate_workspace_name(task)
 }
 
 async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResult<()> {
@@ -1483,163 +1380,6 @@ fn validate_preparation_status(task: &Task, status: WorkStatus) -> OpsResult<()>
         ))),
         WorkStatus::Ready => Ok(()),
     }
-}
-
-const CHECKOUT_LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-async fn restore_task_checkout(
-    store: &SharedStore,
-    task: &Task,
-    recover_from: Option<&str>,
-    fetch_from_origin: bool,
-) -> OpsResult<()> {
-    let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
-    let worktree = task.worktree()?;
-    // Two starts of one Task at the same moment both restore its checkout;
-    // the second waits out the first's short hold instead of failing.
-    let _lease = crate::git::acquire_worktree_lease_wait(
-        &repo,
-        worktree,
-        "Task checkout",
-        CHECKOUT_LEASE_WAIT,
-    )?;
-    let recovered = recover_from
-        .map(|commit| {
-            let output = git_output_bytes(
-                &repo,
-                &[
-                    "rev-parse",
-                    "--verify",
-                    "--end-of-options",
-                    &format!("{commit}^{{commit}}"),
-                ],
-            )?;
-            let commit = String::from_utf8_lossy(&output).trim().to_string();
-            if crate::git::worktrees::branch_exists(&repo, &task.branch)?
-                && rev_parse(&repo, &task.branch)? != commit
-            {
-                return Err(task_error(
-                    "Recovery never replaces an existing Task branch",
-                ));
-            }
-            if worktree.join(".git").try_exists()? && rev_parse(worktree, "HEAD")? != commit {
-                return Err(task_error(
-                    "Recovery never replaces an existing Task checkout",
-                ));
-            }
-            Ok(commit)
-        })
-        .transpose()?;
-    if worktree.join(".git").try_exists()? {
-        return finish_task_checkout(store, task).await;
-    }
-    validate_checkout_restoration(task, &repo)?;
-    let path = worktree.to_string_lossy();
-    // --force replaces only the stale registration at this absent exact path.
-    // A different registered path was rejected above; no branch is reset.
-    if !crate::git::worktrees::branch_exists(&repo, &task.branch)? {
-        let remote = format!("refs/remotes/origin/{}", task.branch);
-        if fetch_from_origin
-            && recovered.is_none()
-            && !ref_exists(&repo, &remote)?
-            && store
-                .active_task_pr(&task.id)
-                .await
-                .map_err(task_error)?
-                .is_some_and(|pr| pr.github().is_some())
-        {
-            fetch(&repo, "origin", &task.branch)?;
-        }
-        let base = if let Some(commit) = recovered {
-            commit
-        } else if ref_exists(&repo, &remote)? {
-            remote
-        } else {
-            if store
-                .sqlite
-                .task_checkout_ready(&task.id)
-                .map_err(task_error)?
-            {
-                return Err(task_error(format!("Task branch {} is missing locally and remotely; its committed work cannot be recovered from the base alone; use --recover-from COMMIT only after locating its retained history", task.branch)));
-            }
-            task.base_commit.clone()
-        };
-        if !crate::git::worktrees::take_ready_checkout(&repo, worktree, &task.branch, &base) {
-            git_output_bytes(
-                &repo,
-                &[
-                    "worktree",
-                    "add",
-                    "--force",
-                    "--no-track",
-                    "-b",
-                    &task.branch,
-                    &path,
-                    &base,
-                ],
-            )?;
-        }
-    } else {
-        git_output_bytes(&repo, &["worktree", "add", "--force", &path, &task.branch])?;
-    }
-    crate::git::mark_lf_created(worktree);
-    crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
-    finish_task_checkout(store, task).await
-}
-
-fn checkout_path_exists(path: &Path) -> std::io::Result<bool> {
-    match path.symlink_metadata() {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-fn validate_checkout_restoration(task: &Task, repo: &Path) -> OpsResult<()> {
-    let worktree = task.worktree()?;
-    if checkout_path_exists(worktree)? {
-        return Err(task_error(format!(
-            "Task checkout path {} is occupied; its contents were preserved",
-            worktree.display()
-        )));
-    }
-    let checkouts = crate::git::worktrees::list_worktrees(repo)?;
-    let destination = crate::store::canonicalize_with_missing_tail(worktree)?;
-    for other in checkouts
-        .iter()
-        .filter(|entry| entry.branch.as_deref() == Some(&task.branch))
-    {
-        if crate::store::canonicalize_with_missing_tail(&other.path)? != destination {
-            return Err(task_error(format!(
-                "Task branch {} is registered at {}; preserve that checkout before restoring {}",
-                task.branch,
-                other.path.display(),
-                worktree.display()
-            )));
-        }
-    }
-    Ok(())
-}
-
-async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    crate::git::scratch::ensure(task.worktree()?)?;
-    if !store
-        .sqlite
-        .task_checkout_ready(&task.id)
-        .map_err(task_error)?
-    {
-        store
-            .append_task_event(
-                &task.id,
-                &TaskEventKind::CheckoutReady {
-                    branch: task.branch.clone(),
-                    base_commit: task.base_commit.clone(),
-                },
-            )
-            .await
-            .map_err(task_error)?;
-    }
-    Ok(())
 }
 
 /// Stack the Task checked out at `worktree` on the open Task `parent`, moving
@@ -1792,7 +1532,7 @@ async fn select_stack_parent(
 /// Select the parent, push its branch when origin lacks it (or an unpublished one is behind), then
 /// return its PR record, recording an unpublished one when the parent has none.
 /// The note says what stacking pushed, or which local commits the child leaves out.
-async fn record_stack_parent(
+pub(super) async fn record_stack_parent(
     store: &SharedStore,
     main_repo: &Path,
     task: &Task,
@@ -1978,192 +1718,6 @@ fn stack_parent_branch(main_repo: &Path, parent: &StackParent) -> OpsResult<Stac
         [0, _] if !parent.is_published() => StackParentBranch::Behind,
         [_, left_out] => StackParentBranch::LeftOut { left_out },
         _ => return Err(task_error(format!("unexpected rev-list counts {counts:?}"))),
-    })
-}
-
-#[derive(Debug)]
-struct TaskPlacement {
-    plan: PlacementPlan,
-    workspace_slug: String,
-    stack_parent: Option<TaskPr>,
-    github: Option<GithubPr>,
-}
-
-impl TaskPlacement {
-    fn pr(&self, task_id: &loopflow_model::durable::TaskId) -> TaskPr {
-        let now = time::OffsetDateTime::now_utc();
-        TaskPr {
-            id: TaskPrId::new(),
-            task_id: task_id.clone(),
-            sequence: 1,
-            slug: self.workspace_slug.clone(),
-            branch: self.plan.branch.clone(),
-            base_commit: self.plan.base_ref.clone(),
-            parent_pr_id: self.stack_parent.as_ref().map(|parent| parent.id.clone()),
-            publication: self.github.clone().map(|github| PrPublication {
-                requested_at: now,
-                presentation: None,
-                github: Some(github),
-                merge: None,
-            }),
-            merge_commit: None,
-            abandoned_at: None,
-            ci_observation: None,
-            github_observation: None,
-            linear_attachment_id: None,
-            linear_comment_id: None,
-            linear_link_error: None,
-            created_at: now,
-            updated_at: now,
-        }
-    }
-}
-
-fn plan_task_placement(
-    main_repo: &Path,
-    task: &Task,
-    recorded_branch: Option<&str>,
-    options: &TaskProcessOptions,
-) -> OpsResult<(PlacementPlan, String)> {
-    let explicit_segment = options
-        .name
-        .as_deref()
-        .map(WorktreeSegment::parse)
-        .transpose()
-        .map_err(task_error)?;
-    let title = match &explicit_segment {
-        Some(segment) => segment.as_str().to_string(),
-        None => task
-            .title
-            .split(|ch: char| !ch.is_ascii_alphanumeric())
-            .filter(|word| !word.is_empty())
-            .take(3)
-            .collect::<Vec<_>>()
-            .join("-")
-            .to_ascii_lowercase()
-            .chars()
-            .take(32)
-            .collect::<String>()
-            .trim_end_matches('-')
-            .to_string(),
-    };
-    let segment = WorktreeSegment::parse(
-        format!("{}-{title}", task.identifier.to_ascii_lowercase()).trim_end_matches('-'),
-    )
-    .map_err(task_error)?;
-    let recorded_branch = recorded_branch.filter(|branch| !branch.is_empty());
-    let branch = match recorded_branch {
-        Some(branch) => branch.to_string(),
-        None => WorktreeName::new(git_user(main_repo)?, segment.clone())
-            .expect("git_user returns a nonempty branch-safe author")
-            .branch(),
-    };
-    let segment = explicit_segment.unwrap_or(segment);
-    let workspace_slug = segment.as_str().to_string();
-    let plan = plan_branch_placement(main_repo, segment, Some(&branch))?;
-    if recorded_branch.is_none() && plan.strategy != PlacementStrategy::Create {
-        return Err(task_error(format!(
-            "branch {} already exists; choose another workspace name with --name",
-            plan.branch
-        )));
-    }
-    // Plan without touching an occupied checkout; restoration consumes the saved placement.
-    if plan.strategy != PlacementStrategy::UseExistingWorktree && plan.worktree_path.try_exists()? {
-        return Err(task_error(format!(
-            "worktree path already exists: {}",
-            plan.worktree_path.display()
-        )));
-    }
-    Ok((plan, workspace_slug))
-}
-
-async fn prepare_task_placement(
-    store: &SharedStore,
-    main_repo: &Path,
-    task: &Task,
-    recorded_branch: Option<&str>,
-    options: &TaskProcessOptions,
-) -> OpsResult<TaskPlacement> {
-    options.validate_directive(None)?;
-    let recorded_branch = recorded_branch.filter(|branch| !branch.is_empty());
-    if !options.from_last_fetch {
-        fetch_task_refs(main_repo)?;
-    }
-    let (plan, workspace_slug) = plan_task_placement(main_repo, task, recorded_branch, options)?;
-    let stack_parent = match options.stack_on.as_deref() {
-        Some(requested) => {
-            let (parent, note) = record_stack_parent(store, main_repo, task, requested).await?;
-            if let Some(note) = note {
-                eprintln!("Task {} stacks on {requested}: {note}.", task.identifier);
-            }
-            Some(parent)
-        }
-        None => None,
-    };
-    let observe_pr = recorded_branch.is_some() || plan.strategy != PlacementStrategy::Create;
-    prepare_placement(
-        main_repo,
-        plan,
-        workspace_slug,
-        stack_parent,
-        observe_pr,
-        !options.from_last_fetch,
-    )
-}
-
-fn prepare_placement(
-    main_repo: &Path,
-    mut plan: PlacementPlan,
-    workspace_slug: String,
-    stack_parent: Option<TaskPr>,
-    observe_pr: bool,
-    fetch: bool,
-) -> OpsResult<TaskPlacement> {
-    let mut base_commit = match &stack_parent {
-        Some(parent) => {
-            let base_ref = format!("origin/{}", parent.branch);
-            rev_parse(main_repo, &base_ref).map_err(|error| {
-                task_error(format!("failed to resolve task base {base_ref}: {error}"))
-            })?
-        }
-        None if fetch => resolve_upstream_base(main_repo, &plan.base_ref)?.1,
-        None => local_upstream_base(main_repo, &plan.base_ref)?.1,
-    };
-    // An unreadable PR (no GitHub login on this Machine, an origin GitHub
-    // does not host) leaves the checkout without one; a later sync finds it.
-    let found = observe_pr
-        .then(|| {
-            super::pr::branch_pr(main_repo, &plan.branch).unwrap_or_else(|error| {
-                tracing::warn!(branch = %plan.branch, %error, "PR unread for the Task checkout");
-                None
-            })
-        })
-        .flatten();
-    let github = found
-        .map(|pr| {
-            Ok::<_, OpsError>(GithubPr {
-                number: u32::try_from(pr.number).map_err(task_error)?,
-                url: pr.url,
-                head_sha: pr.head_sha,
-            })
-        })
-        .transpose()?;
-    if plan.strategy != PlacementStrategy::Create {
-        let branch_ref = if ref_exists(main_repo, &format!("refs/heads/{}", plan.branch))? {
-            format!("refs/heads/{}", plan.branch)
-        } else {
-            format!("refs/remotes/origin/{}", plan.branch)
-        };
-        base_commit = merge_base(main_repo, &base_commit, &branch_ref).map_err(task_error)?;
-    }
-    // Provider creation can yield while another fetch advances the branch.
-    // Place the checkout on the same commit recorded by its placement.
-    plan.base_ref = base_commit;
-    Ok(TaskPlacement {
-        plan,
-        workspace_slug,
-        stack_parent,
-        github,
     })
 }
 

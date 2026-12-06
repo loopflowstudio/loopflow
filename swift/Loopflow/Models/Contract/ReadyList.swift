@@ -1,8 +1,8 @@
 /// Derived from this Machine's evidence, never a separately stored queue.
-public struct AttentionList: Codable, Equatable, Sendable {
+public struct ReadyList: Codable, Equatable, Sendable {
     public let machine: MachineRef
     public let observedAt: Int64
-    public let items: [AttentionItem]
+    public let items: [ReadyItem]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case machine, items
@@ -13,7 +13,7 @@ public struct AttentionList: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         machine = try MachineRef.decodeContract(from: fields.superDecoder(forKey: .machine))
         observedAt = try fields.decode(Int64.self, forKey: .observedAt)
-        items = try fields.decode([AttentionItem].self, forKey: .items)
+        items = try fields.decode([ReadyItem].self, forKey: .items)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -24,12 +24,12 @@ public struct AttentionList: Codable, Equatable, Sendable {
     }
 }
 
-public struct AttentionItem: Codable, Equatable, Sendable {
+public struct ReadyItem: Codable, Equatable, Sendable {
     /// Stable for the target's lifetime and generation. Quota keys are
     /// account-scoped so readers can fold the same limit across Machines.
     public let key: String
     public let workId: WorkId?
-    public let kind: AttentionItemKind
+    public let kind: ReadyItemKind
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -41,7 +41,7 @@ public struct AttentionItem: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         key = try fields.decode(String.self, forKey: .key)
         workId = try fields.decode(WorkId?.self, forKey: .workId)
-        kind = try fields.decode(AttentionItemKind.self, forKey: .kind)
+        kind = try fields.decode(ReadyItemKind.self, forKey: .kind)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 
@@ -54,44 +54,39 @@ public struct AttentionItem: Codable, Equatable, Sendable {
     }
 }
 
-public enum AttentionItemKind: Codable, Equatable, Sendable {
-    case waitingStop(stop: HumanStopPayload)
-    case availableSession(session: SessionPresence)
-    case blockedLanding(workspaceId: WorkspaceId, landing: LandingSummary)
-    case quotaExhausted(accountId: String, limit: String, resetsAt: Int64?)
+public enum ReadyItemKind: Codable, Equatable, Sendable {
+    case checkpoint(checkpoint: Checkpoint)
+    case landingBlocked(workspaceId: WorkspaceId, landing: Landing)
+    case quotaLimit(accountId: String, limit: String, resetsAt: Int64?)
 
     private enum CodingKeys: String, CodingKey {
-        case kind, stop, session, landing, limit
+        case kind, checkpoint, landing, limit
         case workspaceId = "workspace_id"
         case accountId = "account_id"
         case resetsAt = "resets_at"
     }
 
     private enum Kind: String, Codable {
-        case waitingStop = "waiting_stop"
-        case availableSession = "available_session"
-        case blockedLanding = "blocked_landing"
-        case quotaExhausted = "quota_exhausted"
+        case checkpoint
+        case landingBlocked = "landing_blocked"
+        case quotaLimit = "quota_limit"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         switch try fields.decode(Kind.self, forKey: .kind) {
-        case .waitingStop:
-            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .stop])
-            self = .waitingStop(stop: try fields.decode(HumanStopPayload.self, forKey: .stop))
-        case .availableSession:
-            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .session])
-            self = .availableSession(session: try fields.decode(SessionPresence.self, forKey: .session))
-        case .blockedLanding:
+        case .checkpoint:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .checkpoint])
+            self = .checkpoint(checkpoint: try fields.decode(Checkpoint.self, forKey: .checkpoint))
+        case .landingBlocked:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .workspaceId, .landing])
-            self = .blockedLanding(
+            self = .landingBlocked(
                 workspaceId: try fields.decode(WorkspaceId.self, forKey: .workspaceId),
-                landing: try fields.decode(LandingSummary.self, forKey: .landing)
+                landing: try fields.decode(Landing.self, forKey: .landing)
             )
-        case .quotaExhausted:
+        case .quotaLimit:
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .accountId, .limit, .resetsAt])
-            self = .quotaExhausted(
+            self = .quotaLimit(
                 accountId: try fields.decode(String.self, forKey: .accountId),
                 limit: try fields.decode(String.self, forKey: .limit),
                 resetsAt: try fields.decode(Int64?.self, forKey: .resetsAt)
@@ -102,18 +97,15 @@ public enum AttentionItemKind: Codable, Equatable, Sendable {
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .waitingStop(stop):
-            try fields.encode(Kind.waitingStop, forKey: .kind)
-            try fields.encode(stop, forKey: .stop)
-        case let .availableSession(session):
-            try fields.encode(Kind.availableSession, forKey: .kind)
-            try fields.encode(session, forKey: .session)
-        case let .blockedLanding(workspaceId, landing):
-            try fields.encode(Kind.blockedLanding, forKey: .kind)
+        case let .checkpoint(checkpoint):
+            try fields.encode(Kind.checkpoint, forKey: .kind)
+            try fields.encode(checkpoint, forKey: .checkpoint)
+        case let .landingBlocked(workspaceId, landing):
+            try fields.encode(Kind.landingBlocked, forKey: .kind)
             try fields.encode(workspaceId, forKey: .workspaceId)
             try fields.encode(landing, forKey: .landing)
-        case let .quotaExhausted(accountId, limit, resetsAt):
-            try fields.encode(Kind.quotaExhausted, forKey: .kind)
+        case let .quotaLimit(accountId, limit, resetsAt):
+            try fields.encode(Kind.quotaLimit, forKey: .kind)
             try fields.encode(accountId, forKey: .accountId)
             try fields.encode(limit, forKey: .limit)
             try fields.encode(resetsAt, forKey: .resetsAt)

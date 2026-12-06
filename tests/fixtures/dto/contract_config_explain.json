@@ -6,7 +6,7 @@
       "source": {
         "kind": "invocation"
       },
-      "reading": {
+      "value": {
         "kind": "inherited"
       }
     },
@@ -15,7 +15,7 @@
         "kind": "work_setting",
         "work_id": "00000000-0000-4000-8000-000000000004"
       },
-      "reading": {
+      "value": {
         "kind": "cleared"
       }
     },
@@ -24,7 +24,7 @@
         "kind": "work_setting",
         "work_id": "00000000-0000-4000-8000-000000000003"
       },
-      "reading": {
+      "value": {
         "kind": "inherited"
       }
     },
@@ -33,7 +33,7 @@
         "kind": "work_setting",
         "work_id": "00000000-0000-4000-8000-000000000002"
       },
-      "reading": {
+      "value": {
         "kind": "set",
         "value": "codex:sol"
       }
@@ -43,7 +43,7 @@
         "kind": "repo_git_config",
         "repository_id": "repo_00000000000000000000000000000002"
       },
-      "reading": {
+      "value": {
         "kind": "set",
         "value": "claude:fable"
       }
@@ -53,7 +53,7 @@
         "kind": "personal_global",
         "work_id": "00000000-0000-4000-8000-000000000001"
       },
-      "reading": {
+      "value": {
         "kind": "inherited"
       }
     },
@@ -61,7 +61,7 @@
       "source": {
         "kind": "builtin"
       },
-      "reading": {
+      "value": {
         "kind": "set",
         "value": "codex:sol"
       }

@@ -18,10 +18,10 @@ use crate::{RecordingGap, StoreResult};
 const FILE: &str = "history.db";
 /// The schema store connections attach the file as.
 const ALIAS: &str = "history";
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
-/// The file's schema. It only adds: a new version creates what it lacks and
-/// nothing migrates old rows. `{p}` names the schema the objects go in: empty
+/// The file's schema. A new version creates what it lacks without rewriting
+/// recorded rows. `{p}` names the schema the objects go in: empty
 /// for the file itself, `history.` for the empty stand-in a store attaches
 /// when it cannot reach the file.
 const SCHEMA: &str = "
@@ -114,8 +114,7 @@ CREATE INDEX IF NOT EXISTS {p}turns_process ON turns(lf_process_id, session_id)
     WHERE lf_process_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_task ON turns(task_id) WHERE task_id IS NOT NULL;
 
-CREATE INDEX IF NOT EXISTS {p}turns_work_cost ON turns(COALESCE(task_id,wave_id,repository))
-    WHERE cost_usd IS NOT NULL;
+CREATE INDEX IF NOT EXISTS {p}turns_work ON turns(COALESCE(task_id,wave_id,repository));
 
 CREATE TABLE IF NOT EXISTS {p}session_export_changes (
     position INTEGER PRIMARY KEY,
@@ -364,18 +363,26 @@ fn commit<T>(
 /// making a missing file and its schema first. A file a store cannot reach is
 /// a recording gap, never a failed open: readers then see it empty.
 pub(crate) fn attach(conn: &Connection, store: &Path) {
-    let path = history_path(store);
     let attached = (|| -> StoreResult<()> {
-        if !path.exists() {
+        if !history_path(store).exists() {
             open_writer(store)?;
         }
-        conn.execute(&format!("ATTACH ?1 AS {ALIAS}"), [read_only_uri(&path)])?;
-        Ok(())
+        attach_existing(conn, store)
     })();
     if let Err(error) = attached {
         RecordingGap::default().note(FILE, &error);
         attach_empty(conn);
     }
+}
+
+/// Attach real history for a read that distinguishes an empty file from a
+/// missing or unreadable one. Never create a file or attach an empty substitute.
+pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()> {
+    conn.execute(
+        &format!("ATTACH ?1 AS {ALIAS}"),
+        [read_only_uri(&history_path(store))],
+    )?;
+    Ok(())
 }
 
 /// An empty in-memory history, for a store without a file beside which to
@@ -417,7 +424,8 @@ pub(crate) fn open_writer(store: &Path) -> StoreResult<Connection> {
     let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version < VERSION {
         conn.execute_batch(&format!(
-            "BEGIN IMMEDIATE; {} PRAGMA user_version = {VERSION}; COMMIT;",
+            "BEGIN IMMEDIATE; {} DROP INDEX IF EXISTS turns_work_cost;
+             PRAGMA user_version = {VERSION}; COMMIT;",
             schema("")
         ))?;
     }

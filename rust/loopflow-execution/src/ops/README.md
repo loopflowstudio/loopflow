@@ -1,8 +1,41 @@
 # Operations
 
 `ops` holds the commands' work: Tasks, worktrees, PRs, Graph runs and planning
-synchronization. Most modules explain themselves; this file documents the one
-contract that spans processes and a shared request budget.
+synchronization. Most modules explain themselves; this file documents the
+contracts that span processes, crash boundaries, and shared request budgets.
+
+## Workspace and Run admission
+
+`run.admit` and hidden `lf work admit` recover a Run under a request ID.
+`lf work run` and `task.run` can also continue a standing Run. Both paths use
+`admit_workspace_and_run` to reserve the Workspace and save the primary Run.
+`task.create --run` shares the same `admit_run_in` store writer.
+
+```text
+Phase A  validate Work, fingerprint the request, prepare Git placement (no DB write lock)
+Phase B  one BEGIN IMMEDIATE commit: reserve task_checkouts, save task_graphs, write IDs-only receipt if requested
+Phase C  realize Git worktree if absent, start the Graph if needed
+```
+
+- **No external I/O under the write lock.** Git ref/worktree calls and tracker
+  fetches stay outside `BEGIN IMMEDIATE`. If a crash occurs after Phase B and
+  before worktree creation or carrier launch, retrying the same `request_id`
+  resumes Phase C without a second checkout or Run.
+- **IDs-only results.** The `run.admit` receipt stores `{workspace_id, run_id}`
+  as its result, never a reply snapshot. Retries project live `Workspace`,
+  `RunState`, and `sentence` from SQLite. If the Run was replaced, recovery
+  returns `outcome_unknown`. The receipt separately names the carrier that
+  must register the Graph. Registration checks that carrier atomically, so
+  a late child cannot start after recovery reattaches the Run.
+- **Standing-Run policy.** `Refuse` (`run.admit`, hidden `lf work admit`) only
+  returns a Run it created and rejects any standing primary Run with `conflict`.
+  `Continue` (`lf work run`, `task.run`) preserves existing continue, `--from`,
+  and auto-join semantics without writing a receipt.
+- **Module seams (`OPS_SEAMS`).** `ops/work.rs` reads SQLite/model only (no
+  `git/`, no `linear/`). `ops::task::admit_task_run` fetches unknown Work from
+  the tracker only if no receipt exists, before `ops::run::admit` takes the
+  request lock. Run admission resolves Work from the store and checks the
+  receipt again under the lock. It never consults the tracker.
 
 ## Tracker queue
 

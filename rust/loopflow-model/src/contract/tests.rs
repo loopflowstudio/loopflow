@@ -1,9 +1,7 @@
+use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
-use super::{
-    AttentionItemKind, AttentionList, ExecutionOverlay, MachineReading, RunAnswerResponse,
-    SteerRecord,
-};
+use super::*;
 use crate::session::SessionDelivery;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/dto");
@@ -15,19 +13,19 @@ fn fixture(name: &str) -> Value {
 
 #[test]
 fn unreachable_machine_has_no_execution_or_attention_body() {
-    let wire = fixture("machine_reading");
+    let wire = fixture("remote");
     let mut execution = wire["overlays"][2].clone();
     let mut attention = wire["attention"][2].clone();
     assert!(matches!(
-        serde_json::from_value::<MachineReading<ExecutionOverlay>>(execution.clone()).unwrap(),
-        MachineReading::Unknown {
+        serde_json::from_value::<Remote<MachineState>>(execution.clone()).unwrap(),
+        Remote::Unreachable {
             last_seen_at: Some(_),
             ..
         }
     ));
     assert!(matches!(
-        serde_json::from_value::<MachineReading<AttentionList>>(attention.clone()).unwrap(),
-        MachineReading::Unknown {
+        serde_json::from_value::<Remote<ReadyList>>(attention.clone()).unwrap(),
+        Remote::Unreachable {
             last_seen_at: None,
             ..
         }
@@ -36,8 +34,8 @@ fn unreachable_machine_has_no_execution_or_attention_body() {
     execution["value"] = wire["overlays"][0]["value"].clone();
     attention["value"] = wire["attention"][0]["value"].clone();
     for result in [
-        serde_json::from_value::<MachineReading<ExecutionOverlay>>(execution).unwrap_err(),
-        serde_json::from_value::<MachineReading<AttentionList>>(attention).unwrap_err(),
+        serde_json::from_value::<Remote<MachineState>>(execution).unwrap_err(),
+        serde_json::from_value::<Remote<ReadyList>>(attention).unwrap_err(),
     ] {
         assert!(
             result.to_string().contains("unknown field `value`"),
@@ -48,31 +46,33 @@ fn unreachable_machine_has_no_execution_or_attention_body() {
 
 #[test]
 fn a_reading_nests_freshness_outside_the_machine_payload() {
-    let mut overlay = fixture("execution_overlay");
-    assert!(serde_json::from_value::<ExecutionOverlay>(overlay.clone()).is_ok());
+    let mut overlay = fixture("machine_state");
+    assert!(serde_json::from_value::<MachineState>(overlay.clone()).is_ok());
     overlay["revisions"] = json!({"planning": 10});
-    assert!(serde_json::from_value::<ExecutionOverlay>(overlay).is_err());
+    assert!(serde_json::from_value::<MachineState>(overlay).is_err());
 
-    let mut attention = fixture("attention_read");
-    assert!(serde_json::from_value::<AttentionList>(attention.clone()).is_ok());
-    attention["freshness"] = json!("connected");
-    assert!(serde_json::from_value::<AttentionList>(attention).is_err());
+    let mut attention = fixture("ready_list");
+    assert!(serde_json::from_value::<ReadyList>(attention.clone()).is_ok());
+    attention["freshness"] = json!("live");
+    assert!(serde_json::from_value::<ReadyList>(attention).is_err());
 }
 
 #[test]
 fn attention_keys_identify_targets_across_readers() {
-    let list: AttentionList = serde_json::from_value(fixture("attention_read")).unwrap();
-    assert_eq!(list.items.len(), 4);
+    let list: ReadyList = serde_json::from_value(fixture("ready_list")).unwrap();
+    assert_eq!(list.items.len(), 3);
     for item in list.items {
         let expected = match item.kind {
-            AttentionItemKind::WaitingStop { stop } => {
-                format!("stop:{}:{}", stop.stop_id, stop.generation)
+            ReadyItemKind::Checkpoint { checkpoint } => {
+                format!(
+                    "checkpoint:{}:{}",
+                    checkpoint.stop_id, checkpoint.generation
+                )
             }
-            AttentionItemKind::AvailableSession { session } => format!("session:{}", session.id),
-            AttentionItemKind::BlockedLanding { landing, .. } => {
+            ReadyItemKind::LandingBlocked { landing, .. } => {
                 format!("landing:{}:{}", landing.id, landing.generation)
             }
-            AttentionItemKind::QuotaExhausted {
+            ReadyItemKind::QuotaLimit {
                 account_id, limit, ..
             } => {
                 format!("quota:{account_id}:{limit}")
@@ -83,11 +83,26 @@ fn attention_keys_identify_targets_across_readers() {
 }
 
 #[test]
+fn a_session_handing_back_its_turn_is_not_readiness() {
+    let mut ready = fixture("ready_list");
+    ready["items"][0]["kind"] = json!({
+        "kind": "available_session",
+        "session": {
+            "id": "session_00000000000000000000000000000001",
+            "title": "Review",
+            "state": "detached",
+            "availability": "available"
+        }
+    });
+    assert!(serde_json::from_value::<ReadyList>(ready).is_err());
+}
+
+#[test]
 fn a_second_answer_gets_the_existing_winner() {
     let wire = fixture("run");
-    let replies: Vec<RunAnswerResponse> =
+    let replies: Vec<CheckpointReplyResult> =
         serde_json::from_value(wire["answer_responses"].clone()).unwrap();
-    let [RunAnswerResponse::Accepted { answer: winner }, RunAnswerResponse::AlreadyAnswered { answer: existing }] =
+    let [CheckpointReplyResult::Accepted { answer: winner }, CheckpointReplyResult::AlreadyAnswered { answer: existing }] =
         replies.as_slice()
     else {
         panic!("fixture contains the winner and loser");
@@ -102,9 +117,114 @@ fn only_the_target_steer_contract_rejects_extra_delivery_fields() {
     let mut steer = fixture("session")["steers"][0].clone();
     steer["deliveries"][0]["extra"] = json!(true);
     assert!(serde_json::from_value::<SessionDelivery>(steer["deliveries"][0].clone()).is_ok());
-    let error = serde_json::from_value::<SteerRecord>(steer).unwrap_err();
+    let error = serde_json::from_value::<Steer>(steer).unwrap_err();
     assert!(
         error.to_string().contains("unknown field `extra`"),
         "{error}"
     );
+}
+
+fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
+    let parsed: T = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), *wire);
+
+    // Omit one field at a time, keeping the rest of its actual response in place
+    // so this also exercises enum variants and nulls deep inside array entries.
+    fn required_keys(value: &Value, pointer: &str, keys: &mut Vec<(String, String)>) {
+        match value {
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    keys.push((pointer.to_owned(), key.clone()));
+                    // These members contain open JSON or revision domain names.
+                    if !matches!(key.as_str(), "compiled" | "revisions") {
+                        let escaped = key.replace('~', "~0").replace('/', "~1");
+                        required_keys(field, &format!("{pointer}/{escaped}"), keys);
+                    }
+                }
+            }
+            Value::Array(entries) => {
+                for (index, item) in entries.iter().enumerate() {
+                    required_keys(item, &format!("{pointer}/{index}"), keys);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut keys = Vec::new();
+    required_keys(wire, "", &mut keys);
+    for (pointer, key) in keys {
+        let mut missing = wire.clone();
+        missing
+            .pointer_mut(&pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(&key);
+        assert!(
+            serde_json::from_value::<T>(missing).is_err(),
+            "{} accepted missing {pointer}/{key}",
+            std::any::type_name::<T>()
+        );
+    }
+}
+
+#[test]
+fn contract_work_round_trips_and_requires_keys() {
+    let fixture = fixture("work");
+    assert_contract::<WorkList>(&fixture["list"]);
+    assert_contract::<WorkDetail>(&fixture["detail"]);
+    let detail: WorkDetail = serde_json::from_value(fixture["detail"].clone()).unwrap();
+    assert_eq!(detail.lineage.last(), Some(&detail.work));
+}
+
+#[test]
+fn contract_admission_round_trips_and_names_its_primary_run() {
+    let fixture = fixture("run_admit");
+    assert_contract::<RunAdmitRequest>(&fixture["request"]);
+    assert_contract::<RunAdmitResult>(&fixture["result"]);
+    let request: RunAdmitRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
+    let result: RunAdmitResult = serde_json::from_value(fixture["result"].clone()).unwrap();
+    assert_eq!(result.request_id, request.request_id);
+    assert_eq!(result.workspace.work_id, Some(result.work_id));
+    assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
+}
+
+#[test]
+fn contract_workspace_round_trips_and_requires_keys() {
+    assert_contract::<WorkspaceList>(&fixture("workspace"));
+}
+
+#[test]
+fn contract_run_round_trips_and_requires_keys() {
+    let fixture = fixture("run");
+    assert_contract::<Vec<Run>>(&fixture["runs"]);
+    assert_contract::<CheckpointReplyRequest>(&fixture["answer_request"]);
+    assert_contract::<Vec<CheckpointReplyResult>>(&fixture["answer_responses"]);
+}
+
+#[test]
+fn contract_session_round_trips_and_requires_keys() {
+    let fixture = fixture("session");
+    assert_contract::<Vec<Session>>(&fixture["sessions"]);
+    assert_contract::<Vec<Steer>>(&fixture["steers"]);
+}
+
+#[test]
+fn contract_execution_and_attention_round_trip_and_require_keys() {
+    assert_contract::<MachineState>(&fixture("machine_state"));
+    assert_contract::<ReadyList>(&fixture("ready_list"));
+}
+
+#[test]
+fn contract_machine_readings_round_trip_and_require_keys() {
+    let fixture = fixture("remote");
+    assert_contract::<Vec<Remote<MachineState>>>(&fixture["overlays"]);
+    assert_contract::<Vec<Remote<ReadyList>>>(&fixture["attention"]);
+}
+
+#[test]
+fn contract_config_and_sync_round_trip_and_require_keys() {
+    assert_contract::<ConfigExplain>(&fixture("config_explain"));
+    assert_contract::<SyncStatus>(&fixture("sync"));
 }

@@ -1,5 +1,5 @@
-public struct WorkListResponse: Codable, Equatable, Sendable {
-    public let works: [WorkNode]
+public struct WorkList: Codable, Equatable, Sendable {
+    public let works: [Work]
     public let revisions: Revisions
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -8,14 +8,14 @@ public struct WorkListResponse: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        works = try fields.decode([WorkNode].self, forKey: .works)
+        works = try fields.decode([Work].self, forKey: .works)
         revisions = try fields.decode(Revisions.self, forKey: .revisions)
     }
 }
 
 /// Planning only. A Workspace or Run can make a node a Task in a client
 /// without changing the node itself.
-public struct WorkNode: Codable, Equatable, Sendable {
+public struct Work: Codable, Equatable, Sendable {
     public let id: WorkId
     public let parentId: WorkId?
     public let shortName: String?
@@ -53,30 +53,33 @@ public struct WorkNode: Codable, Equatable, Sendable {
     }
 }
 
-public struct WorkDetailResponse: Codable, Equatable, Sendable {
-    public let work: WorkNode
+public struct WorkDetail: Codable, Equatable, Sendable {
+    public let work: Work
+    /// From the root through this Work, inclusive.
+    public let lineage: [Work]
     public let brief: String
-    public let memory: [WorkMemoryItem]
-    public let settings: [WorkSettingEntry]
-    public let comments: [WorkCommentItem]
-    public let spend: WorkSpendBreakdown
+    public let memory: [MemoryNote]
+    public let settings: [Setting]
+    public let comments: [Comment]
+    public let spend: WorkSpend
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case work, brief, memory, settings, comments, spend
+        case work, lineage, brief, memory, settings, comments, spend
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        work = try fields.decode(WorkNode.self, forKey: .work)
+        work = try fields.decode(Work.self, forKey: .work)
+        lineage = try fields.decode([Work].self, forKey: .lineage)
         brief = try fields.decode(String.self, forKey: .brief)
-        memory = try fields.decode([WorkMemoryItem].self, forKey: .memory)
-        settings = try fields.decode([WorkSettingEntry].self, forKey: .settings)
-        comments = try fields.decode([WorkCommentItem].self, forKey: .comments)
-        spend = try fields.decode(WorkSpendBreakdown.self, forKey: .spend)
+        memory = try fields.decode([MemoryNote].self, forKey: .memory)
+        settings = try fields.decode([Setting].self, forKey: .settings)
+        comments = try fields.decode([Comment].self, forKey: .comments)
+        spend = try fields.decode(WorkSpend.self, forKey: .spend)
     }
 }
 
-public struct WorkMemoryItem: Codable, Equatable, Sendable {
+public struct MemoryNote: Codable, Equatable, Sendable {
     public let id: String
     /// The ancestor that owns the note (or this Work itself).
     public let workId: WorkId
@@ -95,7 +98,7 @@ public struct WorkMemoryItem: Codable, Equatable, Sendable {
     }
 }
 
-public struct WorkSettingEntry: Codable, Equatable, Sendable {
+public struct Setting: Codable, Equatable, Sendable {
     public let workId: WorkId
     public let key: String
     /// A null entry is a clearing tombstone at this node, not an absent entry.
@@ -121,7 +124,7 @@ public struct WorkSettingEntry: Codable, Equatable, Sendable {
     }
 }
 
-public struct WorkCommentItem: Codable, Equatable, Sendable {
+public struct Comment: Codable, Equatable, Sendable {
     public let id: String
     public let workId: WorkId
     public let body: String
@@ -153,8 +156,8 @@ public struct WorkCommentItem: Codable, Equatable, Sendable {
     }
 }
 
-public struct WorkSpendBreakdown: Codable, Equatable, Sendable {
-    public let machines: [MachineReading<MachineSpend>]
+public struct WorkSpend: Codable, Equatable, Sendable {
+    public let machines: [Remote<MachineSpend>]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case machines
@@ -162,7 +165,7 @@ public struct WorkSpendBreakdown: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        machines = try fields.decode([MachineReading<MachineSpend>].self, forKey: .machines)
+        machines = try fields.decode([Remote<MachineSpend>].self, forKey: .machines)
     }
 }
 

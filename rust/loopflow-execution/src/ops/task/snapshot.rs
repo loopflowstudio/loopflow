@@ -1092,7 +1092,7 @@ pub fn git_output(worktree: &Path, args: &[&str]) -> OpsResult<String> {
     Ok(String::from_utf8_lossy(&git_output_bytes(worktree, args)?).into_owned())
 }
 
-pub(super) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
+pub(in crate::ops) fn git_output_bytes(worktree: &Path, args: &[&str]) -> OpsResult<Vec<u8>> {
     let output = crate::observe::git(worktree, args)
         .map_err(|error| task_error(format!("failed to run git {}: {error}", args.join(" "))))?;
     if !output.status.success() {

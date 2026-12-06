@@ -147,16 +147,24 @@ struct SessionChatViewTests {
     }
 
     @Test func compactReadsAreLazyAndFailuresStayOpenInZen() throws {
+        let at = "2026-12-06T12:00:00Z"
         let read = item(1, .tool(name: "Read", effect: .reads, status: .completed, input: nil,
-                                 output: ChatText("File contents"), duration: .milliseconds(300)))
+                                 output: ChatText("File contents"), duration: .milliseconds(100)), at: at)
         let failed = item(2, .tool(name: "Run", effect: .runs, status: .failed, input: ChatText("make"),
                                    output: ChatText("Error details"), duration: nil))
+        let grep = item(3, .tool(name: "grep", effect: .reads, status: .completed, input: nil,
+                                 output: nil, duration: .milliseconds(300)), at: at)
+        let glob = item(4, .tool(name: "glob", effect: .reads, status: .completed, input: nil,
+                                 output: nil, duration: .milliseconds(300)), at: at)
         let model = SessionChatModel()
-        model.apply(.available(ChatTranscript(source: .read, turns: [turn([read, failed])])))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([read, failed, grep, glob])])))
         let view = SessionChatView(model: model, actions: actions())
         _ = try view.inspect().find(text: "Error details")
+        let parallelTime = 0.3.formatted(.number.precision(.fractionLength(1)))
+        let searches = try view.inspect().find(button: "2 reads")
+        _ = try searches.find(text: "· \(parallelTime)s")
         #expect(throws: InspectionError.self) { try view.inspect().find(text: "File contents") }
-        try view.inspect().find(button: "Read 1 file").tap()
+        try view.inspect().find(button: "1 read").tap()
         try view.inspect().find(button: "Read").tap()
         _ = try view.inspect().find(text: "File contents")
         model.density = .zen
@@ -196,8 +204,8 @@ struct SessionChatViewTests {
         #expect(copied == ["cat README.md"])
     }
 
-    private func item(_ record: Int, _ content: ChatItem.Content) -> ChatItem {
-        ChatItem(key: ChatItemKey(sourceGen: "test", recordLocator: String(record), partOrdinal: 0), content: content)
+    private func item(_ record: Int, _ content: ChatItem.Content, at: String? = nil) -> ChatItem {
+        ChatItem(key: ChatItemKey(sourceGen: "test", recordLocator: String(record), partOrdinal: 0), at: at, content: content)
     }
 
     private func turn(_ items: [ChatItem], state: ChatTurn.State = .ended) -> ChatTurn {

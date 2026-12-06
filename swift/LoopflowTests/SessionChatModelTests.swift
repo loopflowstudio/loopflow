@@ -6,8 +6,8 @@ import Testing
 struct SessionChatModelTests {
     @Test func clustersOnlyAdjacentReadsWithCompleteTiming() {
         let items = [
-            tool(1, .reads, duration: .milliseconds(100)),
-            tool(2, .reads, status: .pending, duration: .milliseconds(200)),
+            tool(1, .reads, duration: .milliseconds(100), at: "2026-12-06T12:00:00Z"),
+            tool(2, .reads, duration: .milliseconds(200), at: "2026-12-06T12:00:00.100Z"),
             tool(3, .reads, status: .failed),
             tool(4, .reads, duration: .milliseconds(500)),
             tool(5, .reads),
@@ -28,9 +28,57 @@ struct SessionChatModelTests {
             return nil
         }
         #expect(timeline.rows.map(\.followsTool) == [false, true, true, true, true, true, true, false, false])
-        #expect(clusters.map(\.label) == ["Read 2 files", "Read 2 files", "Read 1 file", "Read 1 file", "Read 1 file"])
-        let duration = 0.3.formatted(.number.precision(.fractionLength(1))) + "s"
-        #expect(clusters.map(\.durationLabel) == [duration, nil, nil, nil, nil])
+        #expect(clusters.map(\.label) == ["2 reads", "2 reads", "1 read", "1 read", "1 read"])
+        #expect(clusters.map(\.durationLabel) == [durationText(0.3), nil, nil, nil, nil])
+    }
+
+    @Test func parallelReadsCountTheirTimeOnceRegardlessOfToolName() throws {
+        let items = ["Read", "grep", "glob", "web_search", "webfetch"].enumerated().map { index, name in
+            tool(index, .reads, duration: .milliseconds(300), at: "2026-12-06T12:00:00.000Z", name: name)
+        }
+        let cluster = try readCluster(in: items)
+        #expect(cluster.label == "5 reads")
+        #expect(cluster.durationLabel == durationText(0.3))
+    }
+
+    @Test func readTimingMergesStaggeredSpansWithoutCountingIdleGaps() throws {
+        let items = [
+            tool(1, .reads, duration: .milliseconds(400), at: "2026-12-06T13:00:00.1+01:00"),
+            tool(2, .reads, duration: .milliseconds(300), at: "2026-12-06T12:00:00Z"),
+            tool(3, .reads, duration: .milliseconds(100), at: "2026-12-06T00:00:03.250000-12:00")
+        ]
+        let cluster = try readCluster(in: items)
+        #expect(cluster.items == items)
+        #expect(cluster.durationLabel == durationText(0.6))
+    }
+
+    @Test func overlappingReadsQueuedBehindACommandDoNotMultiplyTheWait() throws {
+        let at = "2026-12-06T12:00:00Z"
+        let cluster = try readCluster(in: [
+            tool(1, .runs, duration: .milliseconds(500), at: at, name: "Bash"),
+            tool(2, .reads, duration: .milliseconds(600), at: at),
+            tool(3, .reads, duration: .milliseconds(700), at: at)
+        ])
+        #expect(cluster.label == "2 reads")
+        #expect(cluster.durationLabel == durationText(0.7))
+    }
+
+    @Test(arguments: [nil, "not a timestamp", "2026-12-06T12:00:00Zjunk"] as [String?])
+    func missingOrUnparseableStartOmitsClusterTiming(_ at: String?) throws {
+        let cluster = try readCluster(in: [
+            tool(1, .reads, duration: .milliseconds(300), at: "2026-12-06T12:00:00Z"),
+            tool(2, .reads, duration: .milliseconds(100), at: at)
+        ])
+        #expect(cluster.label == "2 reads")
+        #expect(cluster.durationLabel == nil)
+    }
+
+    @Test func measuredZeroIsNotMissingTiming() throws {
+        let at = "2026-12-06T12:00:00Z"
+        let zero = tool(1, .reads, duration: .zero, at: at)
+        let running = tool(2, .reads, status: .running, at: at)
+        #expect(try readCluster(in: [zero]).durationLabel == durationText(0))
+        #expect(try readCluster(in: [zero, running]).durationLabel == nil)
     }
 
     @Test func densityDoesNotHideFailuresOrOmittedRecords() {
@@ -447,11 +495,26 @@ struct SessionChatModelTests {
 
     private func tool(
         _ record: Int, _ effect: ChatItem.ToolEffect, status: ChatItem.ToolStatus = .completed,
-        output: ChatText? = nil, duration: Duration? = nil, generation: String = "current"
+        output: ChatText? = nil, duration: Duration? = nil, at: String? = nil, generation: String = "current",
+        name: String = "provider-tool"
     ) -> ChatItem {
-        // Use the same name for each effect so the projection cannot pass by guessing names.
-        item(record, .tool(name: "provider-tool", effect: effect, status: status, input: nil, output: output, duration: duration),
-             generation: generation)
+        // Default to the same name for each effect so the projection cannot pass by guessing names.
+        ChatItem(key: key(record, generation: generation), at: at,
+                 content: .tool(name: name, effect: effect, status: status, input: nil, output: output, duration: duration))
+    }
+
+    private func readCluster(in items: [ChatItem]) throws -> ChatTimelineProjection.ReadCluster {
+        let timeline = ChatTimelineProjection(turns: [turn(items)])
+        let clusters = timeline.rows.compactMap { row -> ChatTimelineProjection.ReadCluster? in
+            if case .reads(let cluster) = row.content { return cluster }
+            return nil
+        }
+        #expect(clusters.count == 1)
+        return try #require(clusters.first)
+    }
+
+    private func durationText(_ seconds: Double) -> String {
+        seconds.formatted(.number.precision(.fractionLength(1))) + "s"
     }
 
     private func turn(_ items: [ChatItem], in conversation: ChatConversation? = nil, state: ChatTurn.State = .ended) -> ChatTurn {

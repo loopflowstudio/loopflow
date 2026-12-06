@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+extension SteerReceipt {
+    public var chatReceipt: ChatSteerReceipt {
+        ChatSteerReceipt(steerID: steerID, sentence: delivery.sentence)
+    }
+}
+
 public struct ChatSteerReceipt: Equatable, Sendable {
     public let steerID: String
     public let sentence: String
@@ -35,6 +41,11 @@ public final class SessionChatModel {
         public let id: String
         public let body: String
         public fileprivate(set) var state: State
+
+        fileprivate var savedSteerID: String? {
+            guard case .saved(let receipt) = state else { return nil }
+            return receipt.steerID
+        }
     }
 
     /// The displayed transcript. A served unreadable source also leaves its last usable rows here.
@@ -163,6 +174,16 @@ public final class SessionChatModel {
         await send(submission, using: steer)
     }
 
+    public func restoreUnconfirmed(id: String, body: String, reason: String) {
+        guard !submissions.contains(where: { $0.id == id }) else { return }
+        submissions.append(Submission(id: id, body: body, state: .unconfirmed(reason: reason)))
+    }
+
+    public func resetComposer() {
+        draft = ""
+        submissions.removeAll()
+    }
+
     func canResend(_ submission: Submission) -> Bool {
         if case .unconfirmed = submission.state { return canWrite }
         return false
@@ -189,12 +210,13 @@ public final class SessionChatModel {
         submissions[index].state = .saved(receipt)
     }
 
+    public var savedSteerIDs: [String] {
+        submissions.compactMap(\.savedSteerID)
+    }
+
     /// Replace a saved steer’s delivery sentence with a newer one from the Machine.
     public func apply(_ sentence: String, forSteer steerID: String) {
-        guard let index = submissions.firstIndex(where: {
-            if case .saved(let receipt) = $0.state { return receipt.steerID == steerID }
-            return false
-        }) else { return }
+        guard let index = submissions.firstIndex(where: { $0.savedSteerID == steerID }) else { return }
         submissions[index].state = .saved(ChatSteerReceipt(steerID: steerID, sentence: sentence))
     }
 
@@ -208,13 +230,12 @@ public final class SessionChatModel {
                 state = .unconfirmed(reason: "Resend rejected. \(rejection.reason)")
             } else {
                 state = .failed(reason: rejection.reason)
-                if draft.isEmpty { draft = submission.body }
             }
         } catch {
             state = .unconfirmed(reason: error.localizedDescription)
         }
-        if let index = submissions.firstIndex(where: { $0.id == submission.id }) {
-            submissions[index].state = state
-        }
+        guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
+        if case .failed = state, draft.isEmpty { draft = submission.body }
+        submissions[index].state = state
     }
 }

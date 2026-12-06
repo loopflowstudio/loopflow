@@ -261,6 +261,12 @@ public struct TranscriptItemKey: Codable, Hashable, Sendable {
         case sourceGen = "source_gen", recordLocator = "record_locator", partOrdinal = "part_ordinal"
     }
 
+    public init(sourceGen: String, recordLocator: String, partOrdinal: UInt32) {
+        self.sourceGen = sourceGen
+        self.recordLocator = recordLocator
+        self.partOrdinal = partOrdinal
+    }
+
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         sourceGen = try fields.decode(String.self, forKey: .sourceGen)

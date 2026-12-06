@@ -94,22 +94,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             throw SessionChatModel.SteerRejected("Reconnect the original Machine to resend.")
         }
         do {
-            let answer = try await connection().sendRawOperation(.object([
-                "kind": .string("session.steer"), "directory": .string(steer.directory),
-                "session": .string(steer.sessionID), "wave": .null, "message": .string(steer.body),
-            ]), requestID: steer.id)
-            let receipt = try answer.decode(MobileSteerReceipt.self)
-            return ChatSteerReceipt(steerID: receipt.steerID, sentence: receipt.delivery.sentence)
+            return try await query.steerSession(directory: steer.directory, session: steer.sessionID,
+                                                message: steer.body, requestID: steer.id).chatReceipt
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)
         }
-    }
-
-    func steerDelivery(steerID: String) async throws -> MobileSteerReaders {
-        let answer = try await connection().sendRawOperation(.object([
-            "kind": .string("steer.delivery"), "steer": .string(steerID),
-        ]))
-        return try answer.decode(MobileSteerReaders.self)
     }
 
     /// The Machine's Waves that are still in use.

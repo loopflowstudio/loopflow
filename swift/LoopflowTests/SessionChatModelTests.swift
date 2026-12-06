@@ -348,6 +348,36 @@ struct SessionChatModelTests {
         #expect(model.draft == "new text")
     }
 
+    @Test func restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() throws {
+        let model = SessionChatModel()
+        model.draft = "next draft"
+        model.restoreUnconfirmed(id: "pending", body: "original", reason: "Receipt missing")
+        let restored = try #require(model.submissions.first)
+        #expect(restored.id == "pending")
+        #expect(restored.body == "original")
+        #expect(restored.state == .unconfirmed(reason: "Receipt missing"))
+        #expect(!model.canResend(restored))
+
+        let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Saved")
+        model.apply(receipt, forRequest: restored.id)
+        model.restoreUnconfirmed(id: restored.id, body: restored.body, reason: "Receipt missing")
+        #expect(model.submissions.count == 1)
+        #expect(model.submissions.first?.state == .saved(receipt))
+        #expect(model.draft == "next draft")
+    }
+
+    @Test func aLateRejectionDoesNotRestoreAResetComposer() async {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "forget this"
+        await model.submit { _, _ in
+            model.resetComposer()
+            throw SessionChatModel.SteerRejected("Session unavailable")
+        }
+        #expect(model.submissions.isEmpty)
+        #expect(model.draft.isEmpty)
+    }
+
     @Test func uncertainSteerIsNeverReplayedOnRecoveryAndResendReusesItsID() async throws {
         let model = SessionChatModel()
         let fresh = Reading.available(ChatTranscript(source: .read))

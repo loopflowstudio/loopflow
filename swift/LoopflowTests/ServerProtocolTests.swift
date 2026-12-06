@@ -27,6 +27,31 @@ struct ServerProtocolTests {
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 
+    @Test func sessionSteerAndDeliveryMatchTheWire() throws {
+        let write = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product",
+                                             message: "Ship the smallest slice first")
+        #expect(write.argv == nil)
+        #expect(try encoded(.request(id: "steer-2", operation: .command(write), select: nil, requestID: nil))
+                == value("session_steer"))
+        guard case .response(_, _, let result, _) = try message("session_steered") else {
+            Issue.record("Missing Session steer response")
+            return
+        }
+        let receipt = try result.decode(SteerReceipt.self)
+        #expect(receipt.identifier == nil)
+        #expect(receipt.delivery.reached == .owner)
+        #expect(receipt.delivery.runsOn == nil)
+        #expect(receipt.delivery.sessions.first?.session == "session_11111111111111111111111111111111")
+
+        let described = try schema()
+        #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "message"])
+        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == ["steer"])
+        let lookup = try encoded(.request(id: "delivery", operation: .steerDelivery(steer: receipt.steerID),
+                                          select: nil, requestID: nil))
+        #expect(lookup["operation"] == .object(["kind": .string("steer.delivery"), "steer": .string(receipt.steerID)]))
+        #expect(lookup["request_id"] == .null)
+    }
+
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.
     private func schema() throws -> [String: Any] {
         let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/dto/server_schema.json"))

@@ -73,7 +73,7 @@ turn reported it, and `completeness: "partial"` when only some did.
 one-shot `request` and live `subscribe` frames:
 
 ```json
-{"type":"subscribe","id":"sd-1","operation":{"kind":"steer.delivery","steer":"0199a2f1","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+{"type":"subscribe","id":"sd-1","operation":{"kind":"steer.delivery","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
 ```
 
 Each `reading` carries a `SteerDelivery` with a finished, non-empty `sentence`
@@ -83,7 +83,7 @@ matching `session.steer`'s `SteerReceipt.delivery.sentence`:
 {
   "reached": "owner",
   "runs_on": null,
-  "sentence": "Saved 0199a2f1 · \"LOO-12\" already received it",
+  "sentence": "Saved 11111111-1111-4111-8111-111111111111 · \"LOO-12\" already received it",
   "sessions": [
     {
       "session": "session_00000000000000000000000000000001",
@@ -98,8 +98,8 @@ matching `session.steer`'s `SteerReceipt.delivery.sentence`:
   subscription follows Task moves and emits an `unavailable` frame naming the
   peer Machine on outage.
 - Readings run with the server's held-terminal registry so idle wake/draft
-  readiness matches `session.steer`, and emit a new `reading` whenever the
-  delivery state changes (for example, from `is set to wake` to
+  readiness matches `session.steer`, and emit a new `reading` when a
+  database commit changes the delivery state (for example, from `is set to wake` to
   `already received it`). Unchanged readings are suppressed.
 
 ## Client contract invariants

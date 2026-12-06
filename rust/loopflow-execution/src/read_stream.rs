@@ -24,12 +24,14 @@ use crate::performance::subscription_measurement::Stage;
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use rusqlite::{Connection, OpenFlags};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -119,6 +121,8 @@ pub enum Watch {
     Planning,
     /// State in `loopflow.db` only.
     State,
+    /// Every commit to `loopflow.db`, including tables without revision triggers.
+    Database,
     /// State, Session history and turns.
     History,
 }
@@ -130,7 +134,7 @@ fn changed(watch: Watch, old: StoreRevisions, new: StoreRevisions) -> bool {
         Watch::Files => false,
         Watch::Planning => old.planning != new.planning,
         Watch::History => old != new,
-        Watch::State => {
+        Watch::State | Watch::Database => {
             StoreRevisions { history: 0, ..old } != StoreRevisions { history: 0, ..new }
         }
     }
@@ -304,6 +308,7 @@ impl Drop for Subscription {
 trait Inbox: Send + Sync {
     fn checkpoint(&self, id: u64);
     fn close(&self);
+    fn is_open(&self) -> bool;
     /// Ask the subscription to look at the store again; false once it has closed.
     fn look(&self) -> bool;
 }
@@ -321,6 +326,10 @@ impl<A: DeserializeOwned + Send> Inbox for (Mutex<Mailbox<A>>, Condvar) {
         self.0.lock().expect("subscription mailbox poisoned").closed = true;
         self.1.notify_all();
         notify_pull_wakers();
+    }
+
+    fn is_open(&self) -> bool {
+        !self.0.lock().expect("subscription mailbox poisoned").closed
     }
 
     fn look(&self) -> bool {
@@ -591,6 +600,8 @@ struct Reader<A, F> {
     answers: Option<u64>,
     force: bool,
     read_at: Option<StoreRevisions>,
+    commits: Option<(Arc<AtomicU64>, StoreWaker)>,
+    read_commit: u64,
     read_on: Option<Instant>,
     cost: Duration,
     failures: u32,
@@ -604,6 +615,10 @@ impl<A, F> Drop for Reader<A, F> {
     fn drop(&mut self) {
         #[cfg(any(test, feature = "test-support"))]
         let _drop = Stage::new("reader_drop");
+        if let Some((_, waker)) = &self.commits {
+            lock(&self.shared).closed = true;
+            waker.wake();
+        }
     }
 }
 
@@ -630,9 +645,11 @@ where
         let inbox: Arc<dyn Inbox> = shared.clone();
         let watcher: Arc<dyn FactWatcher> = Arc::new(InboxWatcher(Arc::downgrade(&inbox)));
         // Stdio uses the same observer to notice its parent exiting.
-        if watch != Watch::Files || parent.is_some() {
-            follow_store(&database, &inbox, watch, parent);
-        }
+        let commits = if watch != Watch::Files || parent.is_some() {
+            follow_store(&database, &inbox, watch, parent)
+        } else {
+            None
+        };
         Ok(Self {
             shared,
             watcher,
@@ -648,6 +665,8 @@ where
             answers: None,
             force: true,
             read_at: None,
+            commits,
+            read_commit: 0,
             read_on: None,
             cost: Duration::ZERO,
             failures: 0,
@@ -676,6 +695,13 @@ where
             }
             mailbox.closed
         };
+        // Capture before opening the snapshot so a later commit still has a
+        // chance to wake the next step, even if it races this reading.
+        let commit = self
+            .commits
+            .as_ref()
+            .map_or(0, |(epoch, _)| epoch.load(Ordering::Acquire));
+        let commit_changed = commit != self.read_commit;
         let store = if self.watch != Watch::Files && self.database.exists() {
             #[cfg(any(test, feature = "test-support"))]
             let _open = Stage::new("reader_store_open");
@@ -700,7 +726,7 @@ where
         let now = Instant::now();
         let observed_changes = self.dependencies.changed();
         let store_changed = revisions_moved(self.watch, self.read_at, revisions);
-        let pending_change = store_changed || observed_changes;
+        let pending_change = store_changed || commit_changed || observed_changes;
         let (due, throttled_until) = match (self.force, self.read_on) {
             (true, _) | (_, None) => (true, None),
             (false, Some(read_on)) => {
@@ -723,7 +749,9 @@ where
             #[cfg(any(test, feature = "test-support"))]
             let _projection = Stage::new("projection");
             if !self.force
-                && (observed_changes || (self.read_at.is_some() && self.read_at != revisions))
+                && (commit_changed
+                    || observed_changes
+                    || (self.read_at.is_some() && self.read_at != revisions))
             {
                 settle(&self.shared);
             }
@@ -780,6 +808,7 @@ where
             };
             self.sent = Some(identity);
             self.read_at = revisions;
+            self.read_commit = commit;
             self.read_on = Some(began);
             self.force = false;
         }
@@ -947,6 +976,7 @@ struct ObserverEntry {
     followers: Vec<Follower>,
     revisions: Vec<RevisionSink>,
     waker: StoreWaker,
+    commit_epoch: Arc<AtomicU64>,
 }
 
 impl ObserverEntry {
@@ -970,6 +1000,7 @@ fn ensure_observer<'a>(
             followers: Vec::new(),
             revisions: Vec::new(),
             waker,
+            commit_epoch: Arc::default(),
         }
     })
 }
@@ -1038,7 +1069,12 @@ fn revisions_moved(watch: Watch, old: Option<StoreRevisions>, new: Option<StoreR
 
 /// Wake `inbox` when `database`'s watched domain moves, and close it when
 /// `parent` (when it follows one) exits.
-fn follow_store(database: &Path, inbox: &Arc<dyn Inbox>, watch: Watch, parent: Option<u32>) {
+fn follow_store(
+    database: &Path,
+    inbox: &Arc<dyn Inbox>,
+    watch: Watch,
+    parent: Option<u32>,
+) -> Option<(Arc<AtomicU64>, StoreWaker)> {
     let initial = if watch == Watch::Files {
         None
     } else {
@@ -1053,8 +1089,52 @@ fn follow_store(database: &Path, inbox: &Arc<dyn Inbox>, watch: Watch, parent: O
         parent,
         last_seen: initial,
     });
-    if existed && (watch == Watch::History || parent.is_some()) {
+    if (existed && (watch == Watch::History || parent.is_some())) || watch == Watch::Database {
         entry.waker.wake();
+    }
+    (watch == Watch::Database).then(|| (entry.commit_epoch.clone(), entry.waker.clone()))
+}
+
+/// Keep one read-only connection per observed database: SQLite's data_version
+/// is only comparable across reads of the same connection.
+struct CommitObserver {
+    file: (u64, u64),
+    connection: Connection,
+    version: Option<i64>,
+}
+
+impl CommitObserver {
+    fn changed(observer: &mut Option<Self>, database: &Path) -> Result<bool> {
+        let metadata = match database.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(observer.take().is_some());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let file = (metadata.dev(), metadata.ino());
+        if observer.as_ref().is_none_or(|current| current.file != file) {
+            let connection = Connection::open_with_flags(
+                database,
+                OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                    | OpenFlags::SQLITE_OPEN_URI,
+            )?;
+            // This observer also wakes other reads. A locked database must not
+            // monopolize the thread; StoreChanges will let it look again.
+            connection.busy_timeout(Duration::from_millis(50))?;
+            *observer = Some(Self {
+                file,
+                connection,
+                version: None,
+            });
+        }
+        let current = observer.as_mut().expect("the commit observer was opened");
+        let version = current
+            .connection
+            .pragma_query_value(None, "data_version", |row| row.get(0))?;
+        // The first sample may be newer than the first subscriber's snapshot.
+        Ok(current.version.replace(version) != Some(version))
     }
 }
 
@@ -1064,6 +1144,7 @@ fn follow_store(database: &Path, inbox: &Arc<dyn Inbox>, watch: Watch, parent: O
 fn observe(database: &Path, mut store: StoreChanges) {
     #[cfg(any(test, feature = "test-support"))]
     let _observer = Stage::new("observer_lifetime");
+    let mut commits = None;
     loop {
         let (wait_timeout, watch_history) = {
             let observers = observers();
@@ -1085,20 +1166,40 @@ fn observe(database: &Path, mut store: StoreChanges) {
         store.wait_with_history(wait_timeout, watch_history);
         // A listener that left woke the observer; with none left it ends without
         // reading the store.
-        {
+        let watch_commits = {
             let mut observers = observers();
             let entry = observers
                 .get_mut(database)
                 .expect("a store's followers outlive its observer");
-            entry
-                .followers
-                .retain(|follower| follower.inbox.strong_count() > 0);
+            entry.followers.retain(|follower| {
+                if follower.watch == Watch::Database {
+                    follower
+                        .inbox
+                        .upgrade()
+                        .is_some_and(|inbox| inbox.is_open())
+                } else {
+                    follower.inbox.strong_count() > 0
+                }
+            });
             entry.revisions.retain(RevisionSink::is_live);
             if entry.is_empty() {
                 observers.remove(database);
                 return;
             }
-        }
+            entry.followers.iter().any(|f| f.watch == Watch::Database)
+        };
+        let commit_changed = if watch_commits {
+            match CommitObserver::changed(&mut commits, database) {
+                Ok(changed) => changed,
+                Err(error) => {
+                    tracing::debug!(%error, "checking store commits");
+                    false
+                }
+            }
+        } else {
+            commits = None;
+            false
+        };
         let current = parent_process();
         let current_revisions = read_store_revisions(database);
         let mut notifications = Vec::new();
@@ -1107,6 +1208,9 @@ fn observe(database: &Path, mut store: StoreChanges) {
             let entry = observers
                 .get_mut(database)
                 .expect("a store's followers outlive its observer");
+            if commit_changed {
+                entry.commit_epoch.fetch_add(1, Ordering::Release);
+            }
             entry.followers.retain_mut(|follower| {
                 let Some(inbox) = follower.inbox.upgrade() else {
                     return false;
@@ -1121,7 +1225,7 @@ fn observe(database: &Path, mut store: StoreChanges) {
                 }
                 let moved = revisions_moved(follower.watch, follower.last_seen, current_revisions);
                 follower.last_seen = current_revisions;
-                if moved {
+                if moved || (commit_changed && follower.watch == Watch::Database) {
                     inbox.look()
                 } else {
                     true
@@ -1627,6 +1731,58 @@ mod tests {
         assert_eq!(next_frame(&subscription, &wakes)["body"], 0);
         store.record_turn_start("conversation", &"thread".into(), "turn", 1);
         assert_eq!(next_frame(&subscription, &wakes)["body"], 1);
+    }
+
+    #[test]
+    fn a_delivery_commit_reaches_only_subscribers_with_changed_answers() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let store =
+            crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let session = "steer-reader";
+        store.test_session(
+            session,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        let first = store
+            .save_session_steer(session, "Fixture", "First steer")
+            .unwrap();
+        let second = store
+            .save_session_steer(session, "Fixture", "Second steer")
+            .unwrap();
+        let follow = |steer: loopflow_model::id::SteerId| {
+            let (sender, wakes) = mpsc::channel();
+            let subscription = start_pull(
+                Watch::Database,
+                steer,
+                |store, steer| async move {
+                    let store = super::require_store(store)?;
+                    Ok(store.sqlite.steer_recipients(&steer)?.readers[0].delivered)
+                },
+                Box::new(move || {
+                    let _ = sender.send(());
+                }),
+                None,
+                false,
+            )
+            .unwrap();
+            assert_eq!(next_frame(&subscription, &wakes)["body"], false);
+            (subscription, wakes)
+        };
+        let (first_read, first_wakes) = follow(first.id.clone());
+        let (second_read, second_wakes) = follow(second.id.clone());
+        let revisions = store.revisions().unwrap();
+        store.deliver_session_steers(session, &[first.id]).unwrap();
+        assert_eq!(store.revisions().unwrap(), revisions);
+        assert_eq!(next_frame(&first_read, &first_wakes)["body"], true);
+
+        // The same commit wakes both readers, but only the first answer changed.
+        second_wakes.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(second_read.pull().frame.is_none());
+        store.deliver_session_steers(session, &[second.id]).unwrap();
+        assert_eq!(next_frame(&second_read, &second_wakes)["body"], true);
     }
 
     #[test]

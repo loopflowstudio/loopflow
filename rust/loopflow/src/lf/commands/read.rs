@@ -1,8 +1,7 @@
-//! Shared reads served by the client API server. Each [`Read`] is an `lf`
-//! command: [`Read::argv`] names it, [`Read::read`] returns what it prints,
-//! and for a command that takes `--subscribe`, [`Read::subscription`] goes through the
-//! same function as `lf <argv> --subscribe`, so clients receive exactly the frames
-//! that command prints.
+//! Shared reads served by the client API server. When a read has an `lf`
+//! command, [`Read::argv`] names it and [`Read::read`] returns what it prints.
+//! For commands that take `--subscribe`, [`Read::subscribe`] serves the same
+//! frames as `lf <argv> --subscribe`.
 //!
 //! A read the command scopes by its working directory names that directory
 //! instead: `--cwd <directory>` in its argv, and an explicit path in the server,
@@ -12,6 +11,7 @@
 //! writes are [`super::write::Write`]s.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::{Args, FromArgMatches};
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,7 @@ use super::memory::{self, ListArgs};
 use super::usage;
 use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
+use loopflow_execution::engine::steer::{SteerDelivery, SteerDeliveryContext};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
 use loopflow_execution::machine::connection::local_machine;
@@ -32,7 +33,9 @@ use loopflow_execution::ops::task::{
 };
 use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
+use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
+use loopflow_model::id::SteerId;
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -109,6 +112,15 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
         more: String,
+    },
+    /// How the Sessions that could read this saved steer are receiving it.
+    #[serde(rename = "steer.delivery")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SteerDelivery>()))]
+    SteerDelivery {
+        steer: SteerId,
+        /// The Session's Task: read delivery wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
     },
     /// Look up a creation without starting or retrying it. Null confirms absence.
     #[serde(rename = "creation.get")]
@@ -452,7 +464,10 @@ impl Read {
     /// The equivalent CLI read where one exists, including `--json`.
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
-            Self::WaveList | Self::WavePlan { .. } | Self::WaveGraph { .. } => return None,
+            Self::WaveList
+            | Self::WavePlan { .. }
+            | Self::WaveGraph { .. }
+            | Self::SteerDelivery { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript { id, task, before } => {
                 let mut argv = optional("--work", task.as_ref());
@@ -787,13 +802,16 @@ impl Read {
     /// What `lf <argv>` prints, as a JSON value, read on the caller's thread.
     /// A Task another Machine runs is read by that Machine's server.
     pub fn read(self) -> anyhow::Result<serde_json::Value> {
-        self.read_with(&|| false, |machine, sender, read| {
-            Connection::open_on(machine, sender, None)?.query(read)
-        })
+        self.read_with(
+            SteerDeliveryContext::Offline,
+            &|| false,
+            |machine, sender, read| Connection::open_on(machine, sender, None)?.query(read),
+        )
     }
 
     pub(crate) fn read_with(
         mut self,
+        steering: SteerDeliveryContext<'_>,
         cancelled: &dyn Fn() -> bool,
         query: impl FnOnce(&Machine, Sender, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
@@ -808,7 +826,7 @@ impl Read {
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
-        self.read_here_until(cancelled)
+        self.read_here_until(steering, cancelled)
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
@@ -871,6 +889,7 @@ impl Read {
             Self::TaskGet { .. }
                 | Self::TaskStatus { .. }
                 | Self::TaskFilesWatch { .. }
+                | Self::SteerDelivery { task: Some(_), .. }
                 | Self::SessionTranscript {
                     task: Some(_),
                     before: None,
@@ -885,6 +904,9 @@ impl Read {
             | Self::TaskDetail { issue, .. }
             | Self::TaskRuns { task: issue, .. }
             | Self::SessionList {
+                task: Some(issue), ..
+            }
+            | Self::SteerDelivery {
                 task: Some(issue), ..
             }
             | Self::SessionTranscript {
@@ -943,6 +965,7 @@ impl Read {
     /// string.
     pub(crate) fn read_here_until(
         &self,
+        steering: SteerDeliveryContext<'_>,
         cancelled: &dyn Fn() -> bool,
     ) -> anyhow::Result<serde_json::Value> {
         match self {
@@ -952,6 +975,12 @@ impl Read {
                 None,
                 super::session_history::SessionView::Summary,
             )?),
+            Self::SteerDelivery { steer, .. } => {
+                let store = loopflow_execution::store::read_existing_registry()?
+                    .ok_or_else(|| anyhow::anyhow!("no Loopflow store exists on this Machine"))?;
+                let _snapshot = store.sqlite.read_snapshot()?;
+                value(&steering.read(&store.sqlite, steer)?)
+            }
             Self::SessionTranscript { id, before, .. } => {
                 value(&super::session_transcript::page(id, before.as_deref())?)
             }
@@ -1271,6 +1300,7 @@ impl Read {
             Self::SessionHistoryGet { .. }
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
+            | Self::SteerDelivery { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }
             | Self::SessionCard { .. }
@@ -1308,8 +1338,9 @@ impl Read {
     /// prints it, keeping only `select`'s dotted paths of each body. `wake` is called from any thread when a
     /// [`Subscription::pull`] may find a reading or occurrences; dropping the subscription ends
     /// it. A read whose command takes no `--subscribe` is an error.
-    pub fn subscribe(
+    pub(crate) fn subscribe(
         self,
+        terminals: Option<Arc<Registry>>,
         select: Option<Vec<String>>,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> anyhow::Result<Subscription> {
@@ -1360,6 +1391,22 @@ impl Read {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }
             Self::SessionHistory(window) => super::activity::subscribe(window, transport),
+            Self::SteerDelivery { steer, .. } => {
+                use loopflow_execution::read_stream::{self, Watch};
+                read_stream::start(
+                    Watch::Database,
+                    steer,
+                    move |store, steer| {
+                        let terminals = terminals.clone();
+                        async move {
+                            let store = read_stream::require_store(store)?;
+                            Ok(SteerDeliveryContext::Server(terminals.as_deref())
+                                .read(&store.sqlite, &steer)?)
+                        }
+                    },
+                    transport,
+                )
+            }
             Self::SessionTranscript {
                 id, before: None, ..
             } => super::session_transcript::subscribe(id, transport),
@@ -1670,7 +1717,9 @@ mod tests {
 
     #[test]
     fn a_read_without_a_subscription_cannot_be_subscribed() {
-        let error = Read::MachineDoctor.subscribe(None, || {}).unwrap_err();
+        let error = Read::MachineDoctor
+            .subscribe(None, None, || {})
+            .unwrap_err();
         assert!(error.to_string().contains("--subscribe"), "{error}");
     }
 

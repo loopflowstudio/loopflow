@@ -8,7 +8,7 @@
 //! runs here: the caller sends a Task another Machine runs to that Machine,
 //! whose server starts it with the `environment` the sender carried.
 
-use super::steer::{SteerDelivery, SteerReached, SteerReaders, SteerReceipt};
+use super::steer::{SteerDelivery, SteerReached, SteerReceipt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -174,7 +174,7 @@ pub async fn steer(
     read_delivery: impl FnOnce(
         &loopflow_storage::sqlite::SqliteStore,
         &loopflow_model::id::SteerId,
-    ) -> anyhow::Result<SteerReaders>,
+    ) -> anyhow::Result<SteerDelivery>,
 ) -> anyhow::Result<SteerReceipt> {
     use crate::ops::{
         planning_sync,

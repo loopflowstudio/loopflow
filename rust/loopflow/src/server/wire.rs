@@ -77,6 +77,36 @@ mod tests {
     }
 
     #[test]
+    fn steer_delivery_uses_the_same_read_for_requests_and_subscriptions() {
+        use super::Operation;
+        use crate::lf::commands::read::Read;
+        use serde_json::{from_str, from_value, json};
+
+        let request = include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
+        );
+        let ClientMessage::Request {
+            operation: Operation::Read(read @ Read::SteerDelivery { .. }),
+            ..
+        } = from_str(request).unwrap()
+        else {
+            panic!("steer.delivery requests must use Read");
+        };
+        let ClientMessage::Subscribe { operation, .. } = from_value(json!({
+            "type": "subscribe",
+            "id": "delivery-1",
+            "operation": read,
+            "select": null,
+            "resume": null,
+            "sender": null
+        }))
+        .unwrap() else {
+            panic!("steer.delivery must accept subscribe frames");
+        };
+        assert_eq!(operation, read);
+    }
+
+    #[test]
     fn a_request_another_machine_sent_carries_its_secrets_and_never_prints_them() {
         let raw = include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/machine_request.json"

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::steer::{SteerDelivery, SteerReaders, SteerReceipt};
+use super::steer::{SteerDelivery, SteerReceipt};
 use super::{Error, ErrorCode, Result};
 use crate::store::SharedStore;
 use loopflow_model::id::SteerId;
@@ -27,7 +27,7 @@ pub async fn steer(
     scope: SteerScope<'_>,
     message: &str,
     participant: Option<&str>,
-    read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<SteerReaders>,
+    read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<SteerDelivery>,
 ) -> Result<SteerReceipt> {
     let local;
     let author = match participant {

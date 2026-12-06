@@ -6895,7 +6895,7 @@ echo %local-tab
 #[test]
 fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     use loopflow::lf::commands::{read::Read, write::Write};
-    use loopflow::server::wire::{ClientMessage, Operation, ServerOperation};
+    use loopflow::server::wire::{ClientMessage, Operation};
     use loopflow_execution::engine::steer::SteerReceipt;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
@@ -6917,10 +6917,11 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
                         text: &str| {
         store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
         let home = fixture.root.path().join(machine);
+        // The test stamps delivery itself, so the server must not reopen the Session.
         rusqlite::Connection::open(store.path().unwrap())
             .unwrap()
             .execute(
-                "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0 WHERE id=?3",
+                "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0, interactive=0 WHERE id=?3",
                 [thread, task.as_str(), id],
             )
             .unwrap();
@@ -7040,6 +7041,20 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(steers[0].steer.text, message);
     assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
 
+    let delivery = |steer: SteerId, task| Read::SteerDelivery { steer, task };
+    let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
+    // Use a separate connection for delivery so receipt updates don't depend on
+    // the phone's transcript subscription or its request/reply traffic.
+    let mut deliveries = Connection::open_at(Path::new(&socket)).unwrap();
+    deliveries
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    let delivery_id = deliveries.subscribe(delivery_there(), None).unwrap();
+    assert_eq!(
+        deliveries.reading(&delivery_id).unwrap().unwrap()["body"],
+        json!(receipt.delivery)
+    );
+
     // Change what a live reading says. Resend returns the original saved receipt.
     plan.remote
         .deliver_session_steers(id, std::slice::from_ref(&receipt.steer_id))
@@ -7052,12 +7067,14 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         plan.remote.session_steers(id, 0, 32).unwrap().items.len(),
         1
     );
-    let delivery = |steer: SteerId, task| ServerOperation::SteerDelivery { steer, task };
-    let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
-    let delivered = phone.request(Operation::Server(delivery_there()));
+    let delivered = phone.request(Operation::Read(delivery_there()));
+    assert_eq!(
+        deliveries.reading(&delivery_id).unwrap().unwrap()["body"],
+        delivered
+    );
     assert_eq!(delivered["sessions"][0]["session"], id, "{delivered}");
     assert!(
-        delivered["summary"]
+        delivered["sentence"]
             .as_str()
             .unwrap()
             .contains("already received it"),
@@ -7109,6 +7126,15 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert!(
         outage["unavailable"].as_str().unwrap().contains("mini"),
         "{outage}"
+    );
+    let delivery_outage = deliveries.reading(&delivery_id).unwrap().unwrap();
+    assert!(delivery_outage["body"].is_null(), "{delivery_outage}");
+    assert!(
+        delivery_outage["unavailable"]
+            .as_str()
+            .unwrap()
+            .contains("mini"),
+        "{delivery_outage}"
     );
     let refused = client
         .request(&tail)

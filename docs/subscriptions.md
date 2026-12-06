@@ -116,8 +116,8 @@ another Machine, Claude reads `forwarded` when your `forward.env` names
 Doppler); named with no value here, it shows the Machine's own answer with
 `CLAUDE_CODE_OAUTH_TOKEN has no value here`. Each row also shows the provider's last
 refusal there, login missing or usage limit, and when. `lf machine logout` runs
-each provider's own logout, or deletes the stored service token without needing
-its encryption key.
+the provider's logout and clears its stored service token, if any, without
+needing the encryption key.
 
 Every launch, local or remote, asks the same clients first, with the launch's
 environment, so a forwarded token counts as signed in. A Machine with no
@@ -232,14 +232,16 @@ login. A destination already signed in to a different account keeps its own.
 
 Stored service tokens (such as Linear and Asana) live encrypted in
 `$LF_HOME/loopflow.db` with an owner-only (`0600`) key file at
-`$LF_HOME/provider-token.key` on both macOS and Linux, so SSH sessions,
-`lf work sync`, and background sync read them without an unlocked macOS login
-Keychain. If a Machine has encrypted rows without a readable key (for example,
-a headless Mac upgraded from `v0.16.1` with a locked login Keychain),
-`lf machine logins` reports `unknown` instead of `signed in`. Recover either by
-unlocking the login Keychain once so the next read retains
-`~/.lf/provider-token.key`, or by clearing every unreadable stored login and
-signing in again:
+`$LF_HOME/provider-token.key` on both macOS and Linux. Once retained, the key
+works from SSH and in background sync without an unlocked macOS login Keychain.
+If `lf machine logins` shows `unknown` with `stored login unreadable` in the
+account column, restore the original key with mode `0600` and retry. On a
+default-home Mac upgraded from `v0.16.1` with a missing key file, unlocking the
+login Keychain once lets the next `lf machine logins` retain the key.
+
+If the key is missing and can't be recovered, sign out every service marked
+`stored login unreadable` on that Machine before signing back in. For example,
+when only Linear is unreadable:
 
 ```bash
 lf machine logout linear mini

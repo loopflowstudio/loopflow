@@ -340,29 +340,30 @@ pub async fn logins(machine: &Machine) -> Result<Vec<LoginRow>> {
     Ok(rows)
 }
 
-/// A service's login where its client keeps one (gh's hosts file, OpenCode's
-/// own store), else what this Machine's store saved for it.
+/// Prefer the native login when available, but surface unreadable stored
+/// credentials even then. They can prevent another service from signing in.
 async fn service_login(store: &crate::store::SharedStore, provider: Provider) -> Result<LoginRow> {
-    let installed = match provider {
-        Provider::GitHub => crate::machine::credentials::github_user()?,
-        Provider::OpenCodeZen => crate::machine::credentials::opencode_login(),
-        _ => None,
-    };
-    let (state, account) = match installed {
-        Some(account) => (LoginState::SignedIn, Some(account)),
-        None => match store.get_provider_token(provider.as_str()).await {
-            Ok(Some(token)) if token.is_usable_at(time::OffsetDateTime::now_utc().unix_timestamp()) => {
-                (LoginState::SignedIn, token.login)
+    let (state, account) = match store.get_provider_token(provider.as_str()).await {
+        Ok(stored) => {
+            let installed = match provider {
+                Provider::GitHub => crate::machine::credentials::github_user()?,
+                Provider::OpenCodeZen => crate::machine::credentials::opencode_login(),
+                _ => None,
+            };
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            match (installed, stored) {
+                (Some(account), _) => (LoginState::SignedIn, Some(account)),
+                (None, Some(token)) if token.is_usable_at(now) => (LoginState::SignedIn, token.login),
+                _ => (LoginState::SignedOut, None),
             }
-            Ok(_) => (LoginState::SignedOut, None),
-            Err(crate::store::StoreError::ProviderTokenRead(_)) => (
-                LoginState::Unknown,
-                Some(format!(
-                    "stored login unreadable. Restore the key or sign out unreadable services (`lf machine logout {provider}`) on this Machine before signing in again"
-                )),
-            ),
-            Err(error) => return Err(error.into()),
-        },
+        }
+        Err(crate::store::StoreError::ProviderTokenRead(_)) => (
+            LoginState::Unknown,
+            Some(format!(
+                "stored login unreadable. Restore the key or sign out unreadable services (`lf machine logout {provider}`) on this Machine before signing in again"
+            )),
+        ),
+        Err(error) => return Err(error.into()),
     };
     Ok(LoginRow {
         provider,

@@ -98,7 +98,10 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
         ("security", "touch \"$HOME/keychain-was-read\"\nexit 36\n"),
         ("claude", "exit 127\n"),
         ("codex", "exit 127\n"),
-        ("opencode", "exit 127\n"),
+        (
+            "opencode",
+            "printf '%s\\n' '[{\"integrationID\":\"opencode\",\"active\":true,\"id\":\"native-opencode\"}]'",
+        ),
     ] {
         let path = home.join("bin").join(name);
         fs::write(&path, format!("#!/bin/sh\n{script}")).unwrap();
@@ -118,7 +121,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             .env("LF_TEST_MACHINE_LINEAR_URL", &url);
         cli
     };
-    let logins = || {
+    let login = |provider| {
         let output = success(
             cli()
                 .args(["machine", "logins", "--json"])
@@ -128,9 +131,10 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
         serde_json::from_str::<Vec<LoginRow>>(&output)
             .unwrap()
             .into_iter()
-            .find(|row| row.provider == Provider::Linear)
+            .find(|row| row.provider == provider)
             .unwrap()
     };
+    let logins = || login(Provider::Linear);
     let receive = || {
         let mut child = cli()
             .args(["machine", "credentials", "receive"])
@@ -183,6 +187,17 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     let row = logins();
     assert_eq!(row.state, LoginState::SignedIn);
     assert_eq!(row.account.as_deref(), Some("fixture-viewer"));
+    success(
+        cli()
+            .args(["machine", "login", "opencode", "--api-key"])
+            .env("OPENCODE_API_KEY", "fixture-opencode-key")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        login(Provider::OpenCodeZen).account.as_deref(),
+        Some("native-opencode")
+    );
     let fresh = queue("Publish from a headless Machine");
     let output = success(sync(&fresh.id));
     assert!(output.contains("nothing open"), "{output}");
@@ -192,6 +207,12 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     let row = logins();
     assert_eq!(row.state, LoginState::Unknown);
     assert!(row.account.unwrap().contains("lf machine logout linear"));
+    let sibling = login(Provider::OpenCodeZen);
+    assert_eq!(sibling.state, LoginState::Unknown);
+    assert!(sibling
+        .account
+        .unwrap()
+        .contains("lf machine logout opencodezen"));
     let pending = queue("Publish after key recovery");
     let error = failure(sync(&pending.id));
     assert!(error.contains("restore the retained key file"), "{error}");
@@ -216,6 +237,14 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             .unwrap(),
     );
     assert_eq!(logins().state, LoginState::SignedOut);
+    assert!(!key.exists());
+    assert!(failure(receive()).contains("restore the retained key file"));
+    success(
+        cli()
+            .args(["machine", "logout", "opencode"])
+            .output()
+            .unwrap(),
+    );
     assert!(!key.exists());
     success(receive());
     assert_eq!(logins().state, LoginState::SignedIn);

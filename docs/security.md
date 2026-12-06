@@ -78,13 +78,14 @@ lf --machine mini -a codex implement
   Asana) are encrypted with a 32-byte AES-256-GCM key retained in an owner-only
   (`0600`) file at `$LF_HOME/provider-token.key` (`~/.lf/provider-token.key` by
   default, or `LF_PROVIDER_TOKEN_KEY_PATH` when set) on both macOS and Linux.
-  Keeping the key in a separate `0600` file protects raw database copies within
-  the OS-user execution boundary without requiring an unlocked macOS login
-  Keychain over SSH. On macOS upgrades from `v0.16.1`, the default `~/.lf` home
-  reads an existing Keychain key (`loopflow.provider-token-key`) once when the
-  key file is absent and encrypted credentials still need it. Loopflow retains
-  the key with mode `0600`. Custom `LF_HOME` stores and
-  `LF_PROVIDER_TOKEN_KEY_PATH` never touch the host Keychain.
+  A copy of the database alone cannot decrypt the tokens. A backup containing
+  both the database and the key can, and so can processes running as the
+  Machine's OS user, including those started over SSH. On macOS upgrades from
+  `v0.16.1`, Loopflow can retain the existing login Keychain key
+  (`loopflow.provider-token-key`) the first time it needs the key and can read
+  the Keychain. It consults the Keychain only if the default home's key file is
+  missing and encrypted credentials remain. Stores outside the default home
+  and explicit `LF_PROVIDER_TOKEN_KEY_PATH` overrides skip that lookup.
 - **SSH agent forwarding:** SSH agent forwarding remains opt-in with
   `lf --machine <machine> --forward-agent`.
 

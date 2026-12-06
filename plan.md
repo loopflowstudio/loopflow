@@ -111,21 +111,23 @@ A target table added beside a legacy table is two stores for one fact unless the
 
 ## Passes
 
+- **Implemented `7158edc199`:** `work_local` backfills and owns pin/open, pause and completion. Existing CLI consumers use it. Migration replay, revision isolation, leaving guard and indexed pause reads passed. Next cut over the Run and step lifecycles in the same migration.
+
 ### Pass 1 — Schema migration + Single writer `ops/run` (`runs`, `run_steps`, `work_local`, typed stop CAS, ephemeral Flows, binary `open | closed`)
 *Proves the plan wrong first: migration replay, revision triggers, leaving-guard retraction, primary-Run uniqueness, and concurrent CAS races.*
-1. Generate one migration via `uv run python scripts/new_migration.py single_writer_run_session_steer_move`:
-   - Add `runs` (with unique live primary partial indexes on `workspace_id` and unplaced `work_id`), `run_steps` (with `session_id`, typed stop columns including `stop_kind IN ('checkpoint','external_wait')`, `stop_generation`, `answered_*` (no stored addressee column), and partial index `run_steps_open_stops`), `work_local` (`open_at`, `paused_*`, `completion_*`, backfilled from `work_pins`/`task_pauses`/`task_completion_requests`), `work_moves` (keyed by `move_id`, `packet_json`, `arrival_receipt_json`), and `session_inputs` (backfilled from `session_events` where `kind='captured'`).
+1. Extend the existing `rust/loopflow-storage/src/migrations/single_writer_run_session_steer_move.sql` as each writer cuts over:
+   - Add `runs` (with unique live primary partial indexes on `workspace_id` and unplaced `work_id`), `run_steps` (with `session_id`, typed stop columns including `stop_kind IN ('checkpoint','external_wait')`, `stop_generation`, `answered_*` (no stored addressee column), and partial index `run_steps_open_stops`), `work_moves` (keyed by `move_id`, `packet_json`, `arrival_receipt_json`), and `session_inputs` (backfilled from `session_events` where `kind='captured'`).
    - Evolve `agent_sessions` (`workspace_id`, `routed_agent`, `actual_agent`, `fallback_reason`; replace `validate_conversation_ancestry_update` so `work_id` is bind-once for any `Work` node).
    - Add `session_threads(provider, provider_thread_id, session_id NOT NULL, started_at)` with a trigger forbidding reassignment, backfilled from `session_events` captures and `agent_sessions.provider_thread`. The laptop store holds 2 threads captured by more than one Session: the migration gives each to its earliest Session and the migration test pins that rule. `provider_session_accounts` is untouched and keeps its LOO-928 mark.
    - Evolve `steers` with `work_id`, `origin_id`, `retracted_at`, `delivery_mode` (`immediate | after_turn`), backfilled to `work_id XOR session_id` with partial indexes.
-   - Add `runs` domain to `store_revisions` + 3 triggers per new table; ensure `work_local.open_at` bumps `planning` only, never `runs` or `sessions`.
+   - Add `runs` domain to `store_revisions` + 3 triggers per new table; keep the existing `work_local` triggers in `planning`.
    - Bump `history.db` v4→v5 adding `routed_agent`, `actual_agent`, `fallback_reason`, `workspace_id` to `turns`.
-2. Implement `rust/loopflow-storage/src/sqlite/runs.rs` and `work_local.rs`:
+2. Implement `rust/loopflow-storage/src/sqlite/runs.rs`:
    - Primary Run admission (reusing Step 1's `creation_receipts` idempotency, writing to `runs` + `run_steps`), non-primary Run admission, ephemeral Flow freezing (`FlowSource::Ephemeral`), step lifecycle, typed stop parking, and atomic `(run_step_id, generation)` CAS answer+advance.
 3. Extend `graph/` parser/compiler to accept `- checkpoint:` syntax alongside `- breakpoint:` and compile ephemeral Flows from inline YAML/JSON or `.lf/scratch/flow.yaml`.
 4. Implement `ops/run` single writer with locked binary `open | closed` + Flow-defined checkpoint routing through the one derived `checkpoint_addressee` function (see Checkpoint addressee): `open` → person; `closed` under `open` ancestor with a Session → that Session, told by one notice steer; otherwise → person. Checkpoint-free Flows run hands-off. The legacy stand-in stays as one branch keyed on `task_auto` until Step 5 (see Legacy cutover).
 5. Delete `ops/task_execution.rs` and `ops/wave_lifecycle.rs` (+ `recovery.rs`), updating callers to `ops/run`, `ops/work`, `ops/linear`, and `work/wave/bootstrap`.
-6. Repoint every production writer and reader of `task_graphs`, `graph_processes`, `graph_process_steps`, `work_pins`, `task_pauses`, and `task_completion_requests` onto `sqlite/runs.rs` / `sqlite/work_local.rs` (see Legacy cutover) so `lf task run`, `lf task status`, pause, and completion all go through the new rows.
+6. Repoint every production writer and reader of `task_graphs`, `graph_processes`, and `graph_process_steps` onto `sqlite/runs.rs`. Start with `sqlite/{run_admission,task_work,graph_inventory}.rs` and `ops/run/admission.rs`: a parked cursor and its execution attempts are distinct, and `agent_limit_recoveries.lf_process_id` still references `graph_process_steps`. Repoint that foreign key to the new step identity during cutover so quota recovery never needs an old step write.
 7. Serve the Run slice now, not in Pass 4: `ops/machine_state.rs` (`machine.state`, `ready.list`), `run.get`, `checkpoint.reply`, and `work.open`, with the contract additions under Checkpoint addressee. Demo steps 1–2 pass at the end of this pass.
 8. **Verify:** migration replay (including the parked-Task fixture) + `leaving_guard` + `store_revisions` tests + multi-connection primary-Run race & dual-answer CAS race tests + `lf task run` on a fixture Task leaves zero new rows in the legacy tables.
 

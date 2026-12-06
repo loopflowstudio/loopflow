@@ -1,4 +1,4 @@
-at: e3d6db50d72136efb1f41e87cada5c11d7318105
+at: e0edb1f3c9ddeec071c32a1bd07237d8978808df
 first:
   - path: docs/ops.md
     why: Pool slots, base-revision definitions, and failed-launch release behavior
@@ -11,6 +11,8 @@ first:
     why: Ownership slots, partial updates, and least-loaded free_machine
   - path: tests/fixtures/dto/pool_machine_ownership.json
     why: Wire fixture pinning slots in pool ownership JSON
+  - path: scripts/check_repo_rules.py
+    why: Enforce zero-default wire DTO rule on rental.rs
   - path: rust/loopflow-storage/src/error.rs
   - path: rust/loopflow-storage/src/sqlite/rentals.rs
     why: Atomic pool slot admission and merging ownership updates

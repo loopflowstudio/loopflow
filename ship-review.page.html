@@ -1,0 +1,127 @@
+<h1>Ship review: pooled Tasks from base revision, failed-launch release, and multi-Task slots</h1>
+<p><strong>Task:</strong> LOO-1292 · <strong>PR:</strong> <a href="https://github.com/loopflowstudio/loopflow/pull/2121">#2121</a> · <strong>HEAD:</strong> <code>e0edb1f3c</code> over <code>878e27364</code>.</p>
+<p>Resolves Graph, Skill, and config definitions for unmaterialized Tasks from the commit their checkout will hold; verifies and releases failed remote placements when no Graph started; and adds per-machine unfinished-Task slot capacity to pools.</p>
+
+<h2>What changes for the person</h2>
+<ul>
+  <li><strong>Stale default checkouts no longer break new Task runs.</strong> When <code>lf work run</code> or <code>lf work admit</code> starts a Task that has no checkout yet, Graphs, Skills, and <code>.lf/config.yaml</code> (including <code>auto: on</code>) come from the commit the checkout will hold (its existing branch, its stack parent's branch, or <code>origin/&lt;base&gt;</code> after fetch), on both local and remote Machines. Existing checkouts keep reading from disk.</li>
+  <li><strong>Pre-Graph launch failures free the machine immediately.</strong> If SSH or Graph compilation fails before a Graph starts, Loopflow asks the destination Machine server to confirm nothing started, restores prior local ownership or unassigns the Task, and syncs the release so the slot reopens right away. Started Graphs and unreachable destinations keep their claim so retries never double-run.</li>
+  <li><strong>One pool machine can hold several unfinished Tasks.</strong> Pass <code>--slots &lt;N&gt;</code> on <code>lf machine add</code> or resize offline without an SSH probe via <code>lf pool slots &lt;machine&gt; &lt;N&gt;</code>. Re-running <code>lf machine add</code> now merges only the ownership flags you pass instead of wiping omitted ones.</li>
+</ul>
+
+<p>Try it against an existing pool machine (no SSH probe needed for resizing):</p>
+<pre>lf machine add jack@mini --pool minis --slots 2
+lf pool slots mini 3
+lf pool list
+lf task run MTG-710 coverage --pool minis</pre>
+
+<p>Real output from two-Machine loopback OpenSSH QA (mini's default clone held a retired <code>loop: plan</code> graph while <code>origin/main</code> carried the valid graph):</p>
+<pre>$ lf pool slots mini 3
+mini holds up to 3 unfinished Tasks
+
+$ lf task run 7c61d127-0f5d-8c75-9f13-39926c667700 nonexistent --pool minis
+[exit 1]
+7c61d127-0f5d-8c75-9f13-39926c667700 did not start on mini; now unowned
+
+$ lf pool list
+minis
+  mini · $5.00 · expires 2099-01-01 · 0/2 slots · free
+
+$ lf task run 7c61d127-0f5d-8c75-9f13-39926c667700 coverage --pool minis
+7c61d1 · coverage from start running as Graph run 35bc7b2e-23f1-4afa-9bf5-57960f5e261a
+  follow: lf task status 7c61d1
+
+$ lf task run &lt;3rd task at 2/2&gt; coverage --pool minis
+Error: pool minis has no free machine: mini holds 7c61d127-... 874835b5-... (2/2)</pre>
+
+<p><strong>Polished during ship-review (<code>e0edb1f3c</code>):</strong> regenerated <code>rust/loopflow-storage/SCHEMA.md</code> via <code>scripts/schema_page.py</code> (fixes failing <code>CI/migration-check</code>), added <code>rust/loopflow-storage/src/rental.rs</code> to <code>WIRE_DTO_FILES</code> in <code>scripts/check_repo_rules.py</code>, fixed singular <code>1 unfinished Task</code> copy, and switched release notices to print <code>task.identifier</code> when present.</p>
+
+<h2>How it works</h2>
+
+<h3>1. Base-revision definition extraction</h3>
+<p><code>TaskPlacement::checkout_rev</code> is the single owner of the commit a new Task checkout will hold. Before materializing the worktree, <code>DefinitionRoot::for_task</code> extracts only the nine committed definition roots via <code>git ls-tree -rz</code> and a shared streaming <code>git cat-file --batch</code> reader (<code>rust/loopflow-execution/src/git/read.rs</code>, shared with scratch backup restore), then rebases extracted <code>SkillOrigin</code> paths onto the future checkout path.</p>
+
+<lf-diff path="rust/loopflow-execution/src/ops/task/definitions.rs" lines="19-79">
+  <lf-note line="19">Only these nine committed roots are extracted into the temporary tree, avoiding source files and <code>.lf/evals</code> (~5–20 ms, zero extra network I/O beyond the fetch already done).</lf-note>
+  <lf-note line="75">Skill provenance paths are rebased from the temporary directory onto the checkout path so captured Graph metadata stays anchored to the real worktree.</lf-note>
+</lf-diff>
+
+<h3>2. Atomic pool slot admission and merging ownership updates</h3>
+<p><code>pool_machines</code> gains <code>slots INTEGER NOT NULL DEFAULT 1 CHECK (slots &gt;= 1)</code> plus an index on <code>task_ownership(machine_id, task_id)</code> for slot counts. <code>place_in_pool_prepared</code> selects the least-loaded unexpired machine with <code>tasks.len() &lt; ownership.slots</code> and writes the handoff in one <code>TransactionBehavior::Immediate</code> SQLite transaction, preventing concurrent local launches from oversubscribing the last slot. <code>set_machine_ownership_prepared</code> merges partial <code>OwnershipUpdate</code> fields for both <code>lf machine add</code> and <code>lf pool slots</code>.</p>
+
+<lf-diff path="rust/loopflow-storage/src/migrations/pool_machine_slots.sql" lines="1-4"></lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/rentals.rs" lines="141-213">
+  <lf-note line="154">Immediate transaction serializes concurrent <code>lf task run --pool</code> calls on the placing Machine; capacity is enforced per placer store.</lf-note>
+  <lf-note line="200">One upsert rule for all four ownership columns: only flags supplied on the command overwrite existing values.</lf-note>
+</lf-diff>
+
+<h3>3. Owner-confirmed release and two-Machine convergence</h3>
+<p><code>place</code> now exchanges with the hub best-effort before SSH so the destination sees the claim. When the forwarded SSH run fails, <code>release</code> queries the destination server; only an affirmative proof that no Graph started (owner reports <code>!graph_started</code>, server returns <code>NotFound</code>, or destination returns <code>Unobserved</code> while still naming the placer as owner) triggers <code>hand_back_prepared</code>, which restores either the prior local claim or unowned state. In <code>read_log</code>, a take-back written immediately after its own handoff closes that incoming claim on the destination too without touching independent claims written there.</p>
+
+<lf-diff path="rust/loopflow/src/lf/commands/rental.rs" lines="1013-1025">
+  <lf-note line="1018">Best-effort hub sync before SSH matches rental placement; if it fails, the claim stays and SSH still attempts launch.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow/src/lf/commands/rental.rs" lines="1087-1138">
+  <lf-note line="1099">A stopped or failed Graph counts as started (<code>graph.is_some() || !graph_processes.is_empty() || terminal</code>) and keeps the claim. Transport errors keep the claim too so retries hit the same Machine.</lf-note>
+  <lf-note line="1120">Prints <code>task.identifier</code> (e.g. <code>MTG-710</code>) when available, falling back to <code>task.id</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-storage/src/sqlite/task_ownership.rs" lines="1075-1110">
+  <lf-note line="1088">Compares <code>last.id == sent.id</code> so a take-back never clobbers a newer claim or move observed since placement.</lf-note>
+  <lf-note line="1102">Restores the prior owner before <code>sent</code>; a failed <code>lf task move</code> (marked by a matching <code>leaving</code> row) keeps the Task on its sender.</lf-note>
+</lf-diff>
+
+<h3>Key schemas, types, and wire shapes future work builds on</h3>
+<table>
+  <thead><tr><th>Surface</th><th>Contract</th></tr></thead>
+  <tbody>
+    <tr><td>SQLite <code>pool_machines</code></td><td><code>machine_id, pool, cost_usd, expires_at, slots INTEGER NOT NULL DEFAULT 1 CHECK (slots &gt;= 1)</code>; index <code>task_ownership_machine_task(machine_id, task_id)</code>. Existing rows migrate to <code>slots = 1</code>.</td></tr>
+    <tr><td><code>Ownership</code> wire JSON (<code>lf pool list --json</code>)</td><td>Zero serde defaults (enforced by <code>scripts/check_repo_rules.py</code>). Required keys: <code>pool</code> (nullable), <code>cost_usd</code>, <code>expires_at</code> (nullable RFC 3339), <code>slots</code> (<code>u32</code>). Pinned in <code>tests/fixtures/dto/pool_machine_ownership.json</code>.</td></tr>
+    <tr><td><code>OwnershipUpdate</code></td><td>Partial merge struct (<code>pool</code>, <code>cost_usd</code>, <code>expires_at</code>, <code>slots</code>) shared by <code>lf machine add</code> and <code>lf pool slots</code>.</td></tr>
+    <tr><td><code>DefinitionRoot</code></td><td><code>Checkout(&amp;Path)</code> for materialized Tasks; <code>Revision { tree: TempDir, checkout: &amp;Path }</code> for unmaterialized runs/admissions.</td></tr>
+  </tbody>
+</table>
+
+<lf-file path="tests/fixtures/dto/pool_machine_ownership.json" lines="1-6"></lf-file>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>One rule for local and remote new Tasks.</strong> An uncommitted Graph edit in a laptop's default checkout no longer drives <code>lf task run &lt;new Task&gt; &lt;graph&gt;</code>; commit and push first so the Graph matches what the new worktree will actually contain. Keeping a local-only fallback would preserve two rules and break whenever the "local" Machine is a mini with a stale clone.</li>
+  <li><strong>Slots count unfinished Tasks, not running Graphs.</strong> Tasks paused at a breakpoint or waiting on PR review still occupy a slot until completed, abandoned, or unassigned; docs and CLI text say "unfinished Tasks" throughout. Shrinking <code>--slots</code> below current occupancy preserves existing claims and refuses new ones (<code>3/2</code>) until slots drain.</li>
+  <li><strong>Least-loaded scheduling &amp; placer-local atomicity.</strong> <code>free_machine</code> spreads work across pool members by fewest held Tasks (tie-breaking by <code>machine_id</code>) instead of packing one box first. Slot admission is atomic within the placing Machine's SQLite store; two independent placers sharing the same pool are not mutually excluded.</li>
+  <li><strong>Outage recovery copy &amp; route privacy.</strong> <code>verify_target</code> in <code>rust/loopflow-execution/src/machine/connection.rs</code> prints the registered SSH address (e.g. non-default port URI) for owned non-rental Machines when SSH fails, while hub-supplied rental routes stay private.</li>
+  <li><strong>Security boundary.</strong> Revision extraction parses <code>git ls-tree -rz</code> strictly: rejects absolute paths, <code>..</code> components, non-blob/link modes, and symlinks whose resolved target escapes the <code>TempDir</code>; no hooks or commands execute. No changes touch Modal/Daytona credential forwarding, telemetry, outbound data, mobile/Tailscale auth, or install/release publishing — <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+<p>Small items from review (stale <code>SCHEMA.md</code>, missing <code>rental.rs</code> wire-DTO lint coverage, and singular/identifier CLI copy) were fixed in <code>e0edb1f3c</code>. Everything left outside PR #2121 is below; none clears the bar to file a Task ahead of real usage.</p>
+
+<lf-component name="decision" id="f1" title="1. Pool slots count review-waiting Tasks, not only running Graphs" recommendation="Drop">
+  <p>A Task holds its slot until completed, abandoned, or unassigned, so two Tasks waiting on human review fill a two-slot mini even when CPU/RAM are idle. Counting only running Graphs requires propagating owner execution state to the placer and reopens the intentional "unfinished Tasks" slot model. Keep as-is until multi-Task usage on <code>mini</code> shows whether review-waiting Tasks actually starve batches.</p>
+  <button data-lf='{"kind":"task.create","title":"Count active Graphs rather than review-waiting Tasks against pool machine slots"}'>File Task if needed later</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Narrow check-then-take-back window before destination-side release" recommendation="Drop">
+  <p>Between the destination reporting "not started" and the placer appending a take-back, automation on the destination could in theory start the idle Task. Nothing on a pool machine auto-starts an idle Task today; closing the window permanently requires forwarding the claim ID so the destination writes its own release (wire change).</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. lf task create --run still captures its Graph from the default checkout" recommendation="Drop">
+  <p>By design, the conversation-first receipt commits before any Git fetch or checkout so the session responds immediately. Kept as an explicit boundary; revisit only if <code>lf task create --run</code> is used directly on stale clones.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Committed symlinks under the nine definition roots pointing outside them" recommendation="Drop">
+  <p>Extraction rejects symlinks whose target escapes the nine roots, whereas a real checkout would resolve a repo-internal link. Fails cleanly naming the link; no such symlink exists in <code>loopflow</code> or <code>manabot</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. lf pool slots &lt;machine&gt; &lt;N&gt; takes a machine name under the pool subcommand" recommendation="Drop">
+  <p>Every other <code>lf pool</code> subcommand takes a pool name; kept under <code>pool</code> to mirror <code>lf ondemand max &lt;name&gt; &lt;N&gt;</code> and avoid the SSH probe of <code>lf machine add</code>.</p>
+</lf-component>
+
+<h3>Open question for later</h3>
+<div data-choice="q1" data-label="1. Slot occupancy semantics on mini">
+  <p>1. Once you run card batches on <code>mini</code> with <code>--slots 2</code>, should paused/review-waiting Tasks keep holding a slot (simple disk/ownership cap) or free it so new batches start while PRs await review?</p>
+  <button data-value="1a">1a. Keep slots as unfinished Tasks (current)</button>
+  <button data-value="1b">1b. Switch slots to active/running Graphs in a follow-up Task</button>
+</div>

@@ -15,10 +15,15 @@ impl Store {
         .await
     }
 
-    pub async fn start_or_join_pr_landing(&self, landing: &PrLanding) -> StoreResult<PrLanding> {
+    pub async fn start_or_join_pr_landing(
+        &self,
+        landing: &PrLanding,
+        repair_of: Option<&PrLandingId>,
+    ) -> StoreResult<PrLanding> {
         let landing = landing.clone();
+        let repair_of = repair_of.cloned();
         run_sqlite(&self.sqlite, move |store| {
-            store.start_or_join_pr_landing(&landing)
+            store.start_or_join_pr_landing(&landing, repair_of.as_ref())
         })
         .await
     }

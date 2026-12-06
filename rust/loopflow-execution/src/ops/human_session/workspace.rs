@@ -124,7 +124,7 @@ mod tests {
         );
         rusqlite::Connection::open(path)
             .unwrap()
-            .execute_batch("ALTER TABLE task_checkouts RENAME COLUMN worktree TO unavailable;")
+            .execute_batch("ALTER TABLE workspaces RENAME COLUMN path TO unavailable;")
             .unwrap();
         assert!(super::associate(&store, &mut []).await.is_err());
     }

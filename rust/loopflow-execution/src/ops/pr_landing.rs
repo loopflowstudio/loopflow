@@ -10,7 +10,6 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use crate::config::load_config_or_default;
-use crate::git::current_branch;
 use crate::store::{open_store, storage_config_from_env, SharedStore};
 use loopflow_storage::pr_landing::{
     LandingPlacement, LandingSupervisor, NewPrLanding, PrLanding, PrLandingId, PrLandingState,
@@ -260,6 +259,7 @@ fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) 
             landing.task_id.as_ref(),
         )
         .map_err(repair_error)?;
+        super::workspace::require_landing_workspace(&store.sqlite, landing)?;
         let reservation = store
             .sqlite
             .repair_reservation(&incident.identity)
@@ -304,14 +304,7 @@ fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) 
             .ok_or_else(|| repair_error("repair admission requires a recorded Process"))?;
         if !store
             .sqlite
-            .reserve_repair(
-                &incident.identity,
-                landing.generation,
-                &launcher,
-                &start,
-                retry,
-                landing.task_id.as_ref(),
-            )
+            .reserve_repair(&incident.identity, landing, &launcher, &start, retry)
             .map_err(repair_error)?
         {
             return Err(repair_error("landing changed before repair reservation"));
@@ -600,7 +593,8 @@ fn ci_incident(landing: &PrLanding, checks: &[CiCheck], now: OffsetDateTime) -> 
     }
     CiIncident {
         identity: format!(
-            "github:ci:{}:{}:{}:{}",
+            "landing:{}:github:ci:{}:{}:{}:{}",
+            landing.id,
             landing.repo,
             landing.pr_number,
             landing.observed_head_sha,
@@ -719,11 +713,15 @@ pub(crate) async fn reconcile_pr_landing(
     landing: PrLanding,
     io: LandingIo,
 ) -> OpsResult<PrLanding> {
+    if landing.superseded_at.is_some() {
+        return Ok(landing);
+    }
     // External cleanup can remove the checkout. Retain the request until its
     // local evidence is available again, without claiming an outcome.
     if !landing.worktree.try_exists()? {
         return Ok(landing);
     }
+    super::workspace::require_landing_workspace(&store.sqlite, &landing)?;
     // Acquire the OS lock before changing the lease. A canceled async repair
     // retains this lock in its blocking worker until that worker really exits.
     let Some(ownership) = lock_landing(&landing)? else {
@@ -1037,13 +1035,17 @@ async fn refresh_joined_request(store: &SharedStore, landing: &mut PrLanding) ->
         .await
         .map_err(|error| OpsError::Message(error.to_string()))?
         .ok_or_else(|| OpsError::Message(format!("landing {} disappeared", landing.id)))?;
-    if current.generation != landing.generation || current.state.is_terminal() {
+    if current.generation != landing.generation
+        || current.state.is_terminal()
+        || current.superseded_at.is_some()
+    {
         return Err(OpsError::Message(format!(
             "landing {} generation {} is no longer active",
             landing.id, landing.generation
         )));
     }
     landing.requested_head_sha = current.requested_head_sha;
+    landing.workspace_id = current.workspace_id;
     Ok(())
 }
 
@@ -1056,16 +1058,32 @@ pub(crate) async fn landing_store() -> OpsResult<SharedStore> {
         .map_err(|error| OpsError::Message(format!("open landing store: {error}")))
 }
 
-async fn create_landing(store: &SharedStore, repo: &Path, pr: &PrInfo) -> OpsResult<PrLanding> {
-    let worktree = std::fs::canonicalize(repo).map_err(|error| {
-        OpsError::Message(format!(
-            "resolve landing worktree {}: {error}",
-            repo.display()
-        ))
-    })?;
-    let branch = current_branch(&worktree)
-        .map_err(OpsError::from)?
-        .ok_or_else(|| OpsError::Message("not on a branch".to_string()))?;
+async fn create_landing(
+    store: &SharedStore,
+    repo: &Path,
+    workspace: Option<&loopflow_storage::sqlite::workspaces::WorkspaceRecord>,
+    pr: &PrInfo,
+) -> OpsResult<PrLanding> {
+    let worktree = match workspace {
+        Some(row) => row.path.clone(),
+        None => repo.canonicalize()?,
+    };
+    // A primary checkout isn't adopted, but a Task may already own it.
+    let primary = if workspace.is_none() {
+        store.sqlite.workspace_at(&worktree).map_err(repair_error)?
+    } else {
+        None
+    };
+    let workspace = workspace.or(primary.as_ref());
+    let branch = pr.branch.clone();
+    if let Some(row) = workspace {
+        if row.branch != branch {
+            return Err(repair_error(format!(
+                "Workspace {} names branch {}, not the armed branch {branch}",
+                row.id, row.branch
+            )));
+        }
+    }
     let pr_number = u32::try_from(pr.number).map_err(|_| {
         OpsError::Message(format!(
             "pull request #{} exceeds supported range",
@@ -1080,28 +1098,24 @@ async fn create_landing(store: &SharedStore, repo: &Path, pr: &PrInfo) -> OpsRes
     })?;
     let repo_id = crate::repository::RepoId::discover(&worktree)
         .map_err(|error| OpsError::Message(error.to_string()))?;
-    let task = crate::ops::task::checkout_owner(store, &worktree).await?;
-    let task_id = match task {
-        Some(task) => {
-            let task_pr = store
-                .active_task_pr(&task.id)
-                .await
-                .map_err(|error| OpsError::Message(error.to_string()))?
-                .ok_or_else(|| OpsError::Message("Task has no active PR after arm".to_string()))?;
-            let request = task_pr.merge_request().ok_or_else(|| {
-                OpsError::Message("Task PR has no exact-head merge request after arm".to_string())
-            })?;
-            if task_pr.github().map(|github| github.number) != Some(pr_number)
-                || request.head_sha != requested_head_sha
-            {
-                return Err(OpsError::Message(
-                    "Task merge request does not match the armed GitHub PR head".to_string(),
-                ));
-            }
-            Some(task.id)
+    let task_id = workspace.and_then(|row| row.work_id.clone());
+    if let Some(task_id) = &task_id {
+        let task_pr = store
+            .active_task_pr(task_id)
+            .await
+            .map_err(|error| OpsError::Message(error.to_string()))?
+            .ok_or_else(|| OpsError::Message("Task has no active PR after arm".to_string()))?;
+        let request = task_pr.merge_request().ok_or_else(|| {
+            OpsError::Message("Task PR has no exact-head merge request after arm".to_string())
+        })?;
+        if task_pr.github().map(|github| github.number) != Some(pr_number)
+            || request.head_sha != requested_head_sha
+        {
+            return Err(OpsError::Message(
+                "Task merge request does not match the armed GitHub PR head".to_string(),
+            ));
         }
-        None => None,
-    };
+    }
     PrLanding::new(
         NewPrLanding {
             repo: repo_id.as_str().to_string(),
@@ -1109,6 +1123,7 @@ async fn create_landing(store: &SharedStore, repo: &Path, pr: &PrInfo) -> OpsRes
             worktree,
             branch,
             task_id,
+            workspace_id: workspace.map(|row| row.id.clone()),
             requested_head_sha,
         },
         OffsetDateTime::now_utc(),
@@ -1116,14 +1131,62 @@ async fn create_landing(store: &SharedStore, repo: &Path, pr: &PrInfo) -> OpsRes
     .map_err(|error| OpsError::Message(error.to_string()))
 }
 
-pub(crate) fn record_armed_pr(repo: &Path, pr: &PrInfo) -> OpsResult<PrLanding> {
+pub(super) fn record_armed_pr(
+    repo: &Path,
+    workspace: Option<&loopflow_storage::sqlite::workspaces::WorkspaceRecord>,
+    pr: &PrInfo,
+    repair_of: Option<&PrLandingId>,
+) -> OpsResult<PrLanding> {
     crate::runtime::block_on(async {
         let store = landing_store().await?;
-        let landing = create_landing(&store, repo, pr).await?;
+        let landing = create_landing(&store, repo, workspace, pr).await?;
         store
-            .start_or_join_pr_landing(&landing)
+            .start_or_join_pr_landing(&landing, repair_of)
             .await
             .map_err(|error| OpsError::Message(error.to_string()))
+    })
+}
+
+/// A CI repair follows the incident reserved for its provider command.
+/// Neither a changed head nor a concurrent repair elsewhere grants this right.
+pub(super) fn calling_repair() -> OpsResult<Option<PrLandingId>> {
+    let Some(caller) = crate::journal::agent_caller() else {
+        return Ok(None);
+    };
+    crate::runtime::block_on(async {
+        landing_store()
+            .await?
+            .sqlite
+            .repair_landing_for_process(&caller.origin_lf_process_id)
+            .map_err(repair_error)
+    })
+}
+
+pub(super) fn require_current_repair(
+    landing: Option<&PrLandingId>,
+    checkout: &Path,
+    pr: Option<&PrInfo>,
+) -> OpsResult<()> {
+    let Some(id) = landing else {
+        return Ok(());
+    };
+    let checkout = checkout.canonicalize()?;
+    crate::runtime::block_on(async {
+        let store = landing_store().await?;
+        let saved = store.get_pr_landing(id).await.map_err(repair_error)?;
+        if let Some(saved) = saved.filter(|saved| {
+            saved.superseded_at.is_none()
+                && !saved.state.is_terminal()
+                && saved.worktree == checkout
+                && pr.is_some_and(|pr| {
+                    pr.number == u64::from(saved.pr_number) && pr.branch == saved.branch
+                })
+        }) {
+            return super::workspace::require_landing_workspace(&store.sqlite, &saved);
+        }
+        Err(OpsError::DeliveryHeld(format!(
+            "CI repair no longer owns landing {id}"
+        )))
     })
 }
 
@@ -1179,6 +1242,11 @@ pub(crate) async fn wait_for_landing(
             .await
             .map_err(repair_error)?
             .ok_or_else(|| repair_error("landing disappeared while waiting"))?;
+        if saved.superseded_at.is_some() {
+            return Err(OpsError::DeliveryHeld(format!(
+                "Landing {id} was superseded by a new head"
+            )));
+        }
         match saved.state {
             PrLandingState::Merged => return Ok(()),
             PrLandingState::Closed => {
@@ -1233,6 +1301,7 @@ mod tests {
                 worktree: PathBuf::from("/unused"),
                 branch: "jack/landing".to_string(),
                 task_id: None,
+                workspace_id: None,
                 requested_head_sha: "pr-head".to_string(),
             },
             OffsetDateTime::now_utc(),
@@ -1429,12 +1498,16 @@ mod tests {
                 worktree,
                 branch: "feature".into(),
                 task_id,
+                workspace_id: None,
                 requested_head_sha: "head".into(),
             },
             OffsetDateTime::now_utc(),
         )
         .unwrap();
-        let landing = store.start_or_join_pr_landing(&landing).await.unwrap();
+        let landing = store
+            .start_or_join_pr_landing(&landing, None)
+            .await
+            .unwrap();
         (directory, store, landing)
     }
 
@@ -1881,6 +1954,72 @@ mod tests {
         let saved = store.get_pr_landing(&landing.id).await.unwrap().unwrap();
         assert_eq!(saved.state, PrLandingState::Watching);
         assert!(saved.supervisor.is_none());
+    }
+
+    #[tokio::test]
+    async fn superseded_watcher_cannot_finish_or_admit_repair_for_replacement() {
+        let (_directory, store, original) = fixture().await;
+        let replacement = PrLanding::new(
+            NewPrLanding {
+                repo: original.repo.clone(),
+                pr_number: original.pr_number,
+                worktree: original.worktree.clone(),
+                branch: original.branch.clone(),
+                task_id: None,
+                workspace_id: None,
+                requested_head_sha: "force-pushed".into(),
+            },
+            original.created_at,
+        )
+        .unwrap();
+        let observation = {
+            let store = store.clone();
+            let replacement = replacement.clone();
+            Arc::new(move |_: &PrLanding| {
+                store
+                    .sqlite
+                    .start_or_join_pr_landing(&replacement, None)
+                    .unwrap();
+                Ok(merged())
+            })
+        };
+        let error = wait_for_landing(
+            &store,
+            &original.id,
+            LandingIo::scripted(observation, Arc::new(|_, _, _| panic!("stale repair"))),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("superseded by a new head"));
+        let old = store.get_pr_landing(&original.id).await.unwrap().unwrap();
+        assert!(old.superseded_at.is_some());
+        assert!(old.generation > original.generation);
+        assert!(old.supervisor.is_none());
+        assert_eq!(old.requested_head_sha, original.requested_head_sha);
+        assert_eq!(old.state, PrLandingState::Watching);
+        assert_eq!(old.merge_commit, None);
+        assert!(!store.update_pr_landing(&original).await.unwrap());
+        assert!(store
+            .start_or_join_pr_landing(&replacement, Some(&old.id))
+            .await
+            .is_err());
+
+        let failing = script(vec![failure("force-pushed"), failure("force-pushed")]);
+        let new = check(store.clone(), replacement.clone(), &failing)
+            .await
+            .unwrap();
+        assert_eq!(new.state, PrLandingState::Watching);
+        assert_eq!(*failing.repairs.lock().unwrap(), 1);
+        let rows = store
+            .ci_incidents_since(OffsetDateTime::UNIX_EPOCH, None, None)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].incident.landing_id.as_ref(), Some(&replacement.id));
+        assert_eq!(
+            rows[0].incident.claimed_landing_generation,
+            Some(replacement.generation)
+        );
     }
 
     #[tokio::test]

@@ -292,7 +292,7 @@ fn run_default_agent(
     command: &[String],
 ) -> anyhow::Result<()> {
     let repo_root = loopflow_execution::repo::find_repo_root()?;
-    let moved = loopflow_execution::git::worktrees::move_default_agent_to_worktree(&repo_root)?;
+    let moved = loopflow_execution::ops::workspace::move_default_agent_to_worktree(&repo_root)?;
     match moved {
         Some(worktree) => {
             eprintln!("moved to `{}`", worktree.path.display());

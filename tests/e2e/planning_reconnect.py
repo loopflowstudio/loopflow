@@ -276,7 +276,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
     local_id, completed = db.execute(
         "SELECT id, external_issue_id FROM tasks WHERE issue_identifier='INF-124'"
     ).fetchone()
-    prs = db.execute("SELECT id,task_id,branch,base_commit FROM task_prs").fetchall()
+    prs = db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall()
     watch = None
     graph = None
     graph_log = None
@@ -374,7 +374,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             # Refresh and uncertain-write settlement may need separate refreshes.
             refresh_until(caught_up, "planning refresh did not catch up after reconnect")
         assert db.execute("SELECT * FROM task_graphs ORDER BY task_id").fetchall() == task_graphs
-        assert db.execute("SELECT id,task_id,branch,base_commit FROM task_prs").fetchall() == prs
+        assert db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall() == prs
         assert db.execute("SELECT worktree FROM tasks WHERE id=?", (remote_id,)).fetchone() == (
             None,
         )

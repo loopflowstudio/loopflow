@@ -288,7 +288,14 @@ pub fn delete_worktree(
     super::task::notice_retained_task(&deletion.repo, &deletion.branch, progress)?;
     progress
         .status("Use lf task abandon to abandon the Task, or gh pr close to close only its PR.");
-    apply_delete(deletion, progress)
+    let paths = deletion.worktree.as_slice();
+    let ids = loopflow_storage::sqlite::workspaces::read_workspace_ids(
+        &crate::store::database_path_from_env()?,
+        paths,
+    )
+    .map_err(super::task::task_error)?;
+    apply_delete(deletion, progress)?;
+    super::workspace::end_removed_workspaces(ids.into_values())
 }
 
 #[cfg(test)]

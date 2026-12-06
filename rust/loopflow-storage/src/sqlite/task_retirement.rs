@@ -173,7 +173,7 @@ impl SqliteStore {
                      WHERE t.ended_at IS NULL AND s.completed_at IS NULL AND s.interactive=1)
              SELECT task_id FROM task_retirements WHERE phase!='retired'
              UNION SELECT a.id FROM tasks a INDEXED BY tasks_abandoned
-               CROSS JOIN task_checkouts c ON c.task_id=a.id
+               CROSS JOIN workspaces c ON c.work_id=a.id AND c.repo_id=a.repository_id AND c.ended_at IS NULL
                WHERE a.abandoned_at IS NOT NULL
                AND NOT EXISTS(SELECT 1 FROM task_retirements WHERE task_id=a.id)
              UNION SELECT tw.id FROM hosted h CROSS JOIN tasks tw ON {members}
@@ -218,7 +218,8 @@ impl SqliteStore {
         let grace = if abandoned { 0 } else { WORKSPACE_GRACE };
         tx.execute("INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
             SELECT t.id,CASE WHEN t.abandoned_at IS NOT NULL THEN 'abandoned:'||t.abandoned_at ELSE t.planning_completed_at END,
-                c.worktree,c.branch,?2+?3,'waiting' FROM tasks t JOIN task_checkouts c ON c.task_id=t.id
+                c.path,c.branch,?2+?3,'waiting' FROM tasks t
+            JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
             WHERE t.id=?1 AND (t.abandoned_at IS NOT NULL OR (t.planning_state='completed' AND t.planning_completed_at IS NOT NULL))
             ON CONFLICT(task_id) DO NOTHING", params![task.as_str(),now,grace])?;
         match hold {
@@ -355,7 +356,7 @@ mod tests {
         let repo = crate::test_fixture::repository(&store, "/repo");
         let task = TaskId::new();
         store.conn.lock().unwrap().execute_batch(&format!("INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state,planning_completed_at) VALUES('{task}','{repo}','SHELL-1',1,'completed','completion-1');
-            INSERT INTO task_checkouts(task_id,worktree,branch) VALUES('{task}','/repo.task','task');", task=task.as_str(), repo=repo.as_str())).unwrap();
+            INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES('{task}','/repo.task','task',(SELECT repository_id FROM tasks WHERE id='{task}'));", task=task.as_str(), repo=repo.as_str())).unwrap();
         (home, store, task)
     }
 
@@ -595,7 +596,7 @@ mod tests {
                 params![other.as_str(), repo.as_str(), format!("OTHER-{n}")],
             ).unwrap();
             conn.execute(
-                "INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,?2,?3)",
+                "INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,?2,?3,(SELECT repository_id FROM tasks WHERE id=?1))",
                 params![
                     other.as_str(),
                     format!("/repo.other-{n}"),
@@ -762,10 +763,30 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "UPDATE task_checkouts SET worktree='/repo.new' WHERE task_id=?1",
+                "UPDATE workspaces SET path='/repo.new' WHERE work_id=?1",
                 [task.as_str()],
             )
             .unwrap();
         assert!(!store.retirement_progress(&next, "closing", None).unwrap());
+        let current = store
+            .reconcile_task_retirement(&task, 400, None)
+            .unwrap()
+            .unwrap();
+        assert!(store.task_checkout(&task).unwrap().is_some());
+        assert!(store
+            .retirement_progress(&current, "retired", None)
+            .unwrap());
+        assert!(store.task_checkout(&task).unwrap().is_none());
+        let history = store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT path, ended_at IS NOT NULL FROM workspaces WHERE work_id=?1",
+                [task.as_str()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .unwrap();
+        assert_eq!(history, ("/repo.new".into(), true));
     }
 }

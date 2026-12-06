@@ -82,9 +82,11 @@ struct RemoteTaskWorkspaceTests {
             #expect(files.browser.notice == .updated(".lf/scratch/report.html"))
             #expect(files.scratchPaths.contains(".lf/scratch/report.html"))
 
-            // Shell runs on mini, in mini's checkout.
-            let ran = try await world.laptop.terminal(world.shell(task, id: "shell-1", run: "hostname; pwd"))
-            #expect(ran.output.contains(checkout.path), "\(ran.output)")
+            // Shell runs in mini's checkout. Record its cwd without terminal line wrapping.
+            let ran = try await world.laptop.terminal(world.shell(task, id: "shell-1", run: "pwd -P > .lf/scratch/shell-cwd"))
+            let shellCwd = scratchDir.appendingPathComponent("shell-cwd")
+            try #require(FileManager.default.fileExists(atPath: shellCwd.path), "\(ran.output)")
+            #expect(try String(contentsOf: shellCwd, encoding: .utf8) == checkout.path + "\n")
 
             // Session: the argv Desktop's pane runs attaches to mini's provider and takes input.
             let session = try await world.mini.run(["session", "resume", "--prepare", "--json", "-a", "claude"], cwd: checkout)

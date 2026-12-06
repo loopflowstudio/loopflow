@@ -197,7 +197,7 @@ fn task_labels_and_generated_names_follow_local_identity_and_linear_mapping() {
             [task.id.as_str()],
         )
         .unwrap();
-        conn.execute("INSERT INTO task_checkouts(task_id,worktree,branch) VALUES(?1,'/retained','old/branch')", [task.id.as_str()]).unwrap();
+        conn.execute("INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,'/retained','old/branch',(SELECT repository_id FROM tasks WHERE id=?1))", [task.id.as_str()]).unwrap();
         conn.execute(
             "UPDATE agent_sessions SET title=?1 WHERE id='generated'",
             [format!(
@@ -362,7 +362,7 @@ fn task_checkout_reads_this_machines_checkout() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/retained/checkout')",
+            "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/retained/checkout',(SELECT repository_id FROM tasks WHERE id=?1))",
             [task.id.as_str()],
         )
         .unwrap();
@@ -612,7 +612,12 @@ fn local_planning_creation_retry_keeps_identity_after_edit_and_restart() {
         .is_err());
     assert_eq!(store.task(&task.id).unwrap().unwrap(), edited);
     let conn = store.conn.lock().unwrap();
-    for table in ["agent_sessions", "processes", "task_graphs", "task_prs"] {
+    for table in [
+        "agent_sessions",
+        "processes",
+        "task_graphs",
+        "pull_requests",
+    ] {
         let count: i64 = conn
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                 row.get(0)

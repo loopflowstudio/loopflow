@@ -307,16 +307,15 @@ fn seed_persisted_merge_request_without_copy(home: &Path) {
         )
         .expect("move persisted Task into the current PM Project");
     connection.execute(
-        "INSERT INTO task_prs(id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
-         SELECT 'pr-copy-fixture',tasks.id,1,coalesce(c.workspace_slug,''),coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
-         FROM tasks LEFT JOIN task_checkouts c ON c.task_id=tasks.id WHERE tasks.id=?1",
+        "INSERT INTO pull_requests(id,task_id,workspace_id,sequence,slug,branch,base_commit,created_at,updated_at)
+         SELECT 'pr-copy-fixture',tasks.id,c.id,1,coalesce(c.slug,''),coalesce(c.branch,''),coalesce(c.base_commit,''),?2,?2
+         FROM tasks LEFT JOIN workspaces c ON c.work_id=tasks.id WHERE tasks.id=?1",
         rusqlite::params![PERSISTED_TASK_ID, now],
     ).unwrap();
     connection
         .execute(
-            "UPDATE task_prs SET
+            "UPDATE pull_requests SET
                 publication_requested_at=?2,
-                after_merge='continue_task',
                 github_number=240,
                 github_url='https://github.com/loopflowstudio/loopflow/pull/240',
                 github_head_sha='head-240',
@@ -581,7 +580,10 @@ fn reserved_session_does_not_claim_task_in_status_and_roadmap() {
     let connection = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     connection.execute_batch("PRAGMA foreign_keys=ON").unwrap();
     connection
-        .execute("DELETE FROM task_prs WHERE task_id=?1", [PERSISTED_TASK_ID])
+        .execute(
+            "DELETE FROM pull_requests WHERE task_id=?1",
+            [PERSISTED_TASK_ID],
+        )
         .unwrap();
 
     let mut owners = Vec::new();
@@ -590,9 +592,9 @@ fn reserved_session_does_not_claim_task_in_status_and_roadmap() {
             connection
                 .execute(
                     "INSERT INTO agent_sessions(id,title,title_source,task_id,wave_id,created_at,cwd,input_published)
-                     SELECT ?1,'Reserved work','generated',t.id,p.wave_id,1,c.worktree,0
+                     SELECT ?1,'Reserved work','generated',t.id,p.wave_id,1,c.path,0
                      FROM tasks t JOIN projects p ON p.id=t.project_id
-                     LEFT JOIN task_checkouts c ON c.task_id=t.id WHERE t.id=?2",
+                     LEFT JOIN workspaces c ON c.work_id=t.id WHERE t.id=?2",
                     rusqlite::params![uuid::Uuid::new_v4().simple().to_string().as_str(), PERSISTED_TASK_ID],
                 )
                 .unwrap();
@@ -696,7 +698,7 @@ fn exact_task_roadmap_retains_history_without_starting_work() {
     let home = tempfile::tempdir().unwrap();
     seed_stale_project_work(home.path(), false);
     let conn = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    conn.execute("DELETE FROM task_prs", []).unwrap();
+    conn.execute("DELETE FROM pull_requests", []).unwrap();
     let before: (i64, i64, i64) = conn
         .query_row(
             "SELECT (SELECT COUNT(*) FROM task_events), (SELECT COUNT(*) FROM agent_sessions), (SELECT COUNT(*) FROM graph_processes)",

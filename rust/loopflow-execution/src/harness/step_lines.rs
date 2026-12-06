@@ -127,7 +127,7 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "INSERT INTO task_checkouts(task_id,worktree) VALUES(?1,'/steps')",
+                "INSERT INTO workspaces(work_id,path,repo_id) VALUES(?1,'/steps',(SELECT repository_id FROM tasks WHERE id=?1))",
                 [task.as_str()],
             )
             .unwrap();

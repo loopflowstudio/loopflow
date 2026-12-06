@@ -354,6 +354,7 @@ definitions! {
     hub: Option<loopflow_model::durable::MachineId> = "null", Personal, Replace, HostLocal, NextRead, Machines, "The Machine that orders this Machine's plan. Unset uses this Machine as its own hub.", unset "This Machine";
     approvers: BTreeMap<String, placement::Approver> = "{}", Personal, Merge, HostLocal, DomainAction, Accounts, "Where `lf machine login` sends each provider's approval page: a Chrome profile or a command; unset opens the default browser";
     repo_root: Option<PathBuf> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Local repository discovery directory", unset "~/src";
+    workspaces_dir: Option<PathBuf> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Directory for new managed worktrees", unset "~/.lf/workspaces";
     theme: Option<String> = "null", Personal, Replace, ReferencedAssets, NextRead, Desktop, "Appearance theme or light:name,dark:name pair";
     portfolio: Option<crate::portfolio::Selection> = "null", Personal, Replace, HostLocal, NextRead, Desktop, "Repository navigation selection";
     diff_hidden: Vec<String> = "[]", Repository, AppendReset, Portable, NextRead, Desktop, "Path patterns a Task's Diff leaves out; every layer adds, [] clears lower ones";

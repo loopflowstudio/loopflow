@@ -20,7 +20,7 @@ const GROWING: [&str; 17] = [
     "session_events",
     "steer_delivered",
     "steers",
-    "task_checkouts",
+    "workspaces",
     "task_completion_requests",
     "task_events",
     "task_moves",
@@ -60,7 +60,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
-         'task_retirements','task_checkouts','task_primary_sessions','task_auto',
+         'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
          ('agent_sessions','agent_sessions_agent_process','17171 1'),
@@ -141,6 +141,15 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('task_checkouts','task_checkouts_branch','838 2'),
          ('task_checkouts','task_checkouts_parent_pr','11 2'),
          ('task_checkouts','task_checkouts_workspace_id','838 1'),
+         ('workspaces','sqlite_autoindex_workspaces_1','1363 1'),
+         ('workspaces','workspaces_live_path','967 1'),
+         ('workspaces','workspaces_live_root','967 1'),
+         ('workspaces','workspaces_live_work_repo','967 1 1'),
+         ('workspaces','workspaces_live_branch','967 2'),
+         ('workspaces','workspaces_repo_branch','1363 92 2'),
+         ('workspaces','workspaces_work','1363 1'),
+         ('workspaces','workspaces_stack_parent','11 2'),
+         ('workspaces','workspaces_parent_pr','11 2'),
          ('task_ownership','idx_task_ownership_task','895 1'),
          ('task_ownership','sqlite_autoindex_task_ownership_1','895 1'),
          ('task_primary_sessions','sqlite_autoindex_task_primary_sessions_1','319 1'),
@@ -821,6 +830,94 @@ mod tests {
         let live = "SELECT id FROM processes WHERE completed_at IS NULL";
         let scans = growing_scans(&store, &[live.to_owned()]);
         assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
+    fn workspace_delivery_uses_partial_indexes_with_a_large_ended_history() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let repo = crate::test_fixture::repository(&store, "/repo");
+        let work = loopflow_model::durable::TaskId::new();
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES (?1,?2,'PROOF-1',1)",
+            rusqlite::params![work.as_str(), repo.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "WITH RECURSIVE history(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM history WHERE n<2000)
+             INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at,ended_at)
+             SELECT 'ws_'||printf('%032x',n),?1,?2,'/repo/slot','branch','commit','slot',n,n
+             FROM history",
+            rusqlite::params![work.as_str(), repo.as_str()],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at)
+             VALUES ('ws_00000000000000000000000000000000',?1,?2,'/repo/slot','branch','commit','slot',2001)",
+            rusqlite::params![work.as_str(), repo.as_str()],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "DROP TRIGGER pull_request_placement_insert;
+             DROP TRIGGER pull_request_history_no_insert;
+             INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at,historical)
+             SELECT replace(id,'ws_','pr_'), id, work_id, created_at, slug, branch, base_commit, created_at, created_at, ended_at IS NOT NULL
+             FROM workspaces;",
+        ).unwrap();
+        for analyze in [false, true] {
+            if analyze {
+                conn.execute_batch("ANALYZE workspaces; ANALYZE pull_requests")
+                    .unwrap();
+            }
+            for (sql, args, index) in [
+                (
+                    "SELECT id FROM workspaces WHERE path=?1 AND ended_at IS NULL",
+                    vec!["/repo/slot"],
+                    "workspaces_live_path",
+                ),
+                (
+                    "SELECT id FROM workspaces WHERE work_id=?1 AND repo_id=?2 AND ended_at IS NULL",
+                    vec![work.as_str(), repo.as_str()],
+                    "workspaces_live_work_repo",
+                ),
+            ] {
+                let plan: String = conn
+                    .query_row(&format!("EXPLAIN QUERY PLAN {sql}"), rusqlite::params_from_iter(&args), |r| r.get(3))
+                    .unwrap();
+                assert!(plan.starts_with("SEARCH") && plan.contains(index), "{plan}");
+                let id: String = conn
+                    .query_row(sql, rusqlite::params_from_iter(&args), |r| r.get(0))
+                    .unwrap();
+                assert_eq!(id, "ws_00000000000000000000000000000000");
+            }
+        }
+        let current = "SELECT github_number FROM pull_requests WHERE workspace_id=?1
+            AND historical=0 AND workspace_id IS NOT NULL";
+        let plan: String = conn
+            .query_row(
+                &format!("EXPLAIN QUERY PLAN {current}"),
+                ["ws_00000000000000000000000000000000"],
+                |r| r.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.starts_with("SEARCH") && plan.contains("pull_requests_current_workspace"),
+            "{plan}"
+        );
+        assert!(conn.execute(
+            "INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
+             SELECT 'pr_ffffffffffffffffffffffffffffffff',id,work_id,2002,slug,branch,base_commit,1,1 FROM workspaces
+             WHERE ended_at IS NULL",
+            [],
+        ).is_err(), "an unpublished intent already owns the Workspace");
+        assert!(conn
+            .execute(
+                "INSERT INTO workspaces(id,work_id,repo_id,path,branch,base_commit,slug,created_at)
+                 VALUES ('ws_ffffffffffffffffffffffffffffffff',?1,?2,'/repo/another','branch','commit','another',2002)",
+                rusqlite::params![work.as_str(), repo.as_str()],
+            )
+            .is_err());
     }
 
     #[test]

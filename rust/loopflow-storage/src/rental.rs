@@ -487,13 +487,32 @@ impl OnDemand {
 }
 
 /// An owned machine's commitments: its pool, what it cost, when it stops
-/// taking new work. A rented machine has none of these.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// taking new work, and how many unfinished Tasks it can hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ownership {
+    #[serde(deserialize_with = "Option::deserialize")]
     pub pool: Option<String>,
     pub cost_usd: Usd,
-    #[serde(with = "time::serde::rfc3339::option")]
+    #[serde(
+        serialize_with = "time::serde::rfc3339::option::serialize",
+        deserialize_with = "time::serde::rfc3339::option::deserialize"
+    )]
     pub expires_at: Option<OffsetDateTime>,
+    #[serde(default = "default_slots")]
+    pub slots: u32,
+}
+
+fn default_slots() -> u32 {
+    1
+}
+
+/// Only the commitments someone chose to change when adding or resizing a Machine.
+#[derive(Debug, Default)]
+pub struct OwnershipUpdate {
+    pub pool: Option<String>,
+    pub cost_usd: Option<Usd>,
+    pub expires_at: Option<OffsetDateTime>,
+    pub slots: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -764,7 +783,7 @@ pub enum PoolRefusal {
     Busy { pool: String, busy: Vec<String> },
 }
 
-/// The first machine in the pool holding no unfinished Task and not expired.
+/// The least-loaded unexpired machine with a slot for another unfinished Task.
 /// Loopflow keeps no queue; waiting is the person's choice.
 pub fn free_machine<'a>(
     pool: &Pool,
@@ -779,7 +798,8 @@ pub fn free_machine<'a>(
     }
     machines
         .iter()
-        .find(|m| !m.expired(now) && m.tasks.is_empty())
+        .filter(|m| !m.expired(now) && m.tasks.len() < m.ownership.slots as usize)
+        .min_by_key(|m| (m.tasks.len(), m.machine.id.as_str()))
         .ok_or_else(|| PoolRefusal::Busy {
             pool: pool.name.clone(),
             busy: machines
@@ -789,7 +809,11 @@ pub fn free_machine<'a>(
                         format!("{} expired", m.label())
                     } else {
                         let tasks = m.tasks.iter().map(|t| t.to_string()).collect::<Vec<_>>();
-                        format!("{} holds {}", m.label(), tasks.join(" "))
+                        let mut held = format!("{} holds {}", m.label(), tasks.join(" "));
+                        if m.ownership.slots > 1 {
+                            held.push_str(&format!(" ({}/{})", m.tasks.len(), m.ownership.slots));
+                        }
+                        held
                     }
                 })
                 .collect(),

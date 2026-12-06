@@ -38,7 +38,8 @@ use loopflow_model::durable::{
     CapacityDefault, Machine, MachineId, OwnershipKind, RepositoryId, TaskOwnershipEntry,
 };
 use loopflow_storage::rental::{
-    self, Hardware, OnDemand, Pool, PoolMachine, Provider, Rental, RentalState, Usd,
+    self, Hardware, OnDemand, OwnershipUpdate, Pool, PoolMachine, PoolRefusal, Provider, Rental,
+    RentalState, Usd,
 };
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::Task;
@@ -127,13 +128,36 @@ pub fn run_pool(cmd: &PoolCommand) -> anyhow::Result<()> {
                         let tasks = machine.tasks.iter().map(ToString::to_string);
                         format!("holds {}", tasks.collect::<Vec<_>>().join(" "))
                     };
+                    let capacity = if machine.ownership.slots > 1 {
+                        format!(
+                            "{}/{} slots · ",
+                            machine.tasks.len(),
+                            machine.ownership.slots
+                        )
+                    } else {
+                        String::new()
+                    };
                     println!(
-                        "  {} · {} · {expiry} · {held}",
+                        "  {} · {} · {expiry} · {capacity}{held}",
                         machine.label(),
                         machine.ownership.cost_usd
                     );
                 }
             }
+        }
+        PoolCommand::Slots { machine, slots } => {
+            let machine = loopflow_execution::runtime::block_on(
+                loopflow_execution::machine::connection::find_machine(&store, machine),
+            )?;
+            loopflow_execution::store::rentals::set_machine_ownership(
+                sqlite,
+                &machine.id,
+                &OwnershipUpdate {
+                    slots: Some(*slots),
+                    ..Default::default()
+                },
+            )?;
+            println!("{} holds up to {slots} unfinished Tasks", machine.name());
         }
         PoolCommand::Off { name } => {
             loopflow_execution::store::rentals::set_pool_off(sqlite, name, true)?;
@@ -963,9 +987,12 @@ pub fn place(
             PlacementOutcome::Unplaced
         });
     }
-    if let Some(machine) = free_pool_machine(sqlite, placement)? {
-        let placed = hand_off(&store, repo, &task, machine)?;
-        return Ok(PlacementOutcome::Placed(Box::new(placed)));
+    if let Some(pool) = placement.pool {
+        let choice = task_ownership::place_in_pool(&store, &task, pool);
+        if let Some((machine, sent)) = pool_or_rent(choice, placement)? {
+            let placed = PlacedTask::new(repo, machine, sent);
+            return Ok(PlacementOutcome::Placed(Box::new(placed)));
+        }
     }
     let name = placement.rent.expect("checked: a pool or an on-demand");
     let hub = plan_hub::hub(sqlite)?;
@@ -1195,16 +1222,27 @@ fn free_pool_machine(
     let Some(pool) = placement.pool else {
         return Ok(None);
     };
-    let record = loopflow_execution::store::rentals::pool(sqlite, pool)?
-        .ok_or_else(|| anyhow!("no pool {pool}; `lf machine pool add {pool}` creates it"))?;
+    let record = loopflow_execution::store::rentals::require_pool(sqlite, pool)?;
     let machines = loopflow_execution::store::machines::pool_machines(sqlite, pool)?;
-    match rental::free_machine(&record, &machines, now()) {
-        Ok(free) => Ok(Some(free.machine.clone())),
-        Err(refusal) if placement.rent.is_some() => {
+    pool_or_rent(
+        rental::free_machine(&record, &machines, now())
+            .map(|free| free.machine.clone())
+            .map_err(Into::into),
+        placement,
+    )
+}
+
+fn pool_or_rent<T>(
+    choice: anyhow::Result<T>,
+    placement: &Placement<'_>,
+) -> anyhow::Result<Option<T>> {
+    match choice {
+        Ok(free) => Ok(Some(free)),
+        Err(refusal) if placement.rent.is_some() && refusal.is::<PoolRefusal>() => {
             eprintln!("{refusal}; renting instead");
             Ok(None)
         }
-        Err(refusal) => Err(refusal.into()),
+        Err(refusal) => Err(refusal),
     }
 }
 
@@ -1296,14 +1334,20 @@ fn hand_off(
     machine: Machine,
 ) -> anyhow::Result<PlacedTask> {
     let sent = task_ownership::hand_off(store, task, &machine.id)?;
-    let mut owner = sent.owner();
-    owner.machine.label.clone_from(&machine.label);
-    eprintln!("Owner: {owner}");
-    Ok(PlacedTask {
-        repo: repo.to_owned(),
-        machine,
-        sent,
-    })
+    Ok(PlacedTask::new(repo, machine, sent))
+}
+
+impl PlacedTask {
+    fn new(repo: &Path, machine: Machine, sent: TaskOwnershipEntry) -> Self {
+        let mut owner = sent.owner();
+        owner.machine.label.clone_from(&machine.label);
+        eprintln!("Owner: {owner}");
+        Self {
+            repo: repo.to_owned(),
+            machine,
+            sent,
+        }
+    }
 }
 
 /// What a rental signs in to at prepare: the template's `logins`, else every

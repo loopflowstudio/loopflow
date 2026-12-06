@@ -308,7 +308,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   moving, paused at a breakpoint, or waiting on review alike, until completed,
   abandoned, or unassigned. Placement picks the least-loaded unexpired machine
   with a free slot and refuses (or falls back to `--rent`) when every machine is
-  full. Re-running `lf machine add` updates only the ownership flags you pass
+  full. Capacity is enforced in the store of the Machine placing the Tasks.
+  Re-running `lf machine add` updates only the ownership flags you pass
   (`--pool`, `--cost-usd`, `--expires-at`, `--slots`) and preserves the rest;
   `lf pool slots <machine> <N>` (`lf machine pool slots`) changes capacity
   without an SSH probe and leaves held Tasks in place. `lf pool list` shows

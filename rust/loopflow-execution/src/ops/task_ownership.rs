@@ -3,8 +3,10 @@
 use std::path::Path;
 
 use crate::ops::{OpsError, OpsResult};
-use crate::store::StoreResult;
-use loopflow_model::durable::{MachineId, TaskId, TaskOwnership, TaskOwnershipEntry, TaskRunsOn};
+use crate::store::{StoreError, StoreResult};
+use loopflow_model::durable::{
+    Machine, MachineId, TaskId, TaskOwnership, TaskOwnershipEntry, TaskRunsOn,
+};
 use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::SqliteStore;
@@ -99,12 +101,22 @@ pub fn hand_off(
     let repo = super::task::repository_for_task(store, task)?;
     let entry =
         crate::store::ownership::move_claim(&store.sqlite, &task.id, target).map_err(message)?;
-    crate::runtime::block_on(super::planning_sync::sync_after_save(
-        store,
-        &repo.to_string_lossy(),
-        Some(&ActionOwner::Task(task.id.clone())),
-    ));
+    sync_ownership(store, &task.id, &repo);
     Ok(entry)
+}
+
+pub fn place_in_pool(
+    store: &crate::store::Store,
+    task: &Task,
+    pool: &str,
+) -> anyhow::Result<(Machine, TaskOwnershipEntry)> {
+    let repo = super::task::repository_for_task(store, task)?;
+    let result = match crate::store::rentals::place_in_pool(&store.sqlite, &task.id, pool) {
+        Err(StoreError::Pool(refusal)) => return Err(refusal.into()),
+        other => other?,
+    };
+    sync_ownership(store, &task.id, &repo);
+    Ok(result)
 }
 
 /// Undo a placement after the destination confirmed nothing started there.
@@ -116,12 +128,16 @@ pub fn release_placement(
     let repo = super::task::repository_for_task(store, task)?;
     let entry =
         crate::store::ownership::hand_back(&store.sqlite, &task.id, sent).map_err(message)?;
+    sync_ownership(store, &task.id, &repo);
+    Ok(entry)
+}
+
+fn sync_ownership(store: &crate::store::Store, task: &TaskId, repo: &Path) {
     crate::runtime::block_on(super::planning_sync::sync_after_save(
         store,
         &repo.to_string_lossy(),
-        Some(&ActionOwner::Task(task.id.clone())),
+        Some(&ActionOwner::Task(task.clone())),
     ));
-    Ok(entry)
 }
 
 /// While this Machine holds an unsuperseded claim, Linear shows its person as

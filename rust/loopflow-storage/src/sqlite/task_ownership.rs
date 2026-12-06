@@ -531,6 +531,20 @@ fn move_in(
     )
 }
 
+pub(super) fn hand_off_in(
+    conn: &Connection,
+    task: &TaskId,
+    target: &MachineId,
+    me: &OwnershipFacts,
+) -> StoreResult<TaskOwnershipEntry> {
+    let entry = move_in(conn, task, target, me)?;
+    super::sessions::complete_primary_session_in(
+        conn,
+        &crate::session::PrimaryScope::Task(task.clone()),
+    )?;
+    Ok(entry)
+}
+
 /// Published text names only what the entry carries: a public name, else the
 /// Machine id. Local labels and hostnames never leave this Machine.
 fn describe(entry: &TaskOwnershipEntry) -> String {
@@ -1012,11 +1026,7 @@ impl SqliteStore {
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
-        let entry = move_in(&tx, task, target, me)?;
-        super::sessions::complete_primary_session_in(
-            &tx,
-            &crate::session::PrimaryScope::Task(task.clone()),
-        )?;
+        let entry = hand_off_in(&tx, task, target, me)?;
         tx.commit()?;
         Ok(Some(entry))
     }

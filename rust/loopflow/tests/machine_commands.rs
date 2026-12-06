@@ -8277,6 +8277,139 @@ fn entry_input(record: &Path) -> (Value, Value) {
 }
 
 #[test]
+fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let graph = ".lf/graphs/coverage.yaml";
+    let config = ".lf/config.yaml";
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    let publish = |message| {
+        git(&plan.local_path, &["add", graph, config]);
+        git(&plan.local_path, &["commit", "-qm", message]);
+        git(&plan.local_path, &["push", "-q", "origin", "main"]);
+        git(&plan.local_path, &["rev-parse", "HEAD"])
+    };
+    let retired = "- loop: plan\n";
+    fs::write(plan.local_path.join(graph), retired).unwrap();
+    fs::write(plan.local_path.join(config), "graph: stale\n").unwrap();
+    let stale = publish("Old Machine checkout");
+    git(&plan.remote_path, &["fetch", "-q", "origin", "main"]);
+    git(&plan.remote_path, &["reset", "--hard", &stale]);
+    fs::write(plan.local_path.join(graph), "- cmd: graph show coverage\n").unwrap();
+    fs::write(plan.local_path.join(config), "graph: coverage\n").unwrap();
+    let current = publish("Current Task definitions");
+
+    let (first, second, third) = (plan.local_task(), plan.local_task(), plan.local_task());
+    plan.exchange();
+    assert_success(&fixture.run(&["machine", "pool", "add", "minis"]));
+    assert_success(&fixture.run(&[
+        "machine",
+        "add",
+        "mini",
+        "--pool",
+        "minis",
+        "--slots",
+        "2",
+        "--expires-at",
+        "2099-01-01T00:00:00Z",
+    ]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--cost-usd", "5"]));
+    let list = || fixture.json(&["machine", "pool", "list", "--json"])[0]["machines"][0].clone();
+    assert_eq!(
+        list()["ownership"],
+        serde_json::json!({
+            "pool": "minis", "slots": 2, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
+        })
+    );
+
+    let _mini = served_mini(&fixture);
+    let run = |task: &loopflow_model::durable::TaskId, graph| {
+        let mut args = vec!["-b", "task", "run", task.as_str()];
+        args.extend(graph);
+        args.extend(["--pool", "minis"]);
+        fixture
+            .command(&args)
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let failed = run(&first, Some("nonexistent"));
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("nonexistent") && stderr.contains("now unowned"),
+        "{stderr}"
+    );
+    let free = fixture.run(&["pool", "list"]);
+    assert_success(&free);
+    assert!(
+        String::from_utf8_lossy(&free.stdout).contains("0/2 slots · free"),
+        "{free:?}"
+    );
+    let status = fixture
+        .command(&["task", "status", first.as_str(), "--json"])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&status);
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status.get("runs_on"), Some(&Value::Null), "{status}");
+    assert!(
+        loopflow_execution::store::ownership::task_ownership(&plan.local, &first)
+            .unwrap()
+            .owner
+            .is_none()
+    );
+
+    assert_success(&run(&first, Some("coverage")));
+    assert_eq!(list()["tasks"], serde_json::json!([first]));
+    assert_success(&run(&second, None));
+    assert_eq!(list()["tasks"].as_array().unwrap().len(), 2);
+    let full = run(&third, Some("coverage"));
+    assert!(!full.status.success(), "{full:?}");
+    let stderr = String::from_utf8_lossy(&full.stderr);
+    assert!(
+        stderr.contains("pool minis has no free machine: mini holds") && stderr.contains("(2/2)"),
+        "{stderr}"
+    );
+
+    let ssh = fixture.root.path().join("bin/ssh");
+    let original = fs::read_to_string(&ssh).unwrap();
+    executable(
+        &ssh,
+        "#!/bin/sh\necho 'resize must not connect' >&2\nexit 255\n",
+    );
+    assert_success(&fixture.run(&["pool", "slots", "mini", "3"]));
+    executable(&ssh, &original);
+    assert_eq!(
+        list()["ownership"],
+        serde_json::json!({
+            "pool": "minis", "slots": 3, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
+        })
+    );
+    assert_success(&run(&third, Some("coverage")));
+    assert_eq!(list()["tasks"].as_array().unwrap().len(), 3);
+
+    for task in [&first, &second, &third] {
+        let status = mini_command(&fixture, &["task", "status", task.as_str(), "--json"])
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap();
+        assert_success(&status);
+        let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+        assert_eq!(status["graph"]["name"], "coverage", "{status}");
+        let checkout = plan.remote.task(task).unwrap().unwrap().worktree.unwrap();
+        assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), current);
+    }
+    assert_eq!(git(&plan.remote_path, &["rev-parse", "HEAD"]), stale);
+    assert_eq!(
+        fs::read_to_string(plan.remote_path.join(graph)).unwrap(),
+        retired
+    );
+}
+
+#[test]
 fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
     use loopflow_execution::store::{machines, ownership};
 

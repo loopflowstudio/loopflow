@@ -8,6 +8,8 @@ pub enum StoreError {
     Planning(#[from] crate::planning::LinearBindingError),
     #[error(transparent)]
     TaskData(#[from] crate::work::task::TaskDataError),
+    #[error(transparent)]
+    Pool(#[from] crate::rental::PoolRefusal),
     #[error("sqlite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("serialization error: {0}")]

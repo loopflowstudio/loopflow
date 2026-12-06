@@ -9,9 +9,9 @@ use super::sessions::SESSION_GRAPH;
 use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
-    ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SessionSteerPage,
-    SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerRecipient, SteerRecipients,
-    SteerRetraction, SteerTask, SteerWake,
+    ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SavedSteer,
+    SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerRecipient,
+    SteerRecipients, SteerRetraction, SteerTask, SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -823,6 +823,30 @@ impl SqliteStore {
         };
         tx.commit()?;
         Ok(Some(retraction))
+    }
+
+    /// `steer` with its owner and claim, as retraction judges it. `None`
+    /// when it was never saved here.
+    pub fn saved_steer(&self, steer: &SteerId) -> StoreResult<Option<SavedSteer>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut stmt = conn.prepare_cached(&format!(
+            "SELECT {COLUMNS},p.session_id,COALESCE(p.task_id,p.wave_id,p.project_id,r.id),
+                    p.retracted_at,EXISTS(SELECT 1 FROM steer_delivered WHERE steer_id=p.id)
+             FROM steers p
+             LEFT JOIN repository_plans r ON r.repo=p.repo AND r.selected=1
+             WHERE p.id=?1"
+        ))?;
+        Ok(stmt
+            .query_row([steer], |row| {
+                Ok(SavedSteer {
+                    steer: read_steer(row)?,
+                    session: row.get(6)?,
+                    work: row.get(7)?,
+                    retracted_at: row.get(8)?,
+                    claimed: row.get(9)?,
+                })
+            })
+            .optional()?)
     }
 
     /// The steer `source` at `revision` derived, whichever scope owns it.

@@ -152,8 +152,6 @@ LEAVING_REFERENCES = {
 UNPRODUCED_CONTRACTS = {
     "Session",
     "SkillUsage",
-    "Steer",
-    "SteerTarget",
     "TaskSpend",
     "Usage",
     "UsageReport",

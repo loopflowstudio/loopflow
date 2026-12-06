@@ -12527,6 +12527,66 @@
         },
         {
           "additionalProperties": false,
+          "description": "One saved steer: its owner, its cross-Machine origin, whether it can\nstill be retracted, and each Session's receipt. Null when the\nMachine that answers never saved it.",
+          "examples": [
+            {
+              "kind": "steer.get",
+              "steer": "11111111-1111-4111-8111-111111111111",
+              "task": "MTG-419"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "steer.get",
+              "type": "string"
+            },
+            "steer": {
+              "$ref": "#/$defs/SteerId"
+            },
+            "task": {
+              "description": "The steer's Task: the server reads it wherever the Task runs.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "steer",
+            "task"
+          ],
+          "type": "object",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Steer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-result-example": {
+            "body": "Keep the public API small",
+            "deliveries": [
+              {
+                "sentence": "Task conversation \"MTG-419 parser\" already received it",
+                "session": "session_5e55105e000040008000000000000001"
+              }
+            ],
+            "id": "11111111-1111-4111-8111-111111111111",
+            "origin_id": "origin_6a270ff8848254c89ba623d2786d9769",
+            "retractable": false,
+            "retracted_at": null,
+            "target": {
+              "kind": "work",
+              "work_id": "task_00000000000040008000000000000001"
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "A page of the steers a Session can read or has read, with why any are waiting.",
           "examples": [
             {
@@ -14029,7 +14089,7 @@
           ]
         },
         "steer": {
-          "$ref": "#/$defs/Steer"
+          "$ref": "#/$defs/SteerRecord"
         }
       },
       "required": [
@@ -14777,34 +14837,45 @@
       "type": "object"
     },
     "Steer": {
+      "additionalProperties": false,
       "properties": {
-        "author": {
-          "$ref": "#/$defs/Author"
+        "body": {
+          "type": "string"
+        },
+        "deliveries": {
+          "items": {
+            "$ref": "#/$defs/SessionDelivery"
+          },
+          "type": "array"
         },
         "id": {
           "$ref": "#/$defs/SteerId"
         },
-        "revision": {
+        "origin_id": {
           "type": "string"
         },
-        "sequence": {
+        "retractable": {
+          "type": "boolean"
+        },
+        "retracted_at": {
           "format": "int64",
-          "type": "integer"
+          "type": [
+            "integer",
+            "null"
+          ]
         },
-        "source": {
-          "type": "string"
-        },
-        "text": {
-          "type": "string"
+        "target": {
+          "$ref": "#/$defs/SteerTarget"
         }
       },
       "required": [
         "id",
-        "sequence",
-        "source",
-        "revision",
-        "author",
-        "text"
+        "origin_id",
+        "target",
+        "body",
+        "retracted_at",
+        "retractable",
+        "deliveries"
       ],
       "type": "object"
     },
@@ -14927,6 +14998,39 @@
       ],
       "type": "object"
     },
+    "SteerRecord": {
+      "description": "The saved row; the wire's `Steer` is the contract's.",
+      "properties": {
+        "author": {
+          "$ref": "#/$defs/Author"
+        },
+        "id": {
+          "$ref": "#/$defs/SteerId"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "sequence": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "source": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sequence",
+        "source",
+        "revision",
+        "author",
+        "text"
+      ],
+      "type": "object"
+    },
     "SteerRetraction": {
       "description": "What asking to retract a steer did.",
       "oneOf": [
@@ -14976,6 +15080,44 @@
           },
           "required": [
             "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SteerTarget": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "work",
+              "type": "string"
+            },
+            "work_id": {
+              "$ref": "#/$defs/WorkId"
+            }
+          },
+          "required": [
+            "kind",
+            "work_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "session",
+              "type": "string"
+            },
+            "session_id": {
+              "$ref": "#/$defs/LfSessionId"
+            }
+          },
+          "required": [
+            "kind",
+            "session_id"
           ],
           "type": "object"
         }
@@ -15174,7 +15316,7 @@
               "type": "string"
             },
             "steer": {
-              "$ref": "#/$defs/Steer"
+              "$ref": "#/$defs/SteerRecord"
             },
             "task_id": {
               "$ref": "#/$defs/TaskId"

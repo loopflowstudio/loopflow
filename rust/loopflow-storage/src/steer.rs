@@ -110,7 +110,9 @@ impl std::fmt::Debug for SteerAdapter {
     }
 }
 
+/// The saved row; the wire's `Steer` is the contract's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[schemars(rename = "SteerRecord")]
 pub struct Steer {
     pub id: loopflow_model::id::SteerId,
     pub sequence: i64,
@@ -118,6 +120,21 @@ pub struct Steer {
     pub revision: String,
     pub author: loopflow_model::durable::Author,
     pub text: String,
+}
+
+/// A saved steer, its one owner, and whether any Session has claimed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedSteer {
+    pub steer: Steer,
+    /// The Session it names; `None` for a steer on Work.
+    pub session: Option<String>,
+    /// The Work that owns it: its Task, Wave or project, or the
+    /// repository's Work. `None` for a Session steer, or a repository
+    /// steer whose repository has no selected identity here.
+    pub work: Option<String>,
+    pub retracted_at: Option<i64>,
+    /// A Session claimed or read it, so it can no longer be retracted.
+    pub claimed: bool,
 }
 
 /// One steer as a Session sees it.

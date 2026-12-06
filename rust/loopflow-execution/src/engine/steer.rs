@@ -80,6 +80,17 @@ impl SteerDelivery {
     }
 }
 
+/// Every Machine derives one steer's rows from the same source (a Task
+/// comment travels as `comment:<id>`; a moved steer keeps its source), so
+/// the source names the steer across Machines.
+fn origin_id(source: &str) -> loopflow_model::id::SteerOriginId {
+    let origin = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("loopflow/steer/{source}").as_bytes(),
+    );
+    loopflow_model::id::SteerOriginId::from_raw(format!("origin_{}", origin.simple()))
+}
+
 /// The next reader when no current worker takes the steer.
 fn next_reader(task: Option<&SteerTask>, no_readers: bool) -> Option<String> {
     let Some(task) = task else {
@@ -169,6 +180,37 @@ impl SteerDeliveryContext<'_> {
             sessions,
             summary: Some(clauses.join(" · ")),
         })
+    }
+
+    /// The saved steer with each Session's receipt from the same resolver
+    /// as [`Self::read`]. `None` when it was never saved here.
+    pub fn steer(
+        self,
+        store: &SqliteStore,
+        steer: &SteerId,
+    ) -> anyhow::Result<Option<loopflow_model::contract::Steer>> {
+        use loopflow_model::contract::{Steer, SteerTarget};
+        let Some(saved) = store.saved_steer(steer)? else {
+            return Ok(None);
+        };
+        let target = match (saved.session, saved.work) {
+            (Some(session), _) => SteerTarget::Session {
+                session_id: session.into(),
+            },
+            (None, Some(work)) => SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(&work)?,
+            },
+            (None, None) => anyhow::bail!("steer {steer} has no Work or Session here"),
+        };
+        Ok(Some(Steer {
+            id: saved.steer.id,
+            origin_id: origin_id(&saved.steer.source),
+            target,
+            body: saved.steer.text,
+            retracted_at: saved.retracted_at,
+            retractable: saved.retracted_at.is_none() && !saved.claimed,
+            deliveries: self.read(store, steer)?.sessions,
+        }))
     }
 
     /// Read a page and explain the pending input even when it is off this page.
@@ -496,6 +538,89 @@ mod tests {
                 .collect(),
             readers.summary.unwrap(),
         )
+    }
+
+    #[test]
+    fn a_saved_steer_reads_as_its_owner_with_a_source_origin_until_retracted() {
+        use loopflow_model::contract::SteerTarget;
+        use loopflow_model::id::WorkId;
+        use loopflow_storage::steer::SteerDeliveryMode;
+
+        let (_home, store) = task();
+        let named = store
+            .save_session_steer(
+                "primary",
+                "Author",
+                "Keep it small",
+                SteerDeliveryMode::Immediate,
+            )
+            .unwrap();
+        let read = SteerDeliveryContext::Offline
+            .steer(&store, &named.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            read.target,
+            SteerTarget::Session {
+                session_id: "primary".into()
+            }
+        );
+        assert_eq!(read.body, "Keep it small");
+        assert!(read.retractable && read.retracted_at.is_none());
+        assert_eq!(
+            read.deliveries
+                .iter()
+                .map(|delivery| delivery.session.to_string())
+                .collect::<Vec<_>>(),
+            ["primary"]
+        );
+        store.retract_steer(&named.id).unwrap();
+        let retracted = SteerDeliveryContext::Offline
+            .steer(&store, &named.id)
+            .unwrap()
+            .unwrap();
+        assert!(!retracted.retractable && retracted.retracted_at.is_some());
+        assert_eq!(retracted.origin_id, read.origin_id);
+
+        // A Task comment's steer is the same steer on every Machine that
+        // derives it, and a repository steer belongs to the repository's Work.
+        let author = serde_json::to_string(&Author::Named("Author".into())).unwrap();
+        let mut origins = Vec::new();
+        for (id, source) in [
+            ("11111111-1111-4111-8111-111111111111", "comment:42"),
+            ("22222222-2222-4222-8222-222222222222", "comment:42"),
+        ] {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO steers(id,repo,source,revision,author,text,created_at,delivery_mode)
+                     VALUES(?1,'/repo',?2,?1,?3,'Hold merges',1,'immediate')",
+                    rusqlite::params![id, source, author],
+                )
+                .unwrap();
+            let read = SteerDeliveryContext::Offline
+                .steer(&store, &id.parse().unwrap())
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                read.target,
+                SteerTarget::Work {
+                    work_id: WorkId::parse("repo_00000000000040008000000000000001").unwrap()
+                }
+            );
+            origins.push(read.origin_id);
+        }
+        assert_eq!(origins[0], origins[1]);
+        assert_ne!(origins[0], read.origin_id);
+        assert!(SteerDeliveryContext::Offline
+            .steer(
+                &store,
+                &"33333333-3333-4333-8333-333333333333".parse().unwrap()
+            )
+            .unwrap()
+            .is_none());
     }
 
     #[test]

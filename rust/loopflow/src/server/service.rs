@@ -2471,23 +2471,34 @@ async fn served(
         Operation::Server(ServerOperation::SessionBoundary(_)) => {
             unreachable!("request dispatches boundaries")
         }
-        Operation::Server(ServerOperation::SteerDelivery { steer, task }) => {
+        Operation::Server(
+            operation @ (ServerOperation::SteerDelivery { .. } | ServerOperation::SteerGet { .. }),
+        ) => {
             with_machine_store(reservation, move |store| {
+                let (steer, task, get) = match operation {
+                    ServerOperation::SteerDelivery { steer, task } => (steer, task, false),
+                    ServerOperation::SteerGet { steer, task } => (steer, task, true),
+                    _ => unreachable!("matched above"),
+                };
                 if let (Origin::Local(peers), Some(task)) = (origin, task) {
                     use loopflow_execution::machine::task::remote_task;
                     if let Some(route) = remote_task(&task, None)? {
                         let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
-                        let answer = peers.query(
-                            &machine,
-                            sender,
-                            &ServerOperation::SteerDelivery { steer, task: None },
-                        )?;
-                        return Ok(answer.result);
+                        let forwarded = if get {
+                            ServerOperation::SteerGet { steer, task: None }
+                        } else {
+                            ServerOperation::SteerDelivery { steer, task: None }
+                        };
+                        return Ok(peers.query(&machine, sender, &forwarded)?.result);
                     }
                 }
                 use loopflow_execution::engine::steer::SteerDeliveryContext;
                 let context = SteerDeliveryContext::Server(terminals.as_deref());
-                Ok(serde_json::to_value(context.read(store, &steer)?)?)
+                Ok(if get {
+                    serde_json::to_value(context.steer(store, &steer)?)?
+                } else {
+                    serde_json::to_value(context.read(store, &steer)?)?
+                })
             })
             .await
         }

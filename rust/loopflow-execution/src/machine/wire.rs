@@ -317,6 +317,17 @@ pub enum ServerOperation {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
+    /// One saved steer: its owner, its cross-Machine origin, whether it can
+    /// still be retracted, and each Session's receipt. Null when the
+    /// Machine that answers never saved it.
+    #[serde(rename = "steer.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Steer>>()))]
+    SteerGet {
+        steer: loopflow_model::id::SteerId,
+        /// The steer's Task: the server reads it wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+    },
     /// A page of the steers a Session can read or has read, with why any are waiting.
     #[serde(rename = "session.steers")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::steer::SessionSteerPage>()))]

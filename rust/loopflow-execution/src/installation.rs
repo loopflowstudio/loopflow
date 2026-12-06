@@ -904,6 +904,7 @@ pub fn dispatch_entry_gate(role: &ArtifactRole) -> Result<()> {
     }
 
     let selection = gate_selection(&root, _switch_capability(role).as_deref())
+        .and_then(|selection| selection.context("no settled install receipt"))
         .with_context(|| format!("installation entry gate {}", gate.display()))?;
     let artifact = gate_artifact(&selection, role)?;
     artifact.verify()?;
@@ -940,21 +941,24 @@ pub fn dispatch_entry_gate(role: &ArtifactRole) -> Result<()> {
 
 /// The install the gate dispatches to: the switch this process drives once it
 /// is activated, else the last good install.
-fn gate_selection(root: &Path, switch_capability: Option<&str>) -> Result<InstallSelection> {
+fn gate_selection(
+    root: &Path,
+    switch_capability: Option<&str>,
+) -> Result<Option<InstallSelection>> {
     Ok(match read_state(root)? {
-        InstallationState::Legacy => bail!("no settled install receipt"),
+        InstallationState::Legacy => None,
         InstallationState::Switching(receipt)
             if switch_capability == Some(receipt.id.as_str())
                 && receipt.phase.order() >= SwitchPhase::Activated.order()
                 && receipt.target_store_advanced =>
         {
-            receipt.target
+            Some(receipt.target)
         }
         // A switch this process is not driving (typically one that failed or was
         // abandoned mid-flight) must not brick ordinary startup: dispatch through
         // the last good install instead of refusing.
-        InstallationState::Switching(receipt) => startup_selection_during_switch(&receipt)?,
-        InstallationState::Settled(active) => active.selection,
+        InstallationState::Switching(receipt) => Some(startup_selection_during_switch(&receipt)?),
+        InstallationState::Settled(active) => Some(active.selection),
     })
 }
 
@@ -990,7 +994,34 @@ pub fn launch_target() -> Result<PathBuf> {
 
 /// The account's promoted CLI, independent of a development app's helper.
 pub fn installed_cli() -> Result<PathBuf> {
-    resolve_entry_target(&account_home()?.join(".local/bin/lf"))
+    installed_cli_at(&account_home()?)
+}
+
+fn installed_cli_at(home: &Path) -> Result<PathBuf> {
+    let entry = home.join(".local/bin/lf");
+    let Some(selection) = gate_selection(&root_for_home(home), None)? else {
+        return fs::canonicalize(&entry)
+            .with_context(|| format!("resolve lf entry {}", entry.display()));
+    };
+    // SMAppService must register from the live app, not its retained copy or
+    // the standalone CLI. A stale public link must not select another build.
+    if let Some(helper) = selection
+        .artifact_set
+        .artifact(&ArtifactRole::AppHelper("lf".into()))
+    {
+        let live = fs::canonicalize(&entry).with_context(|| {
+            format!("resolve the installed app helper from {}", entry.display())
+        })?;
+        anyhow::ensure!(
+            is_app_helper(&live) && file_sha256(&live)? == helper.sha256,
+            "{} does not name the selected app helper; run `lf install`",
+            entry.display()
+        );
+        return Ok(live);
+    }
+    let cli = gate_artifact(&selection, &ArtifactRole::Cli)?;
+    cli.verify()?;
+    Ok(cli.path.clone())
 }
 
 fn resolve_entry_target(entry: &Path) -> Result<PathBuf> {
@@ -1001,7 +1032,7 @@ fn resolve_entry_target(entry: &Path) -> Result<PathBuf> {
     if !fs::canonicalize(&gate).is_ok_and(|gate| gate == canonical) {
         return Ok(canonical);
     }
-    let selection = gate_selection(&root, None)?;
+    let selection = gate_selection(&root, None)?.context("no settled install receipt")?;
     let artifact = gate_artifact(&selection, &ArtifactRole::Cli)?;
     fs::canonicalize(&artifact.path)
         .with_context(|| format!("resolve selected lf {}", artifact.path.display()))
@@ -1774,6 +1805,69 @@ mod tests {
         assert_eq!(
             root_for_home(account_home),
             Path::new("/Users/example/.lf-machine/install")
+        );
+    }
+
+    #[test]
+    fn installed_cli_follows_selection_even_when_the_default_entry_is_stale() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        let root = root_for_home(home);
+        let entry = home.join(".local/bin/lf");
+        let prior = selection(home, "prior", InstallSource::Published);
+        let target = selection(home, "target", InstallSource::Published);
+        let prior_cli = gate_artifact(&prior, &ArtifactRole::Cli).unwrap();
+        let target_cli = gate_artifact(&target, &ArtifactRole::Cli).unwrap();
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&prior_cli.path, &entry).unwrap();
+        assert_eq!(installed_cli_at(home).unwrap(), prior_cli.path);
+
+        let mut receipt = switch(prior.clone(), target.clone(), prior.artifact_set.clone());
+        write_switch(&root, &receipt).unwrap();
+        assert_eq!(installed_cli_at(home).unwrap(), prior_cli.path);
+
+        receipt.phase = SwitchPhase::Settled;
+        receipt.recovery_owner = RecoveryOwner::Candidate;
+        receipt.target_store_advance_started = true;
+        receipt.target_store_advanced = true;
+        receipt.active_selection_committed = true;
+        let active = active_install_from_switch(&receipt);
+        receipt.published_fallback = Some(active.published_fallback.clone());
+        write_switch(&root, &receipt).unwrap();
+        assert_eq!(installed_cli_at(home).unwrap(), target_cli.path);
+        settle_switch(&root, &receipt, &active).unwrap();
+        assert_eq!(fs::canonicalize(&entry).unwrap(), prior_cli.path);
+        assert_eq!(installed_cli_at(home).unwrap(), target_cli.path);
+    }
+
+    #[test]
+    fn installed_cli_uses_the_live_copy_of_the_selected_app_helper() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path();
+        let entry = home.join(".local/bin/lf");
+        let live = home.join("Loopflow.app/Contents/MacOS/lf");
+        let retained = home.join("retained/Loopflow.app/Contents/MacOS/lf");
+        for (path, bytes) in [(&live, "old helper"), (&retained, "selected helper")] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&live, &entry).unwrap();
+
+        let mut target = selection(home, "app", InstallSource::Published);
+        target.artifact_set.artifacts.push(
+            ArtifactIdentity::capture(ArtifactRole::AppHelper("lf".into()), &retained).unwrap(),
+        );
+        let active = active(target.clone(), target.artifact_set);
+        write_active(&root_for_home(home), &active).unwrap();
+        assert!(installed_cli_at(home)
+            .unwrap_err()
+            .to_string()
+            .contains("does not name the selected app helper"));
+        fs::copy(retained, &live).unwrap();
+        assert_eq!(
+            installed_cli_at(home).unwrap(),
+            fs::canonicalize(live).unwrap()
         );
     }
 

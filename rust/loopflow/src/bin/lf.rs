@@ -2884,7 +2884,16 @@ fn dispatch_here(
         }
         Ok(None)
     })();
-    journal::admit_process(&std::env::current_dir()?, args);
+    // Prune reads ownership from the registry's existing schema. Even
+    // read-only Process admission can migrate a private registry first.
+    if !matches!(
+        cli.command,
+        Some(Commands::Wt {
+            cmd: loopflow::lf::WtCommand::Prune { .. }
+        })
+    ) {
+        journal::admit_process(&std::env::current_dir()?, args);
+    }
     let mut direct_binding = placement?;
     let explicit_wave = cli
         .wave

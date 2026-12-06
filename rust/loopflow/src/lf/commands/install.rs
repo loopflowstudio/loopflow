@@ -684,6 +684,73 @@ mod compatibility_tests {
     }
 
     #[test]
+    fn work_shadow_preview_refuses_a_collision_with_task_owned_data() {
+        use crate::work_shadow::{seed, WAVE};
+        use loopflow_execution::store::opening::open_for_promotion;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("loopflow.db");
+        let conn = seed(&path, true);
+        conn.execute("UPDATE tasks SET branch='local-branch' WHERE id=?1", [WAVE])
+            .unwrap();
+        drop(conn);
+        let before = std::fs::read(&path).unwrap();
+
+        let preview = build_preview(&path);
+        let Verdict::Reject { reasons } = preview.verdict else {
+            panic!("preview should refuse the collision: {preview:?}");
+        };
+        let explains_collision = |reason: &str| {
+            reason.contains(WAVE)
+                && reason.contains("Task-owned")
+                && reason.contains("The store is unchanged")
+                && reason.contains("The installed lf can still open the store")
+        };
+        assert!(
+            reasons.iter().any(|reason| explains_collision(reason)),
+            "{reasons:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let Err(error) = open_for_promotion(&path) else {
+            panic!("promotion opened a store with an ambiguous Work shadow");
+        };
+        let error = error.to_string();
+        assert!(explains_collision(&error), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn work_shadow_preview_and_promotion_keep_an_unaffected_hub_at_its_translated_cursor() {
+        use crate::work_shadow::{seed, REPO};
+        use loopflow_execution::store::opening::open_for_promotion;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("loopflow.db");
+        let conn = seed(&path, false);
+        conn.execute(
+            "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+             VALUES(?1,'hub','hub',31,1)",
+            [REPO],
+        )
+        .unwrap();
+        drop(conn);
+        let before = std::fs::read(&path).unwrap();
+        let preview = build_preview(&path);
+        assert_eq!(
+            preview.executable_compatibility,
+            executable(),
+            "{preview:?}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let store = open_for_promotion(&path).unwrap();
+        let carrier = store.plan_carrier(REPO).unwrap().unwrap();
+        assert_eq!(carrier.seen_seq, Some(63));
+        assert!(carrier.may_upload());
+    }
+
+    #[test]
     fn promotion_wire_keeps_the_retired_active_run_field_empty() {
         let directory = tempfile::tempdir().unwrap();
         let store = directory.path().join("loopflow.db");

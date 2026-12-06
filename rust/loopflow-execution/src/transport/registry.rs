@@ -283,7 +283,7 @@ struct Entry {
     place: Place,
     /// A screen rebuilt from the ring asks its program to repaint once the
     /// replay reaches this position.
-    nudge: Option<Nudge>,
+    nudge: Nudge,
     /// The Program Status last handed to the store.
     reported: Option<Records>,
 }
@@ -291,8 +291,34 @@ struct Entry {
 /// Both steps read the terminal's size when they act: a view that takes the
 /// size meanwhile is what the program is narrowed from and returned to.
 enum Nudge {
+    Idle,
     Replaying { until: u64 },
-    Narrowed { since: Instant },
+    Narrowed { restore_at: Instant },
+}
+
+impl Nudge {
+    fn resize(&mut self, position: u64, cols: u16, now: Instant) -> Option<u16> {
+        match *self {
+            Self::Replaying { until } if position >= until => {
+                *self = Self::Narrowed {
+                    restore_at: now + NUDGE,
+                };
+                Some(cols.saturating_sub(1).max(2))
+            }
+            Self::Narrowed { restore_at } if now >= restore_at => {
+                *self = Self::Idle;
+                Some(cols)
+            }
+            _ => None,
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        match *self {
+            Self::Narrowed { restore_at } => Some(restore_at),
+            _ => None,
+        }
+    }
 }
 
 /// SQLite and file settlement work dispatched off the held-terminals relay loop
@@ -947,9 +973,9 @@ impl Registry {
         entry.hosted.take_up(held.rows, held.cols, held.written)?;
         // The screen is rebuilt from the ring, then the program repaints what
         // the ring no longer holds of the visible screen.
-        entry.nudge = Some(Nudge::Replaying {
+        entry.nudge = Nudge::Replaying {
             until: held.written,
-        });
+        };
         Ok(entry)
     }
 }
@@ -1384,8 +1410,10 @@ fn run(
         for (terminal, entry) in &mut terminals {
             // One terminal's failure is never another's.
             let pass = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                entry.nudge();
                 let pass = entry.hosted.pass(&mut entry.child, &worker);
+                // Reading the last replay bytes can leave no descriptor ready.
+                // Start the repaint before waiting for another event.
+                entry.nudge();
                 entry.report(terminal, &worker);
                 pass
             }));
@@ -1464,7 +1492,7 @@ fn run(
             deadline = deadline
                 .into_iter()
                 .chain(entry.hosted.deadline(&entry.child))
-                .chain(entry.nudge_at())
+                .chain(entry.nudge.deadline())
                 .min();
         }
         if !arriving.is_empty() {
@@ -1500,7 +1528,7 @@ impl Entry {
             hosted,
             child: Source::new(place.clone(), terminal.clone(), pid, at, revision),
             place: place.clone(),
-            nudge: None,
+            nudge: Nudge::Idle,
             reported: None,
         })
     }
@@ -1525,31 +1553,14 @@ impl Entry {
         let source = &mut self.child;
         // Output the ring dropped before it was read is missing from the
         // screen; the program is asked to draw it again.
-        if source.take_gap().is_some() && self.nudge.is_none() {
-            self.nudge = Some(Nudge::Replaying {
+        if source.take_gap().is_some() && matches!(self.nudge, Nudge::Idle) {
+            self.nudge = Nudge::Replaying {
                 until: source.position(),
-            });
+            };
         }
         let (rows, cols) = self.hosted.size();
-        match self.nudge {
-            Some(Nudge::Replaying { until }) if source.position() >= until => {
-                source.resize(rows, cols.saturating_sub(1).max(2));
-                self.nudge = Some(Nudge::Narrowed {
-                    since: Instant::now(),
-                });
-            }
-            Some(Nudge::Narrowed { since }) if since.elapsed() >= NUDGE => {
-                source.resize(rows, cols);
-                self.nudge = None;
-            }
-            _ => {}
-        }
-    }
-
-    fn nudge_at(&self) -> Option<Instant> {
-        match self.nudge {
-            Some(Nudge::Narrowed { since }) => Some(since + NUDGE),
-            _ => None,
+        if let Some(cols) = self.nudge.resize(source.position(), cols, Instant::now()) {
+            source.resize(rows, cols);
         }
     }
 }

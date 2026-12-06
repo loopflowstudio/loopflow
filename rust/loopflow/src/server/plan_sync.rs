@@ -717,9 +717,12 @@ fn exchange_pages(
     hub: &MachineId,
     client: &mut impl PlanCarrierClient,
 ) -> Result<Vec<NotTakenRecord>> {
-    if !held.bootstrapped {
+    if !held.may_upload() {
         // Establish the hub’s copy before offering any local records.
-        pull(store, client, repo, repository, held.seen_seq)?;
+        let skipped = pull(store, client, repo, repository, hub, held.seen_seq)?;
+        if !carrier(store, repo)?.may_upload() {
+            return Ok(skipped);
+        }
     }
     let (mut skipped, sent) = send(store, client, repo, repository, hub)?;
     skipped.extend(pull(
@@ -727,6 +730,7 @@ fn exchange_pages(
         client,
         repo,
         repository,
+        hub,
         carrier(store, repo)?.seen_seq,
     )?);
     if !sent {
@@ -757,6 +761,7 @@ fn pull(
     client: &mut impl PlanCarrierClient,
     repo: &str,
     repository: &RepositoryId,
+    hub: &MachineId,
     mut since: Option<i64>,
 ) -> Result<Vec<NotTakenRecord>> {
     let mut records = Vec::new();
@@ -787,6 +792,7 @@ fn pull(
         &records,
         seq,
         &store::ownership::machine_names(store)?,
+        hub.as_str(),
     )?)
 }
 
@@ -909,7 +915,7 @@ pub(super) fn replica_here(
             let held = store.select_carrier(&repo, hub.as_str())?;
             PlanReplicaAnswer::Cursor {
                 since: held.seen_seq,
-                bootstrapped: held.bootstrapped,
+                bootstrapped: held.may_upload(),
             }
         }
         Import { repository, page } => {
@@ -927,7 +933,7 @@ pub(super) fn replica_here(
             let repo = checkout(store, &repository)?;
             let held = carrier(store, &repo)?;
             anyhow::ensure!(
-                held.peer == hub.as_str() && held.bootstrapped,
+                held.peer == hub.as_str() && held.may_upload(),
                 "the replica has not read this hub's plan"
             );
             let upload = store.stage_plan_upload(&repo, &repository, hub.as_str(), None, BUDGET)?;
@@ -1108,21 +1114,30 @@ fn send_replica_changes(
 mod tests {
     use super::{
         apply_here, changes_here, exchange, exchange_replica, replica_here, require_version,
-        tracker_here, PlanCarrierClient, PlanReplicaAction,
+        tracker_here, PlanCarrierClient, PlanReplicaAction, PlanReplicaAnswer, BUDGET,
     };
+    use crate::lf::commands::install::{build_preview, Compatibility, ExecutableCompatibility};
+    use crate::work_shadow::{seed, QUEUED, REPO, ROOT, WAVE};
     use anyhow::Result;
-    use loopflow_model::durable::{MachineId, RepositoryId};
+    use loopflow_execution::store::{migrations, opening};
+    use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
+    use loopflow_model::id::WorkId;
     use loopflow_model::plan::{
-        PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
-        PLAN_PROTOCOL_VERSION,
+        PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse, PlanField,
+        PlanRecord, PlanRecordKind, PLAN_PROTOCOL_VERSION,
     };
     use loopflow_storage::planning_sync::TrackerReading;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::work::task::{NewTask, TaskUpdate};
+    use rusqlite::Connection;
+    use std::path::{Path, PathBuf};
 
-    struct TestHub<'a>(&'a SqliteStore);
+    struct TestHub<'a, F>(&'a SqliteStore, F);
 
-    impl PlanCarrierClient for TestHub<'_> {
+    impl<F> PlanCarrierClient for TestHub<'_, F>
+    where
+        F: FnMut(PlanChangesRequest) -> Result<PlanChangesResponse>,
+    {
         fn connect(&mut self) -> Result<()> {
             Ok(())
         }
@@ -1132,7 +1147,7 @@ mod tests {
         }
 
         fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
-            changes_here(self.0, &request)
+            (self.1)(request)
         }
 
         fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading> {
@@ -1183,8 +1198,274 @@ mod tests {
         .unwrap();
 
         let machine = loopflow_execution::store::machines::local_machine(&hub).unwrap();
-        exchange(&spoke, spoke_repo, &machine.id, &mut TestHub(&hub)).unwrap();
+        let mut client = TestHub(&hub, |request| changes_here(&hub, &request));
+        exchange(&spoke, spoke_repo, &machine.id, &mut client).unwrap();
         assert_eq!(spoke.task(&task).unwrap().unwrap().title, "from hub");
+    }
+
+    struct Recovery {
+        hub: SqliteStore,
+        hub_id: MachineId,
+        hub_path: PathBuf,
+        peer_path: PathBuf,
+        repository: RepositoryId,
+        queued: TaskId,
+    }
+
+    impl Recovery {
+        fn new(directory: &Path) -> (Self, SqliteStore) {
+            let hub_path = directory.join("hub.db");
+            let conn = seed(&hub_path, false);
+            conn.execute(
+                "UPDATE projects SET project_summary='Hub Wave title'
+                 WHERE id='proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa'",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,'waves',?2)",
+                [REPO, WAVE],
+            )
+            .unwrap();
+            drop(conn);
+            let hub = opening::open_for_promotion(&hub_path).unwrap();
+            let hub_id = hub.saved_local_machine().unwrap().id;
+            let repository = hub.repository_id(REPO).unwrap().unwrap();
+            assert_eq!(repository.as_str(), ROOT);
+            let queued = QUEUED.parse::<TaskId>().unwrap();
+
+            // Cross the real wire page budget before emitting the last edit.
+            hub.create_task(&NewTask {
+                id: TaskId::new(),
+                repository_id: repository.clone(),
+                parent_task_id: None,
+                project_id: None,
+                title: "Enough Work for a second page".into(),
+                description: "x".repeat(BUDGET),
+                due_date: None,
+            })
+            .unwrap();
+            hub.edit_task(
+                &queued,
+                hub.task(&queued).unwrap().unwrap().revision,
+                &TaskUpdate {
+                    title: Some("Hub Task title".into()),
+                    description: Some("Hub Task description".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+            let peer_path = directory.join("peer.db");
+            let conn = seed(&peer_path, true);
+            conn.execute(
+                "UPDATE plan_carriers SET peer=?1 WHERE carrier='hub'",
+                [hub_id.as_str()],
+            )
+            .unwrap();
+            drop(conn);
+            let before = std::fs::read(&peer_path).unwrap();
+            let preview = build_preview(&peer_path);
+            // The repair can preview successfully before its migration is merged.
+            assert!(matches!(
+                preview.compatibility,
+                Compatibility::AheadPending { .. }
+            ));
+            assert!(
+                matches!(
+                    preview.executable_compatibility,
+                    ExecutableCompatibility::Compatible { .. }
+                ),
+                "{preview:?}"
+            );
+            assert_eq!(std::fs::read(&peer_path).unwrap(), before);
+
+            let peer = opening::open_for_promotion(&peer_path).unwrap();
+            assert_eq!(migrations::migration_backups(&peer_path).len(), 1);
+
+            let recovery = Self {
+                hub,
+                hub_id,
+                hub_path,
+                peer_path,
+                repository,
+                queued,
+            };
+            recovery.assert_held(&peer, None);
+            assert_eq!(
+                peer.plan_carrier("/other").unwrap().unwrap().seen_seq,
+                Some(63)
+            );
+            (recovery, peer)
+        }
+
+        fn assert_held(&self, peer: &SqliteStore, since: Option<i64>) {
+            let carrier = peer.plan_carrier(REPO).unwrap().unwrap();
+            assert!(carrier.bootstrapped && !carrier.may_upload());
+            assert_eq!(carrier.seen_seq, since);
+            let outgoing = Connection::open(&self.peer_path).unwrap();
+            let staged: i64 = outgoing
+                .query_row("SELECT count(*) FROM plan_outgoing", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(staged, 0);
+            let received = Connection::open(&self.hub_path).unwrap();
+            let uploads: i64 = received
+                .query_row("SELECT count(*) FROM plan_received", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(uploads, 0);
+        }
+
+        fn assert_recovered(&self, peer: &SqliteStore) {
+            let carrier = peer.plan_carrier(REPO).unwrap().unwrap();
+            assert!(carrier.may_upload() && carrier.seen_seq.is_some());
+            assert_eq!(
+                peer.plan_unsent(REPO, self.hub_id.as_str(), 10)
+                    .unwrap()
+                    .count,
+                0
+            );
+            let wave = WorkId::parse(WAVE).unwrap();
+            for store in [peer, &self.hub] {
+                let task = store.task(&self.queued).unwrap().unwrap();
+                assert_eq!(task.title, "In the held Project");
+                assert_eq!(task.description, "Hub Task description");
+                assert_eq!(
+                    store.work_by_id(&wave).unwrap().unwrap().title,
+                    "Held project"
+                );
+            }
+            let conn = Connection::open(&self.peer_path).unwrap();
+            let links: (i64, i64) = conn
+                .query_row(
+                    "SELECT sum(parent_task_id=?1),sum(parent_task_id=?2) FROM tasks
+                 WHERE id BETWEEN printf('task_%032x',1001) AND printf('task_%032x',1012)",
+                    [ROOT, WAVE],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(links, (10, 2));
+        }
+    }
+
+    fn refuse_final_page(page: &mut PlanChangesResponse) {
+        assert!(!page.more);
+        page.records.push(PlanRecord {
+            kind: PlanRecordKind::Work,
+            id: "invalid-work-id".into(),
+            fields: vec![PlanField::Title(Some("refused Work".into()))],
+        });
+    }
+
+    #[test]
+    fn work_shadow_spoke_restarts_the_pull_and_holds_uploads_until_a_clean_final_page() {
+        let directory = tempfile::tempdir().unwrap();
+        let (recovery, peer) = Recovery::new(directory.path());
+        let Recovery {
+            hub,
+            hub_id,
+            peer_path,
+            ..
+        } = &recovery;
+        let mut disconnected = TestHub(hub, |request: PlanChangesRequest| {
+            recovery.assert_held(&peer, None);
+            anyhow::ensure!(
+                request.since.is_none(),
+                "hub unavailable after the first page"
+            );
+            let page = changes_here(hub, &request)?;
+            assert!(page.more);
+            Ok(page)
+        });
+        let error = exchange(&peer, REPO, hub_id, &mut disconnected).unwrap_err();
+        assert_eq!(error.to_string(), "hub unavailable after the first page");
+        drop(peer);
+
+        let peer = opening::open_sqlite(peer_path).unwrap();
+        let mut refusing = TestHub(hub, |request| {
+            recovery.assert_held(&peer, None);
+            let mut page = changes_here(hub, &request)?;
+            if !page.more {
+                refuse_final_page(&mut page);
+            }
+            Ok(page)
+        });
+        let error = exchange(&peer, REPO, hub_id, &mut refusing).unwrap_err();
+        assert_eq!(error.downcast_ref::<super::NotTaken>().unwrap().count, 1);
+        recovery.assert_held(&peer, None);
+
+        let mut clean = TestHub(hub, |request| changes_here(hub, &request));
+        exchange(&peer, REPO, hub_id, &mut clean).unwrap();
+        recovery.assert_recovered(&peer);
+    }
+
+    #[test]
+    fn work_shadow_replica_resumes_after_an_intermediate_page_but_cannot_stage() {
+        use PlanReplicaAction::*;
+
+        let directory = tempfile::tempdir().unwrap();
+        let (recovery, peer) = Recovery::new(directory.path());
+        let Recovery {
+            hub,
+            hub_id,
+            peer_path,
+            repository,
+            ..
+        } = &recovery;
+        let rental = peer.saved_local_machine().unwrap().id;
+        let mut intermediate = None;
+        let error = exchange_replica(hub, &rental, repository, &mut |action| {
+            if let Import { page, .. } = &action {
+                anyhow::ensure!(
+                    intermediate.is_none(),
+                    "rental disconnected after the first page"
+                );
+                assert!(page.more);
+                intermediate = Some(page.seq);
+            }
+            assert!(!matches!(action, Stage { .. }));
+            replica_here(&peer, PLAN_PROTOCOL_VERSION, hub_id, action)
+        })
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "rental disconnected after the first page"
+        );
+        drop(peer);
+
+        let peer = opening::open_sqlite(peer_path).unwrap();
+        recovery.assert_held(&peer, intermediate);
+        let ask = |action| replica_here(&peer, PLAN_PROTOCOL_VERSION, hub_id, action);
+        let error = ask(Stage {
+            repository: repository.clone(),
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains("has not read this hub's plan"));
+
+        let error = exchange_replica(hub, &rental, repository, &mut |mut action| {
+            assert!(!matches!(action, Stage { .. }));
+            if let Import { page, .. } = &mut action {
+                refuse_final_page(page);
+            }
+            let answer = ask(action)?;
+            if let PlanReplicaAnswer::Cursor {
+                since,
+                bootstrapped,
+            } = &answer
+            {
+                assert_eq!(*since, intermediate);
+                assert!(
+                    !bootstrapped,
+                    "the wire must tell the hub to push before staging"
+                );
+            }
+            Ok(answer)
+        })
+        .unwrap_err();
+        assert_eq!(error.downcast_ref::<super::NotTaken>().unwrap().count, 1);
+        recovery.assert_held(&peer, intermediate);
+
+        exchange_replica(hub, &rental, repository, &mut { ask }).unwrap();
+        recovery.assert_recovered(&peer);
     }
 
     #[test]

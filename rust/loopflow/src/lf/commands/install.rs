@@ -2590,12 +2590,16 @@ fn finish_switch(
         crate::lf::commands::binaries::inventory(),
     );
     drop(fence);
-    if receipt.server_fence.as_ref().is_some_and(|f| f.was_running) {
+    let server = if receipt.server_fence.as_ref().is_some_and(|f| f.was_running) {
         start(receipt).context(
             "Loopflow was updated, but its server is unavailable. Run `lf server status` for readiness and `lf install server` to retry startup",
-        )?;
-    }
-    resume_switch_app(receipt)
+        )
+    } else {
+        Ok(())
+    };
+    // The switch is settled: reopen the app promotion quit even when the server failed.
+    let app = resume_switch_app(receipt);
+    server.and(app)
 }
 
 fn commit_installation_switch(

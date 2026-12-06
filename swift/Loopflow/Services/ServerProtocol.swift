@@ -350,7 +350,7 @@ public struct ConfigurationFileValue: Decodable, Sendable {
 /// An occurrence beside a complete reading. Unknown kinds stay subscription-local.
 public enum SubscriptionEvent: Decodable, Sendable {
     case taskShipped(taskID: String, prID: String, number: UInt32, url: String, mergeCommit: String)
-    case taskSteer(taskID: String, steer: Steer, comment: TaskComment?)
+    case taskSteer(taskID: String, steer: DeliveredSteer, comment: TaskComment?)
     case graphStepFinished(taskID: String, graphProcessID: String, step: GraphStepProcess)
     case unknown(kind: String)
 
@@ -371,7 +371,7 @@ public enum SubscriptionEvent: Decodable, Sendable {
                                 mergeCommit: try box.decode(String.self, forKey: .mergeCommit))
         case "task.steer":
             self = .taskSteer(taskID: try box.decode(String.self, forKey: .taskID),
-                              steer: try box.decode(Steer.self, forKey: .steer),
+                              steer: try box.decode(DeliveredSteer.self, forKey: .steer),
                               comment: try box.decode(TaskComment?.self, forKey: .comment))
         case "graph.step_finished":
             self = .graphStepFinished(taskID: try box.decode(String.self, forKey: .taskID),
@@ -382,7 +382,7 @@ public enum SubscriptionEvent: Decodable, Sendable {
     }
 }
 
-public struct Steer: Decodable, Sendable {
+public struct DeliveredSteer: Decodable, Sendable {
     public let id: String
     public let sequence: Int64
     public let source: String

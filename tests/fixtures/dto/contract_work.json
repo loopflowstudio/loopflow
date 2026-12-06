@@ -48,6 +48,40 @@
       "repository_id": null,
       "remote_url": null
     },
+    "lineage": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "parent_id": null,
+        "short_name": null,
+        "title": "My Work",
+        "repository_id": null,
+        "remote_url": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "parent_id": "00000000-0000-4000-8000-000000000001",
+        "short_name": "studio",
+        "title": "Studio",
+        "repository_id": "repo_00000000000000000000000000000002",
+        "remote_url": "https://example.com/studio.git"
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "parent_id": "00000000-0000-4000-8000-000000000002",
+        "short_name": "delivery",
+        "title": "Delivery",
+        "repository_id": null,
+        "remote_url": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "parent_id": "00000000-0000-4000-8000-000000000003",
+        "short_name": "record-run",
+        "title": "Record one Run",
+        "repository_id": null,
+        "remote_url": null
+      }
+    ],
     "brief": "Keep one recorded Run across Machines.",
     "memory": [
       {
@@ -108,7 +142,7 @@
     "spend": {
       "machines": [
         {
-          "kind": "connected",
+          "kind": "live",
           "value": {
             "machine_id": "home_00000000000000000000000000000002",
             "completeness": "complete",
@@ -118,7 +152,7 @@
           }
         },
         {
-          "kind": "as_of",
+          "kind": "cached",
           "at": 1796506980,
           "value": {
             "machine_id": "home_00000000000000000000000000000001",
@@ -129,7 +163,7 @@
           }
         },
         {
-          "kind": "connected",
+          "kind": "live",
           "value": {
             "machine_id": "home_00000000000000000000000000000003",
             "completeness": "unavailable",
@@ -139,7 +173,7 @@
           }
         },
         {
-          "kind": "unknown",
+          "kind": "unreachable",
           "machine": {
             "id": "home_00000000000000000000000000000004",
             "label": "Field kit"

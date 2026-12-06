@@ -1,5 +1,5 @@
-public struct WorkspaceListResponse: Codable, Equatable, Sendable {
-    public let workspaces: [WorkspaceRecord]
+public struct WorkspaceList: Codable, Equatable, Sendable {
+    public let workspaces: [Workspace]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaces
@@ -7,13 +7,13 @@ public struct WorkspaceListResponse: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        workspaces = try fields.decode([WorkspaceRecord].self, forKey: .workspaces)
+        workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
     }
 }
 
 /// Machine-owned Git slot. A stack points at Work and a branch, never at a
 /// Workspace ID on another Machine.
-public struct WorkspaceRecord: Codable, Equatable, Sendable {
+public struct Workspace: Codable, Equatable, Sendable {
     public let id: WorkspaceId
     public let workId: WorkId?
     public let repositoryId: String
@@ -22,9 +22,9 @@ public struct WorkspaceRecord: Codable, Equatable, Sendable {
     public let baseCommit: String
     public let stackParentWorkId: WorkId?
     public let stackParentBranch: String?
-    public let pullRequest: PullRequestSummary?
-    public let landing: LandingSummary?
-    public let ciIncident: CiIncidentSummary?
+    public let pullRequest: PullRequest?
+    public let landing: Landing?
+    public let ciIncident: CiIncident?
     public let primaryRunId: RunId?
     public let endedAt: Int64?
 
@@ -51,9 +51,9 @@ public struct WorkspaceRecord: Codable, Equatable, Sendable {
         baseCommit = try fields.decode(String.self, forKey: .baseCommit)
         stackParentWorkId = try fields.decode(WorkId?.self, forKey: .stackParentWorkId)
         stackParentBranch = try fields.decode(String?.self, forKey: .stackParentBranch)
-        pullRequest = try fields.decode(PullRequestSummary?.self, forKey: .pullRequest)
-        landing = try fields.decode(LandingSummary?.self, forKey: .landing)
-        ciIncident = try fields.decode(CiIncidentSummary?.self, forKey: .ciIncident)
+        pullRequest = try fields.decode(PullRequest?.self, forKey: .pullRequest)
+        landing = try fields.decode(Landing?.self, forKey: .landing)
+        ciIncident = try fields.decode(CiIncident?.self, forKey: .ciIncident)
         primaryRunId = try fields.decode(RunId?.self, forKey: .primaryRunId)
         endedAt = try fields.decode(Int64?.self, forKey: .endedAt)
     }
@@ -76,7 +76,7 @@ public struct WorkspaceRecord: Codable, Equatable, Sendable {
     }
 }
 
-public struct PullRequestSummary: Codable, Equatable, Sendable {
+public struct PullRequest: Codable, Equatable, Sendable {
     public let id: PullRequestId
     public let phase: PrPhase
     /// A reservation has an ID before GitHub assigns either of these.
@@ -108,7 +108,7 @@ public struct PullRequestSummary: Codable, Equatable, Sendable {
     }
 }
 
-public struct LandingSummary: Codable, Equatable, Sendable {
+public struct Landing: Codable, Equatable, Sendable {
     public let id: LandingId
     public let generation: UInt64
     public let state: PrLandingState
@@ -130,7 +130,7 @@ public struct LandingSummary: Codable, Equatable, Sendable {
     }
 }
 
-public struct CiIncidentSummary: Codable, Equatable, Sendable {
+public struct CiIncident: Codable, Equatable, Sendable {
     public let identity: String
     public let landingId: LandingId
     public let landingGeneration: UInt64

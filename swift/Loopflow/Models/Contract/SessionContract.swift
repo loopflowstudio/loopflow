@@ -1,5 +1,5 @@
-public struct SessionSnapshot: Codable, Equatable, Sendable {
-    public let presence: SessionPresence
+public struct Session: Codable, Equatable, Sendable {
+    public let presence: SessionStatus
     public let workId: WorkId?
     public let workspaceId: WorkspaceId?
     public let interactive: Bool
@@ -7,8 +7,8 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     public let routedAgent: String?
     public let actualAgent: String?
     public let fallbackReason: String?
-    public let viewers: ViewerRegistrySummary?
-    public let usage: SessionUsageSummary
+    public let viewers: Viewers?
+    public let usage: Usage
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case presence, interactive, viewers, usage
@@ -22,7 +22,7 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        presence = try fields.decode(SessionPresence.self, forKey: .presence)
+        presence = try fields.decode(SessionStatus.self, forKey: .presence)
         workId = try fields.decode(WorkId?.self, forKey: .workId)
         workspaceId = try fields.decode(WorkspaceId?.self, forKey: .workspaceId)
         interactive = try fields.decode(Bool.self, forKey: .interactive)
@@ -30,8 +30,8 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
         routedAgent = try fields.decode(String?.self, forKey: .routedAgent)
         actualAgent = try fields.decode(String?.self, forKey: .actualAgent)
         fallbackReason = try fields.decode(String?.self, forKey: .fallbackReason)
-        viewers = try fields.decode(ViewerRegistrySummary?.self, forKey: .viewers)
-        usage = try fields.decode(SessionUsageSummary.self, forKey: .usage)
+        viewers = try fields.decode(Viewers?.self, forKey: .viewers)
+        usage = try fields.decode(Usage.self, forKey: .usage)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -49,7 +49,7 @@ public struct SessionSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-public struct SessionPresence: Codable, Equatable, Sendable {
+public struct SessionStatus: Codable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let state: SessionState
@@ -76,7 +76,7 @@ public struct SessionPresence: Codable, Equatable, Sendable {
     }
 }
 
-public struct ViewerRegistrySummary: Codable, Equatable, Sendable {
+public struct Viewers: Codable, Equatable, Sendable {
     public let terminalId: String
     public let viewerCount: UInt32
     /// The view currently allowed to set the terminal size, if any.
@@ -103,7 +103,7 @@ public struct ViewerRegistrySummary: Codable, Equatable, Sendable {
     }
 }
 
-public struct SessionUsageSummary: Codable, Equatable, Sendable {
+public struct Usage: Codable, Equatable, Sendable {
     public let inputTokens: UInt64?
     public let outputTokens: UInt64?
     public let costUsd: Double?
@@ -129,7 +129,7 @@ public struct SessionUsageSummary: Codable, Equatable, Sendable {
     }
 }
 
-public struct SteerRecord: Codable, Equatable, Sendable {
+public struct Steer: Codable, Equatable, Sendable {
     public let id: String
     public let originId: SteerOriginId
     public let target: SteerTarget

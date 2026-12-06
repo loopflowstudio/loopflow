@@ -1,34 +1,29 @@
 //! Target client DTOs. A type may change until its first producer serves it.
 
-mod attention;
-mod overlay;
+mod machine_state;
+mod ready;
 mod run;
 mod session;
 mod system;
 mod work;
 mod workspace;
 
-pub use attention::{AttentionItem, AttentionItemKind, AttentionList};
-pub use overlay::{ExecutionOverlay, WorkExecutionOverlay};
+pub use machine_state::{MachineState, WorkState};
+pub use ready::{ReadyItem, ReadyItemKind, ReadyList};
 pub use run::{
-    FlowSource, HumanStopOption, HumanStopPayload, RunAnswer, RunAnswerRequest, RunAnswerResponse,
-    RunPosition, RunRecord, RunState, RunStepRecord, RunStepState,
+    Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointReplyRequest, CheckpointReplyResult,
+    FlowSource, Run, RunAdmitRequest, RunAdmitResult, RunState, RunStatus, RunStep, RunStepState,
 };
-pub use session::{
-    SessionPresence, SessionSnapshot, SessionUsageSummary, SteerRecord, SteerTarget,
-    ViewerRegistrySummary,
-};
+pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
 pub use system::{
-    ConfigExplainResponse, ConfigLayer, ConfigLayerSource, ConfigLayerValue, MachineReading,
-    SyncChannelStatus, SyncScope, SyncStatusResponse,
+    ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, Remote, SyncChannelStatus,
+    SyncScope, SyncStatus,
 };
 pub use work::{
-    MachineSpend, SpendCompleteness, WorkCommentItem, WorkDetailResponse, WorkListResponse,
-    WorkMemoryItem, WorkNode, WorkSettingEntry, WorkSpendBreakdown,
+    Comment, MachineSpend, MemoryNote, Setting, SpendCompleteness, Work, WorkDetail, WorkList,
+    WorkSpend,
 };
-pub use workspace::{
-    CiIncidentSummary, LandingSummary, PullRequestSummary, WorkspaceListResponse, WorkspaceRecord,
-};
+pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 
 use serde::Deserialize;
 

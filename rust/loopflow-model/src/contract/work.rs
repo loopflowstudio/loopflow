@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::system::MachineReading;
+use super::system::Remote;
 use crate::comment::TaskCommentAuthor;
 use crate::durable::{MachineId, MemoryId, RepositoryId};
 use crate::id::WorkId;
@@ -10,8 +10,8 @@ use crate::revisions::Revisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkListResponse {
-    pub works: Vec<WorkNode>,
+pub struct WorkList {
+    pub works: Vec<Work>,
     pub revisions: Revisions,
 }
 
@@ -19,7 +19,7 @@ pub struct WorkListResponse {
 /// without changing the node itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkNode {
+pub struct Work {
     pub id: WorkId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub parent_id: Option<WorkId>,
@@ -35,18 +35,20 @@ pub struct WorkNode {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkDetailResponse {
-    pub work: WorkNode,
+pub struct WorkDetail {
+    pub work: Work,
+    /// From the root through `work`, inclusive.
+    pub lineage: Vec<Work>,
     pub brief: String,
-    pub memory: Vec<WorkMemoryItem>,
-    pub settings: Vec<WorkSettingEntry>,
-    pub comments: Vec<WorkCommentItem>,
-    pub spend: WorkSpendBreakdown,
+    pub memory: Vec<MemoryNote>,
+    pub settings: Vec<Setting>,
+    pub comments: Vec<Comment>,
+    pub spend: WorkSpend,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkMemoryItem {
+pub struct MemoryNote {
     pub id: MemoryId,
     /// The ancestor that owns the note (or this Work itself).
     pub work_id: WorkId,
@@ -55,7 +57,7 @@ pub struct WorkMemoryItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkSettingEntry {
+pub struct Setting {
     pub work_id: WorkId,
     pub key: String,
     /// A null entry is a clearing tombstone at this node, not an absent entry.
@@ -65,7 +67,7 @@ pub struct WorkSettingEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkCommentItem {
+pub struct Comment {
     pub id: String,
     pub work_id: WorkId,
     pub body: String,
@@ -98,8 +100,8 @@ enum CommentAuthorWire {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkSpendBreakdown {
-    pub machines: Vec<MachineReading<MachineSpend>>,
+pub struct WorkSpend {
+    pub machines: Vec<Remote<MachineSpend>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

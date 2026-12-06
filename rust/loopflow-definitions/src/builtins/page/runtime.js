@@ -1523,6 +1523,7 @@
       directory,
       session: work.kind === "session" ? work.session || null : null,
       wave: work.kind === "wave" ? work.wave || null : null,
+      task: null,
       message,
     };
   }

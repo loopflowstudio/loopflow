@@ -67,6 +67,7 @@ macro_rules! writes {
                     *directory = super::work_route::repository_path(&sender.repository)?;
                 }
                 if let Self::TaskSave { issue, .. }
+                | Self::SessionSteer { session: Some(_), task: Some(issue), .. }
                 | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
                 | Self::SessionResume { task: Some(issue), .. }
                 | Self::SessionNew { task: Some(issue), .. } = &self
@@ -365,6 +366,9 @@ writes! {
         directory: PathBuf,
         session: Option<String>,
         wave: Option<String>,
+        /// The Session's Task: the server saves the steer wherever the Task runs.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
         message: String,
     } => SteerReceipt;
     {
@@ -379,10 +383,13 @@ writes! {
             (None, Some(wave)) => SteerScope::Wave(wave),
             (None, None) => SteerScope::Repository,
         };
+        let participant = origin.and_then(|sender| sender.selection.participant.as_deref());
         loopflow_execution::runtime::block_on(async {
             let store = super::session::open_shared_store().await?;
-            anyhow::Ok(loopflow_execution::engine::session::steer(&store, directory, scope, message,
-                |store, steer| Ok(steering.read(store, steer)?)).await?)
+            anyhow::Ok(loopflow_execution::engine::session::steer(
+                &store, directory, scope, message, participant,
+                |store, steer| Ok(steering.read(store, steer)?),
+            ).await?)
         })?
     },
 
@@ -1016,13 +1023,19 @@ impl Write {
                     answer.result,
                 )?)))
             }
+            (Self::SessionSteer { .. }, Some(remote)) => {
+                let answer = save(&remote.machine, remote.sender, &remote.change)?;
+                Ok(WriteResult::SessionSteer(Box::new(serde_json::from_value(
+                    answer.result,
+                )?)))
+            }
             (_, remote) => self.execute(remote, None, steering),
         }
     }
 
     /// The Machine a Task or Session write goes to when its Work runs
     /// elsewhere, with the write naming that Work exactly. `None` runs it here.
-    /// A steer handles its carrier fallback inside `steer_task` instead.
+    /// A Task steer handles its carrier fallback inside `steer_task` instead.
     fn remote(&self) -> anyhow::Result<Option<Remote>> {
         use loopflow_execution::machine::task::{
             remote_ownership_writer, remote_pause, remote_task,
@@ -1050,6 +1063,12 @@ impl Write {
             Self::TaskPause { issue, directory } => (remote_pause(issue, Some(directory))?, false),
             Self::TaskSave {
                 issue, directory, ..
+            }
+            | Self::SessionSteer {
+                session: Some(_),
+                task: Some(issue),
+                directory,
+                ..
             } => (remote_task(issue, Some(directory))?, false),
             Self::TaskAutoOff { issue, .. } => (remote_task(issue, None)?, false),
             Self::TaskClaim { issue, .. } | Self::TaskUnassign { issue, .. } => {
@@ -1073,6 +1092,9 @@ impl Write {
         if let Self::TaskRun { issue, .. }
         | Self::RunAdmit(RunAdmitRequest { work: issue, .. })
         | Self::TaskSave { issue, .. }
+        | Self::SessionSteer {
+            task: Some(issue), ..
+        }
         | Self::TaskAutoOn { issue, .. }
         | Self::TaskPause { issue, .. }
         | Self::TaskAutoOff { issue, .. }
@@ -1331,6 +1353,7 @@ pub(super) fn steer_delivery(
     use loopflow_execution::machine::wire::ServerOperation;
     match steer_read(ServerOperation::SteerDelivery {
         steer: steer.clone(),
+        task: None,
     })? {
         Some(reading) => Ok(reading),
         None => Ok(SteerDeliveryContext::Offline.read(store, steer)?),
@@ -1340,24 +1363,11 @@ pub(super) fn steer_delivery(
 pub(super) fn steer_read<T: DeserializeOwned>(
     operation: loopflow_execution::machine::wire::ServerOperation,
 ) -> anyhow::Result<Option<T>> {
-    use loopflow_execution::machine::client::Connection;
-    use std::io::{Error, ErrorKind};
+    use loopflow_execution::machine::client::{service_is_stopped, Connection};
 
     let mut server = match Connection::open() {
         Ok(server) => server,
-        Err(error)
-            if error
-                .root_cause()
-                .downcast_ref::<Error>()
-                .is_some_and(|io| {
-                    matches!(
-                        io.kind(),
-                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                    )
-                }) =>
-        {
-            return Ok(None)
-        }
+        Err(error) if service_is_stopped(&error) => return Ok(None),
         Err(error) => return Err(error),
     };
     let answer = server.query(operation)?;
@@ -1566,7 +1576,7 @@ mod tests {
             r#"{"kind":"task.steer","directory":"/r","issue":"FIX-1","message":"keep the API"}"#,
             r#"{"kind":"task.report","directory":"/r","issue":"FIX-1","message":"landed"}"#,
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
-            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","message":"ship by Friday"}"#,
+            r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday"}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,
             r#"{"kind":"checkout.commit","directory":"/r","message":"Tidy","push":false,"no_add":false,"paths":[],"agent":null}"#,

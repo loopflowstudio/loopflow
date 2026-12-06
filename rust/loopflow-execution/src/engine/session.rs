@@ -26,11 +26,17 @@ pub async fn steer(
     directory: &Path,
     scope: SteerScope<'_>,
     message: &str,
+    participant: Option<&str>,
     read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<SteerReaders>,
 ) -> Result<SteerReceipt> {
-    let author = crate::config::participant_name_in(directory)
-        .map_err(written)?
-        .unwrap_or_else(|| "attribution unresolved".into());
+    let local;
+    let author = match participant {
+        Some(participant) => participant,
+        None => {
+            local = crate::config::participant_name_in(directory).map_err(written)?;
+            local.as_deref().unwrap_or("attribution unresolved")
+        }
+    };
     let steer = match scope {
         SteerScope::Session(id) => {
             let session = crate::ops::human_session::session_by_id(store, id)
@@ -42,14 +48,12 @@ pub async fn steer(
                 })?;
             store
                 .sqlite
-                .save_session_steer(&session.id, &author, message)
+                .save_session_steer(&session.id, author, message)
                 .map_err(written)
         }
-        SteerScope::Wave(wave) => {
-            crate::steer::save_steer(store, directory, wave, &author, message)
-                .await
-                .map_err(written)
-        }
+        SteerScope::Wave(wave) => crate::steer::save_steer(store, directory, wave, author, message)
+            .await
+            .map_err(written),
         SteerScope::Repository => {
             let root = crate::repo::discover_repo_root(directory)
                 .map_err(written)?
@@ -57,7 +61,7 @@ pub async fn steer(
             let repo = crate::repository::discover(&root).map_err(written)?;
             store
                 .sqlite
-                .save_repository_steer(&repo, &author, message)
+                .save_repository_steer(&repo, author, message)
                 .map_err(written)
         }
     }?;

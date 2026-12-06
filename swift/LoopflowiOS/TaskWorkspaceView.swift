@@ -4,8 +4,7 @@ import Observation
 import SwiftUI
 
 /// One Task on the phone: where it stands on its Graph and which Machine runs
-/// it, then its Session, Files, Changes and Shell. Session Chat reads the
-/// paired Machine's store. The other views can reach a Task on another Machine.
+/// it, then its Session, Files, Changes and Shell on the Task's Machine.
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
@@ -54,7 +53,7 @@ struct TaskWorkspaceView: View {
     private var session: String? { selectedSession ?? primarySession }
     private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
     private var chatSession: String? {
-        guard pane == .session, let session, takeover.mode != .terminal(session), remoteMachine == nil else { return nil }
+        guard pane == .session, let session, takeover.mode != .terminal(session) else { return nil }
         return session
     }
 
@@ -99,7 +98,7 @@ struct TaskWorkspaceView: View {
         }
         // A file pushed over Chat doesn't change the selected pane.
         .onChange(of: chatSession, initial: true) { _, session in
-            feed.sessionChats.select(session)
+            feed.sessionChats.select(session.map { feed.sessionChats.stream(for: $0, task: task.id) })
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
@@ -376,10 +375,8 @@ struct TaskWorkspaceView: View {
                 }
             }
         } else {
-            let conversation = remoteMachine.map(SessionChatContainerView.Conversation.elsewhere)
-                ?? .paired(feed.sessionChats.stream(for: session))
             SessionChatContainerView(client: client, task: task, notices: feed.notices,
-                conversation: conversation, checkout: workspace?.worktree,
+                stream: feed.sessionChats.stream(for: session, task: task.id), checkout: workspace?.worktree,
                 directory: lastRow?.task.repo ?? workspace?.worktree,
                 pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url) {
                 takeover.mode = .confirming(session)

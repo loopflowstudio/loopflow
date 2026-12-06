@@ -1812,7 +1812,8 @@ if "'server' 'connect'" not in sys.argv[-1]:
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer"}}
+drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer",
+          "session.steer": "drop-session-steer"}}
 dropping = {{}}
 def up():
     hold_tracker = False
@@ -1860,7 +1861,7 @@ while True:
     if flag:
         if flag.endswith("drop-apply"):
             os.rename(flag, flag + ".lost")
-        else:
+        elif not flag.endswith("drop-session-steer"):
             os.remove(flag)
         child.kill()
         os._exit(255)
@@ -6580,19 +6581,26 @@ impl PairedPhone {
             .unwrap();
     }
 
-    fn request(&mut self, operation: loopflow::server::wire::ServerOperation) -> Value {
-        use loopflow::server::wire::{ClientMessage, Operation};
+    fn request_frame(
+        &mut self,
+        operation: loopflow::server::wire::Operation,
+        request_id: Option<&str>,
+    ) -> Value {
         Self::send(
             &mut self.control,
-            ClientMessage::Request {
+            loopflow::server::wire::ClientMessage::Request {
                 id: "phone".into(),
-                operation: Operation::Server(operation),
+                operation,
                 sender: None,
                 select: None,
-                request_id: None,
+                request_id: request_id.map(str::to_owned),
             },
         );
-        let mut answer = tailscale::text(&mut self.control);
+        tailscale::text(&mut self.control)
+    }
+
+    fn request(&mut self, operation: loopflow::server::wire::Operation) -> Value {
+        let mut answer = self.request_frame(operation, None);
         assert_eq!(answer["type"], "response", "{answer}");
         answer["result"].take()
     }
@@ -6603,7 +6611,7 @@ impl PairedPhone {
         terminal: &Value,
     ) -> tailscale::PhoneSocket {
         use tokio_tungstenite::tungstenite::Message;
-        let issued = self.request(operation);
+        let issued = self.request(loopflow::server::wire::Operation::Server(operation));
         assert_eq!(&issued["terminal_id"], terminal);
         let mut socket = tailscale::connect(self.port, &self.pem, "/v1/ticket").unwrap();
         Self::send(
@@ -6883,6 +6891,293 @@ echo %local-tab
     pane.kill().unwrap();
     pane.wait().unwrap();
     reading.expect("the bridged viewer reports a connected, ready terminal");
+}
+
+#[test]
+fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::{ClientMessage, Operation, ServerOperation};
+    use loopflow_execution::engine::steer::SteerReceipt;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::store::{machines, ownership};
+    use loopflow_model::durable::Author;
+    use loopflow_model::id::SteerId;
+    use serde_json::json;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let laptop = machines::local_machine(&plan.local).unwrap();
+    git(&plan.local_path, &["config", "user.name", "Phone caller"]);
+    git(&plan.remote_path, &["config", "user.name", "Mini resident"]);
+
+    let id = "session_00000000000040008000000000000000";
+    let seed_session = |machine: &str,
+                        store: &loopflow_storage::sqlite::SqliteStore,
+                        thread: &str,
+                        text: &str| {
+        store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+        let home = fixture.root.path().join(machine);
+        rusqlite::Connection::open(store.path().unwrap())
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0 WHERE id=?3",
+                [thread, task.as_str(), id],
+            )
+            .unwrap();
+        let path = home.join(format!(".claude/projects/-fixture/{thread}.jsonl"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            format!(
+                "{}\n",
+                json!({"type":"user","userType":"external","uuid":"opening",
+                "message":{"content":text}})
+            ),
+        )
+        .unwrap();
+        path
+    };
+    let remote_thread = "0199a213-81c0-7800-8aa1-bbab2a035a53";
+    let local_thread = "0199a213-81c0-7800-8aa1-bbab2a035a54";
+    let path = seed_session("remote", &plan.remote, remote_thread, "opening on mini");
+    let append = |index: usize, text: &str| {
+        let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"assistant","uuid":format!("a{index}"),"message":{
+                "id":format!("m{index}"),"content":[{"type":"text","text":text}]}})
+        )
+        .unwrap();
+    };
+    for index in 0..68 {
+        append(index, "progress on mini");
+    }
+    let long = "from mini ".repeat(800);
+    append(68, &long);
+    assert!(plan.local.session(id).unwrap().is_none());
+
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut client);
+    let tail = Read::SessionTranscript {
+        id: id.into(),
+        task: Some(task.to_string()),
+        before: None,
+    };
+    let page = phone.request(Operation::Read(tail.clone()));
+    assert_eq!(page["agent_session_id"], remote_thread, "{page}");
+    let before = page["window"]["older"].as_str().unwrap();
+    let earlier = phone.request(Operation::Read(Read::SessionTranscript {
+        id: id.into(),
+        task: Some(task.to_string()),
+        before: Some(before.into()),
+    }));
+    assert_eq!(
+        earlier["turns"][0]["items"][0]["content"]["body"]["text"],
+        "opening on mini"
+    );
+    let cut = &page["turns"][0]["items"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]["body"];
+    let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
+        id: id.into(),
+        task: Some(task.to_string()),
+        more: cut["more"].as_str().unwrap().into(),
+    }));
+    assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
+
+    let cli = fixture
+        .command(&[
+            "--work",
+            task.as_str(),
+            "session",
+            "transcript",
+            id,
+            "--subscribe",
+            "--json",
+        ])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&cli);
+    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli["body"], page);
+
+    let steer = |task, message: &str| Write::SessionSteer {
+        directory: plan.local_path.clone(),
+        session: Some(id.into()),
+        wave: None,
+        task,
+        message: message.into(),
+    };
+    let mut steer_there = |message, request_id| {
+        phone.request_frame(
+            Operation::Write(steer(Some(task.to_string()), message)),
+            Some(request_id),
+        )
+    };
+    let (message, request_id) = (
+        "Keep the remote conversation on course",
+        "session-steer-on-mini",
+    );
+    let drop_reply = flags.join("drop-session-steer");
+    // Cut both the original reply and the pool's reconnect retry, after mini saves.
+    fs::write(&drop_reply, "").unwrap();
+    let unconfirmed = steer_there(message, request_id);
+    assert_eq!(unconfirmed["code"], "outcome_unknown", "{unconfirmed}");
+    assert!(plan.local.command_answer(request_id).unwrap().is_none());
+    let remembered = plan.remote.command_answer(request_id).unwrap().unwrap();
+    let receipt: SteerReceipt = serde_json::from_value(remembered.outcome.unwrap()).unwrap();
+    let steers = plan.remote.session_steers(id, 0, 32).unwrap().items;
+    assert_eq!(steers.len(), 1);
+    assert_eq!(steers[0].steer.id, receipt.steer_id);
+    assert_eq!(steers[0].steer.text, message);
+    assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
+
+    // Change what a live reading says. Resend returns the original saved receipt.
+    plan.remote
+        .deliver_session_steers(id, std::slice::from_ref(&receipt.steer_id))
+        .unwrap();
+    fs::remove_file(drop_reply).unwrap();
+    let resent = steer_there(message, request_id);
+    assert_eq!(resent["type"], "response", "{resent}");
+    assert_eq!(resent["result"], json!(receipt));
+    assert_eq!(
+        plan.remote.session_steers(id, 0, 32).unwrap().items.len(),
+        1
+    );
+    let delivery = |steer: SteerId, task| ServerOperation::SteerDelivery { steer, task };
+    let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
+    let delivered = phone.request(Operation::Server(delivery_there()));
+    assert_eq!(delivered["sessions"][0]["session"], id, "{delivered}");
+    assert!(
+        delivered["summary"]
+            .as_str()
+            .unwrap()
+            .contains("already received it"),
+        "{delivered}"
+    );
+
+    let subscribe = |phone: &mut PairedPhone, stream: &str, query: Read| {
+        PairedPhone::send(
+            &mut phone.control,
+            ClientMessage::Subscribe {
+                id: stream.into(),
+                operation: query,
+                select: None,
+                resume: None,
+                sender: None,
+            },
+        );
+        tailscale::text(&mut phone.control)
+    };
+    let missing = subscribe(
+        &mut phone,
+        "missing",
+        Read::SessionTranscript {
+            id: "missing".into(),
+            task: Some(task.to_string()),
+            before: None,
+        },
+    );
+    assert_eq!(missing["code"], "not_found", "{missing}");
+    let open = subscribe(&mut phone, "live", tail.clone());
+    assert_eq!(open["type"], "response", "{open}");
+    let live = |phone: &mut PairedPhone| {
+        let frame = tailscale::text(&mut phone.control);
+        assert_eq!(frame["type"], "reading", "{frame}");
+        assert_eq!(frame["id"], "live");
+        frame["frame"].clone()
+    };
+    assert_eq!(live(&mut phone)["body"], page);
+    append(69, "new words on mini");
+    assert!(live(&mut phone)["body"]
+        .to_string()
+        .contains("new words on mini"));
+
+    let offline = flags.join("down");
+    fs::write(&offline, "").unwrap();
+    drop(mini);
+    let outage = live(&mut phone);
+    assert!(outage["body"].is_null());
+    assert!(
+        outage["unavailable"].as_str().unwrap().contains("mini"),
+        "{outage}"
+    );
+    let refused = client
+        .request(&tail)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::Unavailable);
+    assert!(refused.message.contains("mini"), "{refused}");
+    let refused = client
+        .query(delivery_there())
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::Unavailable);
+    assert!(refused.message.contains("mini"), "{refused}");
+
+    let local_text = "on laptop ".repeat(800);
+    seed_session("local", &plan.local, local_thread, &local_text);
+    let local = Read::SessionTranscript {
+        id: id.into(),
+        task: None,
+        before: None,
+    };
+    let local_page = client.request(local).unwrap().result;
+    assert_eq!(local_page["agent_session_id"], local_thread);
+    let cut = &local_page["turns"][0]["items"][0]["content"]["body"];
+    let local_chunk = client
+        .request(Read::SessionTranscriptChunk {
+            id: id.into(),
+            task: None,
+            more: cut["more"].as_str().unwrap().into(),
+        })
+        .unwrap()
+        .result;
+    assert_eq!(
+        local_chunk["text"],
+        &local_text[cut["text"].as_str().unwrap().len()..]
+    );
+    let local_receipt: SteerReceipt = serde_json::from_value(
+        client
+            .request(steer(None, "Keep this steer here"))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let local_delivery = client
+        .query(delivery(local_receipt.steer_id.clone(), None))
+        .unwrap()
+        .result;
+    assert_eq!(
+        local_delivery["sessions"][0]["session"], id,
+        "{local_delivery}"
+    );
+    let local_steers = plan.local.session_steers(id, 0, 32).unwrap().items;
+    assert_eq!(local_steers.len(), 1);
+    assert_eq!(local_steers[0].steer.id, local_receipt.steer_id);
+
+    let _mini = served_mini(&fixture);
+    fs::remove_file(offline).unwrap();
+    let recovered = live(&mut phone);
+    assert_eq!(
+        recovered["body"]["agent_session_id"], remote_thread,
+        "{recovered}"
+    );
+    ownership::move_claim(&plan.remote, &task, &laptop.id).unwrap();
+    plan.exchange();
+    let moved = live(&mut phone);
+    assert_eq!(moved["body"]["agent_session_id"], local_thread, "{moved}");
 }
 
 #[test]
@@ -7467,7 +7762,10 @@ exit 1
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let held = client.request(&resume).unwrap().result["terminal_id"].clone();
     assert!(held.is_string());
-    assert_eq!(phone.request(resume)["terminal_id"], held);
+    assert_eq!(
+        phone.request(loopflow::server::wire::Operation::Server(resume))["terminal_id"],
+        held
+    );
     let attach = |task| loopflow::server::wire::ServerOperation::SessionAttach {
         session: session.into(),
         terminal_id: None,

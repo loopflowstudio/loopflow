@@ -231,7 +231,9 @@ keystrokes or resizes.
   Press ↑ in an empty composer to recall your last prompt. A saved steer shows
   its ID and delivery status. **Steer failed** restores your draft and shows
   the Machine’s reason. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID so a lost reply can be recovered safely.
+  original request ID. The Machine that saved the steer remembers its receipt
+  for one day. Resending after the Task moves can save a second steer on the new
+  Machine.
 
 | Condition | Chat shows |
 |---|---|
@@ -239,7 +241,7 @@ keystrokes or resizes.
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available |
 | Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
-| Transcript lives on another Machine | The served state from that Machine; TUI stays one toggle away |
+| Task runs on another Machine | Live transcript, paging, and steers routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away |
 
 ### Links in terminal panes
 
@@ -612,11 +614,11 @@ connection errors from ended rentals.
 
 ## Loopflow for iPhone
 
-Suppose `LOO-12` is running in a wide terminal on your Mac — in Desktop,
-Ghostty, Rex, or tmux — and you open it on your iPhone over
+Suppose `LOO-12` is running in a wide terminal on your Mac or another Machine —
+in Desktop, Ghostty, Rex, or tmux — and you open it on your iPhone over
 [Tailscale](server.md#phone-access). Once a Task has a conversation, it opens
 on **Session** as a reflowed live transcript rather than a narrow phone
-terminal: your Mac terminal keeps its full grid width while you read, scroll,
+terminal: your held terminal keeps its full grid width while you read, scroll,
 rotate, load older turns, or send a steer.
 
 Each Task has four views: **Session**, **Files**, **Changes**, and **Shell**
@@ -641,14 +643,15 @@ switch between a Task's interactive Sessions).
   `0199a2f1` · `Task conversation "LOO-12" is set to wake`). Drafts survive tab
   switches, backgrounding, and app relaunches.
 - **Unconfirmed steers never auto-replay.** Each submission is saved on the
-  phone with its request ID before sending. If the link drops or a reply is
-  lost, it stays marked **Delivery unconfirmed** across reconnects and relaunches:
-  tap **Resend** to retry with the same request ID (the Machine returns the
-  remembered receipt without creating a duplicate steer) or **Dismiss** to
-  clear it. A rejected first send restores your draft. Switching to another
-  paired Machine blocks resending steers saved for the previous Machine until
-  you reconnect it, and forgetting a Machine deletes its cached transcripts,
-  drafts, and unconfirmed steers from the phone.
+  phone with its Task and request ID before sending. If the link drops or a
+  reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
+  relaunches: tap **Resend** to retry with the same request ID or **Dismiss**
+  to clear it. The Machine that saved a steer remembers its receipt for one
+  day. Resending after the Task moves can save a second steer on the new
+  Machine. A rejected first send restores your draft.
+  Switching to another paired Machine blocks resending steers saved under the
+  previous pairing until you reconnect it, and forgetting a Machine deletes its
+  cached transcripts, drafts, and unconfirmed steers from the phone.
 - **Offline and missing states stay honest.** The phone caches the last tail
   page per conversation. Offline or after a failed read, those rows stay
   visible under **As of HH:MM:SS · Nothing here says it stopped** (or **Was
@@ -663,14 +666,12 @@ switch between a Task's interactive Sessions).
   a provider picker. A confirmation notes that opening the terminal takes over
   the held terminal's grid size while active. Tap **Back to Chat** to return to
   the transcript and close the phone's terminal view.
-- **Tasks on another Machine.** Live transcripts and phone steers read the
-  paired Machine's store. For a Task running on another Machine (`mini` or a
-  rental), **Files**, **Changes**, and **Shell** open through the paired server
-  as usual, while **Session** shows **This Task runs on \<machine\>** (*Its
-  conversation is read on that Machine.*) with **Use terminal here** and no
-  composer — never attaching a terminal automatically. If the paired Machine
-  cannot find the selected conversation locally, **Session** shows **Session not
-  on this Machine** with **Retry** and **Use terminal here**.
+- **Tasks on another Machine.** The paired server routes all four views to the
+  Machine running the Task. When the Task moves, the live transcript follows
+  it. If that Machine is unreachable, **Session** keeps cached rows visible,
+  names the Machine, and offers **Retry**. If the Machine answers that the
+  conversation is missing, **Session** shows **Session not found** with
+  **Retry** and **Use terminal here**.
 
 ## Script Desktop
 

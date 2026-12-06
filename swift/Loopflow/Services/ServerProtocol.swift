@@ -5,7 +5,8 @@ import Foundation
 /// carriers add no Work authority.
 public enum ServerProtocol {
     public static let revision = 18
-    /// Transcript tool items carry `effect` and `duration_ms`.
+    /// Transcript and Session steer operations require a nullable Task, and
+    /// transcript tool items carry `effect` and `duration_ms`.
     public static let minRevision = 18
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
@@ -211,7 +212,7 @@ public enum ServerOperation: Encodable, Sendable {
     case measuredWrite(ServedWrite)
     case measuredSubmission(JSONValue)
     case command(ServedWrite)
-    case steerDelivery(steer: String)
+    case steerDelivery(steer: String, task: String?)
     case config(ConfigOperation)
     /// The unchanged payload of a submitted creation; never arbitrary command replay.
     case submittedCreation(JSONValue)
@@ -253,10 +254,11 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode("performance.write", forKey: .kind)
             try box.encode(payload, forKey: .change)
         case .command(let change): try change.encode(to: encoder)
-        case .steerDelivery(let steer):
+        case .steerDelivery(let steer, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("steer.delivery", forKey: .kind)
             try box.encode(steer, forKey: .steer)
+            try box.encode(task, forKey: .task)
         case .requestUpload(let bytes):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("request.upload", forKey: .kind)

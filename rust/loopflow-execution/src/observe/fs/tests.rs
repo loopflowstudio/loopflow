@@ -383,7 +383,10 @@ fn a_blocked_listener_keeps_watches_unlocked_and_overflow_rescans_once() {
 #[test]
 fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
     let home = tempfile::tempdir().unwrap();
+    let actual = home.path().join("provider-output");
+    std::fs::create_dir(&actual).unwrap();
     let root = home.path().join("sessions");
+    std::os::unix::fs::symlink(&actual, &root).unwrap();
     let day = root.join("2026/10/02");
     std::fs::create_dir_all(&day).unwrap();
     let id = "11111111-2222-3333-4444-555555555555";
@@ -428,7 +431,7 @@ fn a_transcript_create_hints_the_turn_and_invalidates_cached_misses() {
         find().is_none(),
         "the miss stays cached until a create event"
     );
-    watcher.queue.push(create(path.clone()));
+    watcher.queue.push(create(path.canonicalize().unwrap()));
     wait_for(|| {
         cache.refresh_due_at(SystemTime::now() + TURN_HINTED + Duration::from_millis(10));
         held.changed()

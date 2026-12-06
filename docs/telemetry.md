@@ -126,14 +126,16 @@ OpenCode, and Pi keep everything.
 ### Live bounded transcripts
 
 ```bash
-lf session transcript session_21fe… --json                    # newest bounded page (≤64 items, ≤256 KiB)
-lf session transcript session_21fe… --before <older> --json   # previous page (crosses earlier provider threads)
-lf session transcript session_21fe… --more <token> --json     # next 64 KiB chunk of a cut body or tool output
-lf session transcript session_21fe… --subscribe --json        # stream live tail updates as NDJSON
+lf session transcript session_21fe… --json                         # newest bounded page (≤64 items, ≤256 KiB)
+lf session transcript session_21fe… --before <older> --json        # previous page (crosses earlier provider threads)
+lf session transcript session_21fe… --more <token> --json          # next 64 KiB chunk of a cut body or tool output
+lf session transcript session_21fe… --subscribe --json             # stream live tail updates as NDJSON
+lf --work LOO-12 session transcript session_21fe… --subscribe --json  # route to whichever Machine runs LOO-12
 ```
 
-Use the Loopflow Session ID on the Machine that recorded it. Pages hold up to
-64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
+Use the Loopflow Session ID on the Machine that recorded it, or pass
+`--work <TASK>` to route through the Machine running that Task. Pages hold up
+to 64 items and 256 KiB across Claude, Codex, OpenCode, Pi, and Antigravity.
 For collected copies, use `lf session history show <id> --transcript`.
 
 Each `tool` item's `content` in `--json` carries server-classified `effect` and
@@ -167,7 +169,9 @@ required-nullable `duration_ms`:
   `part_ordinal`) stays stable as its tool result and `duration_ms` arrive. Echo
   paging and text tokens verbatim. A stale token returns `cursor_expired`, for
   example after file replacement or a Pi fork. An OpenCode row update preserves
-  the paging boundary and can expire a chunk token for the old text.
+  the paging boundary and can expire a chunk token for the old text. When routed
+  with `--work <TASK>`, live subscriptions follow Task moves and emit an
+  `unavailable` frame naming the Machine while it is offline.
 - **Partial turns and records.** If the opening of a turn is on an earlier page,
   its `key`, `started_at`, and `usage` are null. A JSONL record larger than
   16 MiB appears as `omitted_record`.
@@ -211,7 +215,7 @@ can inspect and stop them by PID.
 | `lf session usage --context` / `--weekly` | Input breakdown by source / weekly context & latency trend |
 | `lf session usage --parent SESSION` | Usage of child runs issued by one Session |
 | `lf session history [--work SELECTOR]` | Chronological Session activity |
-| `lf session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream |
+| `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
 | `lf session history show ID` | Inspect one Session (`--final`, `--context`, `--transcript`, `--events`, `--instructions`) |
 | `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
 | `lf replay ID` | Re-run a captured request as new work |

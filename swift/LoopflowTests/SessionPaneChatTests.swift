@@ -14,6 +14,17 @@ import GhosttyKit
 struct SessionPaneChatTests {
     private let location = WorkspaceIdentity(machineId: "chat-fixture", worktree: "/fixture/task")
 
+    @Test func taskChatKeepsItsKeyWhenTheTaskMoves() throws {
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task"),
+            title: "Task", location: location, localMachineId: location.machineId)
+        let moved = WorkspaceIdentity(machineId: "mini", worktree: "/mini/task")
+        let first = PaneState(content: .session(id: "chat", location: location))
+        let second = PaneState(content: .session(id: "chat", location: moved))
+        let key = try #require(SessionTranscriptKey(pane: first, workspace: workspace))
+        #expect(key.task == workspace.key.taskId)
+        #expect(key == SessionTranscriptKey(pane: second, workspace: workspace))
+    }
+
     @Test func keyboardAndDesktopActionToggleTheSessionFromCompanionPanes() throws {
         let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
         let workspace = workspaces.workspace(for: .init(repository: "repo", kind: .task, id: "task"),
@@ -151,8 +162,9 @@ struct SessionPaneChatTests {
             title: "Task", location: location, localMachineId: location.machineId)
         let store = workspace.multiplexer
         let record = try session("native-chat-\(UUID())", at: location)
+        let task = workspace.key.taskId
         let query = RegistryQuery(subscribeRead: { read in
-            #expect(read == .sessionTranscript(id: record.id, before: nil))
+            #expect(read == .sessionTranscript(id: record.id, task: task, before: nil))
             let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { continuation.finish() },
                                     unreadable: { nil })

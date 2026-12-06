@@ -6,6 +6,7 @@ struct PendingSessionSteer: Codable, Equatable, Sendable {
     let body: String
     let machineID: String
     let sessionID: String
+    let task: String?
     let directory: String
 }
 

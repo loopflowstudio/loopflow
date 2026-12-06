@@ -2471,8 +2471,20 @@ async fn served(
         Operation::Server(ServerOperation::SessionBoundary(_)) => {
             unreachable!("request dispatches boundaries")
         }
-        Operation::Server(ServerOperation::SteerDelivery { steer }) => {
+        Operation::Server(ServerOperation::SteerDelivery { steer, task }) => {
             with_machine_store(reservation, move |store| {
+                if let (Origin::Local(peers), Some(task)) = (origin, task) {
+                    use loopflow_execution::machine::task::remote_task;
+                    if let Some(route) = remote_task(&task, None)? {
+                        let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
+                        let answer = peers.query(
+                            &machine,
+                            sender,
+                            &ServerOperation::SteerDelivery { steer, task: None },
+                        )?;
+                        return Ok(answer.result);
+                    }
+                }
                 use loopflow_execution::engine::steer::SteerDeliveryContext;
                 let context = SteerDeliveryContext::Server(terminals.as_deref());
                 Ok(serde_json::to_value(context.read(store, &steer)?)?)

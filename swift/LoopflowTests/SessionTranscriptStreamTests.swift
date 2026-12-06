@@ -14,12 +14,12 @@ struct SessionTranscriptStreamTests {
         let tail = try page(before: "earlier", items: [item(2, "latest")])
         await peer.answer("earlier", with: earlier)
         let chats = SessionChats(client: fixture.client, cache: fixture.cache)
-        let stream = chats.stream(for: sessionID)
+        let stream = chats.stream(for: sessionID, task: taskID)
         defer { chats.select(nil) }
         stream.model.draft = "unfinished"
         stream.persistDraft()
         chats.setForeground(true)
-        chats.select(sessionID)
+        chats.select(stream)
         try await peer.waitForMessages("subscribe")
         try await peer.reading(tail)
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
@@ -40,7 +40,7 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(tail)
         try await eventually("a live frame enables steer", timeout: .seconds(2)) { restarted.model.canSubmit }
 
-        #expect(chats.stream(for: sessionID) === stream)
+        #expect(chats.stream(for: sessionID, task: taskID) === stream)
         restarted.suspend()
         try chats.forget()
         #expect(fixture.stream().model.reading.isLoading)
@@ -53,8 +53,8 @@ struct SessionTranscriptStreamTests {
         let chats = SessionChats(client: fixture.client, cache: fixture.cache)
         defer { chats.select(nil); peer.close(); fixture.remove() }
         await peer.answer("older", with: try page(items: [item(1, "earlier")]))
-        let stream = chats.stream(for: sessionID)
-        chats.select(sessionID)
+        let stream = chats.stream(for: sessionID, task: taskID)
+        chats.select(stream)
         chats.setForeground(true)
         try await peer.waitForMessages("subscribe")
         try await peer.reading(try page(before: "older", items: [item(2, "é", more: "chunk", total: 6)]))
@@ -66,7 +66,7 @@ struct SessionTranscriptStreamTests {
         let reading = try #require(stream.model.reading.current)
 
         // Pushing a file does not change the workspace's Session selection.
-        chats.select(sessionID)
+        chats.select(stream)
         #expect(stream.model.reading.current == reading)
         await stream.loadMore(key) // Already fully expanded.
         let messages = await peer.messages
@@ -134,10 +134,11 @@ struct SessionTranscriptStreamTests {
             return
         }
         let stored = try #require(fixture.cache.loadDraft(sessionID).pending.first)
+        #expect(stored.task == taskID)
         let firstWrite = try #require(await first.steerWrites.first)
         #expect(firstWrite["request_id"] == .string(stored.id))
         #expect(firstWrite["operation"] == .object([
-            "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null,
+            "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "task": .string(taskID),
             "message": .string("please keep it wide"), "directory": .string("/original/worktree"),
         ]))
         stream.suspend()
@@ -176,15 +177,54 @@ struct SessionTranscriptStreamTests {
             guard case .saved(let receipt) = restarted.model.submissions.first?.state else { return false }
             return receipt.sentence == "Session read the steer"
         }
+        let delivery = await second.messages.first { $0["operation"]["kind"] == .string("steer.delivery") }
+        #expect(delivery?["operation"]["task"] == .string(taskID))
+    }
+
+    @Test func preUpgradeSteerStillResendsAndRefreshesOnThePairedMachine() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        defer { peer.close(); fixture.remove() }
+        let oldDraft = """
+            {"text":"","pending":[{"id":"legacy","body":"Old local steer","machineID":"paired",
+            "sessionID":"\(sessionID)","directory":"/original"}]}
+            """
+        let saved = try JSONDecoder().decode(SessionTranscriptCache.Draft.self, from: Data(oldDraft.utf8))
+        try fixture.cache.saveDraft(saved, sessionID: sessionID)
+        let stream = fixture.stream()
+        defer { stream.suspend() }
+        stream.resume()
+        let tail = try page(items: [item(1, "ready")])
+        try await peer.waitForMessages("subscribe")
+        try await peer.reading(tail)
+        try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
+        #expect(await peer.steerWrites.isEmpty)
+
+        await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, directory: "/new") }
+        let resend = try #require(await peer.steerWrites.first)
+        #expect(resend["request_id"] == .string("legacy"))
+        #expect(resend["operation"] == .object([
+            "kind": .string("session.steer"), "directory": .string("/original"), "session": .string(sessionID),
+            "task": .null, "wave": .null, "message": .string("Old local steer"),
+        ]))
+        try await peer.reading(tail)
+        try await eventually("delivery of the old local steer", timeout: .seconds(2)) {
+            guard case .saved(let receipt) = stream.model.submissions.first?.state else { return false }
+            return receipt.sentence == "Session read the steer"
+        }
+        let delivery = try #require(await peer.messages.first { $0["operation"]["kind"] == .string("steer.delivery") })
+        #expect(delivery["operation"] == .object([
+            "kind": .string("steer.delivery"), "steer": .string("11111111-1111-4111-8111-111111111111"), "task": .null,
+        ]))
     }
 
     @Test func dismissingARestoredSteerOfflineKeepsTheOtherPendingWrite() throws {
         let fixture = try Fixture(peers: [])
         defer { fixture.remove() }
         let dismissed = PendingSessionSteer(id: "dismissed", body: "don't retry", machineID: fixture.cache.machineID,
-                                           sessionID: sessionID, directory: "/repo")
+                                           sessionID: sessionID, task: taskID, directory: "/repo")
         let kept = PendingSessionSteer(id: "kept", body: "retry later", machineID: fixture.cache.machineID,
-                                       sessionID: sessionID, directory: "/repo")
+                                       sessionID: sessionID, task: taskID, directory: "/repo")
         try fixture.cache.saveDraft(.init(text: "draft", pending: [dismissed, kept]), sessionID: sessionID)
 
         let stream = fixture.stream()
@@ -333,7 +373,7 @@ struct SessionTranscriptStreamTests {
         let fixture = try Fixture(peers: [peer])
         defer { peer.close(); fixture.remove() }
         let pending = PendingSessionSteer(id: "pending", body: "retry later", machineID: fixture.cache.machineID,
-                                          sessionID: sessionID, directory: "/repo")
+                                          sessionID: sessionID, task: taskID, directory: "/repo")
         try fixture.cache.saveDraft(.init(pending: [pending]), sessionID: sessionID)
         let stream = fixture.stream()
         defer { stream.suspend() }
@@ -358,6 +398,7 @@ struct SessionTranscriptStreamTests {
     }
 }
 
+private let taskID = "task_00000000000000000000000000000001"
 private let sessionID = "session_00000000000000000000000000000001"
 
 private func message(_ item: ChatItem) -> String? {
@@ -419,7 +460,7 @@ private struct Fixture {
             })
     }
 
-    func stream() -> SessionTranscriptStream { SessionTranscriptStream(sessionID: sessionID, client: client, cache: cache) }
+    func stream() -> SessionTranscriptStream { SessionTranscriptStream(sessionID: sessionID, task: taskID, client: client, cache: cache) }
     func remove() { try? FileManager.default.removeItem(at: root) }
 }
 
@@ -461,18 +502,21 @@ private actor TranscriptPeer: ServerCarrier {
         let op = msg["operation"]
         switch (msg["type"], op["kind"]) {
         case (.string("subscribe"), .string("session.transcript")):
+            #expect(op["task"] == .string(taskID))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
             #expect(op["id"] == .string(sessionID))
             #expect(op["before"] == .null)
             subscription = id
             try response(id, NSNull())
         case (.string("request"), .string("session.transcript")):
+            #expect(op["task"] == .string(taskID))
             if case .string(let cursor) = op["before"], let page = byCursor[cursor] {
                 try response(id, JSONSerialization.jsonObject(with: JSONEncoder().encode(page)))
             } else {
                 try refusal(id, "invalid", "cursor_expired")
             }
         case (.string("request"), .string("session.transcript.chunk")):
+            #expect(op["task"] == .string(taskID))
             #expect(op["id"] == .string(sessionID))
             #expect(op["more"] == .string("chunk"))
             try response(id, ["offset": 2, "text": "🦊", "total_bytes": 6, "more": NSNull()])

@@ -31,3 +31,5 @@
    - A failed `lf task move` still keeps the Task on its sender, even if it was unowned before the move. Its matching `leaving` row distinguishes it from a placement.
 
 9. **Resizing is the same ownership edit as re-adding (Pass 3):** A slots-only update uses the same transactional merge as `lf machine add`, without its SSH probe. A registered non-rental can set capacity before it joins a pool. The usual ownership and rental checks apply, so there is no separate slot record or resize write path.
+
+10. **Hub exchange before pooled launch is best effort (built review):** Wait for one exchange when available. If it fails, the destination may still have enough of the plan to launch, so keep the saved claim and try SSH. Only destination evidence licenses taking it back.

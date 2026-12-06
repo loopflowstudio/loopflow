@@ -67,7 +67,7 @@ Run and admit take up definitions from the commit passed to `restore_task_checko
 
 ### Pass 2 — Complete in `7efe57f5f9`
 
-Owner-confirmed release restores the pre-placement claim on both Machines and preserves a started or unreadable owner's claim. Three ownership unit tests and four focused CLI tests passed, including the failed-step, broken-connection, ordinary move, and hub-rental cases. Pass 3 should replace the pool's `free_pool_machine` + `hand_off` call in `rental.rs` with atomic placement and carry its exact claim into `PlacedTask` for cleanup.
+Owner-confirmed release restores the pre-placement claim on both Machines and preserves a started or unreadable owner's claim. Three ownership unit tests and four focused CLI tests passed, including the failed-step, broken-connection, ordinary move, and hub-rental cases.
 
 ### Pass 3 — Complete in `713905547e`
 
@@ -75,15 +75,7 @@ Atomic placement and slots passed the combined stale-clone CLI acceptance, concu
 
 ## Review targets
 
-Built review (pass 1 against `713905547e`) found two concrete issues to fix before advancing:
-
-1. **Pool placement hub sync and locally-claimed release deadlock (`rust/loopflow/src/lf/commands/rental.rs`).**
-   - After `task_ownership::place_in_pool` writes a pool claim, call `plan_hub::sync` when a remote hub is configured (symmetric with `release` and `place_on_rental`; best-effort when the local Machine server is unavailable so CLI-only runs without a local server still proceed to SSH).
-   - In `release()`, when the destination server answers `TaskReading::Unobserved` with `detail.evidence.runs_on` pointing to this placing Machine (and `!graph_started(&detail)`), treat it as affirmative proof that the destination has not taken ownership and started nothing, and restore prior local ownership rather than leaving the claim stuck.
-   - Add end-to-end CLI tests in `rust/loopflow/tests/machine_commands.rs` covering (a) a Task already claimed on the laptop (known to `mini` as owned by the laptop) failing a pooled launch, releasing back to local ownership and freeing the pool slot, and (b) a hub-backed pool receiving a newly placed Task before SSH.
-2. **Zero-defaults wire DTO on `Ownership.slots` (`rust/loopflow-storage/src/rental.rs`, `rust/loopflow-storage/src/rental_tests.rs`).**
-   - Remove `#[serde(default = "default_slots")]` and `fn default_slots()` from `Ownership` so absent `slots` fails wire deserialization per `AGENTS.md`.
-   - Assert in `pool_machine_ownership_wire_includes_slots` that omitting `"slots"` from the JSON object fails `serde_json::from_value::<Ownership>`.
+Closed in `b5be59f3bb` and `d74dd31ace`. Pooled runs exchange with the hub before SSH, return the slot and prior local claim when the destination still sees the placer as owner, and require `slots` in wire JSON. Both new CLI regressions failed before the fix and passed after. The original stale-clone and slot demo, both started/unreachable claim regressions, the wire test, and architecture and repo-rule checks passed. Full suites remain with CI.
 
 ## Deferred findings
 

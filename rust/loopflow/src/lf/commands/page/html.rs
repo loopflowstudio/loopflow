@@ -7,9 +7,6 @@ use std::sync::LazyLock;
 use anyhow::{bail, Result};
 use regex::Regex;
 
-static ATTR_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?s)([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).expect("static attr regex")
-});
 static H1_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>").expect("static h1 regex"));
 static HTML_TAG_RE: LazyLock<Regex> =
@@ -20,6 +17,123 @@ pub(super) struct ElementMatch {
     pub(super) end: usize,
     pub(super) attrs: BTreeMap<String, String>,
     pub(super) inner: String,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Tag<'a> {
+    pub(super) name: &'a str,
+    pub(super) start: usize,
+    pub(super) end: usize,
+    pub(super) closing: bool,
+    pub(super) self_closing: bool,
+    attrs: &'a str,
+}
+
+impl Tag<'_> {
+    pub(super) fn attrs(self) -> BTreeMap<String, String> {
+        let mut attrs = BTreeMap::new();
+        for (name, value) in attributes(self.attrs) {
+            attrs
+                .entry(name.to_ascii_lowercase())
+                .or_insert_with(|| unescape_html_attr(value));
+        }
+        attrs
+    }
+
+    pub(super) fn may_bind_panels(self) -> bool {
+        self.attrs
+            .as_bytes()
+            .windows(5)
+            .any(|part| part.eq_ignore_ascii_case(b"data-"))
+    }
+}
+
+/// Scan markup once, leaving examples and inert text out of compiler checks.
+pub(super) fn tags(input: &str) -> impl Iterator<Item = Tag<'_>> {
+    let mut cursor = 0;
+    let mut inert: Option<(&str, usize)> = None;
+    std::iter::from_fn(move || {
+        while let Some(offset) = input[cursor..].find('<') {
+            let start = cursor + offset;
+            cursor = start + 1;
+            let rest = &input[cursor..];
+            if let Some(comment) = rest.strip_prefix("!--") {
+                cursor = comment
+                    .find("-->")
+                    .map_or(input.len(), |end| cursor + end + 6);
+                continue;
+            }
+            let closing = rest.starts_with('/');
+            let name_start = cursor + usize::from(closing);
+            let tail = &input[name_start..];
+            if !tail.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                continue;
+            }
+            let name_len = tail
+                .find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'))
+                .unwrap_or(tail.len());
+            let name = &tail[..name_len];
+            let Some((end, self_closing, attrs)) =
+                scan_opening_tag_end(input, name_start + name_len)
+            else {
+                return None;
+            };
+            cursor = end;
+            if let Some((container, depth)) = &mut inert {
+                if name.eq_ignore_ascii_case(container) {
+                    if closing {
+                        *depth -= 1;
+                        if *depth == 0 {
+                            inert = None;
+                        }
+                    } else if !self_closing {
+                        *depth += 1;
+                    }
+                }
+                continue;
+            }
+            if !closing && !self_closing {
+                inert = ["pre", "code", "template"]
+                    .into_iter()
+                    .find(|container| name.eq_ignore_ascii_case(container))
+                    .map(|container| (container, 1));
+                if ["textarea", "title"]
+                    .iter()
+                    .any(|raw| name.eq_ignore_ascii_case(raw))
+                {
+                    cursor = raw_text_end(input, end, name);
+                }
+            }
+            return Some(Tag {
+                name,
+                start,
+                end,
+                closing,
+                self_closing,
+                attrs,
+            });
+        }
+        None
+    })
+}
+
+fn raw_text_end(input: &str, start: usize, name: &str) -> usize {
+    input[start..]
+        .match_indices("</")
+        .find_map(|(offset, _)| {
+            let name_start = start + offset + 2;
+            let rest = &input[name_start..];
+            let head = rest.get(..name.len())?;
+            let tail = &rest[name.len()..];
+            if head.eq_ignore_ascii_case(name)
+                && tail.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
+            {
+                scan_opening_tag_end(input, name_start + name.len()).map(|(end, _, _)| end)
+            } else {
+                None
+            }
+        })
+        .unwrap_or(input.len())
 }
 
 pub(super) fn line_at(text: &str, byte_offset: usize) -> usize {
@@ -60,7 +174,9 @@ pub(super) fn find_next_element(
         let line = line_at(input, start);
         bail!("line {line}: unclosed `<{tag_name}>` opening tag");
     };
-    let attrs = parse_attributes(attr_str);
+    let attrs = attributes(attr_str)
+        .map(|(name, value)| (name.to_owned(), unescape_html_attr(value)))
+        .collect();
     if self_closing {
         return Ok(Some(ElementMatch {
             start,
@@ -140,25 +256,53 @@ fn scan_opening_tag_end(input: &str, from: usize) -> Option<(usize, bool, &str)>
             quote = Some(b);
         } else if b == b'>' {
             let prev = input[from..i].trim_end();
-            let self_closing = prev.ends_with('/');
-            let attr_str = prev.strip_suffix('/').unwrap_or(prev).trim();
+            let self_closing = prev.strip_suffix('/').is_some_and(|before| {
+                before.is_empty()
+                    || before
+                        .ends_with(|c: char| c.is_ascii_whitespace() || matches!(c, '"' | '\''))
+            });
+            let attr_str = if self_closing {
+                &prev[..prev.len() - 1]
+            } else {
+                prev
+            }
+            .trim();
             return Some((i + 1, self_closing, attr_str));
         }
     }
     None
 }
 
-fn parse_attributes(attr_str: &str) -> BTreeMap<String, String> {
-    let mut map = BTreeMap::new();
-    for caps in ATTR_RE.captures_iter(attr_str) {
-        let val = caps
-            .get(2)
-            .or_else(|| caps.get(3))
-            .map(|m| unescape_html_attr(m.as_str()))
-            .unwrap_or_default();
-        map.insert(caps[1].to_owned(), val);
-    }
-    map
+fn attributes(mut rest: &str) -> impl Iterator<Item = (&str, &str)> {
+    std::iter::from_fn(move || loop {
+        if rest.is_empty() {
+            return None;
+        }
+        let name_end = rest
+            .find(|c: char| c.is_ascii_whitespace() || c == '=')
+            .unwrap_or(rest.len());
+        let (name, tail) = rest.split_at(name_end);
+        rest = tail.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        let mut value = "";
+        if let Some(tail) = rest.strip_prefix('=') {
+            let tail = tail.trim_start_matches(|c: char| c.is_ascii_whitespace());
+            if let Some(quote @ ('"' | '\'')) = tail.chars().next() {
+                let tail = &tail[1..];
+                let end = tail.find(quote)?;
+                value = &tail[..end];
+                rest = &tail[end + 1..];
+            } else {
+                let end = tail
+                    .find(|c: char| c.is_ascii_whitespace())
+                    .unwrap_or(tail.len());
+                (value, rest) = tail.split_at(end);
+            }
+        }
+        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        if !name.is_empty() {
+            return Some((name, value));
+        }
+    })
 }
 
 pub(super) fn enclosing_tag_name(input: &str, pos: usize) -> Option<&str> {

@@ -491,6 +491,9 @@ struct SessionPaneChatTests {
         #expect(try press("\u{F72C}", 116))
         #expect(scroll.contentView.bounds.origin.y != latest)
         #expect(otherScroll.contentView.bounds.origin.y == otherOffset)
+        // Both offscreen windows report themselves as key. Only the primary host
+        // should mount the shared model's Find field and request keyboard focus.
+        other.contentView = NSView()
         #expect(!chat.isFollowingLatest)
         #expect(try press("\u{F729}", 115))
         let oldest = scroll.contentView.bounds.origin.y

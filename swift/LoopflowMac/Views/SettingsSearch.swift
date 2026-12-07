@@ -3,13 +3,13 @@ import SwiftUI
 
 enum SettingsMatch: Identifiable {
     case pane(SettingsPane)
-    case autosave, appearanceMode, theme, mobileAccess
+    case autosave, chatBusySendMode, appearanceMode, theme, mobileAccess
     case setting(ConfigurationDefinition, SettingsPane)
 
     var pane: SettingsPane {
         switch self {
         case .pane(let pane): pane
-        case .autosave: .general
+        case .autosave, .chatBusySendMode: .general
         case .appearanceMode, .theme: .appearance
         case .mobileAccess: .mobile
         case .setting(_, let pane): pane
@@ -20,6 +20,7 @@ enum SettingsMatch: Identifiable {
         switch self {
         case .pane: nil
         case .autosave: UserDefaults.taskFileAutosaveKey
+        case .chatBusySendMode: UserDefaults.chatBusySendModeKey
         case .appearanceMode: "appearance-mode"
         case .theme: "theme"
         case .mobileAccess: "mobile-access"
@@ -38,6 +39,7 @@ enum SettingsMatch: Identifiable {
         switch self {
         case .pane(let pane): pane.rawValue
         case .autosave: "Autosave Task Files"
+        case .chatBusySendMode: "Send while Chat is busy"
         case .appearanceMode: "Appearance mode"
         case .theme: "Theme"
         case .mobileAccess: "Mobile access"
@@ -49,6 +51,7 @@ enum SettingsMatch: Identifiable {
         switch self {
         case .pane: [title]
         case .autosave: [title, id, "Save Task files automatically"]
+        case .chatBusySendMode: [title, id, "Steer Queue Option Enter busy-send"]
         case .appearanceMode: [title, "System Light Dark"]
         case .theme: [title, "Customize or import a theme"]
         case .mobileAccess: [title, "Tailscale iPhone pairing QR code and Machine address"]
@@ -64,7 +67,7 @@ extension SettingsNavigation {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
-        rows += [.autosave, .appearanceMode, .theme, .mobileAccess]
+        rows += [.autosave, .chatBusySendMode, .appearanceMode, .theme, .mobileAccess]
         for definition in catalogue where !definition.isContainer && definition.pane != .appearance {
             rows += definition.panes.map { .setting(definition, $0) }
         }

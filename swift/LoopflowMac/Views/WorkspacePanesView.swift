@@ -58,6 +58,8 @@ struct WorkspacePanesView: View {
 /// content and recovery actions, so Atlas does not prepare legacy records.
 struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowVisible = true
     let workspace: SessionsWorkspace
     let isFocused: Bool
     var face: PaneState? = nil
@@ -67,12 +69,10 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
 
     var body: some View {
         let store = workspace.multiplexer
+        let solo = face ?? store.zoomedPaneId.flatMap { store.layout.pane(for: $0) }
         Group {
-            if let face { panes(.leaf(face)) }
-            else if let zoom = store.zoomedPaneId, let pane = store.layout.pane(for: zoom) {
-                panes(.leaf(pane))
-            } else if let layout = store.visibleLayout {
-                panes(layout)
+            if let layout = solo.map(LayoutNode.leaf) ?? store.visibleLayout {
+                panes(layout, animateBrowser: solo == nil)
             } else {
                 EmptyState(title: "Panes collapsed", sentence: "Your panes are kept. Show a pane to continue.") {
                     recovery()
@@ -81,13 +81,16 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
             }
         }
         .environment(workspace)
+        .environment(\.paneWindowVisible, windowVisible)
+        .background { PaneWindowVisibility(visible: $windowVisible) }
         .onChange(of: store.zoomedPaneId) { _, _ in endWorkspaceAction() }
         .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
     }
 
-    private func panes(_ layout: LayoutNode) -> some View {
-        MultiplexerNodeView(node: layout,
+    private func panes(_ layout: LayoutNode, animateBrowser: Bool) -> some View {
+        MultiplexerPaneViews(layout: layout,
             focusedPaneId: isFocused ? workspace.multiplexer.focusedPaneId : "",
+            browserAnimation: DesignAnimation.panel(!animateBrowser || reduceMotion || !windowVisible),
             store: workspace.multiplexer, paneContent: paneContent)
             .padding(PaneGeometry.spacing)
             .background(palette.surfaceMuted)
@@ -161,6 +164,7 @@ struct ConversationPlaceholder: View {
 /// An empty pane delays its centered spinner briefly so fast opens never flash;
 /// retained output stays clear of overlays while the pane strip shows progress.
 struct SessionOpeningView: View {
+    @Environment(\.paneWindowVisible) private var windowVisible
     let screen: String?
     var spinnerDelay: Duration = .milliseconds(180)
     @Environment(\.palette) private var palette
@@ -185,7 +189,7 @@ struct SessionOpeningView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ZStack {
-                    if showsSpinner {
+                    if showsSpinner && windowVisible {
                         ProgressView()
                             .accessibilityLabel("Opening session")
                     }
@@ -227,46 +231,86 @@ enum PaneGeometry {
         bottomTrailingRadius: workspaceCornerRadius, topTrailingRadius: 0)
 }
 
-private struct MultiplexerNodeView<Pane: View>: View {
-    let node: LayoutNode
+private struct MultiplexerPaneViews<Pane: View>: View {
+    let layout: LayoutNode
     let focusedPaneId: String
+    let browserAnimation: Animation?
     let store: MultiplexerStore
     @ViewBuilder let paneContent: (PaneState, Bool) -> Pane
 
-    // Structural, not AnyView: SwiftUI diffs panes and splits by their types.
-    @ViewBuilder var body: some View {
-        switch node {
-        case .leaf(let pane):
-            paneContent(pane, pane.id == focusedPaneId).id(pane.id)
-        case .split(let axis, let first, let second, let ratio):
-            GeometryReader { geometry in
-                let vertical = axis == .vertical
-                let extent = vertical ? geometry.size.width : geometry.size.height
-                let firstSize = first.minimumPaneSize
-                let secondSize = second.minimumPaneSize
-                let sizing = SplitSizing(extent: extent,
-                    firstMinimum: vertical ? firstSize.width : firstSize.height,
-                    secondMinimum: vertical ? secondSize.width : secondSize.height)
-                let displayedRatio = sizing.constrain(ratio)
-                let firstExtent = max(0, extent * displayedRatio - sizing.divider / 2)
-                let secondExtent = max(0, extent - firstExtent - sizing.divider)
-                let stack = vertical ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-                stack {
-                    _child(first)
-                        .frame(width: vertical ? firstExtent : nil, height: vertical ? nil : firstExtent)
+    var body: some View {
+        GeometryReader { geometry in
+            let frames = SplitFrames(layout, size: geometry.size)
+            let browserID = frames.panes.first { $0.pane.kind == .browser }?.pane.id
+            ZStack {
+                // Pane identity stays flat when a split is pruned.
+                ForEach(frames.panes, id: \.pane.id) { entry in
+                    let isBrowser = entry.pane.kind == .browser
+                    paneContent(entry.pane, entry.pane.id == focusedPaneId)
+                        .frame(width: entry.frame.width, height: entry.frame.height)
                         .clipped()
-                    SplitDivider(axis: axis, ratio: displayedRatio, sizing: sizing,
-                        update: { store.updateRatio(between: first.firstPane.id, and: second.firstPane.id, ratio: $0) })
-                    _child(second)
-                        .frame(width: vertical ? secondExtent : nil, height: vertical ? nil : secondExtent)
-                        .clipped()
+                        .position(x: entry.frame.midX, y: entry.frame.midY)
+                        .transaction { $0.animation = nil }
+                        .transition(isBrowser ? .panelSlide(from: .trailing) : .identity)
+                        .zIndex(isBrowser ? 1 : 0)
+                }
+                ForEach(frames.dividers) { divider in
+                    SplitDivider(axis: divider.axis, ratio: divider.ratio, sizing: divider.sizing,
+                        update: { store.updateRatio(between: divider.id.first, and: divider.id.second, ratio: $0) })
+                        .frame(width: divider.frame.width, height: divider.frame.height)
+                        .position(x: divider.frame.midX, y: divider.frame.midY)
+                        .transition(.identity)
+                        .transaction { $0.animation = nil }
                 }
             }
+            .animation(browserAnimation, value: browserID)
+            .clipped()
         }
     }
+}
 
-    private func _child(_ child: LayoutNode) -> MultiplexerNodeView {
-        MultiplexerNodeView(node: child, focusedPaneId: focusedPaneId, store: store, paneContent: paneContent)
+private struct SplitFrames {
+    struct Divider: Identifiable {
+        struct ID: Hashable {
+            let first: String
+            let second: String
+        }
+        let id: ID
+        let axis: SplitAxis
+        let ratio: Double
+        let sizing: SplitSizing
+        let frame: CGRect
+    }
+
+    private(set) var panes: [(pane: PaneState, frame: CGRect)] = []
+    private(set) var dividers: [Divider] = []
+
+    init(_ layout: LayoutNode, size: CGSize) {
+        place(layout, in: CGRect(origin: .zero, size: size))
+    }
+
+    private mutating func place(_ node: LayoutNode, in bounds: CGRect) {
+        switch node {
+        case .leaf(let pane):
+            panes.append((pane, bounds))
+        case .split(let axis, let first, let second, let ratio):
+            let vertical = axis == .vertical
+            let extent = vertical ? bounds.width : bounds.height
+            let firstSize = first.minimumPaneSize
+            let secondSize = second.minimumPaneSize
+            let sizing = SplitSizing(extent: extent,
+                firstMinimum: vertical ? firstSize.width : firstSize.height,
+                secondMinimum: vertical ? secondSize.width : secondSize.height)
+            let displayedRatio = sizing.constrain(ratio)
+            let firstExtent = max(0, extent * displayedRatio - sizing.divider / 2)
+            let edge: CGRectEdge = vertical ? .minXEdge : .minYEdge
+            let (firstFrame, rest) = bounds.divided(atDistance: firstExtent, from: edge)
+            let (divider, secondFrame) = rest.divided(atDistance: sizing.divider, from: edge)
+            dividers.append(Divider(id: .init(first: first.firstPane.id, second: second.firstPane.id),
+                axis: axis, ratio: displayedRatio, sizing: sizing, frame: divider))
+            place(first, in: firstFrame)
+            place(second, in: secondFrame)
+        }
     }
 }
 
@@ -361,6 +405,7 @@ struct SplitDivider: View {
 }
 
 struct SessionPaneView: View {
+    @Environment(\.paneWindowVisible) private var windowVisible
     @Environment(\.theme) private var theme
     private let transcripts = SessionTranscriptRegistry.shared
     @State private var changingSession = false
@@ -426,14 +471,14 @@ struct SessionPaneView: View {
         .overlay {
             RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
                 .strokeBorder(isFocused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
-                .animation(DesignAnimation.standard(reduceMotion), value: isFocused)
+                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
                 .allowsHitTesting(false)
         }
         .background {
             RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
                 .fill(theme.terminal.background.color)
                 .shadow(color: theme.palette.shadow.opacity(isFocused ? 0.08 : 0), radius: 2, y: 1)
-                .animation(DesignAnimation.standard(reduceMotion), value: isFocused)
+                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
         }
         .renderFlash()
         .accessibilityElement(children: .contain)
@@ -502,7 +547,7 @@ struct SessionPaneView: View {
                     }
                 } label: {
                     Group {
-                        if showsStripSpinner {
+                        if showsStripSpinner && windowVisible {
                             ProgressView()
                                 .controlSize(.mini)
                         } else {
@@ -553,7 +598,7 @@ struct SessionPaneView: View {
                         focusPane()
                     }
                 )) {
-                    ForEach(SessionPaneMode.allCases, id: \.self) { mode in
+                    ForEach(SessionChatStateStore.Mode.allCases, id: \.self) { mode in
                         Text(verbatim: mode.rawValue).tag(mode)
                     }
                 }
@@ -824,27 +869,15 @@ struct SessionPaneView: View {
     /// One row names everything the pane can show: the Task's Brief, Diff and
     /// Files, then whatever else is open beside them.
     @ViewBuilder private var browserTabs: some View {
-        if case .browser(let taskId, let tabs, let selected, _) = pane.content {
+        if case .browser(let taskId, _, _, _) = pane.content {
             let task = context.task(taskId)
-            let files = try? workspace.files(for: pane.content, task: task, query: sessions.query, follow: false)
-            let shownPage = files?.shownPage(hasTask: task != nil)
-            let selectedID = selected == BrowserTab.files.id ? shownPage?.rawValue ?? selected : selected
+            let (tabs, selectedID) = workspace.browserTabs(in: pane, task: task)
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     HStack(spacing: Spacing.xs) {
-                        if let files {
-                            ForEach(task == nil ? [.changes, .files] : TaskFilesStore.Page.allCases, id: \.self) { page in
-                                browserTab(page.rawValue,
-                                           selected: selectedID == page.rawValue,
-                                           id: "page-\(page.rawValue.lowercased())") {
-                                    workspace.showBrowser(.files, from: pane)
-                                    files.page = page
-                                }.id(page.rawValue)
-                            }
-                        }
-                        ForEach(tabs.filter { $0 != .files || files == nil }) { tab in
-                            browserTab(tab.title, selected: tab.id == selected, id: tab.id) {
-                                workspace.showBrowser(tab, from: pane)
+                        ForEach(tabs) { tab in
+                            browserTab(tab.title, selected: tab.id == selectedID, id: tab.accessibilityID) {
+                                workspace.selectBrowserTab(tab, focus: true)
                             }.id(tab.id)
                         }
                     }.buttonStyle(.plain).font(Typography.meta)
@@ -897,12 +930,12 @@ struct SessionPaneView: View {
                     .disabled(!showsChat)
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
-                    .onChange(of: mode, initial: true) { _, mode in
-                        if mode == .chat { transcript.activate(chatHost) }
+                    .onChange(of: mode == .chat ? windowVisible : nil, initial: true) { _, visible in
+                        if let visible { transcript.activate(chatHost, visible: visible) }
                         else { transcript.deactivate(chatHost) }
                     }
                     .onDisappear { transcript.deactivate(chatHost) }
-            } else if showsChat {
+            } else if showsChat && windowVisible {
                 ProgressView().accessibilityLabel("Reading transcript")
             }
             if !showsChat, let item {
@@ -924,7 +957,7 @@ struct SessionPaneView: View {
                     guard peeking == nil, let model = transcript?.model, model.canHandoffReading else { return false }
                     Task { await model.handoffReading() }
                     return true
-                }).id(key)
+                }, isCovered: { transcript?.model.hasReadingOverlay == true }).id(key)
             }
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
@@ -1132,8 +1165,8 @@ struct SessionPaneView: View {
                 case .task:
                     context.taskContent?(taskId, location)
                 case .url(let id, let url):
-                    BrowserPageView(pages: workspace.pages, id: id, url: url).id(id)
-                        .simultaneousGesture(TapGesture().onEnded { focusPane() })
+                    BrowserPageView(pages: workspace.pages, id: id, url: url,
+                                    isFocused: isFocused, onFocus: focusPane).id(id)
                 case nil:
                     EmptyState(title: "Nothing open", sentence: "Open this Task’s Files or Graph processes.") {
                         Button("Files") { workspace.showBrowser(.files, from: pane) }
@@ -1504,17 +1537,20 @@ struct PaneHoverRegion: NSViewRepresentable {
 struct SessionPanePeekMonitor: NSViewRepresentable {
     let onChange: (Bool) -> Void
     let onHandoff: () -> Bool
+    var isCovered: () -> Bool = { false }
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
     func updateNSView(_ view: TrackingView, context: Context) {
         view.onChange = onChange
         view.onHandoff = onHandoff
+        view.isCovered = isCovered
     }
     static func dismantleNSView(_ view: TrackingView, coordinator: ()) { view.stop() }
 
     final class TrackingView: NSView {
         var onChange: ((Bool) -> Void)?
         var onHandoff: (() -> Bool)?
+        var isCovered: () -> Bool = { false }
         private var monitor: Any?
         private var holding = false
 
@@ -1526,13 +1562,17 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                 NotificationCenter.default.addObserver(self, selector: #selector(windowInterrupted),
                                                        name: name, object: window)
             }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
-                guard let self, let window, event.window === window else { return event }
-                return self.handle(event, in: window)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+                guard let self else { return event }
+                return self.handle(event, from: event.window)
             }
         }
 
-        func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+        func handle(_ event: NSEvent, from eventWindow: NSWindow?) -> NSEvent? {
+            guard let window, window.acceptsPaneEvent(from: eventWindow), !isCovered() else {
+                endHold()
+                return event
+            }
             let isPeekKey = event.keyCode == 0x32
             if event.type == .keyUp {
                 guard isPeekKey, holding else { return event }
@@ -1540,8 +1580,7 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                 return nil
             }
             if isPeekKey, holding { return nil }
-            guard window.isKeyWindow, window.attachedSheet == nil,
-                  !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
+            guard !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
                   event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty
             else { return event }
             if !isPeekKey {
@@ -1582,11 +1621,20 @@ private struct PaneFocusTarget: NSViewRepresentable {
 
     func updateNSView(_ view: FocusView, context: Context) {
         let closedSearch = view.searching && !searching
+        if !view.searching, searching, isFocused,
+           let previous = view.window?.firstResponder, SessionChatModel.isComposerResponder(previous) {
+            view.previousComposer = previous as? NSView
+        }
         view.searching = searching
-        if closedSearch, isFocused {
+        if closedSearch {
             // SwiftUI removes the search field after updating its siblings.
+            let previous = view.previousComposer
+            view.previousComposer = nil
             Task { @MainActor [weak view] in
-                if let view, view.focusRequested, !view.searching { view.applyFocus() }
+                guard let view, view.focusRequested, !view.searching else { return }
+                if let window = view.window, let previous, previous.window === window,
+                   window.makeFirstResponder(previous) { return }
+                view.applyFocus()
             }
         }
         guard view.focusRequested != isFocused else { return }
@@ -1597,6 +1645,7 @@ private struct PaneFocusTarget: NSViewRepresentable {
     final class FocusView: NSView {
         var focusRequested = false
         var searching = false
+        weak var previousComposer: NSView?
         override var acceptsFirstResponder: Bool { focusRequested }
 
         override func viewDidMoveToWindow() {

@@ -31,7 +31,7 @@ struct SessionContinuityControllerTests {
 
         let phoneAttachment = ChatAttachment.paste("iPhone-only notes")
         phone.model.composerDraft.attachments.append(phoneAttachment)
-        await phone.model.submit { body, _ in
+        await phone.model.submit { body, _, _ in
             #expect(body == phoneAttachment.wire + "\n\nCheck this 🧑‍🚀")
             return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
         }
@@ -149,7 +149,7 @@ struct SessionContinuityControllerTests {
         if editedWhileAway { mac.model.draft = "new edit" } // Same length, different text.
         try await until { phone.controller.remoteDraft?.holder == mac.controller.seat }
         try await phone.controller.claimDraft()
-        await phone.model.submit { body, _ in
+        await phone.model.submit { body, _, _ in
             #expect(body == "original")
             return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
         }

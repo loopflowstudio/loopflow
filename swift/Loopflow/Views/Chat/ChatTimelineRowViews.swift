@@ -49,7 +49,9 @@ struct ChatTimelineRowView: View {
     let turn: ChatTurn
     let referencePrefixes: Set<String>
     let loadMore: (ChatItemKey) -> Void
+    let willToggleDisclosure: (Bool) -> Void
     let model: SessionChatModel
+    let hover: ChatTurnHover
     let readVisibility: (ChatItemKey, Bool) -> Void
 
     @Environment(\.palette) private var palette
@@ -60,14 +62,71 @@ struct ChatTimelineRowView: View {
     }
 
     var body: some View {
-        content.overlay {
-            if let key = row.itemKey, key == model.focusedTurn || key == model.flashedQuote {
-                RoundedRectangle(cornerRadius: CornerRadius.row)
-                    .strokeBorder(palette.keyboardFocus)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+        let envelope = content
+            .overlay(alignment: .topTrailing) {
+                if let anchor = row.turnAnchor, row.itemKey == anchor, !isRequest {
+                    // Request-less turns already have an inset before the
+                    // first item. Use it without changing the lazy row height.
+                    turnActions(anchor).offset(y: -Spacing.sm)
+                }
+            }
+            .overlay {
+                if let key = row.itemKey, key == model.focusedTurn || key == model.flashedQuote {
+                    RoundedRectangle(cornerRadius: CornerRadius.row)
+                        .strokeBorder(palette.keyboardFocus)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .onDisappear { hover.exit(row.id) }
+        #if os(macOS)
+        envelope.background {
+            if let anchor = row.turnAnchor, row.itemKey != nil {
+                ChatTurnHoverRegion(enter: { hover.enter(row.id, turn: anchor, moved: $0) },
+                                    exit: { hover.exit(row.id) })
             }
         }
+        #else
+        envelope.onContinuousHover { phase in
+            guard let anchor = row.turnAnchor, row.itemKey != nil else { return }
+            switch phase {
+            case .active: hover.enter(row.id, turn: anchor, moved: true)
+            case .ended: hover.exit(row.id)
+            }
+        }
+        #endif
+    }
+
+    private var isRequest: Bool {
+        if case .item(let item) = row.content, case .request = item.content { return true }
+        return false
+    }
+
+    private func turnActions(_ anchor: ChatItemKey) -> some View {
+        HoverRevealed(when: { hover.turn == anchor }) {
+            HStack(spacing: Spacing.sm) {
+                if let date = turn.startedAt.flatMap(ChatTimestampFormatter.recordedDate) {
+                    Text(verbatim: ChatTimestampFormatter.label(for: date)).monospacedDigit()
+                }
+                Button(action: copyTurn) { turnActionLabel("Copy") }
+                    .accessibilityLabel("Copy turn")
+                if turn.items.contains(where: \.isAgentMessage) {
+                    Button { model.cite(turn: turn) } label: { turnActionLabel("Cite") }
+                        .accessibilityLabel("Cite turn")
+                }
+            }
+            .buttonStyle(.plain)
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minHeight: HitTarget.minimum)
+        }
+    }
+
+    private func turnActionLabel(_ title: LocalizedStringKey) -> some View {
+        Text(title).frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
+            .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -138,9 +197,13 @@ struct ChatTimelineRowView: View {
         switch item.content {
         case .request(let from, let body):
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(from == .person ? "You" : "Injected request")
-                    .font(Typography.textStrong)
-                    .foregroundStyle(palette.textSecondary)
+                HStack(spacing: Spacing.sm) {
+                    Text(from == .person ? "You" : "Injected request")
+                        .font(Typography.textStrong)
+                        .foregroundStyle(palette.textSecondary)
+                    Spacer(minLength: 0)
+                    if row.turnAnchor == item.key { turnActions(item.key) }
+                }
                 prose(body, key: item.key)
             }
             .padding(.leading, Spacing.md)
@@ -172,8 +235,10 @@ struct ChatTimelineRowView: View {
                 if expanded { prose(body, key: item.key) }
             }
             .foregroundStyle(palette.textSecondary)
-        case .tool(let name, _, let status, let input, let output, _):
-            tool(item.key, name: name, status: status, input: input, output: output)
+        case .tool(let name, let effect, let status, let subject, let input, let output, let duration):
+            tool(item.key, presentation: ChatToolPresentation(name: name, effect: effect, status: status,
+                                                             subject: subject, duration: duration),
+                 input: input, output: output)
         case .omittedRecord(let reason, let sourceBytes):
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Record not shown (\(sourceBytes) bytes)")
@@ -186,26 +251,50 @@ struct ChatTimelineRowView: View {
     }
 
     private func tool(
-        _ key: ChatItemKey, name: String, status: ChatItem.ToolStatus, input: ChatText?, output: ChatText?
+        _ key: ChatItemKey, presentation: ChatToolPresentation, input: ChatText?, output: ChatText?
     ) -> some View {
-        let failed = status == .failed
-        let hasDetails = input != nil || output != nil
+        let failed = presentation.status == .failed
+        let hasDetails = input != nil || output != nil || presentation.name != presentation.title
         let expanded = failed || model.isExpanded(key)
+        let reference = presentation.reference(trackerPrefixes: referencePrefixes)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            if hasDetails && !failed {
-                disclosure(expanded, toggle: { model.toggleExpanded(key) }) {
-                    toolLabel(name, status: status)
+            HStack(spacing: Spacing.sm) {
+                if hasDetails && !failed {
+                    disclosure(expanded, fillsRow: reference == nil, toggle: { model.toggleExpanded(key) }) {
+                        toolTitle(presentation, includesSubject: reference == nil)
+                        if reference == nil { toolDetail(presentation) }
+                    }
+                } else {
+                    toolTitle(presentation, includesSubject: reference == nil)
+                    if reference == nil { toolDetail(presentation) }
                 }
-            } else {
-                HStack(spacing: Spacing.sm) { toolLabel(name, status: status) }
-                    .frame(minHeight: HitTarget.control)
+                if let reference, let subject = presentation.subject {
+                    Link(destination: reference) {
+                        Text(verbatim: subject.text)
+                            .font(Typography.mono)
+                            .foregroundStyle(palette.accentInk)
+                            .lineLimit(1)
+                            .padding(.horizontal, Spacing.xs)
+                            .background(palette.background, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                            .frame(minHeight: HitTarget.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    toolDetail(presentation)
+                }
             }
+            .frame(minHeight: HitTarget.control)
             if expanded {
+                if presentation.name != presentation.title {
+                    Text(verbatim: presentation.name)
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                }
                 if let input { payload(input, title: "Input", key: key, field: .input) }
-                if let output { payload(output, title: "Output", key: key, field: .output) }
-                if input?.hasMore == true || output?.hasMore == true {
-                    Button("Load more") { loadMore(key) }
-                        .buttonStyle(LoopflowButtonStyle())
+                if let output {
+                    // The window reads input chunks before output chunks.
+                    payload(output, title: "Output", key: key, field: .output,
+                            canLoadMore: input?.hasMore != true)
                 }
             }
         }
@@ -221,26 +310,36 @@ struct ChatTimelineRowView: View {
     }
 
     @ViewBuilder
-    private func toolLabel(_ name: String, status: ChatItem.ToolStatus) -> some View {
-        Text(verbatim: name).font(Typography.textStrong)
-        if status != .completed {
-            Text(verbatim: status.label)
+    private func toolTitle(_ presentation: ChatToolPresentation, includesSubject: Bool) -> some View {
+        Text(verbatim: presentation.title).font(Typography.textStrong)
+        if includesSubject, let subject = presentation.subject {
+            Text(verbatim: subject.text).font(Typography.mono).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func toolDetail(_ presentation: ChatToolPresentation) -> some View {
+        if let detail = presentation.detail {
+            Text(verbatim: "· \(detail)")
                 .font(Typography.meta)
-                .foregroundStyle(status == .failed ? palette.failure : palette.textSecondary)
+                .foregroundStyle(presentation.status == .failed ? palette.failure : palette.textSecondary)
         }
     }
 
     private func disclosure<Label: View>(
-        _ expanded: Bool, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label
+        _ expanded: Bool, fillsRow: Bool = true, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label
     ) -> some View {
-        Button(action: toggle) {
+        Button {
+            willToggleDisclosure(expanded)
+            toggle()
+        } label: {
             HStack(spacing: Spacing.sm) {
                 Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityHidden(true)
                 label()
-                Spacer(minLength: 0)
+                if fillsRow { Spacer(minLength: 0) }
             }
             .frame(minHeight: HitTarget.control)
             .contentShape(Rectangle())
@@ -258,11 +357,12 @@ struct ChatTimelineRowView: View {
             } else {
                 markdown
             }
-            if body.hasMore { loadMoreButton(body.omittedBytes, key: key) }
+            if body.hasMore { previewFooter(body, key: key) }
         }
     }
 
-    private func payload(_ body: ChatText, title: String, key: ChatItemKey, field: ChatFindState.Field) -> some View {
+    private func payload(_ body: ChatText, title: String, key: ChatItemKey, field: ChatFindState.Field,
+                         canLoadMore: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xxs) {
             Text(verbatim: title)
                 .font(Typography.meta)
@@ -270,11 +370,7 @@ struct ChatTimelineRowView: View {
             Text(highlighted(body.text, key: key, field: field))
                 .font(Typography.mono)
                 .textSelection(.enabled)
-            if body.hasMore {
-                Text("\(body.omittedBytes) bytes not loaded")
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-            }
+            if body.hasMore { previewFooter(body, key: key, canLoadMore: canLoadMore) }
         }
     }
 
@@ -287,25 +383,15 @@ struct ChatTimelineRowView: View {
         return result
     }
 
-    private func loadMoreButton(_ bytes: UInt64, key: ChatItemKey) -> some View {
+    private func previewFooter(_ body: ChatText, key: ChatItemKey, canLoadMore: Bool = true) -> some View {
         HStack(spacing: Spacing.sm) {
-            Text("\(bytes) bytes not loaded")
+            Text("\(body.omittedBytes) bytes not loaded")
                 .font(Typography.meta)
                 .foregroundStyle(palette.textSecondary)
-            Button("Load more") { loadMore(key) }
-                .buttonStyle(LoopflowButtonStyle())
-        }
-    }
-}
-
-private extension ChatItem.ToolStatus {
-    var label: String {
-        switch self {
-        case .pending: "Pending"
-        case .running: "Running"
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .interrupted: "Interrupted"
+            if canLoadMore {
+                Button("Load more") { loadMore(key) }
+                    .buttonStyle(LoopflowButtonStyle())
+            }
         }
     }
 }

@@ -27,8 +27,8 @@ pub use session_transcript::{
     SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItem,
     TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey, TranscriptRequestSource,
     TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession, TranscriptText,
-    TranscriptToolEffect, TranscriptTurn, TranscriptTurnFact, TranscriptTurnState, TranscriptUsage,
-    TranscriptWindow,
+    TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind, TranscriptTurn,
+    TranscriptTurnFact, TranscriptTurnState, TranscriptUsage, TranscriptWindow,
 };
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, Remote, SyncChannelStatus,

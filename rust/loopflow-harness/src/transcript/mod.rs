@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use crate::HarnessKind;
 use loopflow_model::chat::types::{ConversationItem, Lifecycle};
-use loopflow_model::contract::TranscriptToolEffect;
+use loopflow_model::contract::{TranscriptToolEffect, TranscriptToolSubject};
 
 /// One turn: from what woke the agent until it hands back, across every
 /// request, model call and tool between.
@@ -716,6 +716,7 @@ struct LocatedItem {
     request_id: Option<String>,
     /// Meaningful for tools only.
     effect: TranscriptToolEffect,
+    subject: Option<TranscriptToolSubject>,
     /// Set when a tool's result settles it with a usable measurement.
     duration_ms: Option<u64>,
     /// None represents one oversized record, not an absent item.
@@ -759,6 +760,69 @@ pub(crate) fn tool_effect(name: &str) -> TranscriptToolEffect {
         | "powershell"
         | "command" => Runs,
         _ => Other,
+    }
+}
+
+const FILE_SUBJECT_KEYS: &[&str] = &[
+    "file_path",
+    "filePath",
+    "path",
+    "AbsolutePath",
+    "TargetFile",
+    "TargetFilePath",
+    "NotebookPath",
+    "notebook_path",
+];
+const QUERY_SUBJECT_KEYS: &[&str] = &["query", "Query", "SearchQuery", "pattern", "Pattern"];
+const URL_SUBJECT_KEYS: &[&str] = &["url", "Url"];
+const COMMAND_SUBJECT_KEYS: &[&str] = &["command", "cmd", "CommandLine"];
+const ENTITY_SUBJECT_KEYS: &[&str] = &["task_id", "issue_id"];
+const SUBJECT_BYTES: usize = 256;
+
+/// Recognize structured arguments without changing the saved input. In
+/// particular, Codex function arguments arrive as a JSON-encoded string, but
+/// its custom tool scripts and patches aren't shell commands or file paths.
+fn tool_subject(
+    name: &str,
+    effect: TranscriptToolEffect,
+    input: &Value,
+) -> Option<TranscriptToolSubject> {
+    use loopflow_model::contract::TranscriptToolSubjectKind::{Command, File, Query, Url};
+
+    let parsed;
+    let input = match input {
+        Value::Object(_) => input,
+        Value::String(text) if text.trim_start().starts_with('{') => {
+            parsed = serde_json::from_str::<Value>(text).ok()?;
+            &parsed
+        }
+        _ => return None,
+    };
+    let field = |kind, keys: &[&str]| {
+        keys.iter().find_map(|key| {
+            let text = input.get(key)?.as_str()?;
+            // A shortened path or reference could identify the wrong entity.
+            (text.len() <= SUBJECT_BYTES
+                && !text.trim().is_empty()
+                && !text.chars().any(char::is_control))
+            .then(|| TranscriptToolSubject {
+                kind,
+                text: text.to_owned(),
+            })
+        })
+    };
+    let file = || field(File, FILE_SUBJECT_KEYS);
+    let query = || field(Query, QUERY_SUBJECT_KEYS);
+    let url = || field(Url, URL_SUBJECT_KEYS);
+    match effect {
+        TranscriptToolEffect::Runs => field(Command, COMMAND_SUBJECT_KEYS),
+        TranscriptToolEffect::Reads => query().or_else(url).or_else(file),
+        TranscriptToolEffect::Edits => file(),
+        _ if name.starts_with("mcp__") => file()
+            .or_else(query)
+            .or_else(url)
+            .or_else(|| field(Query, ENTITY_SUBJECT_KEYS)),
+        _ => None,
     }
 }
 
@@ -963,6 +1027,7 @@ impl Turns {
             at: self.at.clone(),
             request_id: self.request_id.clone(),
             effect: TranscriptToolEffect::Other,
+            subject: None,
             duration_ms: None,
             item,
         }
@@ -1009,25 +1074,34 @@ impl Turns {
     }
 
     fn tool(&mut self, id: Option<&str>, name: Option<&str>, input: Value) {
-        self.tool_as(id, name, input, tool_effect(name.unwrap_or("unknown")));
+        self.tool_as(
+            id,
+            name,
+            input,
+            tool_effect(name.unwrap_or("unknown")),
+            None,
+        );
     }
 
-    /// A tool whose effect the harness knows better than its name says.
     fn tool_as(
         &mut self,
         id: Option<&str>,
         name: Option<&str>,
         input: Value,
         effect: TranscriptToolEffect,
+        subject_input: Option<&Value>,
     ) {
+        let name = name.unwrap_or("unknown");
+        let subject = tool_subject(name, effect, subject_input.unwrap_or(&input));
         let mut located = self.locate(Some(TurnItem::Agent(ConversationItem::Tool {
             id: id.unwrap_or_default().to_owned(),
-            name: name.unwrap_or("unknown").to_owned(),
+            name: name.to_owned(),
             status: Lifecycle::Running,
             input: Some(input),
             output: None,
         })));
         located.effect = effect;
+        located.subject = subject;
         self.item(located);
     }
 

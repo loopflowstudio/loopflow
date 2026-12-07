@@ -114,8 +114,8 @@ import ViewInspector
         await model.refreshSessions()
         model.navigation.selectedSessionId = "interactive"
         let session = try #require(model.sessions.value?.first)
-        #expect(model.searchDestinations("Primary").map(\.id) == [.bind(session.id)])
-        #expect(model.searchDestinations("Bind").isEmpty)
+        #expect(model.searchDestinations("Primary", session: session).map(\.id) == [.bind(session.id)])
+        #expect(model.searchDestinations("Bind", session: session).isEmpty)
         model.beginSessionBinding(session)
         let sheet = SessionActionSheet(model: model)
         _ = try sheet.inspect().find(button: "Make primary Task conversation")
@@ -126,8 +126,9 @@ import ViewInspector
         #expect(model.navigation.selectedSessionId == session.id)
         #expect(model.sessions.value?.first?.agentProcessId == session.agentProcessId)
         #expect(model.sessions.value?.first?.cwd == session.cwd)
-        #expect(model.sessions.value?.first?.taskPrimary == true)
-        #expect(model.searchDestinations("Primary").isEmpty)
+        let primary = try #require(model.sessions.value?.first)
+        #expect(primary.taskPrimary)
+        #expect(model.searchDestinations("Primary", session: primary).isEmpty)
     }
 
     @Test("Task actions offer primary selection for an already assigned Session")

@@ -78,7 +78,10 @@ public struct SessionChatView: View {
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
     @State private var visibleReads: Set<ChatItemKey> = []
+    @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
+    @State private var collapseRevision: UUID?
+    @State private var disclosureBeforePaging: UUID?
 
     public init(
         model: SessionChatModel,
@@ -121,10 +124,19 @@ public struct SessionChatView: View {
                 }
             }
             transcript
-            Divider()
             ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
                              actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
+                .overlay(alignment: .top) {
+                    let fade = Spacing.sm + Spacing.xxs
+                    LinearGradient(colors: [palette.background.opacity(0), palette.background],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: fade)
+                        .offset(y: -fade)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
         }
+        .allowsHitTesting(!model.commandListOpen)
         .overlay(alignment: .top) {
             if model.commandListOpen {
                 ChatCommandList(commands: model.platformReadingCommands + actions.commands(), close: model.closeCommandList)
@@ -144,8 +156,8 @@ public struct SessionChatView: View {
             guard let key, let row = model.timeline.anchor(for: key), !visible.contains(row.id) else { return }
             position.scrollTo(id: row.id, anchor: .center)
         }
-        .onChange(of: model.isFollowingLatest) { _, following in
-            if following { position.scrollTo(edge: .bottom) }
+        .onChange(of: model.latestJump) {
+            position.scrollTo(edge: .bottom)
         }
         .onKeyPress(.escape) {
             hardwareKeyboardConnected && model.dismissReadingLayer() ? .handled : .ignored
@@ -299,7 +311,10 @@ public struct SessionChatView: View {
                 if hasOlder { loadEarlier }
                 ForEach(model.timeline.rows) { row in
                     ChatTimelineRowView(row: row, turn: model.timeline.turns[row.turnIndex],
-                                        referencePrefixes: referencePrefixes, loadMore: actions.loadMore, model: model,
+                                        referencePrefixes: referencePrefixes, loadMore: loadMore,
+                                        willToggleDisclosure: { wasExpanded in
+                                            collapseRevision = wasExpanded ? model.timelineRevision : nil
+                                        }, model: model, hover: turnHover,
                                         readVisibility: updateReadVisibility)
                         .id(row.id)
                 }
@@ -307,6 +322,7 @@ public struct SessionChatView: View {
             .scrollTargetLayout()
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
+            .background { model.transcriptScroll }
         }
         .chatTranscriptInteraction {
             userScrolling = false
@@ -323,9 +339,14 @@ public struct SessionChatView: View {
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
             model.followContinuity(to: target)
-            position.scrollTo(id: target, anchor: .top)
+            let anchor: UnitPoint = switch target {
+            case .item, .reads: .bottom
+            default: .top
+            }
+            position.scrollTo(id: target, anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
+            turnHover.scrolling(phase.isScrolling && phase != .tracking)
             switch phase {
             case .interacting, .decelerating:
                 userScrolling = true
@@ -336,22 +357,33 @@ public struct SessionChatView: View {
                 break
             }
         }
+        .onChange(of: model.commandListOpen) { _, open in
+            if open { turnHover.dismiss() }
+        }
         .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
+            if old.offset != new.offset { turnHover.dismiss() }
+            let resized = old.content != new.content || old.viewport != new.viewport
+            guard resized || old.nearLatest != new.nearLatest else { return }
+            let collapsed = old.content >= new.content && old.viewport == new.viewport
+                && collapseRevision == model.timelineRevision
             if userScrolling {
+                collapseRevision = nil
                 if model.isFollowingLatest != new.nearLatest { model.setFollowingLatest(new.nearLatest) }
-            } else if model.continuityScrollTarget == nil && model.isFollowingLatest
-                        && (old.content != new.content || old.viewport != new.viewport) {
-                // Size changes include a streamed edit to a row whose key is unchanged.
-                position.scrollTo(edge: .bottom)
+            } else if model.continuityScrollTarget == nil {
+                if model.isFollowingLatest && resized {
+                    // Size changes include a streamed edit to a row whose key is unchanged.
+                    position.scrollTo(edge: .bottom)
+                } else if collapsed && new.nearLatest {
+                    // Follow the next live update without moving the trigger now.
+                    collapseRevision = nil
+                    model.setFollowingLatest(true)
+                }
             }
         }
         .overlay(alignment: .topLeading) { answering(hasOlder: hasOlder) }
         .overlay(alignment: .bottomTrailing) {
             if let label = model.latestLabel {
-                Button {
-                    model.jumpToLatest()
-                    position.scrollTo(edge: .bottom)
-                } label: {
+                Button(action: model.jumpToLatest) {
                     Text(verbatim: label)
                         .font(Typography.textStrong)
                         .foregroundStyle(palette.actionInk)
@@ -363,6 +395,13 @@ public struct SessionChatView: View {
                 }
                 .buttonStyle(.plain)
                 .padding(Spacing.sm)
+            }
+        }
+        .transaction {
+            // Keep the current viewport, not SwiftUI's former bottom edge or
+            // focused row, during disclosure. Earlier pages still anchor to a row.
+            if !model.isFollowingLatest && disclosureBeforePaging != model.disclosureRevision {
+                $0.scrollContentOffsetAdjustmentBehavior = .disabled
             }
         }
     }
@@ -436,8 +475,14 @@ public struct SessionChatView: View {
     }
 
     private func loadEarlierPage() {
+        disclosureBeforePaging = model.disclosureRevision
         model.setFollowingLatest(false)
         actions.loadEarlier()
+    }
+
+    private func loadMore(_ key: ChatItemKey) {
+        model.setFollowingLatest(false)
+        actions.loadMore(key)
     }
 
     private var retry: some View {
@@ -489,10 +534,12 @@ public struct SessionChatView: View {
         let nearLatest: Bool
         let content: CGFloat
         let viewport: CGFloat
+        let offset: CGFloat
 
         init(_ geometry: ScrollGeometry) {
             content = geometry.contentSize.height
             viewport = geometry.containerSize.height
+            offset = geometry.contentOffset.y
             nearLatest = content - geometry.visibleRect.maxY <= Spacing.lg
         }
     }

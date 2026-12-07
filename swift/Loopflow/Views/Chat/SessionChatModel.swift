@@ -24,7 +24,7 @@ public struct ChatSteerReceipt: Equatable, Sendable {
 @MainActor
 @Observable
 public final class SessionChatModel {
-    public typealias Steer = @MainActor (_ body: String, _ requestID: String) async throws -> ChatSteerReceipt
+    public typealias Steer = @MainActor (_ body: String, _ requestID: String, _ delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -42,6 +42,7 @@ public final class SessionChatModel {
         }
 
         public let id: String
+        let delivery: SteerDeliveryMode
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
@@ -92,12 +93,18 @@ public final class SessionChatModel {
     public private(set) var catchUpDigest: ChatCatchUpDigest?
     @ObservationIgnored private var away: AwayCursor?
     private(set) var continuityNotice: String?
-    var lastVisibleKey: ChatItemKey?
+    var lastVisibleKey: ChatItemKey? {
+        didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
+    }
+    private var restoringPlace: ChatItemKey?
+    @ObservationIgnored private var localReadingSavedAt: Date?
+    @ObservationIgnored private var readingPlaceChanged: ((ChatItemKey?) -> Void)?
     private var followHandoff = false
     private var followDigest = false
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var timelineRevision = UUID()
+    private(set) var disclosureRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
     private var expandedReadKeys: Set<ChatItemKey> = []
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
@@ -110,7 +117,9 @@ public final class SessionChatModel {
     private(set) var flashedQuote: ChatItemKey?
     var citation: ChatCitationSelection?
     public var hasReadingOverlay: Bool { commandListOpen || find != nil }
+    @ObservationIgnored let transcriptScroll = TranscriptScroll()
     public private(set) var isFollowingLatest = true
+    private(set) var latestJump = UUID()
     private(set) var lastSeenKey: ChatItemKey?
 
     public init() {}
@@ -160,6 +169,11 @@ public final class SessionChatModel {
         }
     }
 
+    public func applyExpandedContent(_ next: Reading<ChatTranscript>) {
+        disclosureRevision = UUID()
+        apply(next)
+    }
+
     func replaceDraftFromContinuity(_ text: String) {
         applyingContinuityDraft = true
         draft = text
@@ -204,10 +218,34 @@ public final class SessionChatModel {
 
     func dismissContinuityNotice() { continuityNotice = nil }
 
+    /// A detached place is the same item key a handoff would carry.
+    public func restoreReadingPlace(_ place: ChatItemKey?, savedAt: Date,
+                                    onChange: @escaping (ChatItemKey?) -> Void) {
+        readingPlaceChanged = onChange
+        localReadingSavedAt = savedAt
+        restoringPlace = place
+        if let place {
+            lastSeenKey = place
+            isFollowingLatest = false
+        }
+    }
+
+    private func reportReadingPlace() {
+        if isFollowingLatest {
+            readingPlaceChanged?(nil)
+        } else if let key = restoringPlace ?? lastVisibleKey ?? lastSeenKey {
+            readingPlaceChanged?(key)
+        }
+    }
+
     func applyReadingHandoff(_ handoff: SessionReadingHandoff?, follow: Bool) {
         guard handoff != readingHandoff else { return }
         readingHandoff = handoff
-        followHandoff = handoff != nil && follow
+        followHandoff = follow && handoff.map { $0.recordedAt > (localReadingSavedAt ?? .distantPast) } == true
+        if followHandoff, restoringPlace != nil {
+            restoringPlace = handoff?.lastReadKey
+            lastSeenKey = restoringPlace
+        }
         projectTimeline()
     }
 
@@ -225,6 +263,9 @@ public final class SessionChatModel {
         if followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
             return .handoffRule(key)
         }
+        if let restoringPlace {
+            return timeline.rowContaining(restoringPlace)?.id
+        }
         if followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
             return .catchUpDigest(key)
         }
@@ -239,10 +280,17 @@ public final class SessionChatModel {
             lastSeenKey = key
         case .catchUpDigest(let key):
             lastSeenKey = presentKeys.contains(key) ? key : nil
+        case .item, .reads:
+            guard let restoringPlace else { return }
+            lastSeenKey = restoringPlace
         default: return
         }
+        // Persist the target until the scroll view reports its new visible rows.
+        lastVisibleKey = lastSeenKey
+        restoringPlace = nil
         followDigest = false
-        setFollowingLatest(false)
+        isFollowingLatest = false
+        reportReadingPlace()
     }
 
     private func projectTimeline() {
@@ -254,7 +302,9 @@ public final class SessionChatModel {
 
     func toggleExpanded(_ key: ChatItemKey) {
         guard presentKeys.contains(key) else { return }
-        if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
+        disclose {
+            if expandedKeys.remove(key) == nil { expandedKeys.insert(key) }
+        }
     }
 
     func isExpanded(_ cluster: ChatTimelineProjection.ReadCluster) -> Bool {
@@ -267,11 +317,19 @@ public final class SessionChatModel {
 
     func toggleExpanded(_ cluster: ChatTimelineProjection.ReadCluster) {
         let keys = cluster.items.compactMap { presentKeys.contains($0.key) ? $0.key : nil }
-        if keys.contains(where: expandedReadKeys.contains) {
-            expandedReadKeys.subtract(keys)
-        } else {
-            expandedReadKeys.formUnion(keys)
+        disclose {
+            if keys.contains(where: expandedReadKeys.contains) {
+                expandedReadKeys.subtract(keys)
+            } else {
+                expandedReadKeys.formUnion(keys)
+            }
         }
+    }
+
+    private func disclose(_ update: () -> Void) {
+        setFollowingLatest(false)
+        disclosureRevision = UUID()
+        update()
     }
 
     private var newestItemsFirst: some Collection<ChatItem> {
@@ -342,7 +400,10 @@ public final class SessionChatModel {
     }
 
     public func openCommandList() { commandListOpen = true }
-    func closeCommandList() { commandListOpen = false }
+    func closeCommandList() {
+        commandListOpen = false
+        if find != nil { findFocus = UUID() }
+    }
 
     public func focusComposer() { composeFocus = UUID() }
 
@@ -366,7 +427,7 @@ public final class SessionChatModel {
         func collect(_ item: ChatItem) {
             switch item.content {
             case .thought where density != .all: items.insert(item.key)
-            case .tool(_, _, let status, let input, let output, _)
+            case .tool(_, _, let status, _, let input, let output, _)
                 where status != .failed && (input != nil || output != nil):
                 items.insert(item.key)
             default: break
@@ -384,12 +445,14 @@ public final class SessionChatModel {
         let readKeys = Set(reads.flatMap { $0.items.map(\.key) })
         let allOpen = items.isSubset(of: expandedKeys)
             && reads.allSatisfy { $0.items.contains { expandedReadKeys.contains($0.key) } }
-        if allOpen {
-            expandedKeys.subtract(items)
-            expandedReadKeys.subtract(readKeys)
-        } else {
-            expandedKeys.formUnion(items)
-            expandedReadKeys.formUnion(readKeys)
+        disclose {
+            if allOpen {
+                expandedKeys.subtract(items)
+                expandedReadKeys.subtract(readKeys)
+            } else {
+                expandedKeys.formUnion(items)
+                expandedReadKeys.formUnion(readKeys)
+            }
         }
     }
 
@@ -428,6 +491,7 @@ public final class SessionChatModel {
     public func jumpToLatest() {
         focusedTurn = nil
         setFollowingLatest(true)
+        latestJump = UUID()
     }
 
     /// The view inserts the transient editor layers in the same order as they overlap.
@@ -449,8 +513,10 @@ public final class SessionChatModel {
     public func dismissReadingLayer() -> Bool { handleEscape() }
 
     public func setFollowingLatest(_ following: Bool) {
+        restoringPlace = nil
         isFollowingLatest = following
         if following { lastSeenKey = latestKey }
+        reportReadingPlace()
     }
 
     /// Nil when the old anchor is outside the loaded window. We can't know the
@@ -467,8 +533,12 @@ public final class SessionChatModel {
         return "Latest"
     }
 
-    var submitLabel: String {
-        session?.isHeadless == true || reading.value?.turns.last?.state == .running ? "Steer" : "Send"
+    var isBusy: Bool {
+        session?.isHeadless == true || reading.value?.turns.last?.state == .running
+    }
+
+    func submitLabel(busyMode: SteerDeliveryMode = .immediate) -> String {
+        isBusy ? busyMode.label : "Send"
     }
 
     private var canWrite: Bool {
@@ -493,17 +563,19 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(using steer: Steer) async {
+    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: Steer) async {
         guard canSubmit else { return }
-        let submission = Submission(id: UUID().uuidString, draft: composerDraft, state: .submitting)
+        let submission = Submission(id: UUID().uuidString, delivery: isBusy ? delivery : .immediate,
+                                    draft: composerDraft, state: .submitting)
         composerDraft = ChatDraft()
         submissions.append(submission)
         await send(submission, using: steer)
     }
 
-    public func restoreUnconfirmed(id: String, body: String, reason: String) {
+    public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
         guard !submissions.contains(where: { $0.id == id }) else { return }
-        submissions.append(Submission(id: id, draft: ChatDraft(text: body), state: .unconfirmed(reason: reason)))
+        submissions.append(Submission(id: id, delivery: delivery, draft: ChatDraft(text: body),
+                                      state: .unconfirmed(reason: reason)))
     }
 
     public func resetComposer() {
@@ -554,7 +626,7 @@ public final class SessionChatModel {
     private func send(_ submission: Submission, using steer: Steer) async {
         let state: Submission.State
         do {
-            state = .saved(try await steer(submission.body, submission.id))
+            state = .saved(try await steer(submission.body, submission.id, submission.delivery))
         } catch let rejection as SteerRejected {
             if case .unconfirmed = submission.state {
                 // A rejected resend does not establish what the first attempt did.
@@ -616,12 +688,5 @@ public final class SteerDeliverySubscriptions {
                 if !Task.isCancelled { self?.readers.removeValue(forKey: id) }
             }
         }
-    }
-}
-
-private extension ChatItem {
-    var isAgentMessage: Bool {
-        if case .message = content { return true }
-        return false
     }
 }

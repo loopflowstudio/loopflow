@@ -322,6 +322,7 @@ fn render_item(
             TranscriptItemContent::Tool {
                 name: label(name),
                 status: *status,
+                subject: item.subject.clone(),
                 input: input
                     .as_ref()
                     .map(|value| text(&as_text(value), item.position, Field::Input)),

@@ -345,7 +345,7 @@ struct DesktopHeadlessTests {
         let source = Source(graphs: graphs)
         let model = WorkModel(query: RegistryQuery { args, _ in try await source.read(args) })
         await model.loadGraphCatalog()
-        let rows = model.paletteRows.filter { $0.title == "feature" }
+        let rows = model.paletteRows().filter { $0.title == "feature" }
         #expect(Set(rows.map(\.id)) == [.graph("feature")])
         model.navigation.palette = .workflow("feature")
         let retained = model.graphCatalog.value

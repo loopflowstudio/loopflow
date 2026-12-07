@@ -11,6 +11,7 @@ struct ScopedSettings: View {
     var highlightedKey: String?
     @Environment(\.undoManager) private var undoManager
     @State private var advanced = false
+    @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
 
     var body: some View {
         Form {
@@ -24,6 +25,14 @@ struct ScopedSettings: View {
                 Section("Task Files") {
                     AutosaveToggle(notices: notices, undoManager: undoManager)
                         .settingsRow(SettingsMatch.autosave.id, highlighted: highlightedKey)
+                }
+                Section("Chat") {
+                    Picker(SettingsMatch.chatBusySendMode.title, selection: $busySendMode) {
+                        ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
+                            Text(verbatim: mode.label).tag(mode)
+                        }
+                    }
+                    .settingsRow(SettingsMatch.chatBusySendMode.id, highlighted: highlightedKey)
                 }
             } else if pane == .project {
                 scopeSelector

@@ -286,7 +286,7 @@ final class SessionChatTests: XCTestCase {
             let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
             try await Self.until { stream.isLive }
             XCTAssertNoThrow(try workspace.inspect().find(text: "Live from mini"))
-            XCTAssertNoThrow(try workspace.inspect().find(text: "Steer Session"))
+            XCTAssertNoThrow(try workspace.inspect().find(button: "Send"))
             try await Self.until { stream.model.canHandoffReading }
             try workspace.inspect().find(button: "Continue on Mac").tap()
             try await Self.until {

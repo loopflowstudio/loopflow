@@ -263,6 +263,16 @@ public struct SteerDelivery: Codable, Equatable, Sendable {
     }
 }
 
+/// How a message is delivered to a running Session.
+public enum SteerDeliveryMode: String, CaseIterable, Codable, Sendable {
+    case immediate
+    case afterTurn = "after_turn"
+
+    public var label: String { self == .immediate ? "Steer" : "Queue" }
+    var pendingLabel: String { self == .immediate ? "Sending" : "Queueing" }
+    var alternate: Self { self == .immediate ? .afterTurn : .immediate }
+}
+
 public struct SteerReceipt: Codable, Equatable, Sendable {
     public let identifier: String?
     public let steerID: String

@@ -262,7 +262,16 @@ fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Proje
             Some("tool") => {
                 let state = &part["state"];
                 let call = part["id"].as_str().unwrap_or_default();
-                turns.tool(Some(call), part["name"].as_str(), state["input"].clone());
+                let name = part["name"].as_str();
+                turns.tool_as(
+                    Some(call),
+                    name,
+                    state["input"].clone(),
+                    super::tool_effect(name.unwrap_or("unknown")),
+                    projection
+                        .and_then(|_| state.get("subject_input"))
+                        .filter(|input| !input.is_null()),
+                );
                 let timing = ToolTiming::Measured(tool_duration_ms(part));
                 match state["status"].as_str() {
                     Some("error") => {

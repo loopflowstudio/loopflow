@@ -82,7 +82,7 @@ struct RegistryQueryTests {
         let expected = try reading.decode(Steer.self)
         let revisions = Revisions(["planning": 12])
         let task = "MTG-419"
-        let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, task: task, message: "Check")
+        let write = ServedWrite.sessionSteer(directory: "/repo", session: "session_1", wave: nil, task: task, message: "Check", delivery: .afterTurn)
         let steerID = "11111111-1111-4111-8111-111111111111"
         let query = RegistryQuery(serve: { read in
             if read == .steerGet(steer: steerID, task: nil) {
@@ -104,7 +104,8 @@ struct RegistryQueryTests {
             throw RegistryQueryError("Unexpected CLI invocation")
         }
 
-        let saved = try await query.steerSession(directory: "/repo", session: "session_1", task: task, message: "Check", requestID: "request-1")
+        let saved = try await query.steerSession(directory: "/repo", session: "session_1", task: task, message: "Check",
+                                                 delivery: .afterTurn, requestID: "request-1")
         #expect(saved.identifier == "MTG-419")
         #expect(saved.delivery.runsOn?.label == "mini")
         #expect(try await query.change(write, requestID: "request-1") == revisions)
@@ -120,7 +121,8 @@ struct RegistryQueryTests {
             return ""
         }
         await #expect(throws: RegistryQueryError.self) {
-            try await cli.steerSession(directory: "/repo", session: "session_1", task: nil, message: "Check", requestID: "request-1")
+            try await cli.steerSession(directory: "/repo", session: "session_1", task: nil, message: "Check",
+                                       delivery: .immediate, requestID: "request-1")
         }
         await #expect(throws: RegistryQueryError.self) { try await cli.steer(steerID: "steer-1", task: nil) }
         #expect(throws: RegistryQueryError.self) { try cli.subscribeSteer(steerID: "steer-1", task: nil) }

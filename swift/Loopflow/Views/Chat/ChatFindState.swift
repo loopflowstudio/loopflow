@@ -81,7 +81,7 @@ struct ChatFindState {
                         append(String(text.characters), .prose(block: block, cell: cell))
                     }
                 }
-            case .tool(_, _, _, let input, let output, _):
+            case .tool(_, _, _, _, let input, let output, _):
                 if let input { append(input.text, .input) }
                 if let output { append(output.text, .output) }
             case .omittedRecord: break
@@ -110,7 +110,7 @@ struct ChatFindState {
         return !transcript.turns.lazy.flatMap(\.items).contains { item in
             switch item.content {
             case .request(_, let body), .message(let body), .thought(let body): body.hasMore
-            case .tool(_, _, _, let input, let output, _): input?.hasMore == true || output?.hasMore == true
+            case .tool(_, _, _, _, let input, let output, _): input?.hasMore == true || output?.hasMore == true
             case .omittedRecord: true
             }
         }

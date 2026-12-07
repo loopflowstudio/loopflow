@@ -1,5 +1,5 @@
 Upgrade `lf`, Loopflow Desktop, and the iPhone app together. Restart
-the server on each registered Machine. Protocol revision 21 replaces
+the server on each registered Machine. Protocol revision 22 replaces
 `steer.delivery` with `steer.get`, which returns a `Steer` with a `sentence`
 and per-Session `deliveries` and accepts live subscriptions.
 

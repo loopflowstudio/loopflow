@@ -120,6 +120,31 @@
       ]
     },
     {
+      "name": "toggle-split-focus",
+      "title": "Toggle Split Focus",
+      "scope": "pane",
+      "arguments": [],
+      "keys": [
+        "⌥⌘L"
+      ]
+    },
+    {
+      "name": "cycle-side-tab",
+      "title": "Cycle Browser Tab",
+      "scope": "pane",
+      "arguments": [
+        {
+          "name": "direction",
+          "kind": "direction",
+          "required": true
+        }
+      ],
+      "keys": [
+        "⌃⌘←",
+        "⌃⌘→"
+      ]
+    },
+    {
       "name": "zoom",
       "title": "Zoom Pane",
       "scope": "pane",

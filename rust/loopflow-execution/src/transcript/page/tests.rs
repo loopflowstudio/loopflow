@@ -188,6 +188,65 @@ fn bounded_facts_continue_without_losing_older_turns() {
 }
 
 #[test]
+fn recorded_turn_end_waits_for_the_final_jsonl_record() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let home = ledger.home();
+    let codex = home.join("codex");
+    let _env = crate::config::environment::EnvVarGuard::set("CODEX_HOME", codex.to_str().unwrap());
+    let file = codex.join(format!(
+        "sessions/2026/12/05/rollout-2026-12-05T12-00-00-{NATIVE}.jsonl"
+    ));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    append(
+        &file,
+        [
+            json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"codex-turn"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":"Finish this"}}),
+        ],
+    );
+    let store = store(home);
+    active(&store, "codex", NATIVE);
+    let capture = store.session(SESSION).unwrap().unwrap().captured.unwrap();
+    let ended_at = 1_794_328_071;
+    store
+        .record_answered_turn_end(
+            capture,
+            &NATIVE.into(),
+            "codex-turn",
+            ended_at,
+            &json!({"status":"completed"}),
+        )
+        .unwrap();
+
+    let mut writer = OpenOptions::new().append(true).open(&file).unwrap();
+    let reply = json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":"Final answer."}}).to_string();
+    let (partial_row, rest) = reply.split_at(reply.len() / 2);
+    writer.write_all(partial_row.as_bytes()).unwrap();
+    let cache = Arc::new(observe::Cache::default());
+    let (partial, held) = cache.capture(|| page(&store, None));
+    assert!(partial.window.trailing_partial);
+    let running = &turns(&partial)[0];
+    assert_eq!(running.state, TranscriptTurnState::Running);
+    assert_eq!(running.ended_at, None);
+    assert_eq!(running.items.len(), 1);
+
+    writeln!(writer, "{rest}").unwrap();
+    cache.refresh_all();
+    assert!(held.changed());
+    let (complete, _held) = cache.capture(|| page(&store, None));
+    assert!(!complete.window.trailing_partial);
+    let ended = &turns(&complete)[0];
+    assert_eq!(ended.state, TranscriptTurnState::Ended);
+    assert_eq!(ended.ended_at, rfc3339(ended_at));
+    assert_eq!(ended.items[0].key, running.items[0].key);
+    assert_eq!(ended.items.len(), 2);
+    assert!(matches!(
+        &ended.items[1].content,
+        TranscriptItemContent::Message { body, .. } if body.text == "Final answer."
+    ));
+}
+
+#[test]
 fn a_moved_session_keeps_old_pages_and_chunks_reachable() {
     let ledger = crate::journal::TestLedgerGuard::new();
     let home = ledger.home();

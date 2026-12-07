@@ -229,7 +229,7 @@ struct OffscreenSnapshotHarnessTests {
                     ])
                 ])))
             return SessionChatView(model: model, actions: SessionChatActions(
-                steer: { _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
+                steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
                 loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }
             ))
         }

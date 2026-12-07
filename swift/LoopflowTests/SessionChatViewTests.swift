@@ -278,7 +278,7 @@ struct SessionChatViewTests {
         let digestRule = ChatTimelineProjection.Row.ID.catchUpDigest(anchor.key)
         let variants: [(ChatDensity, [ChatTimelineProjection.Row.ID])] = [
             (.all, [.item(first.key), .item(anchor.key), rule, digestRule, .item(next.key), .item(reply.key)]),
-            (.compact, [.reads(first.key), rule, digestRule, .reads(next.key), .item(reply.key)]),
+            (.compact, [.item(first.key), rule, digestRule, .item(next.key), .item(reply.key)]),
             (.zen, [rule, digestRule, .item(reply.key)]),
         ]
         for (density, expected) in variants {
@@ -363,6 +363,32 @@ struct SessionChatViewTests {
         model.density = .zen
         _ = try view.inspect().find(text: "Error details")
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
+    }
+
+    @Test func compactDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() throws {
+        let thought = item(1, .thought(body: ChatText("Inspect the current state.")))
+        let finished = item(2, .tool(name: "run_command", effect: .runs, status: .completed,
+                                     subject: .init(kind: .command, text: "git status --short"),
+                                     input: nil, output: nil, duration: nil))
+        let other = item(3, .tool(name: "manage_task", effect: .other, status: .completed,
+                                  input: nil, output: nil, duration: nil))
+        let running = item(4, .tool(name: "run_command", effect: .runs, status: .running,
+                                    subject: .init(kind: .command, text: "swift test"),
+                                    input: nil, output: nil, duration: nil))
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([thought, finished, other, running])])))
+        let view = SessionChatView(model: model, actions: actions())
+        _ = try view.inspect().find(text: "swift test")
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: "git status --short") }
+        try view.inspect().find(button: "Thought · 1 command · 1 tool").tap()
+        _ = try view.inspect().find(text: "Inspect the current state.")
+        _ = try view.inspect().find(text: "Ran")
+        _ = try view.inspect().find(text: "git status --short")
+        try view.inspect().find(button: "manage task").tap()
+        _ = try view.inspect().find(text: "manage_task")
+        model.density = .zen
+        _ = try view.inspect().find(text: "swift test")
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: "git status --short") }
     }
 
     @Test(arguments: [false, true])

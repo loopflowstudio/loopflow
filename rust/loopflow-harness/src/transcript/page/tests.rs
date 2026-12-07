@@ -718,7 +718,7 @@ fn subject(kind: TranscriptToolSubjectKind, text: &str) -> TranscriptToolSubject
 }
 
 #[test]
-fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
+fn jsonl_harnesses_emit_tool_subject_and_measured_duration() {
     use TranscriptToolEffect::*;
     use TranscriptToolSubjectKind::{Command, File, Query, Url};
     let claude = |name: &str, input: Value, result: Option<&str>| {
@@ -750,7 +750,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
     assert_eq!(
         claude(
             "Bash",
-            json!({"command":"cargo test"}),
+            json!({"command":"\r\n  cargo test\r\nnext"}),
             Some("2026-12-06T10:00:01.000Z")
         ),
         (Runs, Some(0), Some(subject(Command, "cargo test")))
@@ -803,7 +803,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
         codex(
             "exec_command",
             "function_call",
-            r#"{"cmd":"cargo test","workdir":"/repo"}"#
+            r#"{"cmd":"  \n\ncargo test\nnext","workdir":"/repo"}"#
         ),
         (Runs, Some(5181), Some(subject(Command, "cargo test")))
     );
@@ -813,16 +813,24 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
     );
 
     // Antigravity stamps inference start and records no per-tool duration.
-    for (name, args, subject) in [
+    for (name, args, effect, subject) in [
         (
             "view_file",
             json!({"AbsolutePath":"/repo/main.rs"}),
+            Reads,
             subject(File, "/repo/main.rs"),
         ),
         (
             "read_url_content",
             json!({"Url":"https://example.com/retry"}),
+            Reads,
             subject(Url, "https://example.com/retry"),
+        ),
+        (
+            "run_command",
+            json!({"CommandLine":format!("\n  {}\nnext", "界".repeat(100))}),
+            Runs,
+            subject(Command, &"界".repeat(85)),
         ),
     ] {
         let agy = tool_facts(
@@ -833,29 +841,37 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
                 json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"x","created_at":"2026-12-06T10:00:06Z"}),
             ],
         );
-        assert_eq!(agy, (Reads, None, Some(subject)));
+        assert_eq!(agy, (effect, None, Some(subject)));
     }
 
-    let pi = |result: Value| {
+    let pi = |name: &str, arguments: Value, result: Value| {
         tool_facts(
             HarnessKind::Pi,
             [
                 entry("u", None, json!({"role":"user","content":"go"})),
-                json!({"type":"message","id":"a","parentId":"u","timestamp":"2026-12-06T10:00:00.000Z","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"c","name":"edit","arguments":{"path":"Cargo.toml"}}]}}),
+                json!({"type":"message","id":"a","parentId":"u","timestamp":"2026-12-06T10:00:00.000Z","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"c","name":name,"arguments":arguments}]}}),
                 json!({"type":"message","id":"r","parentId":"a","timestamp":"2026-12-06T10:00:03.000Z","message":result}),
             ],
         )
     };
     let tool_result = json!({"role":"toolResult","toolCallId":"c","content":"ok"});
     assert_eq!(
-        pi(tool_result.clone()),
+        pi("edit", json!({"path":"Cargo.toml"}), tool_result.clone()),
         (Edits, Some(3000), Some(subject(File, "Cargo.toml")))
     );
     let mut measured = tool_result;
     measured["durationMs"] = json!(7);
     assert_eq!(
-        pi(measured),
+        pi("edit", json!({"path":"Cargo.toml"}), measured),
         (Edits, Some(7), Some(subject(File, "Cargo.toml")))
+    );
+    assert_eq!(
+        pi(
+            "bash",
+            json!({"command":"\necho hi\necho bye"}),
+            json!({"role":"toolResult","toolCallId":"c","content":"ok"})
+        ),
+        (Runs, Some(3000), Some(subject(Command, "echo hi")))
     );
 }
 
@@ -874,7 +890,7 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
     opencode_message(&db, 0, "user", json!({"text":"go","time":{"created":1000}}));
     let tool = |name: &str, id: &str, time: Value, state_time: Value, padding: usize| {
         json!({"type":"tool","id":id,"name":name,"time":time,
-               "state":{"status":"completed","input":{"filePath":"src/main.rs","pattern":(name == "grep").then_some("TODO"),"url":(name == "webfetch").then_some("https://example.com/retry"),"command":"cargo test","padding":"x".repeat(padding)},"output":"ok","time":state_time}})
+               "state":{"status":"completed","input":{"filePath":"src/main.rs","pattern":(name == "grep").then_some("TODO"),"url":(name == "webfetch").then_some("https://example.com/retry"),"command":format!("{}\r\n{}\nnext", "\u{2003}".repeat(300), "界".repeat(100)),"padding":"x".repeat(padding)},"output":"ok","time":state_time}})
     };
     let content = |padding| {
         json!({"time":{"created":1000},"finish":"stop","content":[
@@ -903,7 +919,7 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
             [
                 (Reads, Some(320), Some(&subject(File, "src/main.rs"))),
                 (Reads, Some(45), Some(&subject(Query, "TODO"))),
-                (Runs, None, Some(&subject(Command, "cargo test"))),
+                (Runs, None, Some(&subject(Command, &"界".repeat(85)))),
                 (
                     Reads,
                     None,

@@ -239,19 +239,21 @@ keystrokes or resizes.
   counted once; timing is omitted when unmeasured, such as on Antigravity). File
   edits, failed or interrupted calls, and pending or running tools keep their
   own rows, and a running tool joins the summary behind it once it settles.
-  **Zen** hides thoughts and settled non-edit tools while keeping file edits,
-  failed calls, and running tools visible. Individual tool rows summarize what
-  the tool is doing or did from the Machine’s normalized `effect`, `status`,
+  **Zen** hides thoughts and settled non-edit tools while keeping file edits
+  and failed, interrupted, pending, or running calls visible. Individual tool
+  rows summarize what the tool is doing or did from the Machine’s normalized `effect`, `status`,
   `subject`, and `duration_ms`
   ([Live bounded transcripts](telemetry.md#live-bounded-transcripts))—for
   example, `Reading src/parser.rs` → `Read src/parser.rs · 18ms`, or
   `Running cargo test` → `Ran cargo test · 1.8s` (multi-line commands show their
   first non-empty line). File paths and fetched web URLs appear as clickable
-  chips. Expand a row to see the raw tool name, input, and output. Unknown and
+  references. Expand a row to see the raw tool name, input, and output. Unknown and
   MCP tools stay `other` (with `mcp__<server>__<verb>` and underscored names
   split with spaces for display), and Codex `exec` calls invoking
   `tools.apply_patch` appear as edits in every detail mode.
-- The composer’s top fade leaves the transcript’s scroll area unchanged.
+- Human prompts sit on a tinted surface, and wide panes center the transcript
+  and composer on the same reading column. The composer’s top fade leaves
+  the transcript’s scroll area unchanged.
   Hover a turn to reveal **Copy**, **Cite** when it has a reply, and its recorded
   start time (`HH:MM`, `Yesterday`, or date) beside the start of the turn.
   The slot never shifts the text, and scrolling hides it until you move the pointer.

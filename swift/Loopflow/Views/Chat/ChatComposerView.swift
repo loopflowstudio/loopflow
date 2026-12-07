@@ -42,7 +42,8 @@ struct ChatComposerView: View {
         .padding(.horizontal, Spacing.md)
         .padding(.top, isReadOnly ? Spacing.md : Self.topMargin)
         .padding(.bottom, isReadOnly ? Spacing.md : Self.bottomMargin)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: SessionChatView.readingWidth, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .background(palette.background)
     }
 

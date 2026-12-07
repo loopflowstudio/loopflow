@@ -4,48 +4,51 @@ import Testing
 
 @MainActor
 struct SessionChatModelTests {
-    @Test func clustersOnlyAdjacentReadsWithCompleteTiming() {
+    @Test func foldsAdjacentWorkWithoutCrossingVisibleRowsOrTurns() throws {
         let items = [
-            tool(1, .reads, duration: .milliseconds(100), at: "2026-12-06T12:00:00Z"),
-            tool(2, .reads, duration: .milliseconds(200), at: "2026-12-06T12:00:00.100Z"),
-            tool(3, .reads, status: .failed),
-            tool(4, .reads, duration: .milliseconds(500)),
-            tool(5, .reads),
-            tool(6, .other),
-            tool(7, .other),
-            tool(8, .reads),
-            item(9, .thought(body: ChatText("thinking"))),
-            tool(10, .reads)
+            item(1, .thought(body: ChatText("checking"))),
+            tool(2, .runs), tool(3, .other), tool(4, .reads), tool(5, .reads),
+            tool(6, .edits), tool(7, .reads), tool(8, .runs, status: .failed),
+            tool(9, .reads), tool(10, .runs, status: .interrupted),
+            tool(11, .reads), tool(12, .runs, status: .pending),
+            tool(13, .reads), tool(14, .runs, status: .running),
+            tool(15, .reads), item(16, .message(body: ChatText("answer"))),
+            tool(17, .reads)
         ]
-        let turns = [turn(items), turn([tool(11, .reads)])]
-        let timeline = ChatTimelineProjection(turns: turns)
-        #expect(timeline.rows.map(\.id) == [
-            .reads(key(1)), .item(key(3)), .reads(key(4)), .item(key(6)), .item(key(7)),
-            .reads(key(8)), .item(key(9)), .reads(key(10)), .reads(key(11))
-        ])
-        let clusters = timeline.rows.compactMap { row -> ChatTimelineProjection.ReadCluster? in
-            if case .reads(let cluster) = row.content { return cluster }
+        let timeline = ChatTimelineProjection(turns: [turn(items), turn([tool(18, .reads)])])
+        #expect(timeline.rows.map(\.id) == ([1] + Array(6...18)).map { .item(key($0)) })
+        let bursts = timeline.rows.compactMap { row -> ChatTimelineProjection.WorkBurst? in
+            if case .work(let burst) = row.content { return burst }
             return nil
         }
-        #expect(timeline.rows.map(\.followsTool) == [false, true, true, true, true, true, true, false, false])
-        #expect(clusters.map(\.label) == ["2 reads", "2 reads", "1 read", "1 read", "1 read"])
-        #expect(clusters.map(\.durationLabel) == [durationText(0.3), nil, nil, nil, nil])
+        let first = try #require(bursts.first)
+        #expect(first.items == Array(items.prefix(5)))
+        #expect(first.label == "Thought · 1 command · 2 reads · 1 tool")
+        #expect(first.durationLabel == nil)
+        #expect(timeline.rowContaining(key(3))?.id == .item(key(1)))
+        #expect(timeline.rowContaining(key(3))?.lastItemKey == key(5))
     }
 
-    @Test func parallelReadsQueuedBehindACommandCountTheirTimeOnce() {
+    @Test func settledCommandJoinsReadsWithoutChangingTheirRowIdentity() throws {
         let at = "2026-12-06T12:00:00Z"
-        let command = tool(0, .runs, duration: .milliseconds(200), at: at, name: "Bash")
-        let reads = ["Read", "grep", "glob", "web_search", "webfetch"].enumerated().map { index, name in
-            tool(index + 1, .reads, duration: .milliseconds(300), at: at, name: name)
-        }
-        let timeline = ChatTimelineProjection(turns: [turn([command] + reads)])
-        #expect(timeline.rows.map(\.id) == [.item(command.key), .reads(key(1))])
-        guard case .reads(let cluster) = timeline.rows.last?.content else {
-            Issue.record("Expected a read cluster after Bash")
+        let read = tool(1, .reads, duration: .milliseconds(300), at: at,
+                        subject: .init(kind: .file, text: "src/main.rs"))
+        let running = tool(2, .runs, status: .running, at: at)
+        let before = ChatTimelineProjection(turns: [turn([read, running], state: .running)])
+        #expect(before.rows.map(\.id) == [.item(read.key), .item(running.key)])
+        guard case .item = before.rows.first?.content else {
+            Issue.record("Expected a single read with a subject to show its path")
             return
         }
-        #expect(cluster.label == "5 reads")
-        #expect(cluster.durationLabel == durationText(0.3))
+        let command = tool(2, .runs, duration: .milliseconds(200), at: at)
+        let after = ChatTimelineProjection(turns: [turn([read, command])])
+        #expect(after.rows.map(\.id) == [before.rows[0].id])
+        guard case .work(let burst) = after.rows.first?.content else {
+            Issue.record("Expected the settled command to join the read")
+            return
+        }
+        #expect(burst.label == "1 command · 1 read")
+        #expect(burst.durationLabel == durationText(0.3))
     }
 
     @Test func readTimingMergesStaggeredSpansWithoutCountingIdleGaps() throws {
@@ -55,27 +58,27 @@ struct SessionChatModelTests {
             tool(3, .reads, duration: .milliseconds(100), at: "2026-12-06T00:00:03.250000-12:00"),
             tool(4, .reads, duration: .milliseconds(100), at: "2026-12-06T12:00:00.2Z")
         ]
-        let cluster = try #require(ChatTimelineProjection.ReadCluster(items: items))
-        #expect(cluster.items == items)
-        #expect(cluster.durationLabel == durationText(0.6))
+        let burst = try #require(ChatTimelineProjection.WorkBurst(items: items))
+        #expect(burst.items == items)
+        #expect(burst.durationLabel == durationText(0.6))
     }
 
     @Test(arguments: [nil, "not a timestamp", "2026-12-06T12:00:00Zjunk"] as [String?])
-    func missingOrUnparseableStartOmitsClusterTiming(_ at: String?) throws {
-        let cluster = try #require(ChatTimelineProjection.ReadCluster(items: [
+    func missingOrUnparseableStartOmitsBurstTiming(_ at: String?) throws {
+        let burst = try #require(ChatTimelineProjection.WorkBurst(items: [
             tool(1, .reads, duration: .milliseconds(300), at: "2026-12-06T12:00:00Z"),
             tool(2, .reads, duration: .milliseconds(100), at: at)
         ]))
-        #expect(cluster.label == "2 reads")
-        #expect(cluster.durationLabel == nil)
+        #expect(burst.label == "2 reads")
+        #expect(burst.durationLabel == nil)
     }
 
     @Test func measuredZeroIsNotMissingTiming() throws {
         let at = "2026-12-06T12:00:00Z"
         let zero = tool(1, .reads, duration: .zero, at: at)
-        let running = tool(2, .reads, status: .running, at: at)
-        let measured = try #require(ChatTimelineProjection.ReadCluster(items: [zero]))
-        let incomplete = try #require(ChatTimelineProjection.ReadCluster(items: [zero, running]))
+        let unmeasured = tool(2, .reads, at: at)
+        let measured = try #require(ChatTimelineProjection.WorkBurst(items: [zero]))
+        let incomplete = try #require(ChatTimelineProjection.WorkBurst(items: [zero, unmeasured]))
         #expect(measured.durationLabel == durationText(0))
         #expect(incomplete.durationLabel == nil)
     }
@@ -85,14 +88,14 @@ struct SessionChatModelTests {
             item(1, .request(from: .person, body: ChatText("review it"))),
             item(2, .thought(body: ChatText("thinking"))),
             tool(3, .reads), tool(4, .runs), tool(5, .edits), tool(6, .other),
-            tool(7, .reads, status: .failed), tool(8, .runs, status: .failed),
+            tool(7, .reads, status: .failed), tool(8, .runs, status: .running),
             item(9, .message(body: ChatText("found it"))),
             item(10, .omittedRecord(reason: "too large", sourceBytes: 16_000_000))
         ]
         let model = SessionChatModel()
         model.apply(.available(transcript([turn(items)])))
         #expect(model.density == .compact)
-        #expect(model.timeline.rows.count == items.count)
+        #expect(model.timeline.rows.map(\.id) == [1, 2, 5, 6, 7, 8, 9, 10].map { .item(key($0)) })
         model.density = .zen
         #expect(model.timeline.rows.map(\.id) == [1, 5, 7, 8, 9, 10].map { .item(key($0)) })
         model.density = .all
@@ -104,17 +107,17 @@ struct SessionChatModelTests {
         let pending = tool(2, .reads, status: .pending)
         let model = SessionChatModel()
         model.apply(.available(transcript([turn([pending, tool(3, .reads)])], hasOlder: true)))
-        func firstCluster() -> ChatTimelineProjection.ReadCluster? {
-            guard case .reads(let cluster) = model.timeline.rows.first?.content else { return nil }
-            return cluster
+        func firstBurst() -> ChatTimelineProjection.WorkBurst? {
+            guard let row = model.timeline.rowContaining(key(3)), case .work(let burst) = row.content else { return nil }
+            return burst
         }
-        let cluster = try #require(firstCluster())
-        model.toggleExpanded(cluster)
+        let burst = try #require(firstBurst())
+        model.toggleExpanded(burst)
         model.toggleExpanded(pending.key)
 
         let resolved = tool(2, .reads, status: .completed, output: ChatText("result"))
         model.apply(.available(transcript([turn([tool(1, .reads), resolved, tool(3, .reads)])])))
-        let prepended = try #require(firstCluster())
+        let prepended = try #require(firstBurst())
         #expect(model.isExpanded(prepended))
         #expect(model.expandedKeys == [resolved.key])
         #expect(prepended.items[1] == resolved)
@@ -123,7 +126,10 @@ struct SessionChatModelTests {
         #expect(model.expandedKeys.isEmpty)
         #expect(!model.isExpanded(prepended))
         model.apply(.available(transcript([turn([resolved])])))
-        let returned = try #require(firstCluster())
+        guard case .work(let returned) = model.timeline.rows.first?.content else {
+            Issue.record("Expected one read without a subject to stay discoverable")
+            return
+        }
         #expect(!model.isExpanded(returned))
         #expect(model.expandedKeys.isEmpty)
     }
@@ -193,7 +199,7 @@ struct SessionChatModelTests {
         let index = try #require(after.indexByID[target])
         #expect(index == 1)
         #expect(after.rows[index].id == .item(reply.key))
-        #expect(!after.rows[index].followsTool)
+        #expect(!after.rows[index].followsWork)
         #expect(after.turns[after.rows[index].turnIndex].answeringPrompt == prompt)
     }
 
@@ -449,13 +455,13 @@ struct SessionChatModelTests {
     }
 
     @Test func findRevealsOnlyTheActiveMatchWithoutChangingManualDisclosures() async throws {
-        let manual = tool(1, .other, output: ChatText("keep open"))
+        let manual = tool(1, .edits, output: ChatText("keep open"))
         let read = tool(2, .reads, output: ChatText("needle"))
         let thought = item(3, .thought(body: ChatText("Needle in a **thought**")))
         let model = SessionChatModel()
         model.apply(.available(transcript([turn([manual, read, thought])])))
-        guard case .reads(let cluster) = model.timeline.rows[1].content else {
-            Issue.record("Expected a compact read cluster")
+        guard case .work(let burst) = model.timeline.rows[1].content else {
+            Issue.record("Expected a compact read burst")
             return
         }
         model.toggleExpanded(manual.key)
@@ -463,16 +469,19 @@ struct SessionChatModelTests {
         model.queryFind("needle")
         await model.refreshFind(referencePrefixes: [])
         #expect(model.find?.label == "1 of 2")
-        #expect(model.isExpanded(cluster))
+        #expect(model.isExpanded(burst))
         #expect(model.isExpanded(read.key))
         #expect(!model.isExpanded(thought.key))
 
         model.stepFind(-1)
         #expect(model.find?.label == "2 of 2")
-        #expect(!model.isExpanded(cluster))
+        #expect(model.isExpanded(burst))
+        #expect(!model.isExpanded(read.key))
+        #expect(model.find?.current?.row == .item(burst.id))
         #expect(model.isExpanded(thought.key))
         #expect(model.find?.proseHighlight(for: thought.key)?.range == NSRange(location: 0, length: 6))
         model.closeFind()
+        #expect(!model.isExpanded(burst))
         #expect(model.isExpanded(manual.key))
         #expect(!model.isExpanded(thought.key))
         #expect(model.expandedKeys == [manual.key])
@@ -628,11 +637,11 @@ struct SessionChatModelTests {
     private func tool(
         _ record: Int, _ effect: ChatItem.ToolEffect, status: ChatItem.ToolStatus = .completed,
         output: ChatText? = nil, duration: Duration? = nil, at: String? = nil, generation: String = "current",
-        name: String = "provider-tool"
+        name: String = "provider-tool", subject: TranscriptToolSubject? = nil
     ) -> ChatItem {
         // Default to the same name for each effect so the projection cannot pass by guessing names.
         ChatItem(key: key(record, generation: generation), at: at,
-                 content: .tool(name: name, effect: effect, status: status, input: nil, output: output, duration: duration))
+                 content: .tool(name: name, effect: effect, status: status, subject: subject, input: nil, output: output, duration: duration))
     }
 
     private func durationText(_ seconds: Double) -> String {

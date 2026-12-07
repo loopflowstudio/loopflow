@@ -13,6 +13,7 @@ struct OffscreenSnapshotHarnessTests {
     private enum Scene: String {
         case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
         case chat = "Loopflow.SessionChatView"
+        case pane = "LoopflowMac.SessionPaneView"
         case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
     }
 
@@ -30,6 +31,8 @@ struct OffscreenSnapshotHarnessTests {
             Surface(group: "desktop", name: "navigator", scene: .navigator,
                     viewports: [("narrow", 900, 720), ("wide", 1440, 900)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
+                    viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
+            Surface(group: "desktop", name: "pane", scene: .pane,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             mobileChat,
             Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: compact)
@@ -146,6 +149,7 @@ struct OffscreenSnapshotHarnessTests {
         let workActivity: WorkActivitySnapshot
         let repository: String
         let active: RoadmapTask
+        let pane: SessionPaneView
 
         init() throws {
             let decoder = JSONDecoder()
@@ -155,6 +159,34 @@ struct OffscreenSnapshotHarnessTests {
             repository = try #require(roadmap.waves.first?.wave.repo)
             work = try decoder.decode(TaskOverview.self, from: loadFixtureData("task_work.json"))
             workActivity = try WorkFixture.emptyWorkActivity()
+
+            let checkout = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+            let location = WorkspaceIdentity(machineId: "snapshot-machine", worktree: checkout)
+            let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId, opensUnvisitedWork: false)
+            let key = WorkWorkspaceKey(repository: repository, kind: .task, id: active.id)
+            let workspace = workspaces.workspace(for: key, title: active.task.title, location: location)
+            let query = RegistryQuery { _, _ in throw RegistryQueryError("Snapshots read only from fixtures") }
+            let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+            var wire = try loadFixture("session.json")
+            wire["id"] = "chat-snapshot-\(UUID())"
+            wire["title"] = "Roadmap review"
+            wire["provider"] = "agy"
+            wire["cwd"] = location.worktree
+            wire["workspace"] = ["machine_id": location.machineId, "worktree": location.worktree,
+                                 "task_id": active.id, "unavailable": NSNull()]
+            wire["program_status"] = ["seen": true, "records": [["state": "idle"]]]
+            let record = try decoder.decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: wire))
+            sessions.reconcile([record])
+            workspace.multiplexer.load(sessionId: record.id, location: location)
+            let state = try #require(workspace.multiplexer.sessionPane)
+            let transcriptKey = try #require(SessionTranscriptKey(pane: state, workspace: workspace))
+            let transcripts = SessionTranscriptRegistry.shared
+            transcripts.setMode(.chat, for: transcriptKey)
+            transcripts.open(transcriptKey, in: sessions).model.apply(.available(Self.chatTranscript(running: false)))
+            let notices = NoticeCenter()
+            pane = SessionPaneView(pane: state, isFocused: true, sessions: sessions, workspace: workspace,
+                                   context: PaneContext(notices: { notices }), onFocus: { _, _ in })
         }
 
         @ViewBuilder
@@ -162,6 +194,7 @@ struct OffscreenSnapshotHarnessTests {
             switch scene {
             case .navigator: desktopNavigator()
             case .chat: chat()
+            case .pane: pane.environment(\.paneWindowVisible, false)
             case .taskRows: mobileTaskRows()
             }
         }
@@ -197,41 +230,61 @@ struct OffscreenSnapshotHarnessTests {
 
         private func chat() -> some View {
             let model = SessionChatModel()
-            let conversation = ChatConversation(harness: "codex", agentSessionID: "snapshot-chat")
-            func turn(_ offset: Int, _ contents: [ChatItem.Content]) -> ChatTurn {
+            model.apply(.available(Self.chatTranscript(running: true)))
+            return SessionChatView(model: model, actions: SessionChatActions(
+                steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
+                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }
+            ))
+        }
+
+        private static func chatTranscript(running: Bool) -> ChatTranscript {
+            let conversation = ChatConversation(harness: "agy", agentSessionID: "snapshot-chat")
+            func turn(_ offset: Int, state: ChatTurn.State = .ended, _ contents: [ChatItem.Content]) -> ChatTurn {
                 let items = contents.enumerated().map { index, content in
                     ChatItem(key: ChatItemKey(sourceGen: "snapshot", recordLocator: String(offset + index), partOrdinal: 0),
                              content: content)
                 }
-                return ChatTurn(key: items.first?.key, conversation: conversation, state: .ended, items: items)
+                return ChatTurn(key: items.first?.key, conversation: conversation, state: state, items: items)
             }
-            model.apply(.available(ChatTranscript(source: .read,
+            func command(_ text: String, status: ChatItem.ToolStatus = .completed, output: String? = nil) -> ChatItem.Content {
+                .tool(name: "run_command", effect: .runs, status: status, subject: .init(kind: .command, text: text),
+                      input: nil, output: output.map { ChatText($0) }, duration: nil)
+            }
+            func read(_ path: String) -> ChatItem.Content {
+                .tool(name: "view_file", effect: .reads, status: .completed, subject: .init(kind: .file, text: path),
+                      input: nil, output: nil, duration: nil)
+            }
+            return ChatTranscript(source: .read,
                 session: TranscriptSession(interactive: true, title: "Roadmap review", skill: nil, endedAt: nil),
                 turns: [
                     turn(0, [
                         .request(from: .person, body: ChatText("Where does the roadmap get its Task status?")),
-                        .tool(name: "Read", effect: .reads, status: .completed,
-                              input: ChatText("swift/Loopflow/Models/WaveWorkMap.swift"), output: nil,
-                              duration: .milliseconds(120)),
-                        .message(body: ChatText("The roadmap carries each Task’s lifecycle and the current condition. The row shows the reason when a Task needs attention."))
-                    ]),
-                    turn(10, [
-                        .request(from: .person, body: ChatText("Show me what the sidebar reads.")),
+                        .thought(body: ChatText("Trace the status from the roadmap to the sidebar.")),
+                        command("git status --short"),
+                        .tool(name: "manage_task", effect: .other, status: .completed,
+                              input: nil, output: nil, duration: nil),
+                        read("swift/Loopflow/Models/WaveWorkMap.swift"),
+                        read("swift/LoopflowMac/Views/WorkNavigator.swift"),
+                        .tool(name: "replace_file_content", effect: .edits, status: .completed,
+                              subject: .init(kind: .file, text: "docs/surfaces.md"),
+                              input: nil, output: nil, duration: nil),
                         .message(body: ChatText("""
                         ### Sidebar rows
 
-                        [WorkNavigator.swift](swift/LoopflowMac/Views/WorkNavigator.swift) reads the current selection and its working Tasks.
+                        See `docs/surfaces.md` for how the sidebar shows a Task’s lifecycle and the reason it needs attention.
 
                         ```swift
                         let rows = model.sidebarRows
                         ```
                         """))
+                    ]),
+                    turn(10, state: running ? .running : .ended, [
+                        .request(from: .person, body: ChatText("Check what happens when the Task is waiting.")),
+                        command("swift test --filter SidebarStatus", status: .failed,
+                                output: "No tests matched SidebarStatus."),
+                        command("swift test --filter TaskRowStatusTests", status: running ? .running : .completed)
                     ])
-                ])))
-            return SessionChatView(model: model, actions: SessionChatActions(
-                steer: { _, _, _ in throw SessionChatModel.SteerRejected("Snapshots cannot send") },
-                loadEarlier: {}, loadMore: { _ in }, retry: {}, openReference: { _ in }
-            ))
+                ])
         }
 
         private func mobileTaskRows() -> some View {

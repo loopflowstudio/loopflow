@@ -86,6 +86,7 @@ public struct ChatHeaderControls: View {
 /// subscription, paging, and the explicit Session steer write. It applies
 /// receipt and delivery updates to the model separately from transcript pages.
 public struct SessionChatView: View {
+    static let readingWidth: CGFloat = 720
     let model: SessionChatModel
     let actions: SessionChatActions
     let waitingInTerminal: String?
@@ -100,7 +101,7 @@ public struct SessionChatView: View {
     @Environment(\.openURL) private var openURL
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
-    @State private var visibleReads: Set<ChatItemKey> = []
+    @State private var visibleWorkItems: Set<ChatItemKey> = []
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
@@ -264,13 +265,15 @@ public struct SessionChatView: View {
                                         willToggleDisclosure: { wasExpanded in
                                             collapseRevision = wasExpanded ? model.timelineRevision : nil
                                         }, model: model, hover: turnHover,
-                                        readVisibility: updateReadVisibility)
+                                        workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
                 }
             }
             .scrollTargetLayout()
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
+            .frame(maxWidth: Self.readingWidth)
+            .frame(maxWidth: .infinity)
             .background { model.transcriptScroll }
         }
         .chatTranscriptInteraction {
@@ -289,7 +292,7 @@ public struct SessionChatView: View {
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
             model.followContinuity(to: target)
             let anchor: UnitPoint = switch target {
-            case .item, .reads: .bottom
+            case .item: .bottom
             default: .top
             }
             position.scrollTo(id: target, anchor: anchor)
@@ -358,15 +361,15 @@ public struct SessionChatView: View {
     private var bottomVisibleKey: ChatItemKey? {
         visible.compactMap { model.timeline.indexByID[$0] }.sorted(by: >).lazy.compactMap { index in
             let row = model.timeline.rows[index]
-            if case .reads(let cluster) = row.content, model.isExpanded(cluster) {
-                return cluster.items.last { visibleReads.contains($0.key) }?.key ?? cluster.id
+            if case .work(let burst) = row.content, model.isExpanded(burst) {
+                return burst.items.last { visibleWorkItems.contains($0.key) }?.key ?? burst.id
             }
             return row.lastItemKey
         }.first
     }
 
-    private func updateReadVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
-        if isVisible { visibleReads.insert(key) } else { visibleReads.remove(key) }
+    private func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
+        if isVisible { visibleWorkItems.insert(key) } else { visibleWorkItems.remove(key) }
     }
 
     private func jumpToQuote(_ key: ChatItemKey) {

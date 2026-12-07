@@ -2108,8 +2108,8 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
             home.path(),
             &["context", "--wave", "tools/parser", "--json"],
         );
-        assert_eq!(context["memory"][0]["id"], child_note["id"]);
-        assert_eq!(context["memory"][1]["id"], parent_note["id"]);
+        assert_eq!(context["memory"][0]["id"], parent_note["id"]);
+        assert_eq!(context["memory"][1]["id"], child_note["id"]);
         assert_eq!(std::fs::read_to_string(root.join("GOAL.md")).unwrap(), goal);
         std::fs::rename(
             repo.path().join(".lf/wave"),

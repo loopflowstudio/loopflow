@@ -562,6 +562,9 @@ fn build_prompt_at(
             mode,
             docs: Vec::new(),
             wave,
+            task: task_input
+                .as_ref()
+                .map(|(_, seed)| seed.task.id.to_string()),
             message: message.map(|value| value.to_string()),
             skill_arguments: arguments.to_string(),
             no_loopflow: standalone_native,

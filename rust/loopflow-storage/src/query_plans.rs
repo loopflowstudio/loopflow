@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 23] = [
+const GROWING: [&str; 24] = [
     "agent_sessions",
     "processes",
     "run_attempts",
@@ -36,6 +36,7 @@ const GROWING: [&str; 23] = [
     "task_update_readings",
     "tasks",
     "usage_daily_rollups",
+    "work_memories",
     "work_settings",
 ];
 
@@ -70,13 +71,14 @@ const GROWING: [&str; 23] = [
 /// Run statistics are from the December 6 execution-only replay of 1,023
 /// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
 /// predates durable breakpoint payloads; the migration test supplies a parked one.
+/// Work memory statistics count 271 stored notes on December 6.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
-         'run_attempts','run_steps','runs');
+         'run_attempts','run_steps','runs','work_memories');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
          ('run_attempts','run_attempts_carrier','0 0 0 0 0'),
          ('run_attempts','run_attempts_run','4186 1'),
@@ -191,6 +193,10 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('workspaces','workspaces_work','1363 1'),
          ('workspaces','workspaces_stack_parent','11 2'),
          ('workspaces','workspaces_parent_pr','11 2'),
+         ('work_memories','work_memories_work_owner','271 68 6 5'),
+         ('work_memories','work_memories_repo_id','271 68 1'),
+         ('work_memories','work_memories_owner','271 68 46 6 5'),
+         ('work_memories','sqlite_autoindex_work_memories_1','271 1'),
          ('task_ownership','idx_task_ownership_task','895 1'),
          ('task_ownership','sqlite_autoindex_task_ownership_1','895 1'),
          ('task_primary_sessions','sqlite_autoindex_task_primary_sessions_1','319 1'),
@@ -777,11 +783,7 @@ mod tests {
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             let _ = store.work_links(&work_id).unwrap();
-            let _ = store
-                .work_settings_lineage(&repo, Some(task_id.as_str()))
-                .unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
-            let _ = store.personal_settings().unwrap();
         });
         assert!(
             traced
@@ -812,6 +814,43 @@ mod tests {
             "ended-name lookup missed tasks_repository_work_name:\n{}",
             plan.join("\n")
         );
+    }
+
+    #[test]
+    fn context_walk_reads_settings_memories_and_workspaces_by_index() {
+        let (_home, store, task) = crate::test_fixture::store_with_task();
+        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+        store
+            .add_memory("/repo", &work, "Task note", "fixture")
+            .unwrap();
+        let traced = statements(&store, || {
+            let walk = store
+                .work_context_walk(
+                    Some("/repo"),
+                    &["LOO-999999", "platform/sync", "PROBE-1"],
+                    None,
+                )
+                .unwrap();
+            assert_eq!(walk.matched_selector, Some(2));
+            assert_eq!(walk.memories.len(), 1);
+            assert_eq!(
+                walk.workspace_root.as_deref(),
+                Some(std::path::Path::new("/repo.probe"))
+            );
+            let inspected = store
+                .work_context_walk(
+                    Some("/repo"),
+                    &[],
+                    Some(std::path::Path::new("/repo.probe")),
+                )
+                .unwrap();
+            assert_eq!(inspected.nodes.last().unwrap().settings.id, work);
+            let _ = store
+                .work_context_walk(None, &["org-area", "abcd"], None)
+                .unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
     }
 
     #[test]

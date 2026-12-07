@@ -100,6 +100,7 @@ fn golden_prompts_match() {
                 ClipboardContext::Off
             },
             wave: case.wave.clone(),
+            task: None,
             related_repos: Vec::new(),
         };
 

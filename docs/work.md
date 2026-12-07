@@ -820,7 +820,8 @@ Memory reads walk from the selected Work through each parent to the repository.
 For selected Work, `lf memory list` shows local and inherited active entries, one line each,
 labelled with its owning Work (`--local` shows only the selected node). A
 multi-line note ends in `…`; `lf memory show <id>` prints the whole note. At startup and
-after compaction, agents receive active memory along the same chain. When the
+after compaction, agents receive the same active notes ordered root to leaf
+(`repository → Areas → Work`). When the
 notes outgrow the hook's 10,000-byte limit, the hook points to the context
 manifest, which holds the full text and source for each entry
 ([Context budgets and assembly](config.md#context-budgets-and-assembly)).

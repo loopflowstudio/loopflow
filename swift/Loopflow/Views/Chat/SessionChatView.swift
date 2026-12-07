@@ -70,7 +70,6 @@ public struct SessionChatView: View {
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
 
-    @Environment(\.isEnabled) private var enabled
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -128,25 +127,11 @@ public struct SessionChatView: View {
         }
         .overlay(alignment: .top) {
             if model.commandListOpen {
-                ChatCommandList(commands: chatCommands, close: model.closeCommandList)
+                ChatCommandList(commands: model.platformReadingCommands + actions.commands(), close: model.closeCommandList)
                     .padding(Spacing.md)
             }
         }
-        #if os(iOS)
-        .background {
-            if enabled && hardwareKeyboardConnected {
-                Group {
-                    ForEach(mobileCommands, id: \.command.id) { action in
-                        Button(action.command.title, action: action.command.perform).keyboardShortcut(action.shortcut)
-                    }
-                    Button("Chat commands", action: model.openCommandList).keyboardShortcut("k")
-                }
-                .opacity(0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
-        #endif
+        .chatReadingShortcuts(model: model)
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }
@@ -193,25 +178,6 @@ public struct SessionChatView: View {
     }
 
     private var session: TranscriptSession? { model.session ?? hostSession }
-
-    private var chatCommands: [SessionChatCommand] {
-        #if os(iOS)
-        mobileCommands.map(\.command) + actions.commands()
-        #else
-        actions.commands()
-        #endif
-    }
-
-    #if os(iOS)
-    private var mobileCommands: [(command: SessionChatCommand, shortcut: KeyboardShortcut)] {
-        [
-            (.init(id: "find", title: "Find in transcript", keys: "⌘F", perform: model.openFind), .init("f")),
-            (.init(id: "detail", title: "Cycle transcript detail", keys: "⌘⇧D", perform: model.cycleDensity),
-             .init("d", modifiers: [.command, .shift])),
-            (.init(id: "stash", title: "Stash or restore draft", keys: "⌘S", perform: model.toggleStash), .init("s")),
-        ]
-    }
-    #endif
 
     private var toolbar: some View {
         @Bindable var model = model
@@ -342,13 +308,10 @@ public struct SessionChatView: View {
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
         }
-        #if os(iOS)
-        .scrollDismissesKeyboard(.interactively)
-        .onTranscriptSelectionPress {
+        .chatTranscriptInteraction {
             userScrolling = false
             model.setFollowingLatest(false)
         }
-        #endif
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {

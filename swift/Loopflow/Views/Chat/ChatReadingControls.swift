@@ -51,9 +51,7 @@ struct ChatFindBar: View {
         .padding(.vertical, Spacing.xs)
         .background(palette.surface)
         .task(id: model.findFocus) { if enabled { focused = true } }
-        #if os(iOS)
-        .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }
-        #endif
+        .releaseChatReadingFocus($focused, whenDisabled: !enabled)
     }
 }
 
@@ -129,9 +127,7 @@ struct ChatCommandList: View {
         .overlay { RoundedRectangle(cornerRadius: CornerRadius.floating).strokeBorder(palette.borderStrong) }
         .accessibilityAddTraits(.isModal)
         .task { if enabled { focused = true } }
-        #if os(iOS)
-        .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }
-        #endif
+        .releaseChatReadingFocus($focused, whenDisabled: !enabled)
     }
 
     private func keyCommand(_ action: () -> Void) -> KeyPress.Result {

@@ -13,10 +13,12 @@ use crate::git::{current_branch, get_default_branch, is_clean, rev_parse};
 use crate::ops::error::{OpsError, OpsResult};
 use crate::store::{default_db_path, open_existing_store, SharedStore};
 use fs2::FileExt;
+use loopflow_model::durable::TaskId;
+use loopflow_storage::sqlite::{tracker_actions::ActionOwner, workspaces::AttachedPr};
 use loopflow_storage::work::task::{
     CiCheck, CiObservation, CiState, GithubObservation, GithubObservationResult, GithubPr,
-    Observation, PrMergeMode, PrMergeRequest, PrPhase, PrPresentation, PrPublication, Task,
-    TaskEventKind, TaskPr, TaskPrId,
+    Observation, PrMergeMode, PrMergeRequest, PrPhase, PrPublication, Task, TaskEventKind, TaskPr,
+    TaskPrId,
 };
 use time::format_description::well_known::Rfc3339;
 
@@ -140,103 +142,20 @@ pub(super) fn next_task_pr(store: &SharedStore, task: &Task) -> OpsResult<TaskPr
     })
 }
 
-pub(in crate::ops) fn request_task_pr_publication_for(
-    repo: &Path,
+pub(in crate::ops) fn validate_task_pr_copy(
+    managed: &ManagedTask,
     title: &str,
     body: &str,
-    managed: &ManagedTask,
-) -> OpsResult<bool> {
-    let title = title.trim();
-    let body = body.trim();
-    if title.is_empty() || body.is_empty() {
+) -> OpsResult<()> {
+    if title.trim().is_empty() || body.trim().is_empty() {
         return Err(task_error(
             "Task PR settlement requires a non-empty reviewer-facing title and body; supply both or let Loopflow generate them",
         ));
     }
-    block_on_task(async move {
-        let ManagedTask::Managed { store, task } = managed.reload().await? else {
-            return Ok(false);
-        };
-        let context = _task_pr_context_from_store(&store, &task).await?;
+    if let Some(context) = task_pr_context_for(managed)? {
         _validate_task_pr_copy(&context, body)?;
-        let existing = store.active_task_pr(&task.id).await.map_err(task_error)?;
-        let existing = existing.filter(|pr| !pr.is_settled());
-        let creating = existing.is_none();
-        let mut pr = match existing {
-            Some(pr) => pr,
-            None => next_task_pr(&store, &task)?,
-        };
-        let branch = crate::git::current_branch(repo)?
-            .ok_or_else(|| task_error("Task worktree is not on a branch"))?;
-        if pr.branch != branch {
-            return Err(task_error(format!(
-                "Task {} active PR expects branch {:?}, but the worktree is on another branch",
-                task.identifier, pr.branch
-            )));
-        }
-        let now = time::OffsetDateTime::now_utc();
-        let github = pr.github().cloned();
-        let merge = pr
-            .publication
-            .as_ref()
-            .and_then(|publication| publication.merge.as_ref())
-            .filter(|request| {
-                github
-                    .as_ref()
-                    .and_then(|github| github.head_sha.as_deref())
-                    == Some(request.head_sha.as_str())
-            })
-            .cloned();
-        pr.publication = Some(PrPublication {
-            requested_at: pr
-                .publication
-                .as_ref()
-                .map_or(now, |publication| publication.requested_at),
-            presentation: pr
-                .publication
-                .as_ref()
-                .and_then(|publication| publication.presentation.clone()),
-            github,
-            merge,
-        });
-        pr.updated_at = now;
-        if creating {
-            store.insert_task_pr(&pr).await
-        } else {
-            store.update_task_pr(&pr).await
-        }
-        .map_err(|error| task_error(format!("failed to request PR publication: {error}")))?;
-        Ok(true)
-    })
-}
-
-pub(in crate::ops) fn record_task_pr_presentation_for(
-    repo: &Path,
-    title: &str,
-    body: &str,
-    managed: &ManagedTask,
-) -> OpsResult<()> {
-    let head_sha = rev_parse(repo, "HEAD")?;
-    block_on_task(async {
-        let ManagedTask::Managed { store, task } = managed.reload().await? else {
-            return Ok(());
-        };
-        let mut pr = store
-            .active_task_pr(&task.id)
-            .await
-            .map_err(task_error)?
-            .ok_or_else(|| task_error("publication intent disappeared"))?;
-        let publication = pr
-            .publication
-            .as_mut()
-            .ok_or_else(|| task_error("publication was not requested"))?;
-        publication.presentation = Some(PrPresentation {
-            title: title.into(),
-            body: body.into(),
-            head_sha,
-        });
-        store.update_task_pr(&pr).await.map_err(task_error)
-    })
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -897,105 +816,45 @@ async fn require_task_pr_range_nonempty_in(
     Ok(())
 }
 
-pub(in crate::ops) fn attach_task_github_pr_for(
+pub(in crate::ops) fn after_workspace_pr_attach(
     repo: &Path,
-    github_pr: Option<&crate::ops::pr::PrInfo>,
-    managed: &ManagedTask,
-) -> OpsResult<bool> {
-    block_on_task(async move {
-        let ManagedTask::Managed { store, task } = managed.reload().await? else {
-            return Ok(false);
-        };
-        let mut pr = store
-            .active_task_pr(&task.id)
-            .await
-            .map_err(|error| task_error(format!("failed to read active PR: {error}")))?
-            .ok_or_else(|| task_error(format!("Task {} has no active PR", task.identifier)))?;
-        let github_pr = github_pr.ok_or_else(|| {
-            task_error(format!(
-                "GitHub PR for Task {} could not be read after creation or update",
-                task.identifier
-            ))
-        })?;
-        if github_pr.branch != pr.branch {
-            return Err(task_error(format!(
-                "Task {} active PR expects branch {:?}, but GitHub reported {:?}",
-                task.identifier, pr.branch, github_pr.branch
-            )));
-        }
-        let number = u32::try_from(github_pr.number).map_err(|_| {
-            task_error(format!(
-                "pull request #{} exceeds supported range",
-                github_pr.number
-            ))
-        })?;
-        let url = github_pr.url.clone();
-        if pr
-            .github()
-            .is_some_and(|known| known.number != number || known.url != url)
-        {
-            return Err(task_error(
-                "Task already owns a different pull request; new delivery requires a new Task",
-            ));
-        }
-        let opened = pr
-            .github()
-            .is_none_or(|github| github.number != number || github.url != url);
-        // An existing GitHub PR may predate local publication. Retain its
-        // identity now; reviewer copy is recorded only after promotion succeeds.
-        let publication = pr.publication.get_or_insert_with(|| PrPublication {
-            requested_at: time::OffsetDateTime::now_utc(),
-            presentation: None,
-            github: None,
-            merge: None,
-        });
-        // A known identity can carry a head-pinned merge request. Revoke it
-        // before replacing its head; the previously acknowledged identity
-        // remains stored if that reconciliation fails. First attachment has
-        // no merge request and can be saved immediately.
-        invalidate_stale_merge_request(repo, publication, github_pr)?;
-        publication.github = Some(GithubPr {
-            number,
-            url: url.clone(),
-            head_sha: github_pr.head_sha.clone(),
-        });
-        // Persist acknowledged identity before any further provider operation.
-        pr.updated_at = time::OffsetDateTime::now_utc();
-        store
-            .update_task_pr(&pr)
-            .await
-            .map_err(|error| task_error(format!("failed to attach GitHub PR: {error}")))?;
-        if opened {
+    store: &SharedStore,
+    task_id: &TaskId,
+    attached: AttachedPr,
+    github: GithubPr,
+) -> OpsResult<()> {
+    block_on_task(async {
+        if attached.opened {
             let event = TaskEventKind::PrOpened {
-                pr_id: pr.id.clone(),
-                sequence: pr.sequence,
-                number,
-                url,
+                pr_id: attached.id,
+                sequence: attached.sequence,
+                number: github.number,
+                url: github.url,
             };
             store
-                .append_task_event(&task.id, &event)
+                .append_task_event(task_id, &event)
                 .await
                 .map_err(task_error)?;
         }
         crate::ops::planning_sync::sync_after_save(
-            &store,
+            store,
             &repo.to_string_lossy(),
-            Some(&loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(task.id.clone())),
+            Some(&ActionOwner::Task(task_id.clone())),
         )
         .await;
-        Ok(true)
+        Ok(())
     })
 }
 
 /// A merge request belongs to one exact head. Revoke an armed auto-merge before
 /// forgetting a stale request so a later push cannot inherit settlement intent.
-fn invalidate_stale_merge_request(
+pub(in crate::ops) fn invalidate_stale_merge_request(
     repo: &Path,
-    publication: &mut PrPublication,
+    request: Option<&PrMergeRequest>,
     github_pr: &crate::ops::pr::PrInfo,
-) -> OpsResult<()> {
-    let Some(request) = publication.merge.as_ref() else {
-        return Ok(());
+) -> OpsResult<bool> {
+    let Some(request) = request else {
+        return Ok(false);
     };
     let observed_head = github_pr.head_sha.as_deref().ok_or_else(|| {
         task_error(format!(
@@ -1004,7 +863,7 @@ fn invalidate_stale_merge_request(
         ))
     })?;
     if observed_head == request.head_sha {
-        return Ok(());
+        return Ok(false);
     }
     if request.mode == PrMergeMode::Auto && matches!(github_pr.state.as_str(), "open" | "draft") {
         let number = u32::try_from(github_pr.number).map_err(|_| {
@@ -1015,8 +874,7 @@ fn invalidate_stale_merge_request(
         })?;
         crate::ops::pr::disable_auto_merge(repo, number)?;
     }
-    publication.merge = None;
-    Ok(())
+    Ok(true)
 }
 
 pub async fn reconcile_task_pr(store: &SharedStore, task: &mut Task) -> OpsResult<Option<TaskPr>> {
@@ -1267,7 +1125,9 @@ pub(super) async fn reconcile_task_pr_observation(
         github: None,
         merge: None,
     });
-    invalidate_stale_merge_request(&repo, publication, &github_pr)?;
+    if invalidate_stale_merge_request(&repo, publication.merge.as_ref(), &github_pr)? {
+        publication.merge = None;
+    }
     publication.github = Some(GithubPr {
         number,
         url: url.clone(),

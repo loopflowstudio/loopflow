@@ -475,7 +475,7 @@ Git commands work under `yolo: false` too.
 ```bash
 lf context                         # budgets, sources, and current usage
 lf context --work billing          # measure one area's memory
-lf context --work LOO-14           # measure inherited memory
+lf context --work LOO-14           # measure inherited memory (reads LOO-14's live worktree)
 ```
 
 ```yaml
@@ -486,16 +486,19 @@ context:
 ```
 
 `lf context` compares all active memory to the authoring targets for tokens
-and bytes. Launches proceed at any size.
+and bytes. Run from another checkout, `lf context --work LOO-14` reads
+`.lf/config.yaml`, `MEMORY.md`, and `.lf/scratch/` from LOO-14's live worktree
+(falling back to the current checkout when the Work has no live worktree).
+Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
-- Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the
-  Workspace's `.lf/scratch/` directory (falling back to the repository root for
-  unbound launches), and briefs, `.lf/config.yaml`, `MEMORY.md`, and active
-  [work memory](work.md#memory) gathered root to leaf
-  (`My Work → Org Areas → Repo → Areas → Work`) inside a refreshed block that
-  survives compaction.
+- Loopflow adds `LOOPFLOW.md` (the operating contract) and resolves launch
+  settings from `My Work` down ([Which value wins](#which-value-wins)).
+- A refreshed context block that survives compaction is gathered root to leaf:
+  area briefs and active [work memory](work.md#memory) from
+  `repository → Areas → Work` (plus the repository's `MEMORY.md`), together
+  with Markdown from the launch checkout's `.lf/scratch/`.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
   original sources. Hook memory accounting in `lf session usage --context` is

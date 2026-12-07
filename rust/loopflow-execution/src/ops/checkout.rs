@@ -166,7 +166,7 @@ pub fn checkout_base(repo: &Path, default_branch: &str) -> OpsResult<CheckoutBas
 pub(super) fn checkout_base_for(
     repo: &Path,
     default_branch: &str,
-    delivery: &super::workspace::Delivery,
+    delivery: &super::workspace::WorkspaceDelivery,
 ) -> OpsResult<CheckoutBase> {
     if let Some(stack) = super::task::task_stack_for(repo, &delivery.task)? {
         return Ok(CheckoutBase::Stacked(Box::new(stack)));

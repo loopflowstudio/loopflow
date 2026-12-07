@@ -110,7 +110,7 @@ struct LinkedTaskPage: Equatable {
 @MainActor
 @Observable
 final class WorkModel {
-    @ObservationIgnored private var workspaceRegistry: SessionsWorkspaceRegistry?
+    @ObservationIgnored private(set) var workspaceRegistry: SessionsWorkspaceRegistry?
     @ObservationIgnored private var workspaceRepository: String?
 
     private var viewOpening: UUID?

@@ -60,6 +60,7 @@ pub mod terminal_title;
 pub mod trace;
 pub mod transcript;
 pub mod work;
+pub mod work_context;
 pub use loopflow_definitions::builtins;
 pub use loopflow_model::{id, program_status};
 #[cfg(unix)]

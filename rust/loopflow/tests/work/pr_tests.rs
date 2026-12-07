@@ -451,23 +451,15 @@ fn task_snapshot_reads_its_current_parent_project() {
     repo.create_branch(branch);
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let runtime = tokio::runtime::Runtime::new().expect("task runtime");
+    let scope = repo.path().canonicalize().unwrap().display().to_string();
     let mut observation: crate::test_linear_input::IssueFixture =
-        loopflow_test_support::retained_task_input(
-            &task.database,
-            &repo.path().to_string_lossy(),
-            &task.task.identifier,
-        );
+        loopflow_test_support::retained_task_input(&task.database, &scope, &task.task.identifier);
     let project = observation.project.as_mut().unwrap();
     project.slug = "current-project".into();
     project.revision = Some("2026-10-05T12:00:00Z".into());
     let project_id = project.id.clone();
     runtime
-        .block_on(task.store.seed_issue(
-            &repo.path().to_string_lossy(),
-            "linear",
-            observation,
-            None,
-        ))
+        .block_on(task.store.seed_issue(&scope, "linear", observation, None))
         .unwrap();
 
     let snapshot =
@@ -761,21 +753,13 @@ fn task_pr_missing_cached_linear_url_refuses_before_remote_mutation() {
     push_branch(&repo, branch);
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let runtime = tokio::runtime::Runtime::new().expect("task runtime");
+    let scope = repo.path().canonicalize().unwrap().display().to_string();
     let mut observation: crate::test_linear_input::IssueFixture =
-        loopflow_test_support::retained_task_input(
-            &task.database,
-            &repo.path().to_string_lossy(),
-            &task.task.identifier,
-        );
+        loopflow_test_support::retained_task_input(&task.database, &scope, &task.task.identifier);
     observation.item.url = None;
     observation.item.revision = Some("2026-09-30T00:00:00Z".into());
     runtime
-        .block_on(task.store.seed_issue(
-            &repo.path().to_string_lossy(),
-            "linear",
-            observation,
-            None,
-        ))
+        .block_on(task.store.seed_issue(&scope, "linear", observation, None))
         .unwrap();
 
     let result = create_or_update_pr(

@@ -3,7 +3,7 @@ use std::path::Path;
 use loopflow_storage::pr_landing::PrLandingId;
 use loopflow_storage::work::task::PrMergeMode;
 
-use super::{task::delivery as task_delivery, workspace::Delivery};
+use super::{task::delivery as task_delivery, workspace::WorkspaceDelivery};
 use crate::git::{get_default_branch, git_stdout, is_clean};
 use crate::ops::commit::{commit_workflow, CommitOptions};
 use crate::ops::error::{OpsError, OpsResult};
@@ -33,7 +33,7 @@ pub(super) fn prepare_pr(
     options: &LandOptions,
     mode: PrMergeMode,
     integration: Integration,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     repair_of: Option<&PrLandingId>,
     progress: &impl Progress,
 ) -> OpsResult<(PrInfo, task_delivery::TaskPrMutationGuard)> {
@@ -240,7 +240,7 @@ fn resolve_pr_copy(
     repo_root: &Path,
     head: &str,
     options: &LandOptions,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<PrCopy> {
     if let Some(title) = &options.pr_title {
@@ -297,7 +297,7 @@ fn prepare_land(
 fn needs_resync(
     repo_root: &Path,
     current_pr: Option<&PrInfo>,
-    delivery: &Delivery,
+    delivery: &WorkspaceDelivery,
 ) -> OpsResult<bool> {
     if crate::ops::task::stack_for_landing(repo_root, &delivery.task)?.is_some() {
         return Ok(true);
@@ -311,7 +311,11 @@ fn needs_resync(
     }
 }
 
-fn sync_land(repo_root: &Path, delivery: &Delivery, progress: &impl Progress) -> OpsResult<()> {
+fn sync_land(
+    repo_root: &Path,
+    delivery: &WorkspaceDelivery,
+    progress: &impl Progress,
+) -> OpsResult<()> {
     let onto = crate::git::integration_base(repo_root)?;
     // Use the recorded parent base when integrating a squash-landed stack.
     let stacked = crate::ops::task::stack_for_landing(repo_root, &delivery.task)?;

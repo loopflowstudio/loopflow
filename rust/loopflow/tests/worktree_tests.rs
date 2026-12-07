@@ -5,13 +5,11 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use loopflow_execution::git::worktrees::{
-    list_worktrees, main_repo_root, prune_worktrees, push_branch_with_upstream,
-    schedule_upstream_sync, sibling_worktree_name_with_main, Worktree, WorktreeKeepReason,
-    WorktreeOwnership, WorktreePruneReason, WorktreePruneReport, WorktreePruneTarget,
+    list_worktrees, main_repo_root, prune_worktrees, schedule_upstream_sync,
+    sibling_worktree_name_with_main, Worktree, WorktreeKeepReason, WorktreeOwnership,
+    WorktreePruneReason, WorktreePruneReport, WorktreePruneTarget,
 };
-use loopflow_execution::git::{
-    is_clean, origin_branch, worktree_add, worktree_remove, WorktreeBranch,
-};
+use loopflow_execution::git::{is_clean, origin_branch, worktree_remove};
 use loopflow_test_support::TestRepo;
 
 fn new_worktree(repo: &Path, name: &str, base: Option<&str>) -> Worktree {
@@ -23,15 +21,18 @@ fn new_worktree(repo: &Path, name: &str, base: Option<&str>) -> Worktree {
         "{}/{name}",
         loopflow_execution::naming::git_user(repo).unwrap()
     );
-    worktree_add(
+    git_stdout(
         repo,
-        &path,
-        &branch,
-        WorktreeBranch::New {
-            start_point: base.unwrap_or("main"),
-        },
-    )
-    .unwrap();
+        &[
+            "worktree",
+            "add",
+            "--no-track",
+            "-b",
+            &branch,
+            path.to_str().unwrap(),
+            base.unwrap_or("main"),
+        ],
+    );
     Worktree {
         path: path.canonicalize().unwrap(),
         branch,
@@ -131,32 +132,80 @@ fn workspace_place_takes_up_existing_work_without_a_run() {
 }
 
 #[test]
-fn failed_checkout_hook_reports_failure_and_preserves_the_checkout() {
-    use std::os::unix::fs::PermissionsExt;
+fn wt_create_takes_a_ready_checkout_but_skips_a_locked_one() {
+    use std::os::unix::fs::MetadataExt;
     let repo = TestRepo::new();
-    let hook = repo.path().join(".git/hooks/post-checkout");
-    fs::write(
-        &hook,
-        "#!/bin/sh\necho 'dependency setup failed' >&2\nexit 1\n",
-    )
+    let home = tempfile::tempdir().unwrap();
+    let first = create_persistent(home.path(), repo.path(), "first");
+    let ready = first.with_file_name(".ready");
+    let ready_arg = ready.to_str().unwrap();
+    git_stdout(repo.path(), &["worktree", "add", "--detach", ready_arg]);
+    let warmed = fs::metadata(&ready).unwrap().ino();
+    git_stdout(repo.path(), &["worktree", "lock", ready_arg]);
+    let cold = create_persistent(home.path(), repo.path(), "cold");
+    assert_ne!(fs::metadata(&cold).unwrap().ino(), warmed);
+    assert_eq!(fs::metadata(&ready).unwrap().ino(), warmed);
+
+    git_stdout(repo.path(), &["worktree", "unlock", ready_arg]);
+    let warm = create_persistent(home.path(), repo.path(), "warm");
+    assert_eq!(fs::metadata(&warm).unwrap().ino(), warmed);
+    assert_eq!(git_stdout(&warm, &["rev-parse", "HEAD"]), repo.head_sha());
+    assert_eq!(origin_branch(&warm).unwrap(), None);
+    assert!(warm.join(".lf/scratch").is_dir());
+    let marker = git_stdout(&warm, &["rev-parse", "--git-path", "loopflow-created"]);
+    assert!(warm.join(marker).is_file());
+}
+
+#[test]
+fn failed_checkout_hook_reports_failure_and_preserves_the_checkout() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    for warm in [false, true] {
+        let repo = TestRepo::new();
+        let home = tempfile::tempdir().unwrap();
+        let first = create_persistent(home.path(), repo.path(), "first");
+        let checkout = first.with_file_name("kept");
+        let warmed = warm.then(|| {
+            let ready = first.with_file_name(".ready");
+            git_stdout(
+                repo.path(),
+                &["worktree", "add", "--detach", ready.to_str().unwrap()],
+            );
+            fs::metadata(ready).unwrap().ino()
+        });
+        let hook = repo.path().join(".git/hooks/post-checkout");
+        fs::write(
+            &hook,
+            "#!/bin/sh\necho 'keep this' > setup.log\necho 'dependency setup failed' >&2\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let error = lf_error(
+            home.path(),
+            repo.path(),
+            &["wt", "create", "kept", "--persistent"],
+        );
+        assert!(error.contains("dependency setup failed"), "{error}");
+        assert!(error.contains("Checkout retained"), "{error}");
+        assert!(checkout.join(".git").is_file());
+        if let Some(inode) = warmed {
+            assert_eq!(fs::metadata(&checkout).unwrap().ino(), inode);
+        }
+        assert!(git_stdout(&checkout, &["branch", "--show-current"]).ends_with("/kept"));
+        assert_eq!(
+            fs::read_to_string(checkout.join("setup.log")).unwrap(),
+            "keep this\n"
+        );
+    }
+}
+
+fn create_persistent(home: &Path, repo: &Path, name: &str) -> PathBuf {
+    let result: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home,
+        repo,
+        &["wt", "create", name, "--persistent", "--json"],
+    ))
     .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    let directory = tempfile::tempdir().unwrap();
-    let checkout = directory.path().join("kept");
-    let error = worktree_add(
-        repo.path(),
-        &checkout,
-        "kept",
-        WorktreeBranch::New {
-            start_point: "HEAD",
-        },
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(error.contains("dependency setup failed"), "{error}");
-    assert!(error.contains("Checkout retained"), "{error}");
-    assert!(checkout.join(".git").is_file());
-    assert_eq!(git_stdout(&checkout, &["branch", "--show-current"]), "kept");
+    PathBuf::from(result["path"].as_str().unwrap())
 }
 
 fn lf_command(home: &std::path::Path) -> Command {
@@ -198,7 +247,10 @@ fn workspace_guardrails_refuse_detached_and_bare_callers_without_placing() {
     let working = scratch.path().join("working");
     // The bare repo has a working checkout. It still must not pick that
     // checkout on behalf of a caller standing in Git's metadata directory.
-    worktree_add(repo.bare_path(), &working, "main", WorktreeBranch::Existing).unwrap();
+    git_stdout(
+        repo.bare_path(),
+        &["worktree", "add", working.to_str().unwrap(), "main"],
+    );
     git_stdout(repo.path(), &["switch", "--detach"]);
     for (path, hint) in [
         (repo.path(), "git switch -c <branch>"),
@@ -306,66 +358,6 @@ fn commit_worktree_at_age(path: &std::path::Path, age: Duration) {
         "dated commit failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-}
-
-#[test]
-fn worktree_add_creates_directory() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "feature", None);
-    assert!(result.path.exists());
-    assert!(
-        result.branch.contains("feature"),
-        "branch name should include short name: {}",
-        result.branch
-    );
-}
-
-#[test]
-fn worktree_add_is_on_correct_branch() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "feature", None);
-
-    let output = Command::new("git")
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(&result.path)
-        .output()
-        .expect("git rev-parse");
-    let branch = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    assert_eq!(branch, result.branch);
-}
-
-#[test]
-fn new_branches_never_track_their_main_or_stack_base() {
-    let repo = TestRepo::new();
-    git_stdout(repo.path(), &["branch", "parent"]);
-    git_stdout(repo.path(), &["push", "origin", "parent"]);
-    // Even an explicit user preference for inherited tracking cannot turn a
-    // Task's base into its upstream.
-    git_stdout(repo.path(), &["config", "branch.autoSetupMerge", "always"]);
-    let trees = tempfile::tempdir().unwrap();
-    for base in ["main", "parent"] {
-        let branch = format!("child-of-{base}");
-        let path = trees.path().join(&branch);
-        worktree_add(
-            repo.path(),
-            &path,
-            &branch,
-            WorktreeBranch::New {
-                start_point: &format!("origin/{base}"),
-            },
-        )
-        .unwrap();
-        assert_eq!(origin_branch(&path).unwrap(), None);
-        push_branch_with_upstream(&path, &branch).unwrap();
-        assert_eq!(
-            origin_branch(&path).unwrap().as_deref(),
-            Some(branch.as_str())
-        );
-        assert_eq!(
-            git_stdout(&path, &["rev-parse", "HEAD"]),
-            git_stdout(repo.path(), &["rev-parse", &format!("origin/{base}")])
-        );
-    }
 }
 
 #[test]
@@ -593,58 +585,6 @@ fn prune_all_saves_source_changes_before_removing() {
             &["show", &format!("{saved}:scratch/catalog.md")]
         ),
         "half done"
-    );
-}
-
-#[test]
-fn worktree_add_preserves_caller_and_uses_selected_source() {
-    let repo = TestRepo::new();
-    let clone_dir = tempfile::TempDir::new().expect("temp clone dir");
-    git_stdout(
-        repo.path(),
-        &[
-            "clone",
-            repo.bare_path().to_str().expect("remote path"),
-            clone_dir.path().to_str().expect("clone path"),
-        ],
-    );
-    git_stdout(clone_dir.path(), &["config", "user.email", "test@test.com"]);
-    git_stdout(clone_dir.path(), &["config", "user.name", "test"]);
-    fs::write(clone_dir.path().join("remote.txt"), "remote update").unwrap();
-    git_stdout(clone_dir.path(), &["add", "."]);
-    git_stdout(clone_dir.path(), &["commit", "-m", "remote update"]);
-    git_stdout(clone_dir.path(), &["push", "origin", "main"]);
-    git_stdout(repo.path(), &["fetch", "origin"]);
-    let source = git_stdout(repo.path(), &["rev-parse", "origin/main"]);
-
-    fs::write(repo.path().join("local.txt"), "unpublished work").unwrap();
-    git_stdout(repo.path(), &["add", "local.txt"]);
-    git_stdout(repo.path(), &["commit", "-m", "local work"]);
-    let caller_head = git_stdout(repo.path(), &["rev-parse", "HEAD"]);
-    let caller_branch = git_stdout(repo.path(), &["branch", "--show-current"]);
-    fs::write(repo.path().join("local.txt"), "staged work").unwrap();
-    git_stdout(repo.path(), &["add", "local.txt"]);
-    fs::write(repo.path().join("local.txt"), "unstaged work").unwrap();
-    fs::write(repo.path().join("untracked.txt"), "untracked work").unwrap();
-    let index = fs::read(repo.path().join(".git/index")).unwrap();
-
-    let selected = new_worktree(repo.path(), "selected", Some(&source));
-    let local = new_worktree(repo.path(), "local", None);
-    assert_eq!(git_stdout(&selected.path, &["rev-parse", "HEAD"]), source);
-    assert_eq!(git_stdout(&local.path, &["rev-parse", "HEAD"]), caller_head);
-    assert_eq!(git_stdout(repo.path(), &["rev-parse", "HEAD"]), caller_head);
-    assert_eq!(
-        git_stdout(repo.path(), &["branch", "--show-current"]),
-        caller_branch
-    );
-    assert_eq!(fs::read(repo.path().join(".git/index")).unwrap(), index);
-    assert_eq!(
-        fs::read_to_string(repo.path().join("local.txt")).unwrap(),
-        "unstaged work"
-    );
-    assert_eq!(
-        fs::read_to_string(repo.path().join("untracked.txt")).unwrap(),
-        "untracked work"
     );
 }
 
@@ -1023,15 +963,7 @@ fn placement_resolves_separate_git_directory_and_linked_subdirectory() {
     assert_eq!(main_repo_root(repo.path()).unwrap(), root);
     let checkout_root = tempfile::tempdir().unwrap();
     let checkout = checkout_root.path().join("linked");
-    worktree_add(
-        repo.path(),
-        &checkout,
-        "linked",
-        WorktreeBranch::New {
-            start_point: "HEAD",
-        },
-    )
-    .unwrap();
+    add_worktree(repo.path(), &checkout, "linked");
     fs::create_dir(checkout.join("nested")).unwrap();
     // Git does not retain a backlink to a separate primary checkout. Use the
     // registered working checkout, never the metadata directory's parent.
@@ -1050,15 +982,7 @@ fn linked_worktree_finds_its_main_checkout() {
     let repo = TestRepo::new();
     let directory = tempfile::tempdir().unwrap();
     let checkout = directory.path().join("linked");
-    worktree_add(
-        repo.path(),
-        &checkout,
-        "linked",
-        WorktreeBranch::New {
-            start_point: "HEAD",
-        },
-    )
-    .unwrap();
+    add_worktree(repo.path(), &checkout, "linked");
     assert_eq!(
         main_repo_root(&checkout).unwrap(),
         repo.path().canonicalize().unwrap()
@@ -1070,7 +994,10 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
     let repo = TestRepo::new();
     let directory = tempfile::tempdir().unwrap();
     let main = directory.path().join("main");
-    worktree_add(repo.bare_path(), &main, "main", WorktreeBranch::Existing).unwrap();
+    git_stdout(
+        repo.bare_path(),
+        &["worktree", "add", main.to_str().unwrap(), "main"],
+    );
     assert_eq!(main_repo_root(&main).unwrap(), main.canonicalize().unwrap());
     let home = tempfile::tempdir().unwrap();
     let created: serde_json::Value = serde_json::from_str(&lf_stdout(
@@ -1106,6 +1033,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
     );
     // Notes can contain mixed line endings even when Git normalizes source files.
     let notes = b"working notes\r\nsecond line\n";
+    loopflow_execution::git::scratch::ensure(checkout).unwrap();
     let attributes = repo.path().join(".git/info/attributes");
     fs::write(&attributes, "plan.md text eol=lf\n").unwrap();
     fs::write(checkout.join(".lf/scratch/plan.md"), notes).unwrap();

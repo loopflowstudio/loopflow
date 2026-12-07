@@ -9,7 +9,7 @@ use rusqlite::OptionalExtension;
 
 use crate::task_session::TaskSession;
 use crate::StoreResult;
-use loopflow_model::durable::TaskId;
+use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::{LfProcessId, LfSessionId};
 
 use crate::graph_process::{Execution, ExecutionStart};
@@ -55,7 +55,7 @@ pub(super) fn checkout_at(root: &str) -> String {
     format!(
         "(SELECT c.work_id FROM workspaces c INDEXED BY workspaces_live_root
           WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL
-            AND rtrim(c.path,'/')=rtrim({root},'/') ORDER BY c.work_id LIMIT 1)"
+            AND (?3 IS NULL OR c.repo_id=?3) AND rtrim(c.path,'/')=rtrim({root},'/') ORDER BY c.work_id LIMIT 1)"
     )
 }
 
@@ -64,7 +64,11 @@ pub(super) fn checkout_at(root: &str) -> String {
 /// The root matches as `dir` is spelled and as it resolves through symlinks; a
 /// directory no Git worktree holds is its own root, the only answer the store
 /// has for a path that is gone.
-fn checkout_owner_in(conn: &rusqlite::Connection, dir: &Path) -> StoreResult<Option<TaskId>> {
+pub(super) fn checkout_owner_in(
+    conn: &rusqlite::Connection,
+    dir: &Path,
+    repository: Option<&RepositoryId>,
+) -> StoreResult<Option<TaskId>> {
     let root = |dir: &Path| crate::address::worktree_root(dir).unwrap_or_else(|| dir.to_path_buf());
     let spelled = root(dir);
     let resolved = dir
@@ -80,7 +84,8 @@ fn checkout_owner_in(conn: &rusqlite::Connection, dir: &Path) -> StoreResult<Opt
         ),
         rusqlite::params![
             spelled.to_string_lossy(),
-            resolved.as_deref().map(Path::to_string_lossy)
+            resolved.as_deref().map(Path::to_string_lossy),
+            repository.map(RepositoryId::as_str),
         ],
         |row| Ok(row.get::<_, Option<String>>(0)?.map(TaskId::from_raw)),
     )?)
@@ -100,7 +105,7 @@ pub(super) fn starting_task_in(
         return Ok(Some(named.clone()));
     }
     if let Some(cwd) = cwd {
-        if let Some(task) = checkout_owner_in(conn, cwd)? {
+        if let Some(task) = checkout_owner_in(conn, cwd, None)? {
             return Ok(Some(task));
         }
     }
@@ -629,7 +634,7 @@ impl SqliteStore {
     /// adopts that worktree as its own checkout.
     pub fn task_checkout_owner(&self, dir: &Path) -> StoreResult<Option<TaskId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        checkout_owner_in(&conn, dir)
+        checkout_owner_in(&conn, dir, None)
     }
 
     /// Held terminals of unfinished member Sessions, without loading

@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 23] = [
+const GROWING: [&str; 24] = [
     "agent_sessions",
     "processes",
     "run_attempts",
@@ -36,6 +36,7 @@ const GROWING: [&str; 23] = [
     "task_update_readings",
     "tasks",
     "usage_daily_rollups",
+    "work_memories",
     "work_settings",
 ];
 
@@ -70,13 +71,14 @@ const GROWING: [&str; 23] = [
 /// Run statistics are from the December 6 execution-only replay of 1,023
 /// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
 /// predates durable breakpoint payloads; the migration test supplies a parked one.
+/// Work memory statistics count 271 stored notes on December 6.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
-         'run_attempts','run_steps','runs');
+         'run_attempts','run_steps','runs','work_memories');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
          ('run_attempts','run_attempts_carrier','0 0 0 0 0'),
          ('run_attempts','run_attempts_run','4186 1'),
@@ -191,6 +193,10 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('workspaces','workspaces_work','1363 1'),
          ('workspaces','workspaces_stack_parent','11 2'),
          ('workspaces','workspaces_parent_pr','11 2'),
+         ('work_memories','work_memories_work_owner','271 68 6 5'),
+         ('work_memories','work_memories_repo_id','271 68 1'),
+         ('work_memories','work_memories_owner','271 68 46 6 5'),
+         ('work_memories','sqlite_autoindex_work_memories_1','271 1'),
          ('task_ownership','idx_task_ownership_task','895 1'),
          ('task_ownership','sqlite_autoindex_task_ownership_1','895 1'),
          ('task_primary_sessions','sqlite_autoindex_task_primary_sessions_1','319 1'),
@@ -274,6 +280,19 @@ pub fn assert_no_empty_writes<R>(store: &SqliteStore, run: impl FnOnce() -> R) -
 /// stays this small because concurrency bounds it; one over history does not.
 const LIVE_SUBSET_ROWS: i64 = 1_000;
 
+fn query_plan(conn: &rusqlite::Connection, sql: &str) -> Vec<String> {
+    let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    // Lookups planned from the schema keep their `?` placeholders.
+    let unbound = vec![rusqlite::types::Null; explain.parameter_count()];
+    explain
+        .query_map(rusqlite::params_from_iter(unbound), |row| {
+            row.get::<_, String>(3)
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+}
+
 /// Each plan step of `statements` that scans a growing table, unanalyzed and
 /// then measured. Walking a partial index counts as a scan once the index
 /// holds `LIVE_SUBSET_ROWS` in the measured statistics. Leaves `store`
@@ -304,17 +323,7 @@ pub fn growing_scans(store: &SqliteStore, statements: &[String]) -> Vec<String> 
                     growing.extend(alias);
                 }
             }
-            let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-            // Lookups planned from the schema keep their `?` placeholders.
-            let unbound = vec![rusqlite::types::Null; explain.parameter_count()];
-            let details = explain
-                .query_map(rusqlite::params_from_iter(unbound), |row| {
-                    row.get::<_, String>(3)
-                })
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap();
-            for detail in details {
+            for detail in query_plan(&conn, sql) {
                 let table = detail
                     .strip_prefix("SCAN ")
                     .and_then(|rest| rest.split_whitespace().next());
@@ -655,6 +664,11 @@ mod tests {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;
         let traced = statements(&store, || {
+            let workspace = store
+                .live_task_workspace(&task, &repository)
+                .unwrap()
+                .unwrap();
+            assert_eq!(workspace.work_id.as_ref(), Some(&task));
             assert!(store.repository_has_task(&repository, &task).unwrap());
             assert!(!store
                 .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)
@@ -777,11 +791,7 @@ mod tests {
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
             let _ = store.work_links(&work_id).unwrap();
-            let _ = store
-                .work_settings_lineage(&repo, Some(task_id.as_str()))
-                .unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
-            let _ = store.personal_settings().unwrap();
         });
         assert!(
             traced
@@ -812,6 +822,43 @@ mod tests {
             "ended-name lookup missed tasks_repository_work_name:\n{}",
             plan.join("\n")
         );
+    }
+
+    #[test]
+    fn context_walk_reads_settings_memories_and_workspaces_by_index() {
+        let (_home, store, task) = crate::test_fixture::store_with_task();
+        let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+        store
+            .add_memory("/repo", &work, "Task note", "fixture")
+            .unwrap();
+        let traced = statements(&store, || {
+            let walk = store
+                .work_context_walk(
+                    Some("/repo"),
+                    &["LOO-999999", "platform/sync", "PROBE-1"],
+                    None,
+                )
+                .unwrap();
+            assert_eq!(walk.matched_selector, Some(2));
+            assert_eq!(walk.memories.len(), 1);
+            assert_eq!(
+                walk.workspace_root.as_deref(),
+                Some(std::path::Path::new("/repo.probe"))
+            );
+            let inspected = store
+                .work_context_walk(
+                    Some("/repo"),
+                    &[],
+                    Some(std::path::Path::new("/repo.probe")),
+                )
+                .unwrap();
+            assert_eq!(inspected.nodes.last().unwrap().settings.id, work);
+            let _ = store
+                .work_context_walk(None, &["org-area", "abcd"], None)
+                .unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
     }
 
     #[test]
@@ -898,6 +945,10 @@ mod tests {
 
     #[test]
     fn workspace_delivery_uses_partial_indexes_with_a_large_ended_history() {
+        use crate::sqlite::workspaces::{
+            ATTACH_WORKSPACE_PR, RECORD_WORKSPACE_PR_COPY, RESERVE_WORKSPACE_PR, WORKSPACE_PR,
+        };
+
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
@@ -955,20 +1006,21 @@ mod tests {
                     .unwrap();
                 assert_eq!(id, "ws_00000000000000000000000000000000");
             }
+            for sql in [
+                WORKSPACE_PR,
+                RESERVE_WORKSPACE_PR,
+                ATTACH_WORKSPACE_PR,
+                RECORD_WORKSPACE_PR_COPY,
+            ] {
+                let plan = super::query_plan(&conn, sql);
+                assert!(
+                    plan.iter()
+                        .any(|step| step.starts_with("SEARCH pull_requests")
+                            && step.contains("pull_requests_current_workspace")),
+                    "{plan:?}"
+                );
+            }
         }
-        let current = "SELECT github_number FROM pull_requests WHERE workspace_id=?1
-            AND historical=0 AND workspace_id IS NOT NULL";
-        let plan: String = conn
-            .query_row(
-                &format!("EXPLAIN QUERY PLAN {current}"),
-                ["ws_00000000000000000000000000000000"],
-                |r| r.get(3),
-            )
-            .unwrap();
-        assert!(
-            plan.starts_with("SEARCH") && plan.contains("pull_requests_current_workspace"),
-            "{plan}"
-        );
         assert!(conn.execute(
             "INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
              SELECT 'pr_ffffffffffffffffffffffffffffffff',id,work_id,2002,slug,branch,base_commit,1,1 FROM workspaces

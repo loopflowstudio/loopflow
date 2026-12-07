@@ -2475,12 +2475,13 @@ mod tests {
 
         let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
         assert!(store.task_ids_in_wave(&wave).unwrap().contains(&task));
-        let notes = store
-            .context_memory("/repo", &WorkId::parse(task.as_str()).unwrap())
+        let walk = store
+            .work_context_walk(Some("/repo"), &[task.as_str()], None)
             .unwrap();
         let wave_work = WorkId::parse(wave.as_str()).unwrap();
         for body in ["Saved by a released lf", "Saved to a released Project"] {
-            assert!(notes
+            assert!(walk
+                .memories
                 .iter()
                 .any(|note| note.body == body && note.owner == wave_work));
         }

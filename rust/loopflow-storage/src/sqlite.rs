@@ -37,12 +37,13 @@ pub mod planning_write;
 mod pr_landings;
 mod processes;
 pub mod usage_rollups;
+pub mod work_context;
 pub mod work_detail;
 mod work_local;
 mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
-pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
+pub use work_records::{LegacyWaveImport, WorkSettings};
 pub mod machine_state;
 mod program_status;
 #[cfg(test)]

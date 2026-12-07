@@ -925,15 +925,19 @@ mod tests {
         )
         .unwrap();
         let worktree = root.path().join("kata.agent-1");
-        crate::git::worktree_add(
+        crate::git::git_stdout(
             &repo,
-            &worktree,
-            "agent-1",
-            crate::git::WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "agent-1",
+                worktree.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
+        crate::git::mark_lf_created(&worktree);
         let args = |cwd: &std::path::Path| {
             let config = AgentConfig {
                 agent: crate::config::Agent::parse("agy").unwrap(),
@@ -961,15 +965,19 @@ mod tests {
         // A worktree that sorts after the repository would hand `agy` the
         // Git directory as the folder its commands run in.
         let later = root.path().join("z-agent-2");
-        crate::git::worktree_add(
+        crate::git::git_stdout(
             &repo,
-            &later,
-            "agent-2",
-            crate::git::WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "agent-2",
+                later.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
+        crate::git::mark_lf_created(&later);
         assert!(!args(&later).contains(&"--add-dir".to_string()));
     }
 

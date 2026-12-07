@@ -306,17 +306,16 @@ fn concurrent_creations_are_distinct_and_failed_checkout_retains_its_task() {
         &["work", "status", "inbox", "--json"],
     );
     assert_eq!(wave["children"].as_array().unwrap().len(), 3);
-    let git = Command::new("/bin/sh")
-        .args(["-c", "command -v git"])
-        .output()
-        .unwrap();
-    assert!(git.status.success());
-    let git = String::from_utf8(git.stdout).unwrap();
-    std::fs::create_dir(home.path().join("bin")).unwrap();
-    let shim = home.path().join("bin/git");
-    std::fs::write(&shim, format!("#!/bin/sh\nif [ \"$1\" = worktree ] && [ \"$2\" = add ] && [ -f \"$LF_HOME/fail-checkout\" ]; then\n  rm \"$LF_HOME/fail-checkout\"\n  echo 'fixture: checkout interrupted' >&2\n  exit 1\nfi\nexec '{}' \"$@\"\n", git.trim().replace('\'', "'\\''"))).unwrap();
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::write(home.path().join("fail-checkout"), "once").unwrap();
+    let hook = ".git/hooks/post-checkout";
+    repo.create_file(
+        hook,
+        "#!/bin/sh\necho 'fixture: checkout interrupted' >&2\nexit 1\n",
+    );
+    std::fs::set_permissions(
+        repo.path().join(hook),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     let failed = command(
         repo.path(),
         home.path(),
@@ -333,6 +332,8 @@ fn concurrent_creations_are_distinct_and_failed_checkout_retains_its_task() {
     );
     assert_eq!(retained["execution"]["task_id"], id.as_str());
     assert!(retained["execution"]["pr"].is_null());
+    let worktree = retained["execution"]["worktree"].as_str().unwrap();
+    assert!(Path::new(worktree).join(".git").is_file());
     let placed = lf(
         repo.path(),
         home.path(),
@@ -340,8 +341,7 @@ fn concurrent_creations_are_distinct_and_failed_checkout_retains_its_task() {
     );
     assert_eq!(placed["task_id"], retained["execution"]["task_id"]);
     assert_eq!(placed["worktree"], retained["execution"]["worktree"]);
-    assert!(Path::new(placed["worktree"].as_str().unwrap()).is_dir());
-    std::fs::remove_dir_all(placed["worktree"].as_str().unwrap()).unwrap();
+    std::fs::remove_dir_all(worktree).unwrap();
 }
 
 #[test]
@@ -2108,8 +2108,8 @@ fn saved_wave_brief_survives_legacy_files_and_graphs_still_follow_definitions() 
             home.path(),
             &["context", "--wave", "tools/parser", "--json"],
         );
-        assert_eq!(context["memory"][0]["id"], child_note["id"]);
-        assert_eq!(context["memory"][1]["id"], parent_note["id"]);
+        assert_eq!(context["memory"][0]["id"], parent_note["id"]);
+        assert_eq!(context["memory"][1]["id"], child_note["id"]);
         assert_eq!(std::fs::read_to_string(root.join("GOAL.md")).unwrap(), goal);
         std::fs::rename(
             repo.path().join(".lf/wave"),

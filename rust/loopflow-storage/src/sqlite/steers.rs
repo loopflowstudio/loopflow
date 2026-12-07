@@ -924,7 +924,8 @@ impl SqliteStore {
     ) -> StoreResult<Option<SteerRecipients>> {
         use loopflow_model::contract::SteerTarget;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let preview = conn.savepoint()?;
+        // A deferred read snapshot cannot upgrade after another writer commits.
+        let preview = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let owner = match target {
             SteerTarget::Session { session_id } => preview
                 .query_row(
@@ -948,7 +949,7 @@ impl SqliteStore {
         let Some((column, owner)) = owner else {
             return Ok(None);
         };
-        // No hook marker: nothing is saved once the savepoint rolls back.
+        // No hook marker: nothing is saved once the transaction rolls back.
         let steer: SteerId = preview.query_row(
             &format!(
                 "INSERT INTO steers(id,{column},source,revision,author,text,created_at,delivery_mode)
@@ -962,8 +963,7 @@ impl SqliteStore {
             |row| row.get(0),
         )?;
         let recipients = recipients_in(&preview, &steer)?;
-        // Dropping the savepoint rolls the steer back.
-        drop(preview);
+        preview.rollback()?;
         Ok(Some(recipients))
     }
 }

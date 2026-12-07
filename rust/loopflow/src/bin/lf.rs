@@ -1903,6 +1903,11 @@ fn run() -> anyhow::Result<()> {
         .filter(|_| cli.task.is_none())
         .map(CwdGuard::enter)
         .transpose()?;
+    if let Some(Commands::Context { json, .. }) = &cli.command {
+        if !cli.context && !cli.explain {
+            return loopflow::lf::commands::context::run(*json || cli.json, cli.work.as_deref());
+        }
+    }
     let checkout_required = match &cli.command {
         Some(
             Commands::Ws { .. }
@@ -2658,13 +2663,6 @@ fn dispatch_here(
             .map(|name| CwdGuard::enter(&loopflow::lf::commands::ops::resolve_worktree(name)?))
             .transpose()?;
         return loopflow::lf::commands::open::run(&cli, open);
-    }
-    if let Some(Commands::Context { json, .. }) = &cli.command {
-        return loopflow::lf::commands::context::run(
-            *json,
-            cli.wave.as_deref(),
-            cli.task.as_deref(),
-        );
     }
     if let Some(Commands::Page { cmd }) = &cli.command {
         let _cwd = cli

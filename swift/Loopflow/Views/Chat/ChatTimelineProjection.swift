@@ -2,14 +2,14 @@ import Foundation
 
 /// Flat scroll targets keep their identity when an older page supplies a missing prompt.
 struct ChatTimelineProjection {
-    struct Row: Identifiable {
-        enum ID: Hashable {
+    struct Row: Identifiable, Sendable {
+        enum ID: Hashable, Sendable {
             case seam(ChatConversation, ChatItemKey?)
             case item(ChatItemKey)
             case reads(ChatItemKey)
         }
 
-        enum Content {
+        enum Content: Sendable {
             case seam(ChatConversation, anchor: ChatItemKey?)
             case item(ChatItem)
             case reads(ReadCluster)
@@ -29,6 +29,14 @@ struct ChatTimelineProjection {
         let turnIndex: Int
         let followsTool: Bool
 
+        var itemKey: ChatItemKey? {
+            switch content {
+            case .seam: nil
+            case .item(let item): item.key
+            case .reads(let cluster): cluster.id
+            }
+        }
+
         var id: ID {
             switch content {
             case .seam(let conversation, let anchor): .seam(conversation, anchor)
@@ -38,7 +46,7 @@ struct ChatTimelineProjection {
         }
     }
 
-    struct ReadCluster {
+    struct ReadCluster: Sendable {
         let id: ChatItemKey
         let items: [ChatItem]
         let label: String
@@ -87,14 +95,22 @@ struct ChatTimelineProjection {
     let turns: [ChatTurn]
     let rows: [Row]
     let indexByID: [Row.ID: Int]
+    let turnAnchors: [Row]
+
+    func anchor(for key: ChatItemKey) -> Row? {
+        turnAnchors.first { $0.itemKey == key }
+    }
 
     init(turns: [ChatTurn] = [], density: ChatDensity = .compact) {
         self.turns = turns
         var rows: [Row] = []
+        var turnAnchors: [Row] = []
         for (index, turn) in turns.enumerated() {
             var followsTool = false
             func append(_ content: Row.Content) {
-                rows.append(Row(content: content, turnIndex: index, followsTool: followsTool))
+                let row = Row(content: content, turnIndex: index, followsTool: followsTool)
+                rows.append(row)
+                if row.itemKey != nil && turnAnchors.last?.turnIndex != index { turnAnchors.append(row) }
                 followsTool = content.isTool
             }
 
@@ -126,6 +142,7 @@ struct ChatTimelineProjection {
             flushReads()
         }
         self.rows = rows
+        self.turnAnchors = turnAnchors
         indexByID = Dictionary(rows.enumerated().lazy.map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     }
 }

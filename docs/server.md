@@ -130,10 +130,10 @@ revision, without polling.
 When Work finishes (completed, abandoned, or deleted), its live primary Run
 ends and its local `open` view clears, so its waiting checkpoints leave
 `ready.list` and the Work leaves `machine.state` once nothing local remains.
-Finished Work stays listed only while this Machine still carries a checkout
-directory on disk (until `lf task retire` deletes it, or while retained) or a
-running Session. `lf work abandon` removes the checkout and retires its
-Workspace immediately:
+Finished Work stays listed while it has a Workspace or a running Session.
+The next `lf task retire` pass releases Workspaces whose directories are
+already gone. An on-disk checkout stays listed until retirement can remove it.
+When `lf work abandon` removes a checkout, it retires its Workspace immediately:
 
 ```text
 $ lf machine state

@@ -507,6 +507,14 @@ impl Workspace {
             .unwrap()
     }
 
+    fn listed(&self) -> bool {
+        crate::ops::machine_state::machine_state(&self.store.sqlite)
+            .unwrap()
+            .works
+            .iter()
+            .any(|work| work.work_id.as_str() == self.task.id.as_str())
+    }
+
     fn assert_retained(&self) {
         assert!(self.checkout.join("discard-me").exists());
         assert!(!git(
@@ -655,17 +663,14 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
 }
 
 #[test]
-fn retirement_sweep_empty_queue_and_interrupted_close_are_finite() {
+fn retirement_sweep_resumes_an_interrupted_close() {
     let _ledger = crate::journal::TestLedgerGuard::new();
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let fixture = Workspace::new().await;
-        assert!(fixture
-            .store
-            .sqlite
-            .pending_retirements()
-            .unwrap()
-            .is_empty());
-        sweep(&fixture.store, &[]).await.unwrap();
+        assert_eq!(
+            fixture.store.sqlite.pending_retirements().unwrap(),
+            vec![fixture.task.id.clone()]
+        );
         fixture.due();
         fixture
             .store
@@ -681,6 +686,103 @@ fn retirement_sweep_empty_queue_and_interrupted_close_are_finite() {
             .pending_retirements()
             .unwrap()
             .is_empty());
+    });
+}
+
+#[test]
+fn retirement_sweep_releases_missing_finished_checkouts_even_when_held() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for finish in [
+            "planning_state='completed', planning_completed_at=NULL",
+            "planning_state='canceled', planning_completed_at=NULL, abandoned_at=1",
+            "planning_state='started', planning_completed_at=NULL, planning_deleted_at=1",
+        ] {
+            for queued in [false, true] {
+                let fixture = Workspace::new().await;
+                fixture
+                    .sql()
+                    .execute(
+                        &format!("UPDATE tasks SET {finish} WHERE id=?1"),
+                        [fixture.task.id.as_str()],
+                    )
+                    .unwrap();
+                if queued {
+                    fixture.session_terminal("viewer", Some(ViewerHold::Viewed(now())));
+                    super::reconcile(&fixture.store.sqlite, &fixture.task.id).unwrap();
+                    assert_eq!(fixture.intent().due_at, None);
+                    fixture
+                        .sql()
+                        .execute("UPDATE task_retirements SET retry_at=unixepoch()+3600", [])
+                        .unwrap();
+                }
+                std::fs::remove_dir_all(&fixture.checkout).unwrap();
+                assert!(fixture.listed());
+                let pending = fixture.store.sqlite.pending_retirements().unwrap();
+                assert_eq!(pending, vec![fixture.task.id.clone()]);
+                sweep(&fixture.store, &pending).await.unwrap();
+                assert_eq!(fixture.intent().phase, "retired");
+                assert!(fixture
+                    .store
+                    .sqlite
+                    .task_checkout(&fixture.task.id)
+                    .unwrap()
+                    .is_none());
+                fixture
+                    .sql()
+                    .execute(
+                        "UPDATE agent_sessions SET completed_at=unixepoch() WHERE id='viewer'",
+                        [],
+                    )
+                    .unwrap();
+                assert!(!fixture.listed(), "{finish}");
+                assert!(fixture
+                    .store
+                    .sqlite
+                    .pending_retirements()
+                    .unwrap()
+                    .is_empty());
+            }
+        }
+    });
+}
+
+#[test]
+fn retirement_sweep_schedules_finished_checkouts_still_on_disk() {
+    let _ledger = crate::journal::TestLedgerGuard::new();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        for (finish, immediate) in [
+            (
+                "planning_state='completed', planning_completed_at=NULL",
+                false,
+            ),
+            (
+                "planning_state='started', planning_completed_at=NULL, abandoned_at=1",
+                true,
+            ),
+            (
+                "planning_state='started', planning_completed_at=NULL, planning_deleted_at=1",
+                true,
+            ),
+        ] {
+            let fixture = Workspace::new().await;
+            fixture
+                .sql()
+                .execute(
+                    &format!("UPDATE tasks SET {finish} WHERE id=?1"),
+                    [fixture.task.id.as_str()],
+                )
+                .unwrap();
+            let pending = fixture.store.sqlite.pending_retirements().unwrap();
+            assert_eq!(pending, vec![fixture.task.id.clone()]);
+            // The test has a merged PR, so immediate cleanup cannot abandon it.
+            let result = sweep(&fixture.store, &pending).await;
+            assert_eq!(result.is_err(), immediate, "{result:?}");
+            assert_eq!(fixture.intent().phase, "waiting");
+            assert_eq!(fixture.intent().due_at.unwrap() <= now(), immediate);
+            fixture.assert_retained();
+            assert!(fixture.listed(), "{finish}");
+        }
     });
 }
 
@@ -902,12 +1004,26 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
         assert!(error.to_string().contains("uncommitted changes"), "{error}");
         fixture.assert_retained();
         std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
+        // End the Session too. An ended worker alone need not remove its
+        // Session from the Machine reading.
+        fixture
+            .sql()
+            .execute(
+                "UPDATE agent_sessions SET completed_at=unixepoch() WHERE id='headless'",
+                [],
+            )
+            .unwrap();
         fixture
             .sql()
             .execute("UPDATE task_retirements SET retry_at=0", [])
             .unwrap();
-        sweep(&fixture.store, &pending()).await.unwrap();
+        // Explicit abandonment records the receipt in the same operation.
+        super::super::lifecycle::finish_abandon(&fixture.store, &task, false)
+            .await
+            .unwrap();
         assert!(!fixture.checkout.exists());
+        assert_eq!(fixture.intent().phase, "retired");
+        assert!(!fixture.listed());
         assert!(
             !pending().contains(&task.id),
             "successful cleanup must leave the queue"

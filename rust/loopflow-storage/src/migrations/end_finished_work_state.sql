@@ -25,6 +25,19 @@ BEGIN
     UPDATE work_local SET open_at=NULL WHERE work_id=NEW.id AND open_at IS NOT NULL;
 END;
 
+-- Checkout placement changes revoke through the Workspace triggers. Task
+-- changes revoke when the completion that authorized cleanup no longer holds.
+DROP TRIGGER cancel_task_retirement;
+CREATE TRIGGER cancel_task_retirement
+AFTER UPDATE OF planning_state, abandoned_at, planning_deleted_at, planning_completed_at, short_name, external_issue_id ON tasks
+WHEN NEW.abandoned_at IS NOT OLD.abandoned_at
+  OR NEW.planning_deleted_at IS NOT OLD.planning_deleted_at
+  OR NEW.planning_completed_at IS NOT OLD.planning_completed_at
+  OR NOT EXISTS(SELECT 1 FROM finished_task_execution WHERE id=NEW.id)
+BEGIN
+    DELETE FROM task_retirements WHERE task_id=NEW.id;
+END;
+
 CREATE TRIGGER restore_reopened_work_execution
 AFTER UPDATE OF planning_state, abandoned_at, planning_deleted_at, planning_completed_at, short_name, external_issue_id ON tasks
 WHEN (OLD.abandoned_at IS NOT NULL OR OLD.planning_deleted_at IS NOT NULL

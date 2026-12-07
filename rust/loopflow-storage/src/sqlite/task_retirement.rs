@@ -50,6 +50,14 @@ pub struct TaskRetirement {
     pub due_at: Option<i64>,
     pub phase: String,
     pub retry_at: Option<i64>,
+    pub abandoned_or_deleted: bool,
+}
+
+fn task_finished_sql(t: &str) -> String {
+    format!(
+        "(NOT {} OR {t}.planning_deleted_at IS NOT NULL)",
+        super::durable::task_open_sql(t)
+    )
 }
 
 impl SqliteStore {
@@ -172,14 +180,15 @@ impl SqliteStore {
                      CROSS JOIN agent_sessions s ON s.held_terminal_id=t.id
                      WHERE t.ended_at IS NULL AND s.completed_at IS NULL AND s.interactive=1)
              SELECT task_id FROM task_retirements WHERE phase!='retired'
-             UNION SELECT a.id FROM tasks a INDEXED BY tasks_abandoned
-               CROSS JOIN workspaces c ON c.work_id=a.id AND c.repo_id=a.repository_id AND c.ended_at IS NULL
-               WHERE a.abandoned_at IS NOT NULL
+             UNION SELECT a.id FROM workspaces c INDEXED BY workspaces_live
+               CROSS JOIN tasks a ON a.id=c.work_id AND a.repository_id=c.repo_id
+               WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL AND {finished}
                AND NOT EXISTS(SELECT 1 FROM task_retirements WHERE task_id=a.id)
              UNION SELECT tw.id FROM hosted h CROSS JOIN tasks tw ON {members}
                WHERE tw.planning_state='completed' OR tw.abandoned_at IS NOT NULL
              ORDER BY 1",
-            members = super::task_work::session_in_task("h", "tw.id")
+            members = super::task_work::session_in_task("h", "tw.id"),
+            finished = task_finished_sql("a"),
         ))?;
         let tasks = query
             .query_map([], |r| Ok(TaskId::from_raw(r.get::<_, String>(0)?)))?
@@ -196,7 +205,8 @@ impl SqliteStore {
     }
 
     /// Viewing clears the deadline; absence starts one fifteen-minute interval
-    /// that later work completion does not restart. Abandonment needs no grace.
+    /// that later work completion does not restart. Abandonment and deletion
+    /// need no grace.
     pub fn reconcile_task_retirement(
         &self,
         task: &TaskId,
@@ -205,9 +215,13 @@ impl SqliteStore {
     ) -> StoreResult<Option<TaskRetirement>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction()?;
-        let Some(abandoned) = tx
+        let Some(abandoned_or_deleted) = tx
             .query_row(
-                "SELECT abandoned_at IS NOT NULL FROM tasks WHERE id=?1",
+                &format!(
+                    "SELECT t.abandoned_at IS NOT NULL OR t.planning_deleted_at IS NOT NULL
+                     FROM tasks t WHERE t.id=?1 AND {}",
+                    task_finished_sql("t"),
+                ),
                 [task.as_str()],
                 |r| r.get::<_, bool>(0),
             )
@@ -215,13 +229,21 @@ impl SqliteStore {
         else {
             return Ok(None);
         };
-        let grace = if abandoned { 0 } else { WORKSPACE_GRACE };
-        tx.execute("INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
-            SELECT t.id,CASE WHEN t.abandoned_at IS NOT NULL THEN 'abandoned:'||t.abandoned_at ELSE t.planning_completed_at END,
+        let grace = if abandoned_or_deleted {
+            0
+        } else {
+            WORKSPACE_GRACE
+        };
+        tx.execute(
+            "INSERT INTO task_retirements(task_id,completion,checkout,branch,due_at,phase)
+            SELECT t.id,COALESCE('abandoned:'||t.abandoned_at, 'deleted:'||t.planning_deleted_at,
+                t.planning_completed_at, 'completed:'||COALESCE(t.updated_at,t.created_at)),
                 c.path,c.branch,?2+?3,'waiting' FROM tasks t
             JOIN workspaces c ON c.work_id=t.id AND c.repo_id=t.repository_id AND c.ended_at IS NULL
-            WHERE t.id=?1 AND (t.abandoned_at IS NOT NULL OR (t.planning_state='completed' AND t.planning_completed_at IS NOT NULL))
-            ON CONFLICT(task_id) DO NOTHING", params![task.as_str(),now,grace])?;
+            WHERE t.id=?1
+            ON CONFLICT(task_id) DO NOTHING",
+            params![task.as_str(), now, grace],
+        )?;
         match hold {
             Some(ViewerHold::Viewed(_)) => hold_retirement(&tx, task, Some(VIEWED))?,
             absent => {
@@ -253,8 +275,9 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT task_id,completion,checkout,branch,due_at,phase,retry_at
-                 FROM task_retirements WHERE task_id=?1",
+                "SELECT r.task_id,r.completion,r.checkout,r.branch,r.due_at,r.phase,r.retry_at,
+                        t.abandoned_at IS NOT NULL OR t.planning_deleted_at IS NOT NULL
+                 FROM task_retirements r JOIN tasks t ON t.id=r.task_id WHERE r.task_id=?1",
                 [task.as_str()],
                 |r| {
                     Ok(TaskRetirement {
@@ -265,6 +288,7 @@ impl SqliteStore {
                         due_at: r.get(4)?,
                         phase: r.get(5)?,
                         retry_at: r.get(6)?,
+                        abandoned_or_deleted: r.get(7)?,
                     })
                 },
             )
@@ -277,9 +301,20 @@ impl SqliteStore {
         phase: &str,
         reason: Option<&str>,
     ) -> StoreResult<bool> {
+        // A deadline authorizes cleanup, but cannot hold a path already gone.
         Ok(self.conn.lock().expect("store mutex poisoned").execute(
-            "UPDATE task_retirements SET phase=?5,reason=?6 WHERE task_id=?1 AND completion=?2 AND checkout=?3 AND branch=?4 AND due_at IS NOT NULL",
-            params![intent.task_id.as_str(),intent.completion,intent.checkout,intent.branch,phase,reason])? == 1)
+            "UPDATE task_retirements SET phase=?5,reason=?6
+             WHERE task_id=?1 AND completion=?2 AND checkout=?3 AND branch=?4
+               AND phase!='retired' AND (due_at IS NOT NULL OR ?5='retired')",
+            params![
+                intent.task_id.as_str(),
+                intent.completion,
+                intent.checkout,
+                intent.branch,
+                phase,
+                reason
+            ],
+        )? == 1)
     }
 }
 
@@ -355,7 +390,7 @@ mod tests {
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
         let task = TaskId::new();
-        store.conn.lock().unwrap().execute_batch(&format!("INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state,planning_completed_at) VALUES('{task}','{repo}','SHELL-1',1,'completed','completion-1');
+        store.conn.lock().unwrap().execute_batch(&format!("INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at,planning_state,planning_completed_at) VALUES('{task}','{repo}','SHELL-1','Retire checkout','',1,1,'completed','completion-1');
             INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES('{task}','/repo.task','task',(SELECT repository_id FROM tasks WHERE id='{task}'));", task=task.as_str(), repo=repo.as_str())).unwrap();
         (home, store, task)
     }
@@ -485,6 +520,52 @@ mod tests {
             )
             .unwrap();
         assert!(!store.pending_retirements().unwrap().contains(&task));
+    }
+
+    #[test]
+    fn upstream_status_alone_does_not_retire_open_work() {
+        let (_home, store, task) = fixture();
+        for state in [
+            "short_name='area', planning_completed_at=NULL",
+            "planning_state='canceled', external_issue_id='issue'",
+        ] {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    &format!("UPDATE tasks SET {state} WHERE id=?1"),
+                    [task.as_str()],
+                )
+                .unwrap();
+            assert!(store.pending_retirements().unwrap().is_empty());
+            assert!(store
+                .reconcile_task_retirement(&task, 100, None)
+                .unwrap()
+                .is_none());
+            assert!(store.task_checkout(&task).unwrap().is_some());
+        }
+    }
+
+    #[test]
+    fn deleting_a_completed_task_replaces_its_delayed_intent() {
+        let (_home, store, task) = fixture();
+        let completed = store
+            .reconcile_task_retirement(&task, 100, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(completed.due_at, Some(100 + WORKSPACE_GRACE));
+        store.delete_task(&task).unwrap();
+        let deleted = store
+            .reconcile_task_retirement(&task, 101, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(deleted.due_at, Some(101));
+        assert!(deleted.abandoned_or_deleted);
+        assert!(!store
+            .retirement_progress(&completed, "retired", None)
+            .unwrap());
+        assert!(store.task_checkout(&task).unwrap().is_some());
     }
 
     #[test]

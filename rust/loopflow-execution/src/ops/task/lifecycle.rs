@@ -8,6 +8,7 @@ use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
 use loopflow_model::durable::{WorkRef, WorkStatus};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::TaskRetirement;
 use loopflow_storage::work::task::{Task, TaskPr};
 
 use super::{block_on_task, repository_for_task, task_error, task_store};
@@ -127,13 +128,16 @@ pub(super) async fn cleanup_abandoned(
     repo: &Path,
     store: &SharedStore,
     task: &Task,
+    intent: Option<&TaskRetirement>,
     force: bool,
-) -> OpsResult<bool> {
+) -> OpsResult<()> {
     if let Some(deletion) = prepare_abandon(repo, store, task, force).await? {
+        if let Some(intent) = intent {
+            deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
+        }
         crate::ops::abandon::abandon_prepared(deletion, &NullProgress).await?;
-        return Ok(true);
     }
-    Ok(false)
+    Ok(())
 }
 
 /// Reopening and retirement share this lock so cleanup cannot delete a reopened checkout.
@@ -150,8 +154,13 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
         Some(&ActionOwner::Task(task.id.clone())),
     )
     .await;
-    let cleanup = cleanup_abandoned(&repo, store, task, force).await;
-    close.and(cleanup.map(drop))
+    let intent = super::retirement::reconcile(&store.sqlite, &task.id)?;
+    let cleanup = cleanup_abandoned(&repo, store, task, intent.as_ref(), force).await;
+    let receipt = intent
+        .filter(|intent| intent.phase != "retired")
+        .map(|intent| super::retirement::retire_missing_checkout(&store.sqlite, &intent))
+        .transpose();
+    close.and(cleanup).and(receipt.map(drop))
 }
 
 /// Remove planning immediately, retaining execution and pending tracker

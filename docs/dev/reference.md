@@ -150,6 +150,12 @@ earlier attribution. The transitional joins are listed in the cutover status. No
 credential or signal authority. UI grouping is cached presentation, not another
 attribution store.
 
+The Flow-driven queue is `ready.list` (`lf machine ready`), not a read of
+conversations that ended their turns. `run.get` (`lf run status`) reads the
+Run's frozen definition and steps. `checkpoint.reply` (`lf run answer`)
+answers the exact step and generation. The existing Desktop and iPhone lists
+remain separate compatibility views.
+
 ## Extension rules
 
 | Area | Safe extension | Architectural constraint |

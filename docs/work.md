@@ -176,10 +176,10 @@ lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
 
-An unpaused Task parked at a checkpoint is **Ready** (shown in `lf machine ready`
-and Desktop/Mobile **Ready** when the Work is `open` on this Machine). Open it
-to read the finished step's result and respond, or answer directly with
-`lf run answer`.
+When a Run parks at a checkpoint addressed to you, it appears in
+`lf machine ready` on the Machine running it. Open the Task's conversation
+to read the finished step's result, or use the exact `lf run answer` command
+shown there.
 
 `lf work show --json` returns `work`, its root-to-leaf `lineage`, `brief`,
 inherited `memory` and `settings`, saved `comments`, and `spend`. For

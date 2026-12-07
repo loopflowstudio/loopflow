@@ -22,6 +22,12 @@ it. `lf machine ready` prints the `lf run answer` command for each waiting
 checkpoint. Update scripts that use `lf work run`, `lf work reply`, or
 `lf machine run` before the hidden spellings are removed.
 
+For a one-off Flow, write a scratch YAML file and start it with
+`lf run WORK --flow .lf/scratch/flow.yaml`. The Run captures the compiled
+definition, so retry and recovery do not depend on the scratch file.
+The Flow-driven queue is available in the CLI. This cutover does not switch
+the app inboxes or add push notifications.
+
 ## Switch Workspace commands and list parsing
 
 Use `lf ws place NAME` for a standalone Workspace or

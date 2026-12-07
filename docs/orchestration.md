@@ -258,13 +258,14 @@ compresses and re-measures. Compose it with `deliver` to ship the win:
 ## Where a person takes part
 
 ```bash
-lf work create "Compare two layouts for the Task list" --flow feature --run
+lf work create "Compare two layouts for the Task list"
+lf run <ID> feature
 ```
 
 `explore` runs first, on its configured agent, which can differ from the one
 you talk to in the Task conversation. When it finishes, the Run reaches a
-**checkpoint**. Open the Task from **Ready** in Desktop/Mobile or run
-`lf session attach --work <ID>`. Its conversation links to the layouts in
+**checkpoint**. Find it with `lf machine ready` and open the Task conversation
+with `lf session attach --work <ID>`. It links to the layouts in
 `.lf/scratch/explore.html`, recommends one and presents numbered questions.
 Ask why a layout was recommended and the Run stays parked. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
@@ -374,7 +375,7 @@ lf run LOO-12 --flow .lf/scratch/migrate-flow.yaml --request-id mig-1 --json
 ```
 
 When the Run reaches `approve`, `lf machine ready` lists the parked checkpoint
-and its generation so you (or an `open` parent Session) can answer it:
+and its generation if it is addressed to you:
 
 ```bash
 lf machine ready --json

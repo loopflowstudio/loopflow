@@ -8,10 +8,10 @@ npx skills add loopflowstudio/loopflow --skill loopflow -g   # teach your coding
 
 Loopflow is **Notion meets Rex** for coding agents: a structured Work tree with
 persistent briefs, memory, and settings paired with native terminals and
-Flow-driven Runs. Open it in Loopflow Desktop on macOS, check in on your phone
-from Ready and reflowed transcripts, stay in Rex/cmux/Herdr/tmux, or run bare
-`lf` anywhere — even outside Git. It works with Claude Code, Codex, OpenCode,
-Pi, and Antigravity on your existing subscriptions.
+Flow-driven Runs. Open Sessions in Loopflow Desktop on macOS, read reflowed
+transcripts on your phone, stay in Rex/cmux/Herdr/tmux, or run bare `lf`
+anywhere, even outside Git. It works with Claude Code, Codex, OpenCode, Pi,
+and Antigravity on your existing subscriptions.
 
 **Your agent can drive it.** The last install line teaches your own coding agent
 to use `lf`, so you can just ask it: *"Split the auth cleanup into Tasks and run

@@ -31,10 +31,10 @@ a Session, prints the result, and exits — no new worktree or PR required.
 Your agent:
 
 ```bash
-lf task create 'validate session tokens on refresh'   # one Task per outcome
-lf task create 'delete the legacy cookie path'
-lf task run LOO-41                                    # each in its own worktree and branch;
-lf task run LOO-42                                    # returns once it's running
+lf work create 'validate session tokens on refresh'  # one Task per outcome
+lf work create 'delete the legacy cookie path'
+lf run LOO-41                                         # each in its own Workspace
+lf run LOO-42
 ```
 
 and comes back with a link per Task. Each ends as its own pull request, so you
@@ -48,8 +48,9 @@ small fix happens right here, in your checkout.
 > *"What's running? Anything waiting on me?"*
 
 ```bash
-lf task list                  # open Tasks, with what each is doing
-lf task status LOO-41 --json  # one Task: its run, its PR, what it needs
+lf work ls                   # open Tasks
+lf work show LOO-41           # saved Work and where it stands
+lf machine ready              # checkpoints waiting for your answer
 ```
 
 ## Steer it while it runs
@@ -65,7 +66,7 @@ lf steer LOO-41 'keep the retry budget at 3'          # reaches running Sessions
 > *"Open the token Task's conversation."*
 
 ```bash
-lf resume --task LOO-41
+lf session attach --work LOO-41
 ```
 
 ## Land it
@@ -76,23 +77,24 @@ lf resume --task LOO-41
 lf land                       # merges when checks pass; repairs them if not
 ```
 
-## Run your Skills and Graphs
+## Run your Skills and Flows
 
 > *"Run the audit skill on this branch."* · *"Ship this through ship-api."*
 
 ```bash
 lf audit
-lf -b task run LOO-41 ship-api
+lf -b run LOO-41 ship-api
 ```
 
-Your agent discovers commands, Skills, and Graphs with `lf list` and
-`lf help <name>`, and reads full embedded guides offline with `lf docs <topic>`.
+Your agent discovers commands and Skills with `lf list` and `lf help <name>`.
+It reads Flow definitions with `lf flow show <flow>` and the guides offline
+with `lf docs <topic>`.
 
 ## What it won't do
 
 - Start Tasks for work you asked it to do here, or for a question.
 - Pick a different agent, account, or machine than you asked for.
-- Run more than one Graph on the same Task.
+- Start a second primary Run while one still holds a Task's Workspace.
 - Merge anything you didn't ask it to land.
 
 ## Inside a Task

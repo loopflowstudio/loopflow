@@ -139,11 +139,7 @@ pub(super) fn tags(source: &Source) -> impl Iterator<Item = Tag<'_>> {
                 .find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'))
                 .unwrap_or(tail.len());
             let name = &tail[..name_len];
-            let Some((end, self_closing, attrs)) =
-                scan_opening_tag_end(input, name_start + name_len)
-            else {
-                return None;
-            };
+            let (end, self_closing, attrs) = scan_opening_tag_end(input, name_start + name_len)?;
             cursor = end;
             if let Some((container, depth)) = &mut inert {
                 if name.eq_ignore_ascii_case(container) {

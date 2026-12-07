@@ -288,7 +288,8 @@ public struct SessionChatView: View {
         .onScrollGeometryChange(for: ScrollExtent.self, of: ScrollExtent.init) { old, new in
             if userScrolling {
                 if model.isFollowingLatest != new.nearLatest { model.setFollowingLatest(new.nearLatest) }
-            } else if model.isFollowingLatest && (old.content != new.content || old.viewport != new.viewport) {
+            } else if model.continuityScrollTarget == nil && model.isFollowingLatest
+                        && (old.content != new.content || old.viewport != new.viewport) {
                 // Size changes include a streamed edit to a row whose key is unchanged.
                 position.scrollTo(edge: .bottom)
             }

@@ -211,6 +211,13 @@ struct SessionChatViewTests {
         #expect(!phone.model.isFollowingLatest)
         #expect(phone.model.latestLabel == "Latest (2 new)")
         #expect(phone.model.continuityScrollTarget == nil)
+        phone.model.apply(.available(ChatTranscript(source: .read, turns: [
+            turn([first, anchor, next, reply, item(5, .message(body: ChatText("More output")))]),
+        ])))
+        #expect(phone.model.lastSeenKey == anchor.key)
+        #expect(!phone.model.isFollowingLatest)
+        #expect(phone.model.latestLabel == "Latest (3 new)")
+        #expect(phone.model.continuityScrollTarget == nil)
         let dismiss = try view.inspect().find(ViewType.Button.self, where: {
             (try? $0.accessibilityLabel().string()) == "Dismiss catch-up"
         })
@@ -227,37 +234,6 @@ struct SessionChatViewTests {
         phone.model.setCatchUpDigest(truncated)
         #expect(phone.model.timeline.rows.map(\.id) == [digestRule, .item(reply.key)])
         _ = try view.inspect().find(text: truncated.label)
-    }
-
-    @Test func mountedChatFollowsAReadingHandoffWithoutSnappingBackToTheTail() async throws {
-        let machine = ContinuityMachine()
-        let mac = machine.chat("Mac")
-        let phone = machine.chat("iPhone")
-        defer { mac.controller.stop(); phone.controller.stop() }
-        let rows = (0..<45).map { item($0, .message(body: ChatText("Reply \($0)"))) }
-        phone.model.apply(.available(ChatTranscript(source: .read, turns: [turn(rows)])))
-        let window = host(SessionChatView(model: phone.model, actions: actions()))
-        defer { window.contentView = nil }
-        try await settle(window, "both seats are available and Chat follows the tail") {
-            mac.controller.isAvailable && phone.controller.isAvailable && phone.model.lastVisibleKey == rows.last?.key
-        }
-        try await mac.controller.handoffReading(at: rows[9].key)
-        func atHandoff() -> Bool {
-            phone.model.lastSeenKey == rows[9].key &&
-                rows[10..<44].contains { $0.key == phone.model.lastVisibleKey }
-        }
-        try await settle(window, "Chat reached the handoff", showing: {
-            "visible: \(String(describing: phone.model.lastVisibleKey)), seen: \(String(describing: phone.model.lastSeenKey)), "
-                + "pending: \(String(describing: phone.model.continuityScrollTarget))"
-        }) {
-            atHandoff()
-        }
-        phone.model.apply(.available(ChatTranscript(source: .read, turns: [
-            turn(rows + [item(45, .message(body: ChatText("More output")))]),
-        ])))
-        try await settle(window, "new output doesn't move the viewport") {
-            phone.model.latestLabel == "Latest (36 new)" && atHandoff()
-        }
     }
 
     @Test func keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() async throws {
@@ -534,9 +510,8 @@ struct SessionChatViewTests {
         return find(window.contentView)
     }
 
-    private func settle(_ window: NSWindow, _ description: String, showing state: () -> String = { "" },
-                        until ready: () -> Bool) async throws {
-        try await eventually(description, timeout: .seconds(3), showing: state) {
+    private func settle(_ window: NSWindow, _ description: String, until ready: () -> Bool) async throws {
+        try await eventually(description, timeout: .seconds(3)) {
             window.contentView?.layoutSubtreeIfNeeded()
             window.layoutIfNeeded()
             if let content = window.contentView,

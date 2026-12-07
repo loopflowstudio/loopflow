@@ -347,15 +347,14 @@ struct SessionPaneChatTests {
         try await window.settle { chat.canHandoffReading }
         let monitor = try #require(window.descendants(SessionPanePeekMonitor.TrackingView.self).first)
         let editor = try #require(window.descendants(ChatComposerInputMac.Editor.self).first)
-        let readingResponder = window.firstResponder
-        let h = try terminalKeyEvent("h", 4, windowNumber: window.windowNumber)
+        let h = try terminalKeyEvent("h", 4)
         try #require(window.makeFirstResponder(editor))
         #expect(monitor.handle(h, in: window) === h)
         #expect(operations.withLock { $0 }.isEmpty)
-        try #require(window.makeFirstResponder(readingResponder))
-        let modified = try terminalKeyEvent("h", 4, .command, windowNumber: window.windowNumber)
+        try #require(window.makeFirstResponder(nil))
+        let modified = try terminalKeyEvent("h", 4, .command)
         #expect(monitor.handle(modified, in: window) === modified)
-        #expect(monitor.handle(h, in: window) == nil)
+        try #require(monitor.handle(h, in: window) == nil)
         try await window.settle { chat.continuityNotice != nil }
         #expect(chat.continuityNotice == "Reading position saved for iPhone. This Session keeps running here.")
         let pane = try #require(workspace.multiplexer.sessionPane)

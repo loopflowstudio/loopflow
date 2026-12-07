@@ -1479,13 +1479,12 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                                                        name: name, object: window)
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
-                guard let self, let window else { return event }
+                guard let self, let window, event.window === window else { return event }
                 return self.handle(event, in: window)
             }
         }
 
         func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
-            guard event.window === window else { return event }
             let isPeekKey = event.keyCode == 0x32
             if event.type == .keyUp {
                 guard isPeekKey, holding else { return event }

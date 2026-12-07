@@ -131,7 +131,7 @@ struct ServerProtocolTests {
     private func encodedOperations(in protocolSource: String) throws
         -> (tagged: [(name: String, kind: String, fields: Set<String>)], direct: Set<String>) {
         let operations = try source("swift/Loopflow/Services/RegistryQuery.swift") + protocolSource
-        let call = #"case \.(\w+)(?:\([^)]*\))?:\s*(?://[^\n]*\n\s*)*TaggedFields\("([a-z_.]+)"(?:,\s*\[((?:[^\[\]]|\[[^\]]*\])*)\])?\s*\)"#
+        let call = #"case \.(\w+)(?:\([^)]*\))?:\s*(?://[^\n]*\n\s*)*(?:try\s+)?TaggedFields\("([a-z_.]+)"(?:,\s*\[((?:[^\[\]]|\[[^\]]*\])*)\])?\s*\)"#
         let calls = try matches(call, in: operations)
         #expect(calls.count == operations.components(separatedBy: "TaggedFields(").count - 1, "A TaggedFields call has a shape this test cannot read")
         let tagged = try calls.map { groups in

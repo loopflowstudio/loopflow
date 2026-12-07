@@ -14,9 +14,10 @@
 
 1. **Emitted resume command:** `["lf", "session", "attach", "<session_id>"]`, no `cwd` key.
    - *Passed over:* `lf resume <id>` (alias of the same command), `--terminal <tid>` (fails after reboot), `cwd` (would block restore when a completed Task's worktree is retired, per spec rev 0.5).
-2. **Remote views emit nothing until proven safe to repeat.** `lf --machine <m> resume <session>` is documented as a move; replaying it after the Session moved elsewhere could pull it back. Pass 2 settles this with a test and emits the `--machine` form only if it is a pure view.
+2. **Remote views stay silent.** The explicit Machine spelling goes through the Task/Session move before preparing the view.
 3. **Emit and consume are separable.** The shared codec and the emit half ship without any holder, server or schema change.
 4. **Malformed pane tokens suppress reporting.** Use the rev 0.6 token format (22–64 ASCII letters, digits, underscores or hyphens). Provider and SSH environment scrubbing applies independently of whether a token is usable for reporting.
+5. **Write to the original stdout descriptor.** The viewer and the native launcher redirect stdout to diagnostics while a pane is active. Keep a close-on-exec duplicate of the TTY so the report and clear reach the same pane.
 
 # Superseded by question 1
 

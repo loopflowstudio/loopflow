@@ -149,11 +149,7 @@ LEAVING_REFERENCES = {
     ("task_checkouts", "rust/loopflow-storage/src/sqlite.rs"),
 }
 # Delete entries when producers import these DTOs.
-UNPRODUCED_CONTRACTS = {
-    "SkillUsage",
-    "TaskSpend",
-    "UsageReport",
-}
+UNPRODUCED_CONTRACTS: set[str] = set()
 
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}
 SCAN_ROOTS = (

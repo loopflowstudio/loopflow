@@ -1726,20 +1726,20 @@ mod tests {
         let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
         for store in [&hub, &spoke] {
             let next = day.next_day().unwrap();
-            let rank = store.top_task_spend(day, next).unwrap();
-            let [first, second] = rank.as_slice() else {
-                panic!("two tasks with turns: {rank:?}")
+            let report = loopflow_storage::sqlite::usage_rollups::usage_report(
+                &store.path().unwrap(),
+                None,
+                day,
+                next,
+            )
+            .unwrap();
+            let [first] = report.top_tasks.as_slice() else {
+                panic!("one priced task: {report:?}")
             };
             assert_eq!(first.work_id.as_str(), measured.as_str());
-            assert_eq!(first.spend.completeness, SpendCompleteness::Partial);
-            assert_eq!(first.spend.totals.input_tokens, 30);
-            assert_eq!(first.spend.totals.cost_usd, Some(3.0));
-            assert_eq!(second.spend.completeness, SpendCompleteness::Unavailable);
-            assert_eq!(second.spend.totals.cost_usd, None);
-            let average = store.average_task_spend(day, next).unwrap();
-            assert_eq!((average.measured_tasks, average.total_tasks), (1, 2));
-            assert_eq!(average.average_cost_usd, Some(3.0));
-            assert_eq!(store.skill_agent_spend(day, next).unwrap().len(), 3);
+            assert_eq!(first.cost_usd, Some(3.0));
+            assert_eq!((report.priced_task_count, report.task_count), (1, 2));
+            assert_eq!(report.average_task_cost_usd, Some(3.0));
         }
         let detail = work_detail(&hub.path().unwrap(), repo, None, measured.as_str())
             .unwrap()

@@ -99,8 +99,8 @@ struct AtlasRoutingTable: View {
                             Text(stats?.tokens.formatted() ?? "—")
                             Text(atlasCost(stats?.costUsd))
                             Text(stats?.costShare.map { $0.formatted(.percent.precision(.fractionLength(0...1))) } ?? "—")
-                            Text(stats?.fallbacks.formatted() ?? "—")
-                                .accessibilityLabel("\(stats?.fallbacks.formatted() ?? "—") fallbacks")
+                            Text(stats?.fallbacks?.formatted() ?? "—")
+                                .accessibilityLabel("\(stats?.fallbacks?.formatted() ?? "—") fallbacks")
                             if route != nil {
                                 Button("Edit…") { edit(key) }
                                     .buttonStyle(LoopflowButtonStyle())

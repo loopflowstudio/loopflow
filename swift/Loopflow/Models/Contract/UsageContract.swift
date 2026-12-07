@@ -53,7 +53,7 @@ public struct SkillUsage: Codable, Equatable, Sendable {
     public let skill: String
     public let turns: UInt64
     public let tokens: UInt64
-    public let fallbacks: UInt64
+    public let fallbacks: UInt64?
     public let costUsd: Double?
     /// Fraction of known total spend, absent when it cannot be computed.
     public let costShare: Double?
@@ -64,7 +64,7 @@ public struct SkillUsage: Codable, Equatable, Sendable {
         case costShare = "cost_share"
     }
 
-    public init(skill: String, turns: UInt64 = 0, tokens: UInt64 = 0, fallbacks: UInt64 = 0,
+    public init(skill: String, turns: UInt64 = 0, tokens: UInt64 = 0, fallbacks: UInt64? = 0,
                 costUsd: Double? = nil, costShare: Double? = nil) {
         self.skill = skill
         self.turns = turns
@@ -79,7 +79,7 @@ public struct SkillUsage: Codable, Equatable, Sendable {
         skill = try fields.decode(String.self, forKey: .skill)
         turns = try fields.decode(UInt64.self, forKey: .turns)
         tokens = try fields.decode(UInt64.self, forKey: .tokens)
-        fallbacks = try fields.decode(UInt64.self, forKey: .fallbacks)
+        fallbacks = try fields.decode(UInt64?.self, forKey: .fallbacks)
         costUsd = try fields.decode(Double?.self, forKey: .costUsd)
         costShare = try fields.decode(Double?.self, forKey: .costShare)
     }

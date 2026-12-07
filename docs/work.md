@@ -551,7 +551,7 @@ plan records.
   ```text
   $ lf repo tracker
   Hub mini.
-    this store's plan is at protocol v3; this lf speaks v2; upgrade this Machine
+    this store's plan is at protocol v4; this lf speaks v3; upgrade this Machine
   ```
 
   Before a planned upgrade, let `lf repo tracker` reach zero unsent edits,

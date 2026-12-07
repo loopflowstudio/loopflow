@@ -119,6 +119,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_run.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_auto_on.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/task_steer.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/view_plan.json"),
@@ -163,6 +164,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "work_detail",
         "work.get",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
+    ),
+    (
+        "usage_report",
+        "usage.report",
+        include_str!("../../../../tests/fixtures/dto/contract_usage_report.json"),
     ),
     (
         "run_admitted",

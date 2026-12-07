@@ -10307,6 +10307,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         repository: None,
         skill: None,
         provider: Some("claude".into()),
+        route: None,
         graph: None,
         step: None,
     };

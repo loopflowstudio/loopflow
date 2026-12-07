@@ -17,9 +17,17 @@ pub struct SessionTurnOrigin {
     pub repository: Option<String>,
     pub skill: Option<String>,
     pub provider: Option<String>,
+    pub route: Option<TurnRoute>,
     /// The Graph and step the input was dispatched for.
     pub graph: Option<String>,
     pub step: Option<String>,
+}
+
+/// The selected launch agent, with a reason only when routing moved to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnRoute {
+    pub agent: String,
+    pub fallback_reason: Option<&'static str>,
 }
 
 /// One provider turn as `history.turns` keeps it: inserted when it starts,

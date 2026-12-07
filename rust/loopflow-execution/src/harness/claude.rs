@@ -192,7 +192,8 @@ impl Driver {
         self.spawn_reader(
             stdout,
             stderr,
-            FactWriter::new(store, session, Some(attachment), self.requests.clone()),
+            FactWriter::new(store, session, Some(attachment), self.requests.clone())
+                .with_route(&self.config),
         );
         self.stdin = Some(stdin);
         self.child = Some(child);

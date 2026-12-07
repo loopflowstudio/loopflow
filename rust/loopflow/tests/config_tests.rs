@@ -289,7 +289,7 @@ fn work_step2_single_writer_acceptance() {
     use loopflow_execution::config::files::Destination;
     use loopflow_execution::{ops::work, repository::location, store::opening::open_ephemeral};
     use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
-    use loopflow_model::contract::{Remote, SpendCompleteness, SyncStatus, WorkDetail, WorkList};
+    use loopflow_model::contract::{Remote, SyncStatus, WorkDetail, WorkList};
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{PlanField, SyncScope};
     use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
@@ -585,20 +585,13 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
     let next_day = day.next_day().unwrap();
-    let rank = store.top_task_spend(day, next_day).unwrap();
-    assert_eq!(rank[0].work_id.as_str(), measured_id);
-    assert_eq!(rank[0].spend.completeness, SpendCompleteness::Partial);
-    assert_eq!(rank[0].spend.totals.cost_usd, Some(3.0));
-    assert_eq!(rank[0].spend.totals.input_tokens, 30);
-    assert_eq!(
-        store
-            .average_task_spend(day, next_day)
-            .unwrap()
-            .average_cost_usd,
-        Some(3.0)
-    );
-    let matrix = store.skill_agent_spend(day, next_day).unwrap();
-    assert_eq!(matrix.len(), 2);
+    let measured_work_id = WorkId::parse(measured_id).unwrap();
+    let report = work::usage_report(Some(&measured_work_id), day, next_day).unwrap();
+    assert_eq!(report.top_tasks[0].work_id, measured_work_id);
+    assert_eq!(report.total_cost_usd, Some(3.0));
+    assert_eq!(report.average_task_cost_usd, Some(3.0));
+    assert_eq!(report.skills[0].tokens, 39);
+    assert_eq!(report.skills[0].fallbacks, None);
     let detail: WorkDetail =
         serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
     assert_eq!(detail.spend.machines.len(), 3);
@@ -612,6 +605,14 @@ fn work_step2_single_writer_acceptance() {
     let cli: ConfigExplain = serde_json::from_str(&run(&arguments)).unwrap();
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     for (read, expected) in [
+        (
+            Read::UsageReport {
+                work_id: Some(measured_work_id),
+                from: day.to_string(),
+                before: next_day.to_string(),
+            },
+            serde_json::to_value(&report).unwrap(),
+        ),
         (
             Read::WorkList,
             serde_json::to_value(

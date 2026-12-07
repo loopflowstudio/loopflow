@@ -323,6 +323,15 @@ pub enum Read {
         destination: loopflow_execution::config::files::Destination,
         key: String,
     },
+    /// Synced per-Skill usage and Task spend, over a half-open UTC date range.
+    #[serde(rename = "usage.report")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
+    UsageReport {
+        #[serde(deserialize_with = "Option::deserialize")]
+        work_id: Option<loopflow_model::id::WorkId>,
+        from: String,
+        before: String,
+    },
     /// `lf config explain <key> <destination flags> --json`: every source's
     /// candidate and the value a launch there resolves.
     #[serde(rename = "config.explain")]
@@ -482,7 +491,8 @@ impl Read {
             Self::WaveList
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
-            | Self::SteerDelivery { .. } => return None,
+            | Self::SteerDelivery { .. }
+            | Self::UsageReport { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript { id, task, before } => {
                 let mut argv = optional("--work", task.as_ref());
@@ -1127,6 +1137,27 @@ impl Read {
             Self::ConfigGet { destination, key } => {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
             }
+            Self::UsageReport {
+                work_id,
+                from,
+                before,
+            } => {
+                let format = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
+                    .expect("valid date format");
+                let day = |s: &str| {
+                    time::Date::parse(s, &format)
+                        .map_err(|_| invalid("Usage dates must be UTC days in YYYY-MM-DD format"))
+                };
+                let (from, before) = (day(from)?, day(before)?);
+                if from >= before {
+                    return Err(invalid("Usage start day must precede the end day").into());
+                }
+                value(&loopflow_execution::ops::work::usage_report(
+                    work_id.as_ref(),
+                    from,
+                    before,
+                )?)
+            }
             Self::ConfigExplain { destination, key } => value(
                 &loopflow_execution::engine::config::explain(destination, key)?,
             ),
@@ -1329,6 +1360,7 @@ impl Read {
             | Self::ConfigCatalog
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::UsageReport { .. }
             | Self::WorkList
             | Self::SyncStatus
             | Self::GraphRunGet { .. }

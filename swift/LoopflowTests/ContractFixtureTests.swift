@@ -184,6 +184,8 @@ struct ContractFixtureTests {
     @Test func usageReportKeepsRankingsAndMissingPrices() throws {
         let report = try check(UsageReport.self, "usage_report")
         #expect(report.skills[0].fallbacks == 2)
+        #expect(report.skills[1].fallbacks == 0)
+        #expect(report.skills[2].fallbacks == nil)
         #expect(report.skills[2].costUsd == nil && report.skills[2].costShare == nil)
         #expect(report.topTasks.map(\.costUsd) == [8, 4])
         #expect(report.averageTaskCostUsd == 6)

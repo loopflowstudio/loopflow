@@ -9,7 +9,7 @@ use crate::id::WorkId;
 
 pub use crate::contract::SyncScope;
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 3;
+pub const PLAN_PROTOCOL_VERSION: u32 = 4;
 
 impl SyncScope {
     pub fn personal_root() -> Self {
@@ -510,6 +510,10 @@ pub struct UsageRollupState {
     pub reasoning_tokens: i64,
     #[serde(deserialize_with = "Option::deserialize")]
     pub cost_usd: Option<f64>,
+    #[serde(default)]
+    pub routed_turns: i64,
+    #[serde(default)]
+    pub fallback_turns: i64,
 }
 
 plan_fields! {

@@ -226,7 +226,7 @@ impl StreamDriver for Driver {
 
         {
             let mut state = self.state.lock().expect("OpenCode state lock poisoned");
-            state.writer = Some(super::common::writer(&owner));
+            state.writer = Some(super::common::writer(&owner, &config));
             state.sent = Some(thread);
         }
         self.run.reader = Some(self.spawn_reader(child, stdout, stderr, stopped));

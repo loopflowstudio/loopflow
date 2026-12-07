@@ -18,7 +18,7 @@ use crate::{RecordingGap, StoreResult};
 const FILE: &str = "history.db";
 /// The schema store connections attach the file as.
 const ALIAS: &str = "history";
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 /// The file's schema. A new version creates what it lacks without rewriting
 /// recorded rows. `{p}` names the schema the objects go in: empty
@@ -104,6 +104,8 @@ CREATE TABLE IF NOT EXISTS {p}turns (
     compactions INTEGER,
     compaction_tokens INTEGER,
     final_message TEXT,
+    routed_agent TEXT,
+    fallback_reason TEXT,
     UNIQUE(session_id, provider_thread, provider_turn)
 );
 CREATE INDEX IF NOT EXISTS {p}turns_input ON turns(captured_event)
@@ -385,6 +387,12 @@ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()
     Ok(())
 }
 
+/// An upgraded writer adds both columns in the same transaction.
+pub(crate) fn has_turn_routes(conn: &Connection) -> StoreResult<bool> {
+    let version: i64 = conn.query_row("PRAGMA history.user_version", [], |row| row.get(0))?;
+    Ok(version >= 5)
+}
+
 /// An empty in-memory history, for a store without a file beside which to
 /// keep it.
 pub(crate) fn attach_empty(conn: &Connection) {
@@ -421,13 +429,26 @@ pub(crate) fn open_writer(store: &Path) -> StoreResult<Connection> {
         )));
     }
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < VERSION {
-        conn.execute_batch(&format!(
-            "BEGIN IMMEDIATE; {} DROP INDEX IF EXISTS turns_work_cost;
-             PRAGMA user_version = {VERSION}; COMMIT;",
-            schema("")
-        ))?;
+    let version = |conn: &Connection| {
+        conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+    };
+    if version(&conn)? < VERSION {
+        let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+        if version(&tx)? < VERSION {
+            tx.execute_batch(&schema(""))?;
+            let columns: Vec<String> = tx
+                .prepare("SELECT name FROM pragma_table_info('turns')")?
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for column in ["routed_agent", "fallback_reason"] {
+                if !columns.iter().any(|name| name == column) {
+                    tx.execute_batch(&format!("ALTER TABLE turns ADD COLUMN {column} TEXT"))?;
+                }
+            }
+            tx.execute_batch("DROP INDEX IF EXISTS turns_work_cost")?;
+            tx.pragma_update(None, "user_version", VERSION)?;
+        }
+        tx.commit()?;
     }
     conn.execute("ATTACH ?1 AS store", [read_only_uri(store)])?;
     Ok(conn)

@@ -45,6 +45,20 @@ pub fn spend(
     )?)
 }
 
+pub fn usage_report(
+    scope: Option<&WorkId>,
+    from: time::Date,
+    before: time::Date,
+) -> anyhow::Result<loopflow_model::contract::UsageReport> {
+    let path = crate::store::database_path_from_env()?;
+    if !path.try_exists()? {
+        return Ok(loopflow_model::contract::UsageReport::empty());
+    }
+    Ok(loopflow_storage::sqlite::usage_rollups::usage_report(
+        &path, scope, from, before,
+    )?)
+}
+
 fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
     let path = crate::store::database_path_from_env()?;
     if !path.try_exists()? {

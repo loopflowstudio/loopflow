@@ -303,7 +303,7 @@ impl StreamDriver for Driver {
 
         {
             let mut state = self.state.lock().expect("Antigravity state lock poisoned");
-            state.writer = Some(super::common::writer(&owner));
+            state.writer = Some(super::common::writer(&owner, &self.config));
             state.turn = Some(Turn::new(thread));
         }
         self.run.reader = Some(self.spawn_reader(child, stdout, stderr, stopped));

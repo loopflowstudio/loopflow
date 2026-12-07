@@ -9067,6 +9067,51 @@
         },
         {
           "additionalProperties": false,
+          "description": "Synced per-Skill usage and Task spend, over a half-open UTC date range.",
+          "examples": [
+            {
+              "before": "2026-12-08",
+              "from": "2026-12-01",
+              "kind": "usage.report",
+              "work_id": null
+            }
+          ],
+          "properties": {
+            "before": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "usage.report",
+              "type": "string"
+            },
+            "work_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "work_id",
+            "from",
+            "before"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/UsageReport"
+          },
+          "x-result-example": null
+        },
+        {
+          "additionalProperties": false,
           "description": "`lf config explain <key> <destination flags> --json`: every source's\ncandidate and the value a launch there resolves.",
           "properties": {
             "destination": {
@@ -14687,6 +14732,57 @@
       ],
       "type": "object"
     },
+    "SkillUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_share": {
+          "description": "Fraction of known total spend, absent when it cannot be computed.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fallbacks": {
+          "description": "Null when no turn has a recorded route.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "skill": {
+          "type": "string"
+        },
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "skill",
+        "turns",
+        "tokens",
+        "fallbacks",
+        "cost_usd",
+        "cost_share"
+      ],
+      "type": "object"
+    },
     "Skipped": {
       "properties": {
         "id": {
@@ -19005,6 +19101,26 @@
       ],
       "type": "object"
     },
+    "TaskSpend": {
+      "additionalProperties": false,
+      "properties": {
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "work_id": {
+          "$ref": "#/$defs/WorkId"
+        }
+      },
+      "required": [
+        "work_id",
+        "cost_usd"
+      ],
+      "type": "object"
+    },
     "TaskStackParent": {
       "description": "The Task a stacked Task builds on, as people name it.",
       "properties": {
@@ -20284,6 +20400,58 @@
       ],
       "type": "object"
     },
+    "UsageReport": {
+      "additionalProperties": false,
+      "description": "Aggregates over one scope and time window. Amounts and shares describe\nknown prices only. Missing prices are never counted as zero.",
+      "properties": {
+        "average_task_cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "priced_task_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/SkillUsage"
+          },
+          "type": "array"
+        },
+        "task_count": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "top_tasks": {
+          "description": "At most ten priced Tasks in descending spend order.",
+          "items": {
+            "$ref": "#/$defs/TaskSpend"
+          },
+          "type": "array"
+        },
+        "total_cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "skills",
+        "total_cost_usd",
+        "top_tasks",
+        "average_task_cost_usd",
+        "priced_task_count",
+        "task_count"
+      ],
+      "type": "object"
+    },
     "UsageRollupState": {
       "additionalProperties": false,
       "description": "One Machine's measurement for a UTC day, Work, Skill and agent.\nA zero-turn value retracts a bucket whose attributed turns moved.",
@@ -20302,6 +20470,11 @@
             "number",
             "null"
           ]
+        },
+        "fallback_turns": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
         },
         "input_tokens": {
           "format": "int64",
@@ -20323,6 +20496,11 @@
           "format": "int64",
           "type": "integer"
         },
+        "routed_turns": {
+          "default": 0,
+          "format": "int64",
+          "type": "integer"
+        },
         "turn_count": {
           "format": "int64",
           "type": "integer"
@@ -20337,7 +20515,9 @@
         "cache_write_tokens",
         "output_tokens",
         "reasoning_tokens",
-        "cost_usd"
+        "cost_usd",
+        "routed_turns",
+        "fallback_turns"
       ],
       "type": "object"
     },

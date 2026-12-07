@@ -45,6 +45,11 @@ in the selected window (`7d`, `30d`, or `all`).
   `null` cost/share/average (never `$0.00`), and a window where no turn
   recorded its routed agent reports `fallbacks: null` (never `0`).
 
+  Token totals include cached input and output without counting cached input
+  twice. A fallback counts when the alternate agent starts a recorded turn. A
+  refusal that never starts a turn does not count. Older and imported turns
+  without launch evidence still contribute any usage they reported.
+
 ## Common recipes
 
 ### Mix harnesses by Skill (e.g. Claude for design, Codex for implementation)

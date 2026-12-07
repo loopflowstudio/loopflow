@@ -1787,6 +1787,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::RunGet { .. }
         // The step 4 demo reads machine.state; Sessions carry live process evidence.
         | Read::MachineStateGet
+        | Read::WorkspaceList
         | Read::DesktopPortfolio
         | Read::ConfigSettings { .. }
         | Read::ConfigScope { .. }
@@ -1820,6 +1821,7 @@ fn server_operations_match_their_lf_commands() {
                 sessions(true),
                 task_pane(),
                 Read::WorkList,
+                Read::WorkspaceList,
                 Read::SyncStatus,
                 Read::WorkGet {
                     directory: repo.path().to_owned(),
@@ -2026,6 +2028,7 @@ fn server_operations_match_their_lf_commands() {
             ],
         ),
         Read::SteerDelivery { .. } => unreachable!("steer delivery is exercised over the wire"),
+        Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }

@@ -287,6 +287,9 @@ impl SqliteStore {
         turn: &str,
         origin: &SessionTurnOrigin,
     ) {
+        let route = origin.route.as_ref();
+        let routed_agent = route.map(|route| route.agent.as_str());
+        let fallback_reason = route.and_then(|route| route.fallback_reason);
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         self.write_history("turn origin", |tx| {
             let id = ensure_turn(tx, &origin.session_id, thread, turn)?;
@@ -298,6 +301,7 @@ impl SqliteStore {
                 .query_row(
                     "SELECT lf_process_id IS ?2 AND agent_process_id IS ?3
                         AND task_id IS ?4 AND wave_id IS ?5 AND captured_event IS ?6
+                        AND routed_agent IS ?7 AND fallback_reason IS ?8
                      FROM turns WHERE id=?1 AND lf_process_id IS NOT NULL",
                     params![
                         id,
@@ -305,7 +309,9 @@ impl SqliteStore {
                         origin.agent_process_id,
                         origin.task_id,
                         origin.wave_id,
-                        origin.captured_event
+                        origin.captured_event,
+                        routed_agent,
+                        fallback_reason,
                     ],
                     |row| row.get(0),
                 )
@@ -319,7 +325,8 @@ impl SqliteStore {
                     tx.execute(
                         "UPDATE turns SET lf_process_id=?2,agent_process_id=?3,task_id=?4,
                             wave_id=?5,captured_event=?6,project_id=?7,repository=?8,skill=?9,
-                            graph=?10,step=?11,provider=COALESCE(provider,?12)
+                            graph=?10,step=?11,provider=COALESCE(provider,?12),
+                            routed_agent=?13,fallback_reason=?14
                          WHERE id=?1",
                         params![
                             id,
@@ -334,6 +341,8 @@ impl SqliteStore {
                             origin.graph,
                             origin.step,
                             origin.provider,
+                            routed_agent,
+                            fallback_reason,
                         ],
                     )?;
                     Ok(())

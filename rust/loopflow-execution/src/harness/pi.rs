@@ -268,12 +268,10 @@ impl Driver {
             session,
             attachment,
         } = owner;
-        self.state.lock().expect("Pi state lock poisoned").writer = Some(FactWriter::new(
-            store,
-            session,
-            Some(attachment),
-            Default::default(),
-        ));
+        self.state.lock().expect("Pi state lock poisoned").writer = Some(
+            FactWriter::new(store, session, Some(attachment), Default::default())
+                .with_route(&config),
+        );
         self.stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("Pi stdout was piped");
         self.stderr = child

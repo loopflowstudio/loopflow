@@ -65,6 +65,7 @@ const INITIAL_PLANNING_EPOCH: u32 = 1;
 const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
     ("unify_work_tree", 2),
     ("personal_root_key_settings_usage_rollups", 3),
+    ("usage_routing", 4),
 ];
 
 pub fn catalog_planning_epoch() -> u32 {
@@ -1780,17 +1781,18 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
 
         let conn = open();
-        let boundary = "personal_root_key_settings_usage_rollups";
+        let boundary = "usage_routing";
         apply_before_migration(&observers(), &build(), &conn, boundary);
-        // If both boundaries ship in one batch, its ledger row marks both.
-        let before = if section("unify_work_tree").index < section(boundary).index {
-            2
-        } else {
-            1
-        };
+        // If boundaries ship in one batch, its ledger row marks all of them.
+        let before = super::PLANNING_EPOCH_MIGRATIONS
+            .iter()
+            .filter(|(name, _)| section(name).index < section(boundary).index)
+            .map(|(_, epoch)| *epoch)
+            .max()
+            .unwrap_or(super::INITIAL_PLANNING_EPOCH);
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
         upgrade_from_migration(&observers(), &build(), &conn, boundary);
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(4));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -1798,7 +1800,7 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(4));
     }
 
     #[test]

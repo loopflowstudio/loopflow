@@ -326,9 +326,8 @@ pub(crate) fn message_launch(
         task_prompt: prompt,
         cwd: Some(repo.to_path_buf()),
         yolo: config.yolo,
-        routed_agent: Some(route.agent),
+        route: Some(route),
         fallback_agents,
-        fallback_reason: route.fallback_reason,
         ..AgentConfig::new(agent)
     })
 }

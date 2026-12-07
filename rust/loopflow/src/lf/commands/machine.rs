@@ -14,7 +14,6 @@ use loopflow_execution::machine::connection::{
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
-use loopflow_execution::read_stream::{Subscription, Transport, Watch};
 use loopflow_execution::store::Store;
 use loopflow_model::contract::{MachineState, ReadyItemKind, ReadyList, Remote};
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineRef, MachineSetting};
@@ -141,32 +140,6 @@ fn print_state(state: MachineState) -> anyhow::Result<()> {
         println!("  {label}{open}: {}", work.sentence);
     }
     Ok(())
-}
-
-/// One Machine's inbox again whenever a checkpoint or its addressee changes.
-pub(crate) fn subscribe_ready(transport: Transport) -> anyhow::Result<Option<Subscription>> {
-    loopflow_execution::read_stream::start(
-        Watch::State,
-        (),
-        |store, ()| async move {
-            let store = loopflow_execution::read_stream::require_store(store)?;
-            loopflow_execution::ops::machine_state::ready_list(&store.sqlite)
-        },
-        transport,
-    )
-}
-
-/// One Machine's execution again whenever a Run, Work, Workspace or Session changes.
-pub(crate) fn subscribe_state(transport: Transport) -> anyhow::Result<Option<Subscription>> {
-    loopflow_execution::read_stream::start(
-        Watch::State,
-        (),
-        |store, ()| async move {
-            let store = loopflow_execution::read_stream::require_store(store)?;
-            loopflow_execution::ops::machine_state::machine_state(&store.sqlite)
-        },
-        transport,
-    )
 }
 
 /// `lf machine prune`: store retention, as the Machine server runs it hourly.

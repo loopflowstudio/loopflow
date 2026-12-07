@@ -200,16 +200,25 @@ impl Subscriptions {
         ))
     }
 
-    pub(super) fn held_machines(&self, query: &Read) -> Vec<Remote<Value>> {
+    /// Last peer bodies in the full reading held for active subscribers.
+    pub(super) fn held_machines(&self, query: &Read) -> HashMap<String, Value> {
         let Ok(key) = Key::new(query, &None, None) else {
-            return Vec::new();
+            return HashMap::new();
         };
         let reading = lock(&self.demands)
             .get(&key)
             .and_then(|demand| demand.latest.borrow().reading.clone());
-        reading
-            .and_then(|reading| serde::Deserialize::deserialize(&reading.frame["body"]).ok())
-            .unwrap_or_default()
+        let Some(entries) = reading.as_ref().and_then(|r| r.frame["body"].as_array()) else {
+            return HashMap::new();
+        };
+        entries
+            .iter()
+            .skip(1)
+            .filter_map(|entry| {
+                let body = entry.get("value")?;
+                Some((body["machine"]["id"].as_str()?.to_owned(), body.clone()))
+            })
+            .collect()
     }
 
     // Ownership entries and Task moves advance the planning revision. Reuses

@@ -1,5 +1,5 @@
 //! All-Machines reads ask each peer only for its own execution.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -39,13 +39,13 @@ pub(super) fn roster() -> Result<Vec<Machine>> {
 }
 
 pub(crate) fn read_offline(source: Read) -> Result<Value> {
-    observe::Cache::shared().read_once(|| read(source, &PeerPool::default(), Vec::new))
+    observe::Cache::shared().read_once(|| read(source, &PeerPool::default(), HashMap::new))
 }
 
 pub(super) fn read(
     source: Read,
     pool: &PeerPool,
-    held: impl FnOnce() -> Vec<Remote<Value>>,
+    held: impl FnOnce() -> HashMap<String, Value>,
 ) -> Result<Value> {
     let peers = roster()?;
     let (local, answers) = std::thread::scope(|scope| {
@@ -66,38 +66,27 @@ pub(super) fn read(
             .collect::<Vec<_>>();
         anyhow::Ok((local, answers))
     })?;
-    let mut cached = BTreeMap::new();
-    if answers.iter().any(Result::is_err) {
-        for entry in held() {
-            if let Remote::Live { value } | Remote::Cached { value, .. } = entry {
-                if let Some(id) = reading_machine(&value) {
-                    cached.insert(id.to_owned(), value);
-                }
-            }
-        }
-    }
+    let mut cached = if answers.iter().any(Result::is_err) {
+        held()
+    } else {
+        HashMap::new()
+    };
     let mut readings = vec![Remote::Live { value: local }];
     readings.extend(peers.iter().zip(answers).map(|(machine, answer)| {
         let reading = match answer {
             Ok(value) => Remote::Live { value },
-            Err(error) => disconnected(
-                machine,
-                cached.remove(machine.id.as_str()),
-                error.to_string(),
-            ),
+            Err(error) => cached
+                .remove(machine.id.as_str())
+                .map_or_else(|| unreachable(machine, error.to_string()), cached_reading),
         };
         named(machine, reading)
     }));
     Ok(serde_json::to_value(readings)?)
 }
 
-fn reading_machine(body: &Value) -> Option<&str> {
-    body["machine"]["id"].as_str()
-}
-
 fn peer_body(machine: &Machine, body: Value) -> Result<Value> {
     anyhow::ensure!(
-        reading_machine(&body) == Some(machine.id.as_str()) && body["observed_at"].is_i64(),
+        body["machine"]["id"].as_str() == Some(machine.id.as_str()) && body["observed_at"].is_i64(),
         "Invalid reading from Machine {}",
         machine.id,
     );
@@ -116,15 +105,12 @@ fn unreachable(machine: &Machine, reason: String) -> Remote<Value> {
     }
 }
 
-fn disconnected(machine: &Machine, body: Option<Value>, reason: String) -> Remote<Value> {
-    match body {
-        Some(value) => Remote::Cached {
-            at: value["observed_at"]
-                .as_i64()
-                .expect("checked peer observation time"),
-            value,
-        },
-        None => unreachable(machine, reason),
+fn cached_reading(value: Value) -> Remote<Value> {
+    Remote::Cached {
+        at: value["observed_at"]
+            .as_i64()
+            .expect("checked peer observation time"),
+        value,
     }
 }
 
@@ -196,8 +182,7 @@ impl PeerWatch {
     }
 
     fn start(machine: Machine, source: Read, wake: Arc<Notify>, held: Option<Value>) -> Self {
-        let (send, outcome) =
-            watch::channel(held.map(|value| disconnected(&machine, Some(value), String::new())));
+        let (send, outcome) = watch::channel(held.map(cached_reading));
         let remote = machine.clone();
         let task = tokio::spawn(async move {
             loop {
@@ -210,18 +195,15 @@ impl PeerWatch {
                     .expect_err("peer stream ends with its reason")
                     .to_string();
                 if send.send_if_modified(|outcome| {
-                    match outcome {
+                    let next = match outcome {
+                        Some(Remote::Live { value }) => cached_reading(value.take()),
                         Some(Remote::Cached { .. }) => return false,
                         Some(Remote::Unreachable { reason: before, .. }) if before == &reason => {
                             return false;
                         }
-                        _ => {}
-                    }
-                    let body = match outcome.take() {
-                        Some(Remote::Live { value }) => Some(value),
-                        _ => None,
+                        _ => unreachable(&remote, reason),
                     };
-                    *outcome = Some(disconnected(&remote, body, reason));
+                    *outcome = Some(next);
                     true
                 }) {
                     wake.notify_one();
@@ -243,7 +225,7 @@ async fn follow(
     publish: &mut (impl FnMut(Value) + Send),
 ) -> Result<()> {
     let (mut peer, first) = tokio::time::timeout(MACHINE_READ_TIME, async {
-        let mut peer = PeerSubscription::open_resident(machine, source).await?;
+        let mut peer = PeerSubscription::open(machine, None, source, None).await?;
         let first = next_reading(&mut peer, machine).await?;
         Ok::<_, anyhow::Error>((peer, first))
     })

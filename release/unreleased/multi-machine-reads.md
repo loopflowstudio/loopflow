@@ -1,6 +1,6 @@
 Upgrade `lf`, Loopflow Desktop, and the iPhone app together. Restart
-the server on each registered Machine. Protocol revision 21 reads steer
-receipts through `steer.get`, which returns a `Steer` with a `sentence`
+the server on each registered Machine. Protocol revision 21 replaces
+`steer.delivery` with `steer.get`, which returns a `Steer` with a `sentence`
 and per-Session `deliveries` and accepts live subscriptions.
 
 `lf machine state --json` and `lf machine ready --json` now return arrays

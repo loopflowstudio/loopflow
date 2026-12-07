@@ -221,10 +221,6 @@ pub(super) struct PeerSubscription {
 }
 
 impl PeerSubscription {
-    pub async fn open_resident(machine: &Machine, read: Read) -> Result<Self> {
-        Self::open(machine, None, read, None).await
-    }
-
     pub async fn open(
         machine: &Machine,
         sender: Option<Sender>,

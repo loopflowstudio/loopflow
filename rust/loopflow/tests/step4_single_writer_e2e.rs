@@ -1296,8 +1296,7 @@ exec {lf} server connect
         .collect();
     assert!(peers.windows(2).all(|ids| ids[0] < ids[1]), "{all}");
     assert_eq!(
-        all.as_array()
-            .unwrap()
+        all_readings
             .iter()
             .filter(|entry| entry["kind"] == "unreachable")
             .count(),
@@ -1309,20 +1308,24 @@ exec {lf} server connect
 
     // With the resident server stopped, the CLI reads its own store and goes
     // straight to registered peers.
-    let output = std::process::Command::new(lf)
-        .env_clear()
-        .env("HOME", &laptop)
-        .env("LF_HOME", &laptop)
-        .env("PATH", &path)
-        .current_dir(repo)
-        .args(["machine", "ready", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let laptop_cli = |args: &[&str]| {
+        let output = std::process::Command::new(lf)
+            .env_clear()
+            .env("HOME", &laptop)
+            .env("LF_HOME", &laptop)
+            .env("PATH", &path)
+            .current_dir(repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    let output = laptop_cli(&["machine", "ready", "--json"]);
     let offline: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(offline
         .as_array()
@@ -1345,24 +1348,7 @@ exec {lf} server connect
         one(&mut peer_connection, Read::MachineStateGet)["works"][0]["open"],
         true
     );
-    let cli = |args: &[&str]| {
-        let output = std::process::Command::new(lf)
-            .env_clear()
-            .env("HOME", &laptop)
-            .env("LF_HOME", &laptop)
-            .env("PATH", &path)
-            .current_dir(repo)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output
-    };
-    cli(&["work", "close", work]);
+    laptop_cli(&["work", "close", work]);
     assert_eq!(
         one(&mut peer_connection, Read::MachineStateGet)["works"][0]["open"],
         false

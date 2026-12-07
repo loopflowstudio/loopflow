@@ -84,10 +84,8 @@ retrying every 5 seconds.
 
 ## Steer read
 
-`steer.get` accepts one-shot reads and subscriptions on `Read` and replaces
-`steer.delivery`. Its `Steer` result carries the current receipt `sentence`
-and per-Session `deliveries`. A database commit that changes delivery sends
-an updated reading. After retraction the sentence reads `Retracted <id>.`
+`steer.get` returns the current receipt sentence and per-Session deliveries.
+A database commit that changes delivery sends an updated reading. After retraction the sentence reads `Retracted <id>.`
 
 ```json
 {"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}

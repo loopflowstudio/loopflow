@@ -29,6 +29,7 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
 use loopflow_execution::machine::connection::local_machine;
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_execution::ops::machine_state;
 use loopflow_execution::ops::task::{
     task_changes, task_diff, task_file, task_files, task_find, task_grep, task_symbols,
 };
@@ -1150,8 +1151,8 @@ impl Read {
                 value(&waves.unwrap_or_default())
             }
             Self::MachineSelf => value(&block_on(local_machine())??),
-            Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
-            Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
+            Self::ReadyList => value(&machine_state::ready()?),
+            Self::MachineStateGet => value(&machine_state::machine()?),
             Self::MachinesState | Self::MachinesReady => {
                 Err(invalid("An all-Machines read needs a local client").into())
             }
@@ -1522,8 +1523,8 @@ impl Read {
             Self::MemoryList { directory, args } => {
                 memory::subscribe_list(directory, args, transport)
             }
-            Self::ReadyList => super::machine::subscribe_ready(transport),
-            Self::MachineStateGet => super::machine::subscribe_state(transport),
+            Self::ReadyList => watch_machine(machine_state::ready_list, transport),
+            Self::MachineStateGet => watch_machine(machine_state::machine_state, transport),
             Self::RepoTracker { directory } => super::tracker::subscribe_status(
                 &super::tracker::status_repository(&directory)?,
                 transport,
@@ -1573,6 +1574,19 @@ impl Read {
         let args = SessionListArgs::from_arg_matches(&command.try_get_matches_from(flags)?)?;
         super::session::list_filter(&args, directory)
     }
+}
+
+fn watch_machine<T: Serialize + 'static>(
+    read: fn(&loopflow_storage::sqlite::SqliteStore) -> anyhow::Result<T>,
+    transport: Transport,
+) -> anyhow::Result<Option<Subscription>> {
+    use loopflow_execution::read_stream::{self, Watch};
+    read_stream::start(
+        Watch::State,
+        (),
+        move |store, ()| async move { read(&read_stream::require_store(store)?.sqlite) },
+        transport,
+    )
 }
 
 fn session_flags(headless: bool) -> &'static [&'static str] {

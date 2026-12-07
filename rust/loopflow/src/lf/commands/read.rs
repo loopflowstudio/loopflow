@@ -1,7 +1,7 @@
 //! Shared reads served by the client API server. When a read has an `lf`
 //! command, [`Read::argv`] names it and [`Read::read`] returns what it prints.
-//! For commands that take `--subscribe`, [`Read::subscribe`] serves the same
-//! frames as `lf <argv> --subscribe`.
+//! [`Read::subscribe`] opens the local store watches. The server composes
+//! those watches with peer streams for `lf machine <read> --subscribe`.
 //!
 //! A read the command scopes by its working directory names that directory
 //! instead: `--cwd <directory>` in its argv, and an explicit path in the server,
@@ -277,14 +277,22 @@ pub enum Read {
     #[serde(rename = "wave.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<Vec<crate::lf::commands::waves::WaveSnapshot>>()))]
     WaveList,
-    /// `lf machine ready --json`: what waits for the person on this Machine.
+    /// What waits for the person on this Machine.
     #[serde(rename = "ready.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::ReadyList>()))]
     ReadyList,
-    /// `lf machine state --json`: this Machine's Works, Workspaces and Sessions.
+    /// This Machine's Works, Workspaces and Sessions.
     #[serde(rename = "machine.state")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::MachineState>()))]
     MachineStateGet,
+    /// `lf machine state --json`: execution across registered Machines.
+    #[serde(rename = "machines.state")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_model::contract::Remote<loopflow_model::contract::MachineState>>>()))]
+    MachinesState,
+    /// `lf machine ready --json`: what waits for the person across registered Machines.
+    #[serde(rename = "machines.ready")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Vec<loopflow_model::contract::Remote<loopflow_model::contract::ReadyList>>>()))]
+    MachinesReady,
     /// `lf ws ls --json`: live managed Workspaces on this Machine.
     #[serde(rename = "workspace.list")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkspaceList>()))]
@@ -499,6 +507,8 @@ impl Read {
     pub fn argv(&self) -> Option<Vec<String>> {
         Some(match self {
             Self::WaveList
+            | Self::ReadyList
+            | Self::MachineStateGet
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
             | Self::SteerGet { .. }
@@ -656,8 +666,8 @@ impl Read {
             // No command streams it; this is the read each revision repeats.
             Self::TaskFilesWatch { issue } => words(&["task", "files", issue, ".", "--json"]),
             Self::MachineSelf => words(&["machine", "self", "--json"]),
-            Self::ReadyList => words(&["machine", "ready", "--json"]),
-            Self::MachineStateGet => words(&["machine", "state", "--json"]),
+            Self::MachinesReady => words(&["machine", "ready", "--json"]),
+            Self::MachinesState => words(&["machine", "state", "--json"]),
             Self::WorkspaceList => words(&["ws", "ls", "--json"]),
             Self::RunGet { run_id } => words(&["run", "status", run_id.as_str(), "--json"]),
             Self::DesktopPortfolio => words(&["desktop", "portfolio", "--json"]),
@@ -839,12 +849,24 @@ impl Read {
     /// What `lf <argv>` prints, as a JSON value, read on the caller's thread.
     /// A Task another Machine runs is read by that Machine's server.
     pub fn read(self) -> anyhow::Result<serde_json::Value> {
+        if let Some(source) = self.machine_source() {
+            return crate::server::machines::read_offline(source);
+        }
         self.read_with(
             SteerDeliveryContext::Offline,
             None,
             &|| false,
             |machine, sender, read| Connection::open_on(machine, sender, None)?.query(read),
         )
+    }
+
+    /// The single-Machine read that an aggregate asks here and of every peer.
+    pub(crate) fn machine_source(&self) -> Option<Self> {
+        match self {
+            Self::MachinesState => Some(Self::MachineStateGet),
+            Self::MachinesReady => Some(Self::ReadyList),
+            _ => None,
+        }
     }
 
     pub(crate) fn read_with(
@@ -1130,6 +1152,9 @@ impl Read {
             Self::MachineSelf => value(&block_on(local_machine())??),
             Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
             Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
+            Self::MachinesState | Self::MachinesReady => {
+                Err(invalid("An all-Machines read needs a local client").into())
+            }
             Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
             Self::RunGet { run_id } => value(&loopflow_execution::ops::run::status(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
@@ -1379,6 +1404,8 @@ impl Read {
             | Self::ReadyList
             | Self::RunGet { .. }
             | Self::MachineStateGet
+            | Self::MachinesState
+            | Self::MachinesReady
             | Self::WorkspaceList
             | Self::DesktopPortfolio
             | Self::ConfigCatalog

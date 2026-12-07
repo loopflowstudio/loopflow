@@ -8703,7 +8703,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf machine ready --json`: what waits for the person on this Machine.",
+          "description": "What waits for the person on this Machine.",
           "examples": [
             {
               "kind": "ready.list"
@@ -8762,7 +8762,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf machine state --json`: this Machine's Works, Workspaces and Sessions.",
+          "description": "This Machine's Works, Workspaces and Sessions.",
           "examples": [
             {
               "kind": "machine.state"
@@ -8903,6 +8903,128 @@
               }
             ]
           }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine state --json`: execution across registered Machines.",
+          "examples": [
+            {
+              "kind": "machines.state"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machines.state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/Remote2"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "kind": "live",
+              "value": {
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796507000,
+                "unbound_sessions": [],
+                "unbound_workspaces": [],
+                "works": []
+              }
+            },
+            {
+              "at": 1796506980,
+              "kind": "cached",
+              "value": {
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796506979,
+                "unbound_sessions": [],
+                "unbound_workspaces": [],
+                "works": []
+              }
+            },
+            {
+              "kind": "unreachable",
+              "last_seen_at": 1796506970,
+              "machine": {
+                "id": "home_00000000000000000000000000000001",
+                "label": "Mini"
+              },
+              "reason": "Machine did not answer"
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine ready --json`: what waits for the person across registered Machines.",
+          "examples": [
+            {
+              "kind": "machines.ready"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machines.ready",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/Remote3"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "kind": "live",
+              "value": {
+                "items": [],
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796507000
+              }
+            },
+            {
+              "at": 1796506980,
+              "kind": "cached",
+              "value": {
+                "items": [],
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796506979
+              }
+            },
+            {
+              "kind": "unreachable",
+              "last_seen_at": null,
+              "machine": {
+                "id": "home_00000000000000000000000000000003",
+                "label": null
+              },
+              "reason": "Machine did not answer"
+            }
+          ]
         },
         {
           "additionalProperties": false,
@@ -10430,6 +10552,152 @@
             },
             "value": {
               "$ref": "#/$defs/MachineSpend"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "$ref": "#/$defs/MachineRef"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "machine",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Remote2": {
+      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineState"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineState"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "$ref": "#/$defs/MachineRef"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "machine",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Remote3": {
+      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ReadyList"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ReadyList"
             }
           },
           "required": [

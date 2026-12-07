@@ -403,8 +403,10 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert_eq!(admit(yaml).run_id, admitted.run_id);
 
     let checkpoint = wait_for(|| {
-        let ready: ReadyList =
-            serde_json::from_value(json_cli(path, &home, &["machine", "ready", "--json"])).unwrap();
+        let ready: ReadyList = serde_json::from_value(
+            json_cli(path, &home, &["machine", "ready", "--json"])[0]["value"].take(),
+        )
+        .unwrap();
         ready.items.into_iter().find_map(|item| match item.kind {
             ReadyItemKind::Checkpoint { checkpoint }
                 if item.work_id.as_ref() == Some(&admitted.work_id) =>
@@ -464,7 +466,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         .iter()
         .find(|row| row["task"]["id"] == id)
         .expect("the waiting Run is active in its Work inventory");
-    let execution = state["works"]
+    let execution = state[0]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -554,9 +556,10 @@ fn a_final_checkpoint_only_completes_work_for_a_named_flow() {
         }
         let admitted = json_cli(path, home, &args);
         let ready = wait_for(|| {
-            let ready: ReadyList =
-                serde_json::from_value(json_cli(path, home, &["machine", "ready", "--json"]))
-                    .unwrap();
+            let ready: ReadyList = serde_json::from_value(
+                json_cli(path, home, &["machine", "ready", "--json"])[0]["value"].take(),
+            )
+            .unwrap();
             ready.items.into_iter().find_map(|item| match item.kind {
                 ReadyItemKind::Checkpoint { checkpoint }
                     if item.work_id.as_ref().is_some_and(|id| id.as_str() == work) =>
@@ -964,4 +967,262 @@ fn a_session_binds_once_resumes_and_owns_its_threads_without_history() {
             "{stolen}"
         );
     }
+}
+
+#[test]
+fn multi_machine_reads_preserve_a_disconnected_checkpoint() {
+    use loopflow_execution::machine::ssh::sh_quote;
+    use loopflow_execution::store::{machines, open_ephemeral_store, StorageConfig};
+    use loopflow_model::durable::MachineId;
+    use std::fs;
+
+    let homes = tempfile::tempdir().unwrap();
+    let homes = homes.path().canonicalize().unwrap();
+    let laptop = homes.join("laptop");
+    let mini = homes.join("mini");
+    support::seed_store(&laptop);
+    support::seed_store(&mini);
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let ssh = format!(
+        r#"#!/bin/sh
+while [ "$1" != -- ]; do shift; done
+case "$2" in
+    early) exec 1>&- ;;
+    silent) ;;
+    mini) ;;
+    *) exit 99 ;;
+esac
+if [ "$2" != mini ]; then
+    while IFS= read -r line; do :; done
+    exit
+fi
+[ ! -e {down} ] || exit 255
+export HOME={home} LF_HOME={home}
+exec {lf} server connect
+"#,
+        home = sh_quote(mini.to_str().unwrap()),
+        down = sh_quote(homes.join("down").to_str().unwrap()),
+        lf = sh_quote(lf),
+    );
+    let _env = support::EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
+    std::env::set_var("LF_HOME", &laptop);
+    let path = std::env::var("PATH").unwrap();
+
+    let store_at = |home: &Path| {
+        loopflow_execution::runtime::block_on(open_ephemeral_store(&StorageConfig::Sqlite {
+            path: home.join("loopflow.db"),
+        }))
+        .unwrap()
+    };
+    let store = store_at(&laptop);
+    let laptop_id = machines::local_machine(&store.sqlite).unwrap().id;
+    let mini_id = machines::local_machine(&store_at(&mini).sqlite).unwrap().id;
+    let peer = machines::add_machine(&store.sqlite, &mini_id, "mini", "Studio Mini").unwrap();
+    let ended = MachineId::new();
+    machines::add_machine(&store.sqlite, &ended, "ended", "Returned rental").unwrap();
+    rusqlite::Connection::open(laptop.join("loopflow.db"))
+        .unwrap()
+        .execute(
+            r#"INSERT INTO rentals(id,ondemand,provider,provider_name,by_hand,hardware,
+                usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
+               VALUES('rent_ended','fixture','modal','fixture',0,
+                '{"vcpus":2,"memory_gb":4,"disk_gb":8,"spot":false}',
+                '1','10',100,'ended',1,?1)"#,
+            [ended.as_str()],
+        )
+        .unwrap();
+
+    let repo = TestRepo::new();
+    let repo = repo.path();
+    let laptop_server = MachineServer::start_with_path(lf, &laptop, &path);
+    let mini_server = MachineServer::start(lf, &mini);
+    let created = json_cli(repo, &mini, &["work", "create", "Remote review", "--json"]);
+    let work = created["task"]["id"].as_str().unwrap();
+    json_cli(
+        repo,
+        &mini,
+        &[
+            "run",
+            work,
+            "--flow",
+            "- cmd: help work\n- checkpoint: review\n",
+            "--json",
+        ],
+    );
+    let one = |connection: &mut Connection, read| connection.query(read).unwrap().result;
+    let has_waiting = |body: &Value| body["items"][0]["work_id"] == work;
+    let mut direct = Connection::open_peer(&peer, None).unwrap();
+    wait_for(|| {
+        let ready = one(&mut direct, Read::ReadyList);
+        has_waiting(&ready).then_some(())
+    });
+    assert_eq!(
+        one(&mut direct, Read::MachineStateGet)["machine"]["id"],
+        mini_id.as_str()
+    );
+    for read in [Read::MachinesReady, Read::MachinesState] {
+        for failure in [
+            direct.query(&read).unwrap_err(),
+            direct.subscribe(&read, None).unwrap_err(),
+        ] {
+            assert_eq!(
+                failure.downcast_ref::<Error>().unwrap().code,
+                ErrorCode::Invalid
+            );
+        }
+    }
+    drop(direct);
+
+    let mut viewer = Connection::open().unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(12)))
+        .unwrap();
+    let initial = one(&mut viewer, Read::MachinesReady);
+    assert_eq!(initial.as_array().unwrap().len(), 2, "{initial}");
+    assert_eq!(initial[0]["value"]["machine"]["id"], laptop_id.as_str());
+    assert_eq!(initial[1]["value"]["machine"]["label"], "Studio Mini");
+    assert!(has_waiting(&initial[1]["value"]));
+    let text = read(repo, &laptop, &["machine", "ready"], None);
+    assert!(text.contains("Studio Mini\n"), "{text}");
+    assert!(
+        text.contains("review is waiting for your answer."),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("lf --machine {mini_id} run answer")),
+        "{text}"
+    );
+    let cli = json_cli(
+        repo,
+        &laptop,
+        &["machine", "state", "--json", "--subscribe"],
+    );
+    assert_eq!(cli["body"][0]["kind"], "live");
+    let waiting =
+        |entry: &Value| entry["value"]["works"][0]["checkpoints"][0]["question"] == "review";
+
+    let ready_feed = viewer.subscribe(Read::MachinesReady, None).unwrap();
+    let state_feed = viewer.subscribe(Read::MachinesState, None).unwrap();
+    let mut selected = Connection::open().unwrap();
+    let selection = selected
+        .subscribe(Read::MachinesReady, Some(vec!["kind".into()]))
+        .unwrap();
+    assert_eq!(
+        selected.reading(&selection).unwrap().unwrap()["body"][0],
+        serde_json::json!({"kind":"live"})
+    );
+    let next = |connection: &mut Connection, feed: &str, kind: &str| loop {
+        let frame = connection.reading(feed).unwrap().unwrap();
+        if frame["body"][1]["kind"] == kind {
+            break frame["body"][1].clone();
+        }
+    };
+    let ready = next(&mut viewer, &ready_feed, "live");
+    let state = next(&mut viewer, &state_feed, "live");
+    assert!(has_waiting(&ready["value"]) && waiting(&state));
+
+    fs::write(homes.join("down"), "").unwrap();
+    drop(mini_server);
+    let cached = next(&mut viewer, &ready_feed, "cached");
+    assert_eq!(cached["value"], ready["value"]);
+    assert_eq!(cached["at"], ready["value"]["observed_at"]);
+    assert_eq!(
+        next(&mut viewer, &state_feed, "cached")["value"],
+        state["value"]
+    );
+    assert_eq!(one(&mut viewer, Read::MachinesReady)[1], cached);
+    drop(viewer);
+    drop(selected);
+
+    let mut fresh = Connection::open().unwrap();
+    let gone = wait_for(|| {
+        let view = one(&mut fresh, Read::MachinesReady);
+        (view[1]["kind"] == "unreachable").then(|| view[1].clone())
+    });
+    assert_eq!(gone["machine"]["id"], mini_id.as_str());
+    assert!(gone["last_seen_at"].is_i64());
+    fresh
+        .set_read_timeout(Some(Duration::from_secs(12)))
+        .unwrap();
+    let feed = fresh.subscribe(Read::MachinesReady, None).unwrap();
+    next(&mut fresh, &feed, "unreachable");
+    let _mini_server = MachineServer::start(lf, &mini);
+    fs::remove_file(homes.join("down")).unwrap();
+    assert!(has_waiting(&next(&mut fresh, &feed, "live")["value"]));
+
+    // A silent SSH pipe and a pipe whose stdout closes before the process
+    // exits both consume the same deadline, in parallel.
+    for route in ["early", "silent"] {
+        machines::add_machine(&store.sqlite, &MachineId::new(), route, route).unwrap();
+    }
+    loop {
+        let frame = fresh.reading(&feed).unwrap().unwrap();
+        if frame["body"]
+            .as_array()
+            .is_some_and(|readings| readings.len() == 4)
+        {
+            break;
+        }
+    }
+    let began = Instant::now();
+    let state_feed = fresh.subscribe(Read::MachinesState, None).unwrap();
+    let first = fresh.reading(&state_feed).unwrap().unwrap();
+    assert!(began.elapsed() < Duration::from_secs(2), "{first}");
+    assert_eq!(first["body"][0]["kind"], "live");
+    assert!(first["body"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["reason"] == "Connecting…"));
+
+    let began = Instant::now();
+    let all = one(&mut fresh, Read::MachinesReady);
+    assert!(began.elapsed() < Duration::from_secs(4), "{all}");
+    assert_eq!(all[0]["kind"], "live");
+    let all_readings = all.as_array().unwrap();
+    assert_eq!(all_readings.len(), 4);
+    let peers: Vec<_> = all_readings[1..]
+        .iter()
+        .map(|entry| {
+            entry["machine"]["id"]
+                .as_str()
+                .or_else(|| entry["value"]["machine"]["id"].as_str())
+                .unwrap()
+        })
+        .collect();
+    assert!(peers.windows(2).all(|ids| ids[0] < ids[1]), "{all}");
+    assert_eq!(
+        all.as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["kind"] == "unreachable")
+            .count(),
+        2,
+        "{all}"
+    );
+    drop(fresh);
+    drop(laptop_server);
+
+    // With the resident server stopped, the CLI reads its own store and goes
+    // straight to registered peers.
+    let output = std::process::Command::new(lf)
+        .env_clear()
+        .env("HOME", &laptop)
+        .env("LF_HOME", &laptop)
+        .env("PATH", path)
+        .current_dir(repo)
+        .args(["machine", "ready", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let offline: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(offline
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| has_waiting(&entry["value"])));
 }

@@ -1038,7 +1038,7 @@ impl Socket {
     /// Why the server closed before answering: SSH says, the socket cannot.
     fn ended(&mut self, local: &str, code: ErrorCode) -> anyhow::Error {
         match self.reader.get_mut() {
-            Stream::Ssh { pipe, .. } => pipe.ended(code),
+            Stream::Ssh { pipe, deadline, .. } => pipe.ended(code, deadline.get()),
             Stream::Local(_) => anyhow::anyhow!("{local}"),
         }
     }

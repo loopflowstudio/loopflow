@@ -4,6 +4,7 @@ pub(crate) mod boundary;
 pub mod connect;
 pub(crate) mod continuity;
 mod loopback;
+pub(crate) mod machines;
 mod maintenance;
 pub mod mobile;
 mod outbox;

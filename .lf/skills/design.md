@@ -11,3 +11,6 @@ described rather than edge cases of draft vocabulary.
 config files before laying out controls: show the choice a person is making and
 its active value, not raw `config.yaml` keys, precedence slots, or "Inherited"
 placeholders.
+
+For changes to `swift/` UI, settle the four choices in the Visual Intent section
+of `DESIGN.md` and record them under `## Visual Intent` in `.lf/scratch/plan.md`.

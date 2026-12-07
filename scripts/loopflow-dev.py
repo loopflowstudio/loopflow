@@ -19,7 +19,7 @@ Commands:
     xcode           Open in Xcode
     logs            Tail the app logs
 
-    screenshots     Generate app screenshots
+    screenshots     Capture offscreen UI screenshots
 
 Streaming logs (long-running commands):
     ~/.lf/logs/dev/<repo>.loopflow-run-debug.log
@@ -46,6 +46,7 @@ import boto3
 import botocore.exceptions
 from app_bundle import install_app_executable
 from bundle_version import read_build_revision, read_release_version, stamp_bundle_version
+
 from third_party import download as download_source
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -855,11 +856,65 @@ def cmd_bundle_control_tools(output: Path) -> int:
 # --- Screenshots ---
 
 
-def cmd_screenshots() -> int:
-    """Generate app screenshots."""
-    script = REPO_ROOT / "scripts" / "generate_screenshots.py"
-    result = subprocess.run([sys.executable, str(script)], cwd=REPO_ROOT)
-    return result.returncode
+def cmd_screenshots(output: Path, themes: str | None = None, skip_build: bool = False) -> int:
+    """Capture the Swift fixture views without opening an app or connecting to a Machine."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("LF_")}
+    env.pop("LOOPFLOW_SNAPSHOT_THEMES", None)
+    if themes is not None:
+        env["LOOPFLOW_SNAPSHOT_THEMES"] = themes
+    already_headless = env.get("LOOPFLOW_DESKTOP_ISOLATED") == "1"
+    if not skip_build:
+        build_command = ["swift", "build", "--build-tests", "--package-path", str(SWIFT_DIR)]
+        if already_headless:
+            build_command.append("--disable-sandbox")
+        build = subprocess.run(
+            build_command,
+            cwd=REPO_ROOT,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+        if build.returncode:
+            return build.returncode
+
+    capture = [
+        "swift",
+        "test",
+        "--skip-build",
+        "--disable-sandbox",
+        "--disable-xctest",
+        "--package-path",
+        str(SWIFT_DIR),
+        "--filter",
+        "OffscreenSnapshotHarnessTests/captureRequestedSnapshots",
+    ]
+    if not already_headless:
+        capture = [
+            sys.executable,
+            str(REPO_ROOT / "scripts/test_network.py"),
+            "--desktop",
+            *capture,
+        ]
+
+    # Publish only files created by this run. A skipped test must fail even
+    # when the output directory already holds a previous capture.
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".capture-", dir=output) as directory:
+        staging = Path(directory)
+        env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"] = str(staging.resolve())
+        result = subprocess.run(capture, cwd=REPO_ROOT, env=env, stdin=subprocess.DEVNULL)
+        if result.returncode:
+            return result.returncode
+
+        pngs = sorted(staging.glob("*.png"))
+        files = [*pngs, staging / "manifest.json"]
+        if not pngs or any(not path.is_file() or path.stat().st_size == 0 for path in files):
+            print("Screenshot capture did not produce PNGs and a manifest.", file=sys.stderr)
+            return 1
+        for path in files:
+            destination = output / path.name
+            path.replace(destination)
+            print(destination)
+    return 0
 
 
 # --- Main ---
@@ -884,7 +939,7 @@ COMMANDS = {
         "Build control tools into an app bundle",
     ),
     "prepare-control-tools": (cmd_prepare_control_tools, "Prepare control tools"),
-    "screenshots": (cmd_screenshots, "Generate app screenshots"),
+    "screenshots": (cmd_screenshots, "Capture offscreen UI screenshots"),
 }
 
 
@@ -904,6 +959,15 @@ def main() -> int:
                 default=REPO_ROOT,
                 help="Repo the app opens on launch (default: this checkout)",
             )
+        if name == "screenshots":
+            sub.add_argument("--themes", help="Comma-separated bundled theme names")
+            sub.add_argument(
+                "--output",
+                type=lambda p: Path(p).expanduser().resolve(),
+                default=REPO_ROOT / ".lf/scratch/screenshots",
+                help="Destination directory (default: .lf/scratch/screenshots)",
+            )
+            sub.add_argument("--skip-build", action="store_true", help="Reuse the Swift test build")
         if name == "ghostty-vt-build":
             sub.add_argument(
                 "--publish",
@@ -951,6 +1015,8 @@ def main() -> int:
         return func(publish=args.publish)
     if args.command == "grammars-build":
         return func(queries=args.queries)
+    if args.command == "screenshots":
+        return func(output=args.output, themes=args.themes, skip_build=args.skip_build)
     return func()
 
 

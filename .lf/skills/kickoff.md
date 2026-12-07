@@ -3,6 +3,9 @@ extends: builtin
 ---
 ## In this repository
 
+For changes to `swift/` UI, write or carry forward the `## Visual Intent` block
+in `.lf/scratch/plan.md` before implementation. Follow `DESIGN.md`'s Visual Intent section.
+
 Check earlier Tasks and PRs. Plan a redesign for a superseded model or a third
 patch. Start the redesign with workflows people use and what they leave to
 other tools. Sketch the records, commands and busiest reads those workflows

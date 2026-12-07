@@ -109,3 +109,83 @@ def test_dev_app_runs_under_its_own_executable_name(
     # The release app is untouched: its plist still names `Loopflow`.
     source = plistlib.loads((swift / "LoopflowMac/Info.plist").read_bytes())
     assert source["CFBundleExecutable"] == "Loopflow"
+
+
+@pytest.mark.parametrize(
+    ("already_headless", "skip_build"), [(False, False), (True, False), (True, True)]
+)
+def test_screenshots_runs_only_the_fixture_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, already_headless: bool, skip_build: bool
+) -> None:
+    output = tmp_path / "shots"
+    monkeypatch.setenv("LF_HOME", "/live/machine")
+    monkeypatch.setenv("LF_BIN", "/live/lf")
+    monkeypatch.setenv("LOOPFLOW_NETWORK_ISOLATED", "1")
+    monkeypatch.delenv("LOOPFLOW_DESKTOP_ISOLATED", raising=False)
+    if already_headless:
+        monkeypatch.setenv("LOOPFLOW_DESKTOP_ISOLATED", "1")
+
+    commands = []
+
+    def run(
+        command: list[str], *, cwd: Path, env: dict[str, str], stdin: int
+    ) -> subprocess.CompletedProcess:
+        commands.append(command)
+        assert cwd == loopflow_dev.REPO_ROOT
+        assert stdin == subprocess.DEVNULL
+        assert not any(name.startswith("LF_") for name in env)
+        if command[:2] != ["swift", "build"]:
+            assert env["LOOPFLOW_SNAPSHOT_THEMES"] == "Terracotta"
+            staging = Path(env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"])
+            (staging / "fixture.png").write_bytes(b"fixture")
+            (staging / "manifest.json").write_text('["fixture.png"]')
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(loopflow_dev.subprocess, "run", run)
+    args = ["loopflow-dev.py", "screenshots", "--output", str(output), "--themes", "Terracotta"]
+    if skip_build:
+        args.append("--skip-build")
+    monkeypatch.setattr(sys, "argv", args)
+
+    assert loopflow_dev.main() == 0
+    assert sorted(path.name for path in output.iterdir()) == ["fixture.png", "manifest.json"]
+    if skip_build:
+        assert len(commands) == 1
+    else:
+        assert commands[0][:3] == ["swift", "build", "--build-tests"]
+        assert ("--disable-sandbox" in commands[0]) == already_headless
+    capture = commands[-1]
+    if already_headless:
+        assert capture[:2] == ["swift", "test"]
+    else:
+        assert capture[1:5] == [
+            str(loopflow_dev.REPO_ROOT / "scripts/test_network.py"),
+            "--desktop",
+            "swift",
+            "test",
+        ]
+    assert "--disable-sandbox" in capture
+    assert capture[-1] == "OffscreenSnapshotHarnessTests/captureRequestedSnapshots"
+
+
+@pytest.mark.parametrize("empty_png", [False, True])
+def test_screenshots_rejects_missing_or_empty_fresh_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, empty_png: bool
+) -> None:
+    previous = tmp_path / "fixture.png"
+    previous.write_bytes(b"previous capture")
+
+    def run(
+        command: list[str], *, cwd: Path, env: dict[str, str], stdin: int
+    ) -> subprocess.CompletedProcess:
+        staging = Path(env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"])
+        (staging / "manifest.json").write_text('["fixture.png"]')
+        if empty_png:
+            (staging / previous.name).touch()
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(loopflow_dev.subprocess, "run", run)
+
+    assert loopflow_dev.cmd_screenshots(output=tmp_path, skip_build=True) == 1
+    assert list(tmp_path.iterdir()) == [previous]
+    assert previous.read_bytes() == b"previous capture"

@@ -6,12 +6,14 @@ User-visible Desktop behavior lives in `docs/surfaces.md`; design tokens live in
 
 ```bash
 uv run python scripts/loopflow-dev.py build
+uv run python scripts/loopflow-dev.py screenshots
 ./scripts/test_desktop.sh
 ./scripts/test_desktop.sh --no-parallel
 uv run python scripts/check_desktop_launch.py
 ```
 
 - `Loopflow Dev.app` builds beside the installed release app (`xcodegen` regenerates the project from `project.yml`).
+- Use `lf run <work> desktop` for UI changes. The Flow checks rendered screenshots against the plan before publishing. See [the Desktop QA guide](../.lf/qa/desktop.md).
 - Keep `Package.swift`, `project.yml`, and `ios.yml` target/file/GhosttyKit lists aligned.
 - Use `LOOPFLOW_NATIVE_TESTS=1` for native process tests; beware `--skip-build` running stale binaries.
 

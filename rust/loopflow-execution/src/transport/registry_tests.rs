@@ -69,7 +69,19 @@ impl View {
     }
 
     fn attach_sized(terminal: &TerminalId, from: Option<u64>, cols: u16) -> Self {
-        let mut socket = connect(terminal).unwrap();
+        let waiting = super::waiting(terminal).message;
+        let mut socket = None;
+        wait_until("the server to admit the viewer", || {
+            match connect(terminal) {
+                Ok(connection) => {
+                    socket = Some(connection);
+                    true
+                }
+                Err(error) if error.to_string() == waiting => false,
+                Err(error) => panic!("viewer attach failed: {error:#}"),
+            }
+        });
+        let mut socket = socket.unwrap();
         let attach = Incoming {
             id: 1,
             request: Request::Attach {
@@ -851,17 +863,17 @@ fn a_view_continues_from_its_position_after_the_server_restarts() {
 #[test]
 fn a_view_sizing_the_terminal_during_the_repaint_nudge_keeps_its_size() {
     let now = Instant::now();
-    let mut nudge = super::Nudge::Replaying { until: 42 };
-    assert_eq!(nudge.resize(41, 80, now), None);
-    assert_eq!(nudge.resize(42, 80, now), Some(79));
+    let mut nudge = super::Nudge::Pending;
+    assert_eq!(nudge.resize(true, 80, now), None);
+    assert_eq!(nudge.resize(false, 80, now), Some(79));
 
     // A wider view takes the size before the nudge restores it.
-    assert_eq!(nudge.resize(42, 120, now + super::NUDGE / 2), None);
+    assert_eq!(nudge.resize(false, 120, now + super::NUDGE / 2), None);
     let restore_at = now + super::NUDGE;
     assert_eq!(nudge.deadline(), Some(restore_at));
-    assert_eq!(nudge.resize(42, 120, restore_at), Some(120));
+    assert_eq!(nudge.resize(false, 120, restore_at), Some(120));
     assert_eq!(nudge.deadline(), None);
-    assert_eq!(nudge.resize(42, 120, restore_at), None);
+    assert_eq!(nudge.resize(false, 120, restore_at), None);
 }
 
 #[test]
@@ -906,32 +918,143 @@ fn a_view_the_ring_no_longer_reaches_is_painted_afresh() {
 }
 
 #[test]
-fn queries_replayed_from_the_ring_are_not_answered_again() {
-    let _ledger = TestLedgerGuard::new();
-    let place = holder();
-    let answers = tempfile::tempdir().unwrap();
-    let file = answers.path().join("answers");
-    let first = Registry::open(BUILD, Default::default()).unwrap();
-    // A program asks for the cursor once and keeps everything it is sent.
-    let script = format!(
-        "stty raw -echo; printf 'asked\\033[6n'; exec cat > {}",
-        file.display()
-    );
-    let terminal = first.start(shell(None, "request-1", &script)).unwrap();
-    let read = || std::fs::read(&file).unwrap_or_default();
-    // No view is attached: the retained screen answers.
-    wait_until("the screen to answer", || read().ends_with(b"R"));
-    let answered = read();
-    first.close();
+fn adoption_filters_history_across_a_holder_gap_before_admitting_a_viewer() {
+    use crate::terminal_holder::wire::{self as held, Answer, Request};
+    use std::io::{BufRead, BufReader};
 
-    let second = Registry::open(BUILD, Default::default()).unwrap();
-    // The rebuilt screen has replayed the question and holds it.
-    let mut view = View::attach(&terminal);
-    view.wait_for("asked");
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(read(), answered, "a replayed query was answered again");
-    second.close();
-    kill(&place, &terminal);
+    let _ledger = TestLedgerGuard::new();
+    let registry = Registry::open(BUILD, Default::default()).unwrap();
+    let place = Place::of(BUILD).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&place.socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let terminal = TerminalId::new();
+    let request = "adopt".to_owned();
+    super::Meta {
+        session: None,
+        request: request.clone(),
+        direct: false,
+    }
+    .write(&place, &terminal)
+    .unwrap();
+    let ring_start = 1024;
+    let history = b"retained\x1b[6n\x1b]52;c;aGlzdG9yeQ==\x07";
+    let inventory = held::Held {
+        terminal: terminal.to_string(),
+        request,
+        child: held::ChildIdentity {
+            pid: 0,
+            started_at: None,
+        },
+        rows: 24,
+        cols: 80,
+        written: ring_start + history.len() as u64,
+        ring_start: 0,
+        exit: None,
+    };
+    let entry = registry
+        .readopt(&place, &terminal, &inventory, held::REVISION)
+        .unwrap();
+    registry
+        .send(super::Command::Add(terminal.clone(), Box::new(entry)))
+        .unwrap();
+    let read_request = |socket: &mut UnixStream| {
+        let mut line = String::new();
+        BufReader::new(socket).read_line(&mut line).unwrap();
+        serde_json::from_str::<Request>(&line).unwrap()
+    };
+    let accept = || {
+        let mut socket = None;
+        wait_until("the server to connect to the holder", || {
+            match listener.accept() {
+                Ok((accepted, _)) => {
+                    socket = Some(accepted);
+                    true
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => false,
+                Err(error) => panic!("holder accept failed: {error}"),
+            }
+        });
+        let mut socket = socket.unwrap();
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let request = read_request(&mut socket);
+        (socket, request)
+    };
+    let (mut output, read) = accept();
+    assert!(matches!(read, Request::Read { from: 0, .. }));
+    output.write_all(&held::line(&Answer::Reading)).unwrap();
+    let mut old = Vec::new();
+    held::encode(held::Tag::Out, b"discarded\x1b[?1049h\x1b]", &mut old);
+    output.write_all(&old).unwrap();
+    assert_eq!(
+        connect(&terminal).unwrap_err().to_string(),
+        super::waiting(&terminal).message
+    );
+
+    // The holder skipped a discarded range and sent a new query in the same
+    // chunk as historical output. Only the new query gets a server reply.
+    let gap = serde_json::to_vec(&held::Gap { ring_start }).unwrap();
+    let mut replay = Vec::new();
+    held::encode(held::Tag::Gap, &gap, &mut replay);
+    held::encode(
+        held::Tag::Out,
+        &[history.as_slice(), b"\x1b[5n"].concat(),
+        &mut replay,
+    );
+    output.write_all(&replay).unwrap();
+    let (mut input, request) = accept();
+    assert!(matches!(request, Request::Hello { .. }));
+    input
+        .write_all(&held::line(&Answer::Welcome {
+            revision: held::REVISION,
+            build: BUILD.into(),
+            pid: 0,
+        }))
+        .unwrap();
+    assert!(matches!(read_request(&mut input), Request::Write { .. }));
+    input.write_all(&held::line(&Answer::Writing)).unwrap();
+    let mut answer = [0; 4];
+    input.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"\x1b[0n");
+    let (mut resize, request) = accept();
+    assert!(matches!(
+        request,
+        Request::Resize {
+            rows: 24,
+            cols: 79,
+            ..
+        }
+    ));
+    resize.write_all(&held::line(&Answer::Done)).unwrap();
+
+    // A continuation from before the gap must fall back to the rebuilt screen.
+    let mut view = View::attach_from(&terminal, Some(0));
+    let (mut continuation, request) = accept();
+    assert!(matches!(request, Request::Read { from: 0, .. }));
+    let mut missed = held::line(&Answer::Reading);
+    held::encode(held::Tag::Gap, &gap, &mut missed);
+    continuation.write_all(&missed).unwrap();
+    view.wait_for(LIVE);
+    view.wait_for("retained");
+    assert!(view.tags.contains(&Tag::Snapshot));
+    assert!(!view.seen.windows(9).any(|bytes| bytes == b"discarded"));
+    assert!(!view.seen.windows(8).any(|bytes| bytes == b"\x1b[?1049h"));
+    assert!(!view.seen.windows(4).any(|bytes| bytes == b"\x1b]52"));
+    assert!(!view
+        .seen
+        .windows(4)
+        .any(|bytes| matches!(bytes, b"\x1b[6n" | b"\x1b[5n")));
+    assert_eq!(view.position, Some(inventory.written + 4));
+    assert!(view.out.is_empty());
+
+    let mut live = Vec::new();
+    held::encode(held::Tag::Out, b"live-query\x1b[6n", &mut live);
+    output.write_all(&live).unwrap();
+    view.wait_for("live-query");
+    assert_eq!(view.out, b"live-query\x1b[6n");
+    registry.close();
 }
 
 #[test]

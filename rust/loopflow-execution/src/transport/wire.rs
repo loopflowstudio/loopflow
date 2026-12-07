@@ -43,15 +43,6 @@ pub enum Tag {
 }
 
 impl Tag {
-    /// The tag carrying stream `stream`: 1 is out, 2 is err.
-    pub fn stream(stream: u8) -> Self {
-        if stream == 2 {
-            Self::Err
-        } else {
-            Self::Out
-        }
-    }
-
     fn parse(byte: u8) -> Option<Self> {
         Some(match byte {
             0x01 => Self::Reply,

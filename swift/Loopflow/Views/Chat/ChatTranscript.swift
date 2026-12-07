@@ -14,14 +14,6 @@ public struct ChatTranscript: Equatable, Sendable {
         self.turns = turns
     }
 
-    var emptyTitle: String? {
-        switch source {
-        case .noConversation: "No conversation yet"
-        case .read where turns.isEmpty: "No messages yet"
-        default: nil
-        }
-    }
-
     /// The bounded suffix after an exact key, or nil when the window doesn't
     /// contain that key. An empty suffix is evidence that nothing was appended.
     func turns(after key: ChatItemKey) -> [(state: ChatTurn.State, items: ArraySlice<ChatItem>)]? {

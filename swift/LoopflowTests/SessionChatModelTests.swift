@@ -297,13 +297,6 @@ struct SessionChatModelTests {
         #expect(model.draft == "keep this draft")
     }
 
-    @Test func sourceAbsenceDoesNotConfuseEmptyHistoryWithMissingText() {
-        #expect(ChatTranscript(source: .noConversation).emptyTitle == "No conversation yet")
-        #expect(ChatTranscript(source: .read).emptyTitle == "No messages yet")
-        #expect(ChatTranscript(source: .factsOnly(reason: "expired", turnCount: 7)).emptyTitle == nil)
-        #expect(ChatTranscript(source: .unreadable(reason: "SQLite busy")).emptyTitle == nil)
-    }
-
     @Test func recallsTheLastWholePersonPromptOnlyIntoAnEmptyDraft() {
         let model = SessionChatModel()
         let earlier = item(1, .request(from: .person, body: ChatText("Earlier")))

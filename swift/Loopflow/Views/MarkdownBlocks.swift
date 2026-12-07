@@ -74,7 +74,7 @@ public struct MarkdownBlocks: View, Equatable {
             }
         }
         .textSelection(.enabled)
-        .tint(style == .secondary ? palette.textSecondary : palette.linkInk)
+        .tint(palette.linkInk)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -83,7 +83,6 @@ public struct MarkdownBlocks: View, Equatable {
         let block: Block
         let style: Style
         @Environment(\.palette) private var palette
-        @Environment(\.copyText) private var copyText
 
         public init(block: Block, style: Style = .body) {
             self.block = block
@@ -109,49 +108,43 @@ public struct MarkdownBlocks: View, Equatable {
         private var content: some View {
             switch block.kind {
             case .heading(let level):
-                Text(block.text)
+                Text(styled(block.text))
                     .font(style == .secondary ? Typography.meta : level <= 2 ? Typography.lede : Typography.textStrong)
                     .padding(.top, Spacing.xs)
             case .paragraph:
-                Text(block.text)
+                Text(styled(block.text))
             case .quote:
-                Text(block.text)
+                Text(styled(block.text))
                     .foregroundStyle(palette.textSecondary)
                     .padding(.leading, Spacing.sm)
                     .overlay(alignment: .leading) { Rectangle().fill(palette.border).frame(width: Spacing.xxs) }
             case .code:
-                let shape = RoundedRectangle(cornerRadius: CornerRadius.control)
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if let copyText {
-                        HStack(spacing: Spacing.sm) {
-                            if let language = block.language {
-                                Text(language).font(Typography.meta).foregroundStyle(palette.textSecondary)
-                            }
-                            Spacer(minLength: 0)
-                            Button("Copy code") { copyText(String(block.text.characters)) }
-                                .buttonStyle(LoopflowButtonStyle())
-                        }
-                    }
-                    Text(block.text).font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
-                }
-                .padding(Spacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    if style == .body {
-                        shape.fill(palette.surface)
-                        shape.strokeBorder(palette.border, lineWidth: 1)
-                    }
-                }
+                MarkdownCodeWell(text: block.text, style: style)
             case .rule:
                 Divider()
             case .row(let header):
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     ForEach(Array(block.cells.enumerated()), id: \.offset) { _, cell in
-                        Text(cell).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(styled(cell)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .fontWeight(header ? .semibold : .regular)
             }
+        }
+
+        private func styled(_ text: AttributedString) -> AttributedString {
+            var result = text
+            for run in text.runs {
+                if run.inlinePresentationIntent?.contains(.code) == true {
+                    if run.backgroundColor == nil { result[run.range].backgroundColor = palette.codeWell }
+                    result[run.range].foregroundColor = palette.text
+                }
+                if run.link != nil {
+                    result[run.range].foregroundColor = palette.linkInk
+                    result[run.range].underlineStyle = .single
+                }
+            }
+            return result
         }
     }
 
@@ -228,6 +221,49 @@ public struct MarkdownBlocks: View, Equatable {
         case .tableCell: return .row(header: components.contains { $0.kind == .tableHeaderRow })
         default: return components.contains { $0.kind == .blockQuote } ? .quote : .paragraph
         }
+    }
+}
+
+private struct MarkdownCodeWell: View {
+    let text: AttributedString
+    let style: MarkdownBlocks.Style
+    @Environment(\.palette) private var palette
+    @Environment(\.copyText) private var copyText
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Text(text)
+            .font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
+            .padding(.vertical, Spacing.sm)
+            .padding(.trailing, copyText == nil ? Spacing.sm : HitTarget.control)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: CornerRadius.row)
+                    .fill(palette.codeWell)
+                    .padding(.leading, -Spacing.xs)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let copyText {
+                    Button { copyText(String(text.characters)) } label: {
+                        Label("Copy code", systemImage: "doc.on.doc")
+                            .labelStyle(.iconOnly)
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: HitTarget.control, height: HitTarget.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focused)
+                    .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
+                    .help("Copy code")
+                    #if os(macOS)
+                    .opacity(hovered || focused ? 1 : 0)
+                    #endif
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
     }
 }
 

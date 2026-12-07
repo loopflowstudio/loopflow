@@ -53,6 +53,7 @@ public enum InterfaceDensity: String, CaseIterable, Sendable {
     case compact, comfortable
 
     public static let columnMax: CGFloat = 720
+    static let composerWritingHeight: CGFloat = 40
     public var title: String { rawValue.capitalized }
     public var stripHeight: CGFloat { self == .compact ? 32 : 38 }
     public var columnInset: CGFloat { self == .compact ? Spacing.lg : Spacing.xl }
@@ -71,6 +72,12 @@ public extension UserDefaults {
 }
 
 public extension View {
+    func readingColumn(_ density: InterfaceDensity) -> some View {
+        padding(.horizontal, density.columnInset)
+            .frame(maxWidth: InterfaceDensity.columnMax)
+            .frame(maxWidth: .infinity)
+    }
+
     func persistedInterfaceDensity() -> some View {
         modifier(PersistedInterfaceDensity())
     }

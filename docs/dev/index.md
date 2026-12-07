@@ -192,7 +192,7 @@ launch inputs into execution.
   delivered to active workers and conversations after a tool call or before the
   next turn, waking idle sessions. Receipts report exact reach (`owner`,
   `shared`, or `here`).
-- **Workspaces & delivery:** Checkout placement (warm `<repo>.ready` worktree,
+- **Workspaces & delivery:** Checkout placement (warm `.ready` worktree,
   `lf sync` stacking), PR publication (`lf publish`), submission (`lf submit`),
   landing (`lf land`), and Work completion (`lf work complete`) are separate
   facts backed by Git and GitHub authority. Multiple Sessions can coexist in

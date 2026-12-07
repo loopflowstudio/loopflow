@@ -8,15 +8,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::error::CoreError;
 use crate::prompt::{
-    gather_checkout_documents, gather_work_memory, render_memory, render_reference,
+    gather_checkout_documents, load_context_walk, render_memory, render_reference,
     write_prompt_log, Document, DocumentSource,
 };
+use crate::work_context::WorkContextWalk;
 
 pub const CONTEXT_DELIVERY_ENV: &str = "LF_CONTEXT_DELIVERY";
 
@@ -100,22 +100,9 @@ impl ContextDelivery {
                 )
             })
             .transpose()?;
-        let repository = crate::store::read_existing_registry()
-            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?
-            .map(|store| -> Result<_, CoreError> {
-                let root = crate::repository::discover(&repo)
-                    .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
-                Ok(store
-                    .sqlite
-                    .repository_id(&root.to_string())
-                    .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?
-                    .map(|id| (id, root.as_path().to_path_buf())))
-            })
-            .transpose()?
-            .flatten();
         Ok(Self {
             identity: None,
-            repository,
+            repository: components.repository.clone(),
             repo: repo.clone(),
             wave: components.wave.clone(),
             skill_file,
@@ -200,12 +187,24 @@ impl ContextDelivery {
         prefix: &str,
     ) -> Result<ContextBlock, CoreError> {
         let wave = self.wave.as_deref();
-        let mut documents = gather_checkout_documents(&self.repo, wave)?;
         let task = self
             .identity
             .as_ref()
             .and_then(|identity| identity.task.as_ref());
-        let memory = gather_work_memory(&self.repo, task.map(|(id, _)| id.as_str()), wave);
+        let walk = load_context_walk(
+            self.repository
+                .as_ref()
+                .map_or(&self.repo, |(_, root)| root),
+            task.map(|(id, _)| id.as_str()),
+            wave,
+            &self.home,
+        );
+        let mut documents = gather_checkout_documents(
+            &self.repo,
+            wave,
+            walk.as_ref()
+                .map_or(&[], |walk| walk.stored.nodes.as_slice()),
+        )?;
         documents.retain(|doc| {
             let path = self.repo.join(&doc.path);
             let path = path.canonicalize().unwrap_or(path);
@@ -234,7 +233,7 @@ impl ContextDelivery {
             })
             .unwrap_or_default();
         let prefix = format!("{identity}{prefix}");
-        render_block(self, moment, documents, memory, &prefix)
+        render_block(self, moment, documents, walk.as_ref(), &prefix)
     }
 
     /// Each provider process receives its own saved launch context separately
@@ -373,21 +372,15 @@ fn order_documents(
     modified: &dyn Fn(&Document) -> Option<std::time::SystemTime>,
 ) {
     let plan = Path::new(crate::git::scratch::DIRECTORY).join("plan.md");
-    let priority = |doc: &Document| {
-        if Path::new(&doc.path) == plan {
-            0
-        } else if doc.source == DocumentSource::Scratch {
-            1
-        } else {
-            2
-        }
-    };
     documents.sort_by_cached_key(|doc| {
-        (
-            priority(doc),
-            std::cmp::Reverse(modified(doc)),
-            doc.path.clone(),
-        )
+        if Path::new(&doc.path) == plan {
+            (0, std::cmp::Reverse(None), String::new())
+        } else if doc.source == DocumentSource::Scratch {
+            (1, std::cmp::Reverse(modified(doc)), doc.path.clone())
+        } else {
+            // Stable sort preserves the Work walk's order.
+            (2, std::cmp::Reverse(None), String::new())
+        }
     });
 }
 
@@ -411,7 +404,7 @@ fn render_block(
     delivery: &ContextDelivery,
     moment: ContextMoment,
     documents: Vec<Document>,
-    memory: Option<Vec<MemoryEntry>>,
+    walk: Option<&WorkContextWalk>,
     prefix: &str,
 ) -> Result<ContextBlock, CoreError> {
     let repo_root = &delivery.repo;
@@ -461,15 +454,17 @@ fn render_block(
         }
         _ => None,
     };
+    let memory = walk.map(|walk| &walk.stored.memories);
+    let wave = walk
+        .and_then(WorkContextWalk::repo_relative_wave_path)
+        .or(delivery.wave.as_deref());
     // The manifest also carries the memory bodies that can exceed the hook budget.
     let listing = serde_json::json!({
         "scratch": repo_root.join(crate::git::scratch::DIRECTORY),
         // Only a checkout that still carries legacy Wave files has a directory to point at;
         // store-native areas keep goal and memory in the store, so a path would invite writes.
-        "wave": delivery
-            .wave
-            .as_ref()
-            .map(|wave| repo_root.join(".lf/wave").join(wave))
+        "wave": wave
+            .and_then(|name| crate::work::wave::config::legacy_directory(repo_root, name))
             .filter(|path| path.is_dir()),
         "files": files,
     });
@@ -505,7 +500,7 @@ fn render_block(
             );
         }
     }
-    if let Some(entries) = &memory {
+    if let Some(entries) = memory {
         let body_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
         let inline = body_bytes <= HOOK_CONTEXT_BYTES - text.len() && {
             let rendered = entries
@@ -721,6 +716,24 @@ mod tests {
             Path::new(file["path"].as_str().unwrap()),
             memory.canonicalize().unwrap()
         );
+    }
+
+    #[test]
+    fn unreadable_store_leaves_checkout_context_available() {
+        let repo = tempdir().unwrap();
+        let delivery = delivery(repo.path());
+        fs::create_dir_all(&delivery.home).unwrap();
+        fs::write(delivery.home.join("loopflow.db"), "not a SQLite database").unwrap();
+        fs::create_dir_all(repo.path().join(".lf/scratch")).unwrap();
+        fs::write(repo.path().join(".lf/scratch/plan.md"), "Local plan").unwrap();
+        fs::write(repo.path().join("MEMORY.md"), "Repository memory").unwrap();
+
+        let block = delivery.block(ContextMoment::Start).unwrap();
+        assert!(block.text.contains("Local plan"));
+        assert!(block.text.contains("Repository memory"));
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap();
+        assert!(manifest["memory"].is_null());
     }
 
     #[test]
@@ -999,7 +1012,7 @@ mod tests {
                     DocumentSource::Scratch,
                 ),
             ],
-            Some(Vec::new()),
+            Some(&crate::work_context::WorkContextWalk::default()),
             "",
         )
         .unwrap();

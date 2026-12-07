@@ -395,6 +395,139 @@ struct SessionChatModelTests {
         #expect(model.draft == "new text")
     }
 
+    @Test func completionUsesThePrefixAtTheCaretAndReplacesTheWholeToken() throws {
+        let text = "🧭 compare @another.swift with @b"
+        let trigger = try #require(ChatCompletionTrigger(in: text, caret: "🧭 compare @an".utf16.count))
+        #expect(trigger.kind == .file)
+        #expect(trigger.query == "an")
+        #expect((text as NSString).substring(with: trigger.range) == "@another.swift")
+        #expect(ChatCompletionTrigger(in: "jack@example.com", caret: 16) == nil)
+        #expect(ChatCompletionTrigger(in: "see #LO", caret: 7)?.kind == .work)
+        #expect(ChatCompletionTrigger(in: "try $de", caret: 7)?.kind == .skill)
+    }
+
+    @Test func stashSwapsWholeDraftsAndRejectedSteerRestoresAttachments() async {
+        let model = SessionChatModel()
+        let reply = item(1, .message(body: ChatText("Use the queue\nthen check it.")))
+        model.apply(.available(transcript([turn([reply])])))
+        model.citeFocusedTurn()
+        model.draft = "compare @a with @b"
+        let cited = model.composerDraft
+        #expect(cited.attachments == [.quote(text: "Use the queue\nthen check it.", source: reply.key)])
+        model.toggleStash()
+        #expect(model.composerDraft.isEmpty)
+        model.draft = "typed in between"
+        model.toggleStash()
+        #expect(model.stash?.text == "typed in between")
+        #expect(model.composerDraft == cited)
+
+        await model.submit { body, _ in
+            #expect(body == "> Use the queue\n> then check it.\n\ncompare @a with @b")
+            #expect(model.composerDraft.isEmpty)
+            throw SessionChatModel.SteerRejected("Session unavailable")
+        }
+        #expect(model.composerDraft == cited)
+        #expect(model.submissions.last?.draft == cited)
+        #expect(model.stash?.text == "typed in between")
+        #expect(!model.recallLastPrompt())
+        model.resetComposer()
+        #expect(model.composerDraft.isEmpty)
+        #expect(model.stash == nil)
+    }
+
+    @Test func pasteMeasuresUTF8AndFencesTheOriginalText() {
+        var draft = ChatDraft()
+        let threshold = String(repeating: "é", count: 16_384)
+        let atThreshold = draft.attachPaste(threshold)
+        let paste = threshold + "\n```\n"
+        let attached = draft.attachPaste(paste)
+        #expect(!atThreshold)
+        #expect(attached)
+        #expect(draft.attachments == [.paste(paste)])
+        #expect(draft.text.isEmpty)
+        #expect(draft.wire == "````\n" + paste + "````")
+    }
+
+    @Test func findRevealsOnlyTheActiveMatchWithoutChangingManualDisclosures() async throws {
+        let manual = tool(1, .other, output: ChatText("keep open"))
+        let read = tool(2, .reads, output: ChatText("needle"))
+        let thought = item(3, .thought(body: ChatText("Needle in a **thought**")))
+        let model = SessionChatModel()
+        model.apply(.available(transcript([turn([manual, read, thought])])))
+        guard case .reads(let cluster) = model.timeline.rows[1].content else {
+            Issue.record("Expected a compact read cluster")
+            return
+        }
+        model.toggleExpanded(manual.key)
+        model.openFind()
+        model.queryFind("needle")
+        await model.refreshFind(referencePrefixes: [])
+        #expect(model.find?.label == "1 of 2")
+        #expect(model.isExpanded(cluster))
+        #expect(model.isExpanded(read.key))
+        #expect(!model.isExpanded(thought.key))
+
+        model.stepFind(-1)
+        #expect(model.find?.label == "2 of 2")
+        #expect(!model.isExpanded(cluster))
+        #expect(model.isExpanded(thought.key))
+        #expect(model.find?.proseHighlight(for: thought.key)?.range == NSRange(location: 0, length: 6))
+        model.closeFind()
+        #expect(model.isExpanded(manual.key))
+        #expect(!model.isExpanded(thought.key))
+        #expect(model.expandedKeys == [manual.key])
+    }
+
+    @Test func findOnlyClaimsAbsenceWhenTheWindowIsComplete() async {
+        let model = SessionChatModel()
+        let hidden = item(1, .thought(body: ChatText("needle")))
+        model.density = .zen
+        model.apply(.available(transcript([turn([hidden])])))
+        model.openFind()
+        model.queryFind("needle")
+        await model.refreshFind(referencePrefixes: [])
+        #expect(model.find?.label == "No matches")
+
+        model.apply(.available(transcript([turn([hidden])], hasOlder: true)))
+        await model.refreshFind(referencePrefixes: [])
+        #expect(model.find?.label == "No matches in the loaded transcript")
+
+        let bounded = tool(2, .reads, output: ChatText("preview", totalBytes: 100, hasMore: true))
+        model.apply(.available(transcript([turn([bounded])])))
+        await model.refreshFind(referencePrefixes: [])
+        #expect(model.find?.label == "No matches in the loaded transcript")
+    }
+
+    @Test func escapePeelsTheReadingAndEditingLayersInOrder() {
+        let model = SessionChatModel()
+        model.apply(.available(transcript([turn([item(1, .message(body: ChatText("Reply")))])])))
+        model.focusTurn(-1)
+        model.openFind()
+        model.openCommandList()
+        var completion = true
+        model.citation = ChatCitationSelection(source: item(1, .message(body: ChatText("Reply"))).key, text: "Reply")
+        var composer = true
+        func escape() -> Bool {
+            model.handleEscape(
+                dismissCompletion: { defer { completion = false }; return completion },
+                leaveComposer: { defer { composer = false }; return composer }
+            )
+        }
+        #expect(escape())
+        #expect(!model.commandListOpen && completion)
+        #expect(escape())
+        #expect(!completion && model.find != nil)
+        #expect(escape())
+        #expect(model.find == nil && model.citation != nil)
+        #expect(escape())
+        #expect(model.citation == nil && composer)
+        #expect(escape())
+        #expect(!composer && model.focusedTurn != nil)
+        #expect(escape())
+        #expect(model.focusedTurn == nil)
+        #expect(!escape())
+    }
+
     @Test func restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() throws {
         let model = SessionChatModel()
         model.draft = "next draft"

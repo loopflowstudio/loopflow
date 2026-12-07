@@ -12,6 +12,8 @@ struct PaneContext {
     var savedReason: () -> String? = { nil }
     var startOffer: () -> AnyView? = { nil }
     var task: (String) -> RoadmapTask? = { _ in nil }
+    var chatWorkItems: () -> [RoadmapTask] = { [] }
+    var chatCommands: (PaneState) -> [SessionChatCommand] = { _ in [] }
     var graph: (String) -> TaskGraph? = { _ in nil }
     var taskContent: ((String, WorkspaceIdentity?) -> AnyView)?
     var graphLog: ((String, WorkspaceIdentity?, @escaping () -> Void) -> AnyView)?
@@ -377,6 +379,7 @@ struct SessionPaneView: View {
     @State private var externalLink: ExternalLinkConfirmation?
     @State private var peeking: SessionTranscriptKey?
     @State private var chatHost = UUID()
+    @State private var chatCompletions = SessionChatCompletions()
 
     private var item: SessionItem? {
         guard case .session(let id?, _) = pane.content else { return nil }
@@ -872,7 +875,7 @@ struct SessionPaneView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             if mode == .chat {
-                PaneFocusTarget(isFocused: isFocused)
+                PaneFocusTarget(isFocused: isFocused, searching: transcript?.model.hasReadingOverlay == true)
             }
         }
         .background {
@@ -906,8 +909,23 @@ struct SessionPaneView: View {
 
     private func chat(_ transcript: SessionTranscriptStore, item: SessionItem, key: SessionTranscriptKey) -> some View {
         let report = _programStatus?.summary
-        let trackerPrefixes = paneTaskId.flatMap { context.task($0)?.task.identifier }
+        let taskId = item.record.workspace?.taskId ?? paneTaskId
+        let task = taskId.flatMap(context.task)
+        let trackerPrefixes = (task?.task.identifier)
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
+        let checkout = chatCheckout(item.record, task: task)
+        let directory = localChatDirectory(checkout)
+        let runShell: SessionChatActions.RunShell?
+        if let directory {
+            runShell = { command in
+                // The Session or Work owner can change while this draft is open.
+                guard let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record,
+                      localChatDirectory(chatCheckout(record, task: taskId.flatMap(context.task))) == directory else {
+                    throw RegistryQueryError("The Session’s local checkout changed. Use the Shell tab (⌃`).")
+                }
+                return try await ChatShellRunner.run(command, directory: directory)
+            }
+        } else { runShell = nil }
         return VStack(spacing: 0) {
             if let failure = transcript.pagingFailure {
                 FailureLine("Could not load more transcript.", machine: failure).padding(Spacing.sm)
@@ -918,11 +936,52 @@ struct SessionPaneView: View {
                 loadMore: { key in Task { await transcript.loadMore(key) } },
                 retry: transcript.retry,
                 openTerminal: { transcripts.setMode(.tui, for: key) },
-                openReference: { reference in Task { await openChatReference(reference, item: item) } }
+                openReference: { reference in Task { await openChatReference(reference, item: item) } },
+                commands: { context.chatCommands(pane) },
+                completions: { trigger in
+                    switch trigger.kind {
+                    case .file:
+                        return await chatCompletions.files(matching: trigger.query, task: task?.runtime?.workId ?? taskId,
+                                                           checkout: checkout, query: sessions.query)
+                    case .work:
+                        return SessionChatCompletions.work(matching: trigger.query, items: context.chatWorkItems())
+                    case .skill:
+                        guard let checkout, directory != nil else {
+                            return ChatCompletions([], note: "Skill completion needs a local checkout.")
+                        }
+                        return await chatCompletions.skills(matching: trigger.query, checkout: checkout)
+                    }
+                },
+                completionCheckout: checkout,
+                runShell: runShell,
+                shellUnavailable: chatShellUnavailable(checkout, task: task)
             ), waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes)
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
+    }
+
+    private func chatCheckout(_ record: SessionRecord, task: RoadmapTask?) -> WorkspaceIdentity? {
+        let place = record.workspace?.identity
+        let machine = task?.ownerMachineId ?? workspace.owner ?? place?.machineId ?? pane.content.location?.machineId
+        guard let machine else { return nil }
+        let directory = place?.machineId == machine && record.workspace?.unavailable == nil ? place?.worktree : nil
+        return WorkspaceIdentity(machineId: machine, worktree: directory ?? "")
+    }
+
+    private func localChatDirectory(_ checkout: WorkspaceIdentity?) -> String? {
+        guard let checkout, checkout.machineId == workspace.localMachineId, checkout.worktree.hasPrefix("/") else { return nil }
+        var directory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: checkout.worktree, isDirectory: &directory), directory.boolValue else { return nil }
+        return checkout.worktree
+    }
+
+    private func chatShellUnavailable(_ checkout: WorkspaceIdentity?, task: RoadmapTask?) -> String {
+        if let machine = checkout?.machineId, machine != workspace.localMachineId {
+            let label = task?.ownerMachineId == machine ? task?.runtime?.owner?.machine.label : nil
+            return "Checkout is on \(label ?? machine). Use the Shell tab (⌃`)."
+        }
+        return "Local checkout is unavailable. Use the Shell tab (⌃`)."
     }
 
     private var conversationPlaceholder: some View {

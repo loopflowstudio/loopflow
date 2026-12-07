@@ -28,6 +28,7 @@ pub struct ProcessPromptInput {
     pub mode: Mode,
     pub docs: Vec<String>,
     pub wave: Option<String>,
+    pub task: Option<String>,
     pub message: Option<String>,
     /// Exact invocation arguments; captured Work direction stays in `references`.
     pub skill_arguments: String,
@@ -77,6 +78,7 @@ fn prepare_prompt(
         mode,
         docs: requested_docs,
         wave,
+        task,
         message,
         skill_arguments,
         no_loopflow,
@@ -123,6 +125,7 @@ fn prepare_prompt(
         docs,
         files: Vec::new(),
         wave,
+        task,
         include_diff: diff,
         include_diff_files: diff_files,
         clipboard,

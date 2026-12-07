@@ -614,10 +614,7 @@ pub(crate) fn resolve_capture(key: &str) -> StoreResult<(PathBuf, crate::session
 fn resolve_capture_at(home: &Path, key: &str) -> StoreResult<(PathBuf, crate::session::LfSession)> {
     let dir = record_dir(home, key)
         .ok_or_else(|| record_error(std::io::Error::other("invalid capture key")))?;
-    let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
-        &database_in(home)?,
-        crate::store::token_key::encryption_key,
-    )?;
+    let store = crate::store::open_read_only_validated(&database_in(home)?)?;
     let owner = store.session_for_artifact(key)?.ok_or_else(|| {
         record_error(std::io::Error::other(
             "capture does not belong to a recorded Session in this Machine",

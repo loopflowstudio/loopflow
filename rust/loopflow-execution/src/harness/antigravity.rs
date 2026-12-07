@@ -353,7 +353,14 @@ impl super::Launcher for loopflow_harness::Antigravity {
             .held_terminal
             .clone()
             .map(Reach::Terminal)
-            .or_else(|| endpoints.socket.clone().map(Reach::AntigravityChat))
+            .or_else(|| {
+                endpoints
+                    .socket
+                    .as_ref()
+                    .filter(|socket| socket.file_name() == Some(CHAT_WAKE_SOCKET.as_ref()))
+                    .cloned()
+                    .map(Reach::AntigravityChat)
+            })
     }
 
     fn step_display(&self, _endpoints: &Endpoints) -> super::StepDisplay {
@@ -588,6 +595,9 @@ impl super::Launcher for loopflow_harness::Antigravity {
 }
 
 const CHAT_WAKE_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+// The old "s" endpoint signals the provider as soon as it claims a steer.
+// Only parents that check they can reopen advertise this endpoint.
+const CHAT_WAKE_SOCKET: &str = "wake";
 
 /// The chat's own lf listens beside the provider. The socket only asks it to
 /// check the store; it carries neither input nor authority to kill a process.
@@ -602,10 +612,12 @@ pub(super) struct ChatWakeRequest {
     pub steers: crate::steer::ClaimedSteers,
     reply: Option<UnixStream>,
     kill_at: Option<Instant>,
+    promotion: Option<crate::promotion_lock::PromotionLock>,
 }
 
 impl ChatWakeRequest {
-    pub fn started(&self) {
+    pub fn started(&mut self) {
+        self.promotion.take();
         if let Some(mut reply) = self.reply.as_ref() {
             let _ = reply.write_all(b"started\n");
             let _ = reply.shutdown(std::net::Shutdown::Write);
@@ -631,7 +643,7 @@ impl ChatWake {
         let directory = tempfile::Builder::new()
             .prefix("agy-")
             .tempdir_in(crate::transport::private_directory()?)?;
-        let listener = UnixListener::bind(directory.path().join("s"))?;
+        let listener = UnixListener::bind(directory.path().join(CHAT_WAKE_SOCKET))?;
         listener.set_nonblocking(true)?;
         Ok(Self {
             listener,
@@ -645,7 +657,7 @@ impl ChatWake {
             .reserve_steer_adapter(&owner.session, &owner.attachment)?;
         owner.store.record_agent_inbox(
             &adapter,
-            &crate::steer::Inbox::Socket(self.directory.path().join("s")),
+            &crate::steer::Inbox::Socket(self.directory.path().join(CHAT_WAKE_SOCKET)),
         )?;
         Ok(adapter)
     }
@@ -657,6 +669,7 @@ impl ChatWake {
         cwd: &Path,
         child: u32,
         replacement: &mut Option<ChatWakeRequest>,
+        prepare: impl FnOnce() -> Result<Option<crate::promotion_lock::PromotionLock>>,
     ) -> Result<()> {
         if let Some(request) = replacement {
             request.expire(child, Instant::now());
@@ -670,6 +683,7 @@ impl ChatWake {
             reply.write_all(b"cycling\n")?;
             return Ok(());
         }
+        let promotion = prepare()?;
         let thread = owner.store.session_thread(&owner.session)?;
         let Some(steers) = crate::steer::claim_chat_wake(
             &owner.store,
@@ -690,6 +704,7 @@ impl ChatWake {
             steers,
             reply: Some(reply),
             kill_at: Some(Instant::now() + 2 * CHAT_WAKE_GRACE),
+            promotion,
         });
         Ok(())
     }

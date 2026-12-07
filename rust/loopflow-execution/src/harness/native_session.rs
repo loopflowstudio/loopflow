@@ -692,12 +692,13 @@ fn run_client(
     let mut config = launch.config.clone();
     let mut opening: Option<ChatWakeRequest> = None;
     let result = loop {
+        let thread = opening.as_mut().map(|request| request.thread.take());
         let next = Launch {
             config: &config,
             recording: &owner,
-            start: opening.as_ref().map_or(launch.start, |request| {
-                Start::from_thread(request.thread.as_ref())
-            }),
+            start: thread
+                .as_ref()
+                .map_or(launch.start, |thread| Start::from_thread(thread.as_ref())),
             ..*launch
         };
         let client = match initial.take().map_or_else(
@@ -717,7 +718,7 @@ fn run_client(
             &context.home,
             launch_lock.take(),
             progress,
-            Some((&wake, opening.as_ref())),
+            Some((&wake, opening.as_mut())),
         );
         let (status, request) = match answer {
             Ok((status, Some(request))) => (status, request),
@@ -782,7 +783,7 @@ fn run_provider(
     home: &Path,
     launch_lock: Option<File>,
     progress: &mut crate::startup::Startup,
-    wake: Option<(&ChatWake, Option<&ChatWakeRequest>)>,
+    wake: Option<(&ChatWake, Option<&mut ChatWakeRequest>)>,
 ) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
     let (wake, opening) = wake.map_or((None, None), |(wake, opening)| (Some(wake), opening));
     let environment = &launch.config.env;
@@ -811,6 +812,7 @@ fn run_provider(
         "prepared native provider launch"
     );
     client.configure_context(launch, home)?;
+    let executable = wake.and_then(|_| client.launch.executable());
     let inherit_stderr = client.launch.stderr.is_none();
     let mut process = client.launch.into_command()?;
     drop(client.input);
@@ -890,7 +892,36 @@ fn run_provider(
             title.refresh();
         }
         if let Some((wake, adapter)) = &wake {
-            if let Err(error) = wake.poll(attachment, adapter, &cwd, pid, &mut replacement) {
+            let prepare = || {
+                // Promotion may move capture storage under this running lf.
+                // Keep the frontier fixed from validation through the spawn.
+                let promotion = if crate::store::custom_home_selected() {
+                    None
+                } else {
+                    Some(crate::promotion_lock::try_acquire_shared()?)
+                };
+                if let Some(key) = environment.get(crate::session_record::CAPTURE_KEY_ENV) {
+                    let (_, session) = crate::session_record::resolve_capture(key)?;
+                    anyhow::ensure!(
+                        session.id.as_str() == attachment.session
+                            && session.artifact_key.as_ref() == Some(key),
+                        "Antigravity chat capture changed"
+                    );
+                    require_session_task(&attachment.store, &session)?;
+                }
+                anyhow::ensure!(
+                    executable
+                        .as_deref()
+                        .and_then(crate::os_process::which_on_path)
+                        .is_some(),
+                    "{}",
+                    missing_agent_message(launch.harness.kind())
+                );
+                anyhow::ensure!(cwd.is_dir(), "Antigravity chat directory is unavailable");
+                Ok(promotion)
+            };
+            if let Err(error) = wake.poll(attachment, adapter, &cwd, pid, &mut replacement, prepare)
+            {
                 tracing::warn!(%error, "Antigravity chat wake could not start");
             }
         }
@@ -918,7 +949,7 @@ fn run_provider(
     let outcome = observe_exit(Some(attachment), owned.is_none(), status, interrupted);
     if let (Some(path), Some(capture_dir)) = (&reported_thread, capture_dir.as_deref()) {
         if let Err(error) = record_reported_thread(path, capture_dir) {
-            tracing::warn!(%error, "{program} reported no conversation; it cannot be resumed");
+            tracing::warn!(%error, "could not record the conversation {program} reported");
         }
     }
     let replacement = replacement.filter(|_| !outcome.interrupted && !crate::agent::interrupted());

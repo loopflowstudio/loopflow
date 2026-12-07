@@ -1143,6 +1143,52 @@ mod tests {
     }
 
     #[test]
+    fn an_antigravity_chat_with_an_old_wake_socket_keeps_its_steer_pending() {
+        let session = "waiting";
+        let fixture = fixture(session);
+        fixture.use_chat();
+        let store = &fixture.store;
+        let socket = fixture.home.path().join("s");
+        let listener = UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET provider='agy' WHERE id=?1",
+                [session],
+            )
+            .unwrap();
+        fixture.boundary(
+            store,
+            BoundaryMoment::Stop,
+            serde_json::json!({"hook_event_name":"Stop","session_id":"native","provider":"agy","fullyIdle":true}),
+            Some(Inbox::Socket(socket)),
+        );
+        let saved = store
+            .save_session_steer(
+                session,
+                "Fixture author",
+                "use the other table",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
+            .unwrap();
+        let receipt = SteerDeliveryContext::Server(None)
+            .read(store, &saved.id)
+            .unwrap();
+        assert!(receipt.sessions[0]
+            .sentence
+            .contains("needs to be reopened"));
+        after_turn(store, session, None);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(store.has_steers_to_wake(session, true).unwrap());
+    }
+
+    #[test]
     fn reopened_work_sessions_take_waiting_steers() {
         for harness in HarnessKind::ALL {
             if harness != HarnessKind::Antigravity {
@@ -1184,7 +1230,7 @@ mod tests {
         let _home = (harness == HarnessKind::Pi && wake_at == WakeAt::Reopen)
             .then(|| pin_lf_home(fixture.home.path()));
         let store = &fixture.store;
-        let socket = fixture.home.path().join("s");
+        let socket = fixture.home.path().join("wake");
         let thread = if harness == HarnessKind::Pi {
             "/pi/session.jsonl"
         } else {

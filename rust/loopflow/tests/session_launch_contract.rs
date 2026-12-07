@@ -1355,11 +1355,17 @@ fn ctrl_c_ends_an_antigravity_chat_with_an_armed_wake() {
     antigravity_chat_wake(ChatWakeExit::Interrupted);
 }
 
+#[test]
+fn an_antigravity_chat_with_an_unreadable_capture_keeps_its_provider() {
+    antigravity_chat_wake(ChatWakeExit::InvalidCapture);
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChatWakeExit {
     Signal,
     Status143,
     Interrupted,
+    InvalidCapture,
     Wedged,
 }
 
@@ -1374,7 +1380,7 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
     let term_action = match exit {
-        ChatWakeExit::Signal => None,
+        ChatWakeExit::Signal | ChatWakeExit::InvalidCapture => None,
         ChatWakeExit::Status143 => Some("exit-143"),
         ChatWakeExit::Interrupted => Some("wait-for-interrupt"),
         ChatWakeExit::Wedged => Some("ignore"),
@@ -1453,6 +1459,24 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     if exit == ChatWakeExit::Wedged {
         assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
     }
+    // Break capture resolution after launch, as the schema move did to an
+    // already running lf. Keep a separate wake connection to observe refusal.
+    let invalid_capture = (exit == ChatWakeExit::InvalidCapture).then(|| {
+        let (key, socket): (String, String) = db
+            .query_row(
+                "SELECT i.receipt_key,s.agent_socket FROM agent_sessions s
+                 JOIN session_inputs i ON i.seq=s.current_capture WHERE s.id=?1",
+                [&session],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        let manifest = loopflow_execution::session_record::record_dir(&machine, &key)
+            .unwrap()
+            .join("manifest.json");
+        let original = fs::read(&manifest).unwrap();
+        fs::write(&manifest, "{}").unwrap();
+        (manifest, original, socket)
+    });
     success(
         &fixture
             .command()
@@ -1472,6 +1496,42 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         }
         chat.wait_with_output().unwrap()
     };
+    if let Some((manifest, original, socket)) = invalid_capture {
+        let mut wake = std::os::unix::net::UnixStream::connect(socket).unwrap();
+        wake.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        wake.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut response = String::new();
+        wake.read_to_string(&mut response).unwrap();
+        assert!(response.is_empty(), "the wake was declined: {response:?}");
+        assert_eq!(
+            idle().map(|row| row.1),
+            Some(pid),
+            "the original provider stayed idle"
+        );
+        fs::write(manifest, original).unwrap();
+        writeln!(input, "Continue from the keyboard").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let log = loopflow_harness::transcript::antigravity::file(
+            &home.join(".gemini/antigravity-cli"),
+            &thread,
+        );
+        loop {
+            if fs::read_to_string(&log).is_ok_and(|log| {
+                log.contains("Continue from the keyboard") && log.contains("Wake with PELICAN")
+            }) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the keyboard turn missed the steer"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(wait(None).1, pid);
+        writeln!(input, "/exit").unwrap();
+        success(&wait_for_exit(chat, "/exit"));
+        return;
+    }
     if exit == ChatWakeExit::Interrupted {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("tui-term-seen").exists() {

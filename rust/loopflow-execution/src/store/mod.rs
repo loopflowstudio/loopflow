@@ -42,6 +42,7 @@ pub use loopflow_storage::steer;
 pub use loopflow_storage::task_session;
 pub use loopflow_storage::transcript;
 pub use loopflow_storage::work;
+pub(crate) use opening::open_read_only_validated;
 pub use opening::open_sqlite;
 pub mod ownership;
 pub mod placement;

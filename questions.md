@@ -1,10 +1,22 @@
-# Reversible assumptions (headless kickoff)
+# Questions for a person (concept review, 2026-12-07)
 
-1. **Emitted resume command:** Emits `["lf", "session", "attach", "<session_id>"]` (and `["lf", "--machine", "<machine_id>", "session", "attach", "<session_id>"]` for remote Sessions) without a `cwd` key.
-   - *Passed over:* Emitting `lf resume <id>` (alias of `lf session attach <id>`), emitting `--terminal <tid>` (fails after reboot), or emitting `cwd` (would block restore when a completed Task's worktree is retired, per spec rev 0.5).
-2. **Persistence on `agent_sessions`:** Adds an internal `resume_hint` JSON column on `agent_sessions` (tightening `loopflow.db` to `0o600` on write and checking owner/permissions on read), kept out of `lf --json` DTOs and Swift mirrors.
-   - *Passed over:* A separate per-session file under `~/.lf/resume/` (splits Session truth across two stores and risks drift on Session close/delete).
-3. **Custom CLI trust without a new config key:** Trusts built-in harnesses matching the Session's provider, `lf`, and any non-denied executable matching the held terminal's own launched executable basename.
-   - *Passed over:* Adding a new `lf.config.yaml` allowlist key (adds settings catalog/schema surface before real multi-program demand exists; easy to layer on later if needed).
-4. **Desktop shells:** All held PTYs (work sessions and Desktop shells) mint per-PTY `OSC7577_TOKEN`, while only held Sessions (`agent_sessions`) persist and auto-restore `resume_hint`.
-   - *Passed over:* Auto-replaying arbitrary programs in Desktop shells (conflicts with Desktop shells' explicit non-replay contract in `desktop/shells.rs`).
+1. **After a crash or reboot, what brings a held agent back?** The Task brief asks that a validated OSC 7577 hint be persisted on the held Session and used to restore it. The review found that no installed agent CLI reports yet, that the server already restarts a down conversation through its harness with the recorded thread, and that a reported argv launched directly drops Loopflow's hooks, context and steers and lets an agent's tool call pick its own next launch flags.
+   - **1a (recommended, taken for now):** the harness launch stays the only path; this Task ships the emit half.
+   - **1b:** use a reported command only when Loopflow has no thread for the Session. That conversation runs without hooks until its next launch.
+   - **1c:** the plan as first written: a valid report wins over the harness launch. Needs an answer to the launch-flag problem first.
+   - Consume work does not start until this is answered. Choosing 1b or 1c adds a migration and persisted pty-derived commands, which are slow to take back.
+
+2. **Should a Desktop or Task shell come back with the program that was running in it?** That is where Loopflow is a terminal in the spec's sense, and it changes the promise in `desktop/shells.rs` ("Its commands will not be replayed").
+   - **2a (taken for now):** no; shells set no `OSC7577_TOKEN`.
+   - **2b:** yes, as its own Task.
+
+# Reversible assumptions
+
+1. **Emitted resume command:** `["lf", "session", "attach", "<session_id>"]`, no `cwd` key.
+   - *Passed over:* `lf resume <id>` (alias of the same command), `--terminal <tid>` (fails after reboot), `cwd` (would block restore when a completed Task's worktree is retired, per spec rev 0.5).
+2. **Remote views emit nothing until proven safe to repeat.** `lf --machine <m> resume <session>` is documented as a move; replaying it after the Session moved elsewhere could pull it back. Pass 2 settles this with a test and emits the `--machine` form only if it is a pure view.
+3. **Emit and consume are separable.** The shared codec and the emit half ship without any holder, server or schema change.
+
+# Superseded by question 1
+
+- Persisting `resume_hint` on `agent_sessions`, and trusting custom CLIs by launched-executable basename, were kickoff assumptions for the consume half. Neither is built until question 1 is answered; the corrected starting points are under "Consumer side" in `plan.md`.

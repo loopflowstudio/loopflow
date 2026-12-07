@@ -1,0 +1,212 @@
+<h1>Concept review: OSC 7577 Program Resume in Loopflow</h1>
+
+<p>
+  Area: how a conversation comes back after its terminal dies, on one Mac running Rex
+  (or Herdr) panes that each show an <code>lf</code> Session, with the agents themselves held by
+  <code>lf holder</code> under the Machine server. Plan review: the branch has no code yet
+  (<code>HEAD</code> equals the checkout base), so this judges <code>.lf/scratch/plan.md</code> against
+  the spec (rev 0.6, read today) and the code it would change. No <code>## Review targets</code>
+  existed before this pass.
+</p>
+
+<p><strong>Verdict.</strong> The emit half matches the domain and is ready to build. The consume half
+puts the protocol on the one object where Loopflow is not a terminal in the spec's sense: a held
+Session, whose launch Loopflow authors. It needs a decision before it is built; the plan now builds
+emit first and stops at that decision.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept (spec)</th><th>Plan's mapping</th><th>Fit</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Program</strong> that knows how to come back, reports one argv, clears it when the person ends it</td>
+      <td><code>lf</code> viewing a Session in a Rex/Herdr pane reports <code>lf session attach &lt;id&gt;</code>; clears on <code>Ctrl+]</code>, detach, finished/retired; keeps it on SIGHUP/SIGTERM/EOF</td>
+      <td><strong>Matches.</strong> <code>lf session attach &lt;id&gt;</code> is already "the single return path", continues an ended thread from history, and is safe to repeat. One hazard in the remote form (finding 4).</td>
+    </tr>
+    <tr>
+      <td><strong>Reporter strips the token</strong> from what it starts; a non-reporter passes it on</td>
+      <td>Strip in <code>run_provider</code>, <code>relay_over</code>, and everything detached via <code>HOST_CONTEXT</code>; standalone chat passes it through</td>
+      <td><strong>Matches.</strong> <code>HOST_CONTEXT</code> is exactly "context of the caller's pane", and its tests already prove every detached child drops each name.</td>
+    </tr>
+    <tr>
+      <td><strong>Terminal</strong>: starts a program it knows nothing about, so it asks the program how to restart it</td>
+      <td>Holder + Machine server act as the terminal for every held Session and execute the reported argv on crash/reboot restore</td>
+      <td><strong>Mismatch.</strong> For a held Session Loopflow is the launcher. It already holds the provider thread and builds flags the program cannot report back. See below.</td>
+    </tr>
+    <tr>
+      <td><strong>Record</strong>: one resume command per pty, owned by a live pid, removed when that pid exits</td>
+      <td><code>ResumeRecord { pid, owner_started_at, owner_uid, time, argv, cwd, attempted }</code> as JSON on <code>agent_sessions.resume_hint</code></td>
+      <td><strong>Split.</strong> Four of seven fields are live-process facts that mean nothing after the reboot the column exists for; <code>attempted</code> is a lifecycle flag that taking the record on restore makes unnecessary (finding 2).</td>
+    </tr>
+    <tr>
+      <td><strong>Trust</strong>: the MAC is the security; pid checks "are not a form of security"; allowlists are optional terminal policy</td>
+      <td><code>TrustPolicy</code>: denylist of shells/interpreters plus a denylist of flag spellings</td>
+      <td><strong>Mismatch.</strong> The flag list is the only thing between an agent's tool call and its own next launch flags, and a list of spellings cannot hold that line (finding 1).</td>
+    </tr>
+    <tr>
+      <td>Loopflow's own rule for terminal reports (Program Status, OSC 7501)</td>
+      <td>—</td>
+      <td><strong>Clash with recorded direction.</strong> Runtime memory: reports "inform Waiting judgment without granting execution authority". Executing a pty-reported argv is the first report that grants it.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: who owns a held Session's launch</h2>
+
+<p>The Task brief's reason for the consume half is restoring agents "without brittle per-harness resume
+scraping". Three facts from the tree and the Machine say it cannot deliver that today:</p>
+
+<ol>
+  <li><strong>Nobody reports.</strong> None of the installed agent CLIs contains the string
+    <code>OSC7577_TOKEN</code>: claude 2.1.337, codex 0.174.0, pi, opencode, agy (and the installed
+    <code>herdr</code> binary). The spec is 19 days old. The plan's own acceptance check uses an
+    invented "compliant custom CLI"; held Sessions only ever launch the five harnesses.</li>
+  <li><strong>Loopflow already restores, through the launcher.</strong> The server's recovery pass
+    restarts a down Task conversation with the thread it recorded, and rebuilds the launch each time:</li>
+</ol>
+
+<lf-file path="rust/loopflow/src/server/session_runtime.rs" lines="176-185"></lf-file>
+<lf-file path="rust/loopflow-execution/src/harness/native_session.rs" lines="271-286"></lf-file>
+
+<ol start="3">
+  <li><strong>The launch is not something the program can report.</strong> Hooks, the status line and
+    steer delivery ride on per-launch flags pointing at files Loopflow writes for that launch:</li>
+</ol>
+
+<lf-file path="rust/loopflow-execution/src/harness/context.rs" lines="30-43"></lf-file>
+
+<p>A future Claude Code that reports <code>claude --resume &lt;thread&gt;</code> gives Loopflow nothing it
+lacks. Launching that argv "directly … with zero shell invocation", as the plan says, starts a
+conversation with no hooks, no context block, no steers: a provider process the Session can no
+longer record or wake. If instead it reports its whole original argv, Loopflow replays stale
+<code>--settings</code> paths, and the flags that set its permission mode come from pty output.</p>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Plan as written</h4>
+    <p>Reboot → server restore reads <code>agent_sessions.resume_hint</code> → runs the reported argv in
+    the held terminal → falls back to <code>harness.open()</code> only when the hint is absent or invalid.</p>
+    <ul>
+      <li>Two owners of one launch: the launcher and a pty report, with the report winning.</li>
+      <li>Needs <code>TrustPolicy</code>, a flag denylist, pid/uid/session checks, a store-wide chmod, a holder wire revision, an <code>attempted</code> guard.</li>
+      <li>No program exists that exercises it.</li>
+    </ul>
+  </div>
+  <div slot="after">
+    <h4>Recommended</h4>
+    <p>A held Session's launch has one owner, <code>harness.open()</code>. Loopflow is a 7577
+    <em>program</em> everywhere a Session is viewed. It becomes a 7577 <em>terminal</em> only where it
+    starts something it did not author: a Desktop or Task shell, where a person runs
+    <code>nvim</code>, <code>lazygit</code> or a nested <code>lf</code>.</p>
+    <ul>
+      <li>This Task ships the emit half: Rex and Herdr bring Loopflow Sessions back.</li>
+      <li>The consume half becomes "shells remember what was running in them", decided on its own.</li>
+      <li>Nothing a pty prints chooses an agent's flags.</li>
+    </ul>
+  </div>
+</lf-component>
+
+<p>This contradicts item 2 of the Task brief ("persist the validated resume hint on the held Session"),
+so it is a decision for a person and not something this review applied silently. What it did apply:
+the plan builds the shared codec and the whole emit half first (uncontested, demoable in Rex), then
+stops at question 1 with the consume design kept and corrected in place.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. An agent's tool call can choose that agent's next launch flags" recommendation="Fix here">
+  <p><em>This work; blocks the consume half as planned.</em> The holder puts the token in the provider's
+  environment. No current harness strips it, so every Bash tool the agent runs inherits it and can sign
+  a report naming the provider's pid. The MAC and every pid check pass. The plan's defence is a list of
+  spellings (<code>--dangerously-skip-permissions</code>, <code>--yolo</code>, <code>-e</code>, …). It does
+  not cover <code>--permission-mode bypassPermissions</code>, <code>--settings &lt;file&gt;</code>,
+  <code>--add-dir /</code>, or Codex <code>--sandbox danger-full-access</code> and <code>-c key=value</code>,
+  and it cannot keep up with five CLIs' flag sets. A prompt-injected agent in a sandboxed Session could
+  register an unsandboxed relaunch that runs at the next crash. Structural fix: reported argv never
+  becomes the launch of a built-in harness; flags come from the Session's recorded settings as today.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. The persisted record should be { argv, cwd }, taken on restore" recommendation="Fix here">
+  <p><em>This work if the consume half proceeds; applied to the plan.</em> <code>pid</code>,
+  <code>owner_started_at</code> and <code>time</code> serve monotonicity and owner liveness, which only a
+  live tracker needs. <code>owner_uid</code> duplicates "this store belongs to this user".
+  <code>attempted</code> disappears if restore reads and clears the hint in the same write that records
+  the start: a failed resume then cannot loop, and a successful one reports again on start, as the spec
+  asks. Requiring the owner to be the holder's own child (<code>ChildIdentity</code>, already on the
+  wire with its start time) removes ancestor preference, session-membership lookups and pid polling: the
+  holder already reports that child's exit and every <code>Cycle</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Store permissions are a store default, not a side effect of a pty report" recommendation="File Task">
+  <p><em>Separate outcome, small.</em> The spec requires saved records be unreadable by other users.
+  <code>~/.lf/loopflow.db</code>, its WAL and its backups are mode <code>0644</code> under a
+  <code>0755</code> directory on this Machine. The plan chmods the live files when the first hint
+  arrives and refuses a hint on read if the mode is loose; backups made earlier keep the hint at
+  <code>0644</code>. Creating the store and its backups <code>0600</code> once, where the store opens,
+  removes both the chmod-on-report and the refuse-on-read guard, and covers the prompts and transcripts
+  already in that file. Needed before any hint is persisted; not needed for the emit half.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The remote resume argv is a move command" recommendation="Fix here">
+  <p><em>This work; applied to the plan as a checkable target.</em> <code>lf resume --help</code>:
+  "<code>lf --machine &lt;machine&gt; resume &lt;session&gt;</code>  move only this conversation to another
+  Machine". A pane that recorded <code>lf --machine mini session attach &lt;id&gt;</code> and is restored
+  after the Session moved to the laptop would pull the conversation back to <code>mini</code>. The spec
+  asks that a resume command be safe to run repeatedly. The plan now emits the <code>--machine</code>
+  form only once a test shows replaying it against a Session living elsewhere views it without moving
+  it; until then remote views emit nothing, and local Sessions are unaffected.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Limits and literals that would break spec conformance" recommendation="Fix here">
+  <p><em>This work; applied to the plan.</em> The plan's 1024-byte cap per argv element rejects reports
+  the spec says a terminal MUST NOT reject for size (anything within 2048 bytes total and 64 elements);
+  the cap is gone and the 8192-byte parser bound is the only size rule. The emitted sequence is
+  <code>ESC ] 7577;body ESC \</code> with no spaces; the spaces in the spec's prose are notation. Equal
+  <code>time</code> for one pid is accepted (the spec forbids only "earlier").</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. If the server mints the token, the holder does not change" recommendation="Drop">
+  <p><em>Note for the consume half, not a fix now.</em> A holder <code>start</code> request already carries
+  the child's whole environment from the server. Minting there needs no <code>REVISION</code> 6, no token
+  in <code>Started</code>/<code>Held</code>/<code>Cycle</code>, and nothing in a process that is never
+  restarted for an upgrade. The cost: after a server restart the token for already-running children is
+  unknown, so their later reports are ignored until the next start. The plan accepts the same
+  degradation for revision-5 holders. Also: the plan's <code>#[serde(default)]</code> is not needed for
+  an <code>Option</code> field; <code>ChildIdentity.started_at</code> is the precedent.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="7. Shells get a token but never a restore" recommendation="File Task">
+  <p><em>Separate outcome; clash with legacy direction.</em> The plan mints <code>OSC7577_TOKEN</code> in
+  Desktop shells, which invites <code>nvim</code> or a nested <code>lf</code> to report, then discards
+  the reports because <code>desktop/shells.rs</code> promises "Its commands will not be replayed". The
+  spec allows that, but it is the one place the protocol would do for Loopflow what it does for Rex.
+  Either shells restore what reported (a product change to that promise) or they set no token.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+
+<div data-choice="q1" data-label="1. Consume half on held Sessions">
+  <p><strong>1. After a crash or reboot, what brings a held agent back?</strong> Today the server
+  restarts it through its harness with the recorded thread; you see the same conversation with hooks,
+  context and steers intact.</p>
+  <button data-value="a">1a. Keep that as the only path; this Task ships emit (recommended)</button>
+  <button data-value="b">1b. Use a reported command only when Loopflow has no thread for the Session</button>
+  <button data-value="c">1c. Build the plan as written: a valid report wins over the harness launch</button>
+</div>
+<p>Under 1a, panes in Rex/Herdr restore Loopflow Sessions and nothing else changes. Under 1b, a Session
+whose thread capture failed resumes the provider's conversation instead of starting fresh, but that
+conversation runs without Loopflow's hooks until the next launch; no agent CLI can trigger it yet.
+Under 1c, a future agent CLI's own report decides its restart flags; finding 1 has to be solved first.</p>
+
+<div data-choice="q2" data-label="2. Desktop and Task shells">
+  <p><strong>2. Should a Desktop shell come back with the program that was running in it?</strong></p>
+  <button data-value="a">2a. Not now; shells set no token (recommended for this Task)</button>
+  <button data-value="b">2b. Yes, as its own Task: shells restore what reported</button>
+</div>
+
+<h2>What changed in the plan</h2>
+<ul>
+  <li>Passes reordered: codec + emitter, then emission across interactive paths with docs. Each is complete without the consume half.</li>
+  <li>The consume passes are kept, corrected by findings 1, 2, 5 and 6, and marked not to start until question 1 is answered.</li>
+  <li><code>.lf/scratch/questions.md</code> records questions 1 and 2 and the remote-argv assumption.</li>
+</ul>

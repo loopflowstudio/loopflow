@@ -766,6 +766,9 @@ impl Driver {
             .args(["--listen", &format!("unix://{}", endpoint.display())]);
 
         let lifeline = agent_process_lifeline_path(&endpoint);
+        if connection.is_none() {
+            owner.record_agent(launch)?;
+        }
         let mut child = match (connection.is_none(), provider) {
             (true, Some((_, context))) => {
                 let (child, writer) = super::agent_process::spawn_with_lifeline(

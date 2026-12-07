@@ -4,13 +4,14 @@
 //! supported coding agent. Output can be captured or streamed.
 
 mod availability;
-pub(crate) use availability::selection_fallback;
+pub(crate) use availability::selection_route;
 pub use availability::MachineAgents;
 
 mod session;
 pub use session::resolve_session_config;
 
 use loopflow_model::id::AgentSessionId;
+use loopflow_storage::session::TurnRoute;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -156,12 +157,12 @@ pub struct AgentConfig {
     pub output_schema: Option<serde_json::Value>,
     /// Resolved harness and provider model.
     pub agent: Agent,
+    /// The preferred agent and fallback cause when this launch has been routed.
+    pub route: Option<TurnRoute>,
     /// Agents a headless launch moves to when a usage limit, an unavailable
     /// model or a revoked login refuses `agent`, as `Config::resolve_agents`
     /// gives them. Empty when the agent was an explicit `harness:model`.
     pub fallback_agents: Vec<Agent>,
-    /// Stable cause of selecting this agent instead of the preferred route.
-    pub fallback_reason: Option<&'static str>,
     /// Max turn budget when supported by the harness.
     pub max_turns: Option<u32>,
     /// Retry continuation state, converted to `harness::Start` at the launch boundary.
@@ -192,8 +193,8 @@ impl AgentConfig {
             task_prompt: String::new(),
             skill_invocation: None,
             output_schema: None,
+            route: None,
             fallback_agents: Vec::new(),
-            fallback_reason: None,
             max_turns: None,
             resume_token: None,
             cwd: None,
@@ -213,9 +214,16 @@ impl AgentConfig {
     pub fn apply_agent_override(&mut self) -> Result<(), crate::error::LoadError> {
         if let Some(agent) = crate::config::agent_override() {
             self.agent = Agent::parse(&agent)?;
-            self.fallback_reason = None;
+            self.route = None;
         }
         Ok(())
+    }
+
+    pub(crate) fn turn_route(&self) -> TurnRoute {
+        self.route.clone().unwrap_or_else(|| TurnRoute {
+            agent: self.agent.to_string(),
+            fallback_reason: None,
+        })
     }
 }
 
@@ -242,6 +250,7 @@ impl std::fmt::Debug for AgentConfig {
                 &format_args!("({} bytes)", self.task_prompt.len()),
             )
             .field("agent", &self.agent)
+            .field("route", &self.route)
             .field("codex_service_tier", &self.codex_service_tier)
             .field("fallback_agents", &self.fallback_agents)
             .field("max_turns", &self.max_turns)
@@ -824,7 +833,10 @@ fn _run_with_retries(
             }
             rung = index;
             attempt = _climb(&attempt, next, process, launch);
-            attempt.fallback_reason = Some(failure.route_reason());
+            attempt.route = Some(TurnRoute {
+                fallback_reason: Some(failure.route_reason()),
+                ..launch.turn_route()
+            });
             transient_failures = 0;
             continue;
         }
@@ -842,7 +854,7 @@ fn _run_with_retries(
             if rung > 0 {
                 rung = 0;
                 attempt = _climb(&attempt, &rungs[0], process, launch);
-                attempt.fallback_reason = launch.fallback_reason;
+                attempt.route.clone_from(&launch.route);
             }
             transient_failures = 0;
             wait(delay);
@@ -1159,7 +1171,12 @@ fn _run_harness_once(
     if retry {
         if let Some(runtime) = runtime {
             runtime
-                .retry_agent_process(provider.to_owned(), model, launch.resume_token.as_ref())
+                .retry_agent_process(
+                    provider.to_owned(),
+                    model,
+                    launch.resume_token.as_ref(),
+                    &launch.turn_route(),
+                )
                 .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
         }
     }
@@ -1986,7 +2003,10 @@ mod tests {
         assert_eq!(result.exit_code, 0);
         let agents: Vec<_> = attempts.iter().map(|c| c.agent.to_string()).collect();
         assert_eq!(agents, ["codex", "claude:fable", "claude:opus"]);
-        let routes: Vec<_> = attempts.iter().map(|c| c.fallback_reason).collect();
+        let routes: Vec<_> = attempts
+            .iter()
+            .map(|c| c.turn_route().fallback_reason)
+            .collect();
         assert_eq!(
             routes,
             [

@@ -103,7 +103,7 @@ fn prepare_prompt(
     } else {
         config.resolve_agents()?
     };
-    let fallback_reason = crate::agent::selection_fallback(config, &agent)?;
+    let route = crate::agent::selection_route(config, &agent)?;
     let mut docs = config.context.docs.clone();
     docs.extend(requested_docs);
     let diff_files = source_overrides
@@ -199,8 +199,8 @@ fn prepare_prompt(
         skill_invocation,
         output_schema: None,
         agent,
+        route: Some(route),
         fallback_agents,
-        fallback_reason,
         max_turns: None,
         resume_token: None,
         cwd: Some(repo_root),

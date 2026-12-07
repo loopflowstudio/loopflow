@@ -110,6 +110,12 @@ authority.
   only over the local Unix socket and refused on Tailscale or loopback
   connections. Treat a printed loopback URL like a local session credential
   until the server restarts.
+- **Checkpoint reply boundaries:** `checkpoint.reply` accepts `session` only
+  over the local Unix socket (for a live Session addressed by that checkpoint).
+  Tailscale mobile, loopback review pages, and forwarded SSH peer connections
+  cannot claim a Session (`invalid`). For a reply sent through Tailscale or
+  a review page, `answered_from` names the Machine that received that request.
+  The receiving Machine carries its identity when it forwards over SSH.
 - **Remote access:** do not expose the Unix socket or loopback port over a
   network proxy; use `lf server mobile` (Tailscale) for authenticated phone
   access. See [Connect clients](server.md).

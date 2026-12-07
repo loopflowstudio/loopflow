@@ -275,8 +275,10 @@ A Task that runs on mini needs no `--machine` to inspect or edit its files:
 `lf work files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
 shells and Sessions from mini through your local server. `lf work show` reads
-the saved plan and execution on the Machine answering. Use
-`lf --machine mini machine state --json` to see mini's Run and Sessions.
+the saved plan and execution on the Machine answering. `lf machine state` and
+`lf machine ready` read this Machine and every live registered Machine together
+(including mini's Runs, Sessions, and checkpoints), and `lf work open` and
+`lf run answer --work <ID>` forward straight to the Machine running the Work.
 Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 (up to 2,000 entries, rejecting symlinks), pending Work steers, `open`/pause

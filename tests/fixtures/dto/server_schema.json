@@ -7976,17 +7976,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "How the Sessions that could read this saved steer are receiving it.",
+          "description": "A saved steer and its delivery. Null when the answering Machine never saved it.",
           "examples": [
             {
-              "kind": "steer.delivery",
+              "kind": "steer.get",
               "steer": "11111111-1111-4111-8111-111111111111",
               "task": "MTG-419"
             }
           ],
           "properties": {
             "kind": {
-              "const": "steer.delivery",
+              "const": "steer.get",
               "type": "string"
             },
             "steer": {
@@ -8007,18 +8007,32 @@
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/SteerDelivery"
-          },
-          "x-result-example": {
-            "reached": "owner",
-            "runs_on": null,
-            "sentence": "Saved 11111111-1111-4111-8111-111111111111 · \"MTG-419\" already received it",
-            "sessions": [
+            "anyOf": [
               {
-                "sentence": "\"MTG-419\" already received it",
-                "session": "session_00000000000000000000000000000001"
+                "$ref": "#/$defs/Steer"
+              },
+              {
+                "type": "null"
               }
             ]
+          },
+          "x-result-example": {
+            "body": "Keep the public API small",
+            "deliveries": [
+              {
+                "sentence": "Task conversation \"MTG-419 parser\" already received it",
+                "session": "session_5e55105e000040008000000000000001"
+              }
+            ],
+            "id": "11111111-1111-4111-8111-111111111111",
+            "origin_id": "origin_6a270ff8848254c89ba623d2786d9769",
+            "retractable": false,
+            "retracted_at": null,
+            "sentence": "Saved 11111111-1111-4111-8111-111111111111 · Task conversation \"MTG-419 parser\" already received it",
+            "target": {
+              "kind": "work",
+              "work_id": "task_00000000000040008000000000000001"
+            }
           }
         },
         {
@@ -8723,7 +8737,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf machine ready --json`: what waits for the person on this Machine.",
+          "description": "What waits for the person on this Machine.",
           "examples": [
             {
               "kind": "ready.list"
@@ -8782,7 +8796,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf machine state --json`: this Machine's Works, Workspaces and Sessions.",
+          "description": "This Machine's Works, Workspaces and Sessions.",
           "examples": [
             {
               "kind": "machine.state"
@@ -8923,6 +8937,128 @@
               }
             ]
           }
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine state --json`: execution across registered Machines.",
+          "examples": [
+            {
+              "kind": "machines.state"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machines.state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/Remote2"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "kind": "live",
+              "value": {
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796507000,
+                "unbound_sessions": [],
+                "unbound_workspaces": [],
+                "works": []
+              }
+            },
+            {
+              "at": 1796506980,
+              "kind": "cached",
+              "value": {
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796506979,
+                "unbound_sessions": [],
+                "unbound_workspaces": [],
+                "works": []
+              }
+            },
+            {
+              "kind": "unreachable",
+              "last_seen_at": 1796506970,
+              "machine": {
+                "id": "home_00000000000000000000000000000001",
+                "label": "Mini"
+              },
+              "reason": "Machine did not answer"
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "description": "`lf machine ready --json`: what waits for the person across registered Machines.",
+          "examples": [
+            {
+              "kind": "machines.ready"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machines.ready",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-result": {
+            "items": {
+              "$ref": "#/$defs/Remote3"
+            },
+            "type": "array"
+          },
+          "x-result-example": [
+            {
+              "kind": "live",
+              "value": {
+                "items": [],
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796507000
+              }
+            },
+            {
+              "at": 1796506980,
+              "kind": "cached",
+              "value": {
+                "items": [],
+                "machine": {
+                  "id": "home_00000000000000000000000000000002",
+                  "label": "Laptop"
+                },
+                "observed_at": 1796506979
+              }
+            },
+            {
+              "kind": "unreachable",
+              "last_seen_at": null,
+              "machine": {
+                "id": "home_00000000000000000000000000000003",
+                "label": null
+              },
+              "reason": "Machine did not answer"
+            }
+          ]
         },
         {
           "additionalProperties": false,
@@ -10450,6 +10586,152 @@
             },
             "value": {
               "$ref": "#/$defs/MachineSpend"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "$ref": "#/$defs/MachineRef"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "machine",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Remote2": {
+      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineState"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/MachineState"
+            }
+          },
+          "required": [
+            "kind",
+            "at",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unreachable",
+              "type": "string"
+            },
+            "last_seen_at": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "machine": {
+              "$ref": "#/$defs/MachineRef"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "machine",
+            "last_seen_at",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Remote3": {
+      "description": "The reader's knowledge of one Machine, never a statement by that Machine\nabout its own availability.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ReadyList"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "cached",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ReadyList"
             }
           },
           "required": [
@@ -12929,66 +13211,6 @@
               }
             },
             "session_id": "session_00000000000000000000000000000001"
-          }
-        },
-        {
-          "additionalProperties": false,
-          "description": "One saved steer: its owner, its cross-Machine origin, whether it can\nstill be retracted, and each Session's receipt. Null when the\nMachine that answers never saved it.",
-          "examples": [
-            {
-              "kind": "steer.get",
-              "steer": "11111111-1111-4111-8111-111111111111",
-              "task": "MTG-419"
-            }
-          ],
-          "properties": {
-            "kind": {
-              "const": "steer.get",
-              "type": "string"
-            },
-            "steer": {
-              "$ref": "#/$defs/SteerId"
-            },
-            "task": {
-              "description": "The steer's Task: the server reads it wherever the Task runs.",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "steer",
-            "task"
-          ],
-          "type": "object",
-          "x-result": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/Steer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-result-example": {
-            "body": "Keep the public API small",
-            "deliveries": [
-              {
-                "sentence": "Task conversation \"MTG-419 parser\" already received it",
-                "session": "session_5e55105e000040008000000000000001"
-              }
-            ],
-            "id": "11111111-1111-4111-8111-111111111111",
-            "origin_id": "origin_6a270ff8848254c89ba623d2786d9769",
-            "retractable": false,
-            "retracted_at": null,
-            "target": {
-              "kind": "work",
-              "work_id": "task_00000000000040008000000000000001"
-            }
           }
         },
         {
@@ -15595,8 +15817,19 @@
             "null"
           ]
         },
+        "sentence": {
+          "type": "string"
+        },
         "target": {
-          "$ref": "#/$defs/SteerTarget"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SteerTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Repository-scoped steers can be saved before the repository has a Work."
         }
       },
       "required": [
@@ -15606,6 +15839,7 @@
         "body",
         "retracted_at",
         "retractable",
+        "sentence",
         "deliveries"
       ],
       "type": "object"
@@ -22290,7 +22524,7 @@
           "type": "array"
         },
         "open": {
-          "description": "A person has this Work open on this Machine, so its checkpoints are theirs.",
+          "description": "Set on the Machine running the Work. Its checkpoints address the person while open.",
           "type": "boolean"
         },
         "primary_run": {
@@ -23147,7 +23381,8 @@
               "kind": "checkpoint.reply",
               "run_step_id": "step_00000000000000000000000000000001",
               "session": null,
-              "value": "continue"
+              "value": "continue",
+              "work": null
             }
           ],
           "properties": {
@@ -23175,15 +23410,27 @@
                   "type": "null"
                 }
               ],
-              "description": "The Session answering, accepted only while the checkpoint is\naddressed to it; `null` is the person, who may always answer."
+              "description": "A Session on the local socket can answer a checkpoint addressed\nto it; `null` is the person, who may always answer."
             },
             "value": {
               "type": "string"
+            },
+            "work": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Work whose checkpoint this is; `null` answers on this Machine."
             }
           },
           "required": [
             "kind",
             "directory",
+            "work",
             "run_step_id",
             "generation",
             "value",
@@ -23209,7 +23456,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Open the Work to the person on this Machine, or close it: its\ncheckpoints then address the person, or an open ancestor's Session.\nOne Machine-local fact; nothing else changes. Answers when it was\nopened here, `null` once closed.",
+          "description": "Open or close the Work on the Machine that runs it. Answers when it was\nopened there, `null` once closed.",
           "examples": [
             {
               "directory": "/repo",
@@ -25242,8 +25489,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 21,
-  "x-revision": 21,
+  "x-min-revision": 22,
+  "x-revision": 22,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

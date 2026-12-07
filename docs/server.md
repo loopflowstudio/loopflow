@@ -34,8 +34,10 @@ clients (Desktop, `lf open`, `lf resume`, browser review pages from
 `lf page open`, the phone) reach Work and held
 conversations on this Machine, and the Tasks that run on your other Machines:
 it opens a Task's files, changes, shells and Sessions on the Machine that owns
-it, over SSH connections it keeps open for a minute after use. Lists and the
-board read only this Machine. Ordinary CLI commands work without the server;
+it, over SSH connections it keeps open for a minute after use. Work lists and
+the board read this Machine's store; `machines.state` and `machines.ready`
+(`lf machine state`, `lf machine ready`) combine this Machine with every live
+registered Machine. Ordinary CLI commands work without the server;
 opening a Task or Wave conversation is the exception because the server starts
 its held agent.
 
@@ -83,28 +85,26 @@ CLI scripts get the same guarantee with `lf work create --request-id <id>` and
 
 ## Execution reads and writes
 
-Clients (Desktop, iPhone, and browser review pages) read execution state from
-the local server through typed reads, event-driven subscriptions, and atomic
-writes:
+Desktop, iPhone, and browser review pages use the same execution reads and
+writes as the CLI. For example, Laptop can show a checkpoint on mini and
+forward the reply.
 
-```json
-// checkpoint.reply request
-{
-  "kind": "checkpoint.reply",
-  "directory": "/repo",
-  "run_step_id": "step_00000000000000000000000000000001",
-  "generation": 2,
-  "value": "continue",
-  "session": null
-}
+```text
+$ lf machine ready
+Laptop
+  LOO-12: ship-review is waiting for your answer.
+    lf run answer step_00000000000000000000000000000001 --generation 2 continue --work task_00000000000040008000000000000012
+mini
+  LOO-15: explore is waiting for your answer.
+    lf run answer step_00000000000000000000000000000009 --generation 1 continue --work task_00000000000040008000000000000015
+gpu-box: unreachable (Connection refused)
 
-// checkpoint.reply result — winning caller receives `accepted`;
-// a second caller racing on the same generation receives `already_answered`
+$ lf run answer step_00000000000000000000000000000009 --generation 1 continue --work task_00000000000040008000000000000015 --json
 {
   "kind": "accepted",
   "answer": {
-    "run_step_id": "step_00000000000000000000000000000001",
-    "generation": 2,
+    "run_step_id": "step_00000000000000000000000000000009",
+    "generation": 1,
     "answered_at": 1796507000,
     "answered_value": "continue",
     "answered_from": "home_00000000000000000000000000000002",
@@ -115,31 +115,76 @@ writes:
 
 | Operation | What it returns or changes |
 |---|---|
-| `machine.state` | One Machine's `MachineState` (`lf machine state --json`, `--subscribe` for a new reading whenever it changes): a `WorkState` for every Work this Machine still carries — a live primary Run, a live Workspace, a Session whose state is anything except `closed`, or an `open` view here (`open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces` with their PR, landing and CI incident, and `sessions`) — plus unbound Workspaces and Sessions. |
-| `ready.list` | Flow-driven `ReadyList` (`lf machine ready --json`, `--subscribe` like `machine.state`). Currently lists unanswered checkpoints addressed to you. The contract also names blocked landings and quota limits, which this reader does not list yet. Session turn completions stay on `SessionStatus`. |
-| `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, viewers, and `Usage`; routing and fallback are `null` until recorded), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
-| `steer.preview` | Who would read a steer sent now to a `target` Work or Session, with the same per-Session sentences as a saved steer's receipt: the resolver delivery uses runs on a steer that is rolled back, so nothing is saved. A Task's preview is read on the Machine that runs it; an unreachable Machine is an error, never an empty list. `null` when the target is not here. |
-| `checkpoint.reply` | Atomic `(run_step_id, generation)` compare-and-swap answer + cursor advance (`accepted` or `already_answered`); a generation that no longer waits is a `conflict`. `value` is `continue` (take the step's own proposal) or a loop decision (`advance`, `iterate`, `blocked`) where the checkpoint closes a loop; anything else is `invalid`. The winner's Run starts in a detached `lf run answer` process. `session` names the answering Session (`null` is you, who may always answer); a Session is accepted only while the checkpoint is addressed to it, so a parent Session gets `conflict` once you open the child Work. The answer records who gave it in `answered_by` (`person` or `session`). `lf run answer` from inside an agent's conversation answers as that Session. |
-| `steer.retract` | Atomically retracts a steer before any Session claims it; refused once claimed. |
-| `work.open` | Sets a Work's Machine-local `open \| closed` state (bumping `planning` only, never `runs` or `sessions`) and answers when it was opened here, `null` once closed. Opening an open Work keeps its first time. |
+| `machines.state` | `lf machine state --json` returns an array of `Remote<MachineState>`. |
+| `machines.ready` | `lf machine ready --json` returns an array of `Remote<ReadyList>`. |
+| `machine.state` | This Machine's unbound Workspaces and Sessions, plus a `WorkState` for each Work with a live primary Run, live Workspace, open view, or Session that has yet to close. Each Work includes its waiting checkpoints and their addressees, Workspaces with PR, landing and CI status, and Sessions. |
+| `ready.list` | Unanswered checkpoints addressed to you on this Machine. Blocked landings and quota limits are reserved item kinds. Turn completions appear on `SessionStatus`. |
+| `run.get` | A Run with its named or frozen ephemeral Flow and steps. |
+| `session.get` | A Session with presence, bind-once `work_id`, viewers, usage and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
+| `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow the supplied Task to its Machine. A repository steer has a null target until its repository has a Work. |
+| `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine. A Task preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
+| `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale generation returns `conflict`. |
+| `steer.retract` | Atomically retracts a steer before any Session claims it. |
+| `work.open` | Sets `open` on the owning Machine and advances the planning revision. Returns the first open time while open, or `null` once closed. |
 
-`machine.state` and `ready.list` read this Machine only. Their subscriptions
-read again on every `planning`, `sessions`, `graphs`, or `processes` store
-revision, without polling.
+Both all-Machines reads return this Machine first, followed by registered
+peers in Machine ID order. Ended rentals and peers without a route are
+excluded. Each peer receives `machine.state` or `ready.list`. These reads
+watch its `planning`, `sessions`, `graphs`, and `processes` revisions.
+Asking a peer for an aggregate over SSH returns `invalid`.
+
+- One-shot reads contact peers concurrently with a three-second deadline.
+  The reader marks each answer `live { value }`. On failure it returns
+  `cached { at, value }` if an active subscription holds the last reading, or
+  `unreachable { machine, last_seen_at, reason }` otherwise.
+- `--subscribe` watches local store revisions and shares one stream per peer
+  for each read. Disconnected streams retry every five seconds. Cached
+  checkpoints stay visible with an “as of” time. Answering while their owner
+  is offline returns `unavailable` and names the Machine.
+
+Send `work` with every `checkpoint.reply`. A Work ID routes to its owner.
+A null Work answers locally. A step missing from the local store in that case
+returns `not_found` with the `--work` hint. Send `continue` to take the step's proposal. A checkpoint
+that closes a loop also accepts `advance`, `iterate`, or `blocked`. Other
+values return `invalid`.
+
+```json
+{
+  "kind": "checkpoint.reply",
+  "directory": "/repo",
+  "work": "task_00000000000040008000000000000015",
+  "run_step_id": "step_00000000000000000000000000000009",
+  "generation": 1,
+  "value": "continue",
+  "session": null
+}
+```
+
+`session: null` answers as the person. Only a local Unix socket client can
+name an addressed Session. Mobile, browser and forwarded SSH clients get
+`invalid` if they supply a Session. The answer records the party in
+`answered_by` and the Machine that first received the reply in `answered_from`.
+Inside an agent conversation, `lf run answer` answers as that Session.
 
 Completing, abandoning, or deleting Work ends its live primary Run and clears
-its local `open` view. Its waiting checkpoints leave `ready.list` immediately.
-A Workspace or Session can still keep it in `machine.state`. When
-`lf work abandon` removes the checkout, it retires the Workspace at once.
+its `open` view on its Machine. Its waiting checkpoints leave `ready.list` and
+`machines.ready` immediately. A Workspace or Session can still keep it in
+`machine.state` / `machines.state`. When `lf work abandon` removes the
+checkout, it retires the Workspace at once.
 
 ```text
 $ lf machine state
-LOO-12 (open): Waiting at ship-review on feature.
-LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+Laptop
+  LOO-12 (open): Waiting at ship-review on feature.
+  LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+mini: as of 14:22
+  LOO-15 (open): Waiting at explore on feature.
 
 $ lf work abandon LOO-12
 $ lf machine state
-LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+Laptop
+  LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+mini: unreachable (Connection refused)
 
 $ lf run status run_00000000000000000000000000000012
 feature ended.

@@ -218,13 +218,21 @@ impl SteerDeliveryContext<'_> {
             return Ok(None);
         };
         let target = match (saved.session, saved.work) {
-            (Some(session), _) => SteerTarget::Session {
+            (Some(session), _) => Some(SteerTarget::Session {
                 session_id: session.into(),
-            },
-            (None, Some(work)) => SteerTarget::Work {
+            }),
+            (None, Some(work)) => Some(SteerTarget::Work {
                 work_id: loopflow_model::id::WorkId::parse(&work)?,
-            },
-            (None, None) => anyhow::bail!("steer {steer} has no Work or Session here"),
+            }),
+            // A steer can name a Git repository that has no Work in this store.
+            (None, None) => None,
+        };
+        let SteerDelivery {
+            sentence, sessions, ..
+        } = self.read(store, steer)?;
+        let sentence = match saved.retracted_at {
+            Some(_) => format!("Retracted {steer}."),
+            None => sentence,
         };
         Ok(Some(Steer {
             id: saved.steer.id,
@@ -233,7 +241,8 @@ impl SteerDeliveryContext<'_> {
             body: saved.steer.text,
             retracted_at: saved.retracted_at,
             retractable: saved.retracted_at.is_none() && !saved.claimed,
-            deliveries: self.read(store, steer)?.sessions,
+            sentence,
+            deliveries: sessions,
         }))
     }
 
@@ -589,11 +598,18 @@ mod tests {
             .unwrap();
         assert_eq!(
             read.target,
-            SteerTarget::Session {
+            Some(SteerTarget::Session {
                 session_id: "primary".into()
-            }
+            })
         );
         assert_eq!(read.body, "Keep it small");
+        assert_eq!(
+            read.sentence,
+            SteerDeliveryContext::Offline
+                .read(&store, &named.id)
+                .unwrap()
+                .sentence
+        );
         assert!(read.retractable && read.retracted_at.is_none());
         assert_eq!(
             read.deliveries
@@ -608,6 +624,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!retracted.retractable && retracted.retracted_at.is_some());
+        assert_eq!(retracted.sentence, format!("Retracted {}.", named.id));
         assert_eq!(retracted.origin_id, read.origin_id);
 
         // A Task comment's steer is the same steer on every Machine that
@@ -634,9 +651,9 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 read.target,
-                SteerTarget::Work {
+                Some(SteerTarget::Work {
                     work_id: WorkId::parse("repo_00000000000040008000000000000001").unwrap()
-                }
+                })
             );
             origins.push(read.origin_id);
         }

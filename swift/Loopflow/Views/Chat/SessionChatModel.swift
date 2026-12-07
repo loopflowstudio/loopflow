@@ -671,14 +671,14 @@ public final class SteerDeliverySubscriptions {
         for receipt in receipts {
             let id = receipt.steerID
             guard readers[id] == nil,
-                  let stream = try? query.subscribeSteerDelivery(steerID: id, task: receipt.task) else { continue }
+                  let stream = try? query.subscribeSteer(steerID: id, task: receipt.task) else { continue }
             readers[id] = Task { [weak self] in
                 do {
                     for try await bytes in stream.lines {
                         guard !Task.isCancelled else { break }
-                        if let frame = try? JSONDecoder().decode(SubscriptionFrame<SteerDelivery>.self, from: bytes),
-                           frame.unavailable == nil, let delivery = frame.body {
-                            self?.model.apply(delivery.sentence, forSteer: id)
+                        if let frame = try? JSONDecoder().decode(SubscriptionFrame<Steer>.self, from: bytes),
+                           frame.unavailable == nil, let steer = frame.body {
+                            self?.model.apply(steer.sentence, forSteer: id)
                         }
                     }
                 } catch {

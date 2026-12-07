@@ -247,6 +247,8 @@ fn summary_fixture() -> crate::session::SessionSummary {
         cwd: "/unavailable".into(),
         skill: Some("review".into()),
         provider: None,
+        routed_agent: None,
+        fallback_reason: None,
         account: None,
         model: None,
         node: Some(2),
@@ -2416,7 +2418,7 @@ async fn session_get_names_the_current_thread_and_reported_usage_and_no_guessed_
         Some("thread-got".to_owned())
     );
     assert_eq!(got.actual_agent.as_deref(), Some("codex"));
-    // Nothing records routing or fallback: null, never a guessed equal value.
+    // Sessions from before route recording retain nulls.
     assert_eq!((got.routed_agent, got.fallback_reason), (None, None));
     assert_eq!(
         (got.work_id, got.workspace_id, got.viewers),

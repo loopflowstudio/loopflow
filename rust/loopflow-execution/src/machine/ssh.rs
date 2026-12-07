@@ -4,6 +4,7 @@ use std::io::IsTerminal;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 pub const EXPECTED_MACHINE_ID_ENV: &str = "LF_EXPECTED_MACHINE_ID";
 /// Shell that finds `lf` in standard tool directories before lf can repair its
@@ -185,12 +186,17 @@ impl Pipe {
     /// Why the destination closed the pipe before answering: an `lf` too old
     /// for the entry, one that failed, or SSH's own failure, with what it
     /// said. `code` is what the failure means for the request.
-    pub fn ended(&mut self, code: crate::engine::ErrorCode) -> anyhow::Error {
+    pub fn ended(
+        &mut self,
+        code: crate::engine::ErrorCode,
+        until: Option<Instant>,
+    ) -> anyhow::Error {
         use crate::engine::{Error, ErrorCode};
-        let status = self.child.wait();
+        let status = self.exit_status(until);
         let said = self
             .said
             .take()
+            .filter(|reader| until.is_none() || reader.is_finished())
             .and_then(|said| said.join().ok())
             .unwrap_or_default();
         let said = String::from_utf8_lossy(&said);
@@ -203,7 +209,7 @@ impl Pipe {
         let message = match status.map(|status| status.code()) {
             // Clap's usage error: this `lf` has no `server connect`.
             Ok(Some(2)) => {
-                return Error::new(ErrorCode::Incompatible, outdated(&self.machine)).into()
+                return Error::new(ErrorCode::Incompatible, outdated(&self.machine, until)).into()
             }
             // SSH's own failure: no `lf` ran, and what SSH said names the check.
             Ok(Some(255) | None) => {
@@ -226,6 +232,25 @@ impl Pipe {
         }
         .into()
     }
+
+    fn exit_status(&mut self, until: Option<Instant>) -> std::io::Result<std::process::ExitStatus> {
+        let Some(until) = until else {
+            return self.child.wait();
+        };
+        loop {
+            let status = self.child.try_wait()?;
+            if let Some(status) =
+                status.filter(|_| self.said.as_ref().is_none_or(|r| r.is_finished()))
+            {
+                return Ok(status);
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return status.ok_or_else(|| std::io::ErrorKind::TimedOut.into());
+            }
+            std::thread::sleep(left.min(Duration::from_millis(5)));
+        }
+    }
 }
 
 impl Drop for Pipe {
@@ -236,12 +261,23 @@ impl Drop for Pipe {
 }
 
 /// `mini runs lf 0.15.2, which cannot take this operation; update it with …`.
-pub(crate) fn outdated(machine: &loopflow_model::durable::Machine) -> String {
+fn outdated(machine: &loopflow_model::durable::Machine, until: Option<Instant>) -> String {
     let name = machine.label.as_deref().unwrap_or(machine.route.as_str());
     let update = super::connection::update_command(&machine.route);
-    let version = crate::runtime::block_on(super::connection::probe(&machine.route, false))
-        .ok()
-        .map(|probe| probe.version);
+    let within = until.map_or(Duration::from_secs(20), |until| {
+        until.saturating_duration_since(Instant::now())
+    });
+    let version = (!within.is_zero())
+        .then(|| {
+            crate::runtime::block_on(async {
+                tokio::time::timeout(within, super::connection::probe(&machine.route, false))
+                    .await
+                    .ok()?
+                    .ok()
+                    .map(|probe| probe.version)
+            })
+        })
+        .flatten();
     match version {
         Some(version) => format!(
             "{name} runs lf {version}, which cannot take this operation; update it with `{update}`"

@@ -2332,6 +2332,9 @@ pub struct CheckpointAnswerArgs {
     pub generation: u64,
     /// `continue`, or a loop decision: advance, iterate, blocked
     pub value: String,
+    /// Route the reply to the Machine running this Work
+    #[arg(long, value_name = "WORK")]
+    pub work: Option<String>,
     /// The Session answering; a person answers without one
     #[arg(long)]
     pub session: Option<loopflow_model::id::LfSessionId>,
@@ -3410,7 +3413,7 @@ pub enum MachineCommand {
         #[arg(long)]
         json: bool,
     },
-    /// List what waits for you on this Machine: checkpoints addressed to you
+    /// List checkpoints addressed to you across registered Machines
     Ready {
         #[arg(long)]
         json: bool,
@@ -3418,7 +3421,7 @@ pub enum MachineCommand {
         #[arg(short = 's', long, requires = "json")]
         subscribe: bool,
     },
-    /// Show this Machine's Works, Workspaces and Sessions
+    /// Show Works, Workspaces and Sessions across registered Machines
     State {
         #[arg(long)]
         json: bool,

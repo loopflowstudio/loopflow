@@ -70,10 +70,7 @@ impl FactWriter {
     }
 
     pub(super) fn with_route(mut self, config: &crate::agent::AgentConfig) -> Self {
-        self.route = Some(TurnRoute {
-            agent: config.agent.to_string(),
-            fallback_reason: config.fallback_reason,
-        });
+        self.route = Some(config.turn_route());
         self
     }
 

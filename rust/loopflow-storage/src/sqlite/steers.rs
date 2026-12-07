@@ -915,6 +915,17 @@ impl SqliteStore {
         recipients_in(&read, steer)
     }
 
+    /// A Task steer follows its owner. Wave and repository steers are saved here.
+    pub fn steer_preview_task(
+        &self,
+        work: &loopflow_model::id::WorkId,
+    ) -> StoreResult<Option<TaskId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(work_steer_owner(&conn, work)?
+            .filter(|(column, _)| column == "task_id")
+            .map(|(_, id)| TaskId::from_raw(id)))
+    }
+
     /// Who would read a steer saved now to `target`: the steer is saved,
     /// read by the resolver delivery uses, and rolled back, so preview and
     /// delivery cannot disagree. `None` when the target is not here.
@@ -934,16 +945,7 @@ impl SqliteStore {
                     |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
                 )
                 .optional()?,
-            SteerTarget::Work { work_id } => preview
-                .query_row(
-                    "SELECT 'task_id', id FROM tasks WHERE id=?1
-                     UNION ALL SELECT 'wave_id', id FROM waves WHERE id=?1
-                     UNION ALL SELECT 'repo', repo FROM repository_plans WHERE id=?1 AND selected=1
-                     LIMIT 1",
-                    [work_id.as_str()],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-                )
-                .optional()?,
+            SteerTarget::Work { work_id } => work_steer_owner(&preview, work_id)?,
             _ => return Err(invalid("Unsupported steer target")),
         };
         let Some((column, owner)) = owner else {
@@ -966,6 +968,22 @@ impl SqliteStore {
         preview.rollback()?;
         Ok(Some(recipients))
     }
+}
+
+fn work_steer_owner(
+    conn: &Connection,
+    work: &loopflow_model::id::WorkId,
+) -> StoreResult<Option<(String, String)>> {
+    // A Wave also has a tasks row. Its steer belongs to the wider Wave scope.
+    Ok(conn
+        .prepare_cached(
+            "SELECT 'repo', repo FROM repository_plans WHERE id=?1 AND selected=1
+             UNION ALL SELECT 'wave_id', id FROM waves WHERE id=?1
+             UNION ALL SELECT 'task_id', id FROM tasks WHERE id=?1
+             LIMIT 1",
+        )?
+        .query_row([work], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?)
 }
 
 /// Readers of saved steer `steer` among unfinished agents, plus the Session

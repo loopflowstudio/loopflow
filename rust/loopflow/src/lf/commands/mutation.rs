@@ -325,7 +325,7 @@ fn task(repo: &Path, command: &TaskCommand, io: &mut CommandIo<'_>) -> Result<()
                 writeln!(io.output, "{}", serde_json::to_string(&at)?)?;
             } else {
                 let state = if open { "open" } else { "closed" };
-                writeln!(io.output, "{issue} is {state} on this Machine.")?;
+                writeln!(io.output, "{issue} is {state}.")?;
             }
             Ok(())
         }

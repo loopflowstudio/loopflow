@@ -641,11 +641,20 @@ pub(crate) fn retire(
 
 pub(crate) fn set_open(directory: &Path, address: &str, open: bool) -> Result<Option<i64>> {
     let repo = discover(directory)?;
-    block_on(async {
+    let work = block_on(async {
         let store = planning_sync::planning_store().await?;
-        let work = require_work(&store, &repo.to_string(), address)?;
-        Ok(work::set_open(&store.sqlite, &work.id, open)?)
+        require_work(&store, &repo.to_string(), address)
+    })?;
+    let super::write::WriteResult::WorkOpen(opened_at) = (super::write::Write::WorkOpen {
+        directory: directory.to_path_buf(),
+        work: work.id,
+        open,
     })
+    .run()?
+    else {
+        unreachable!("work.open answers with its open time")
+    };
+    Ok(*opened_at)
 }
 
 pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {

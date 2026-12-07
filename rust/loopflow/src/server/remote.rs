@@ -957,6 +957,33 @@ mod tests {
                     "{answer:?}"
                 );
             }
+            let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
+                directory: "/repo".into(),
+                work: None,
+                reply: loopflow_model::contract::CheckpointReplyRequest {
+                    run_step_id: loopflow_model::id::RunStepId::new(),
+                    generation: 1,
+                    value: "continue".into(),
+                },
+                session: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
+            });
+            client
+                .send(text(&ClientMessage::Request {
+                    id: "checkpoint".into(),
+                    operation,
+                    select: None,
+                    sender: None,
+                    request_id: Some("checkpoint".into()),
+                }))
+                .await
+                .unwrap();
+            let answer = receive(&mut client).await.unwrap();
+            assert!(
+                matches!(&answer, ServerMessage::Error {
+                id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+            } if id == "checkpoint" && message.contains("local socket")),
+                "{answer:?}"
+            );
             // A Session without a held terminal is refused without starting a provider.
             client
                 .send(text(&ClientMessage::Request {
@@ -983,6 +1010,77 @@ mod tests {
                 .await
                 .unwrap();
             assert!(receive(&mut client).await.is_none(), "connection ends");
+        });
+    }
+
+    #[test]
+    fn mobile_hello_cannot_claim_a_peer_machines_checkpoint_attribution() {
+        use loopflow_execution::config::remote::Profile;
+        use loopflow_execution::engine::ErrorCode;
+        use loopflow_execution::machine::wire::{Selection, Sender, MACHINE_CLIENT};
+        use loopflow_model::durable::{MachineId, RepositoryId};
+
+        in_empty_home(async {
+            let server = Server::fixture();
+            let mut client = connect(&server, true, "/v1/machine", false).await.unwrap();
+            let ClientMessage::Hello(mut hello) = hello(REVISION) else {
+                unreachable!();
+            };
+            hello.client.kind = MACHINE_CLIENT.into();
+            client
+                .send(text(&ClientMessage::Hello(hello)))
+                .await
+                .unwrap();
+            assert!(matches!(
+                receive(&mut client).await,
+                Some(ServerMessage::Welcome(_))
+            ));
+            let operation = Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
+                directory: "/repo".into(),
+                work: Some(loopflow_model::id::WorkId::new()),
+                reply: loopflow_model::contract::CheckpointReplyRequest {
+                    run_step_id: loopflow_model::id::RunStepId::new(),
+                    generation: 1,
+                    value: "continue".into(),
+                },
+                session: None,
+            });
+            client
+                .send(text(&ClientMessage::Request {
+                    id: "checkpoint".into(),
+                    operation,
+                    select: None,
+                    sender: Some(Sender {
+                        repository: RepositoryId::new(),
+                        selection: Selection {
+                            profile: Profile {
+                                origin: MachineId::new().to_string(),
+                                revision: 0,
+                                repository: None,
+                                global_path: "/sender/.lf/config.yaml".into(),
+                                global: Default::default(),
+                                repository_path: None,
+                                repository_values: Default::default(),
+                                definitions: Vec::new(),
+                            },
+                            participant: None,
+                            agent: None,
+                            settings: None,
+                            source: None,
+                        },
+                        secrets: Default::default(),
+                    }),
+                    request_id: None,
+                }))
+                .await
+                .unwrap();
+            let answer = receive(&mut client).await.unwrap();
+            assert!(
+                matches!(&answer, ServerMessage::Error {
+                id: Some(id), code: ErrorCode::Invalid, message, ..
+            } if id == "checkpoint" && message.contains("over SSH")),
+                "{answer:?}"
+            );
         });
     }
 

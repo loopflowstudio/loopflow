@@ -158,10 +158,10 @@ Use `lf run pause --stop LOO-12` to stop the current Run and allow another to st
 ```bash
 lf work ls                                     # the repository Work tree (`list` also works)
 lf work show LOO-12                            # saved brief and live execution here
-lf machine state --json                        # runs, checkpoints, workspaces and Sessions here
+lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf work spend LOO-12                           # rollup tokens and cost across LOO-12 and its descendants
-lf work open LOO-12                            # mark LOO-12 open on this Machine (routes checkpoints to you)
-lf work close LOO-12                           # close LOO-12 on this Machine (routes checkpoints to an open parent Session)
+lf work open LOO-12                            # mark LOO-12 open on its Machine (routes checkpoints to you)
+lf work close LOO-12                           # close LOO-12 on its Machine (routes checkpoints to an open parent Session)
 lf work changes LOO-12                         # diff summary so far
 lf work wait LOO-13                            # block until done or abandoned
 ```
@@ -176,10 +176,11 @@ lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
 
-When a Run parks at a checkpoint addressed to you, it appears in
-`lf machine ready` on the Machine running it. Open the Task's conversation
-to read the finished step's result, or use the exact `lf run answer` command
-shown there.
+When a Run parks at a checkpoint addressed to you — on this Machine or any
+registered Machine — it appears in `lf machine ready`. Open the Task's
+conversation to read the finished step's result, or run the exact
+`lf run answer` command shown there (`--work <ID>` routes the reply to the
+Machine running the Work; omitting `--work` answers locally).
 
 `lf work show --json` returns `work`, its root-to-leaf `lineage`, `brief`,
 inherited `memory` and `settings`, saved `comments`, and `spend`. For
@@ -192,8 +193,9 @@ channel, keeping token totals and completeness (`complete`, `partial`, or
 `unavailable`) beside provider cost. When no turn under a Task or its
 descendants recorded a cost, cost stays omitted (`null` in JSON), never `$0.00`.
 
-Every read queries this machine's local store, so it answers instantly and
-works offline.
+Planning reads query this Machine's local store, so they answer instantly and
+work offline. `lf machine state` and `lf machine ready` add live registered
+peers (bounded to 3 seconds per unreachable peer).
 
 `--subscribe --json` also works on `lf work show <id>`, `lf memory list`, `lf session ls`, `lf session history`,
 `lf repo tracker`, and `lf desktop` reads. Each line is `{"answers", "unavailable", "body"}`,

@@ -515,7 +515,7 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
-        ({WAITING_AT_BREAKPOINT}),g.continued_by
+        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason
         FROM page s JOIN agent_sessions a ON a.id=s.id
         LEFT JOIN session_inputs captured ON captured.seq=s.current_capture
         LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
@@ -654,6 +654,8 @@ fn read_summary(
             cwd: row.get::<_, String>(9)?.into(),
             skill: row.get(10)?,
             provider: row.get(11)?,
+            routed_agent: row.get(49)?,
+            fallback_reason: row.get(50)?,
             account: row
                 .get::<_, Option<String>>(32)?
                 .map(|id| crate::ProviderAccountId::parse(&id))
@@ -2590,6 +2592,7 @@ pub(super) fn replace_input_in(
     // a fresh one. Earlier selections remain in session_inputs.
     // The version belongs to the input it launched with; the next launch records its own.
     conn.execute("UPDATE agent_sessions SET current_capture=?2,input_published=?3,skill=?4,skill_version=NULL,provider=?5,model=?6,
+        routed_agent=NULL,fallback_reason=NULL,
         request=?7,provider_thread=CASE WHEN provider IS ?5 THEN provider_thread END
         WHERE id=?1",
         params![session.id,session.captured,session.input_published,

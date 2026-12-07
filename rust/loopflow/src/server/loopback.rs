@@ -683,6 +683,41 @@ mod tests {
                 } if id == "mint-1"
             ));
 
+            let reply = ClientMessage::Request {
+                id: "checkpoint".into(),
+                operation: Operation::Write(crate::lf::commands::write::Write::CheckpointReply {
+                    directory: "/repo".into(),
+                    work: None,
+                    reply: loopflow_model::contract::CheckpointReplyRequest {
+                        run_step_id: loopflow_model::id::RunStepId::new(),
+                        generation: 1,
+                        value: "continue".into(),
+                    },
+                    session: Some(loopflow_model::id::LfSessionId::from("session_fixture")),
+                }),
+                select: None,
+                sender: None,
+                request_id: None,
+            };
+            ws.send(Message::Text(serde_json::to_string(&reply).unwrap().into()))
+                .await
+                .unwrap();
+            let answer = tokio::time::timeout(Duration::from_secs(5), ws.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let Message::Text(text) = answer else {
+                panic!("expected text error");
+            };
+            let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
+            assert!(
+                matches!(&parsed, ServerMessage::Error {
+                id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+            } if id == "checkpoint" && message.contains("local socket")),
+                "{parsed:?}"
+            );
+
             let _ = ws.close(None).await;
             server.abort();
         });

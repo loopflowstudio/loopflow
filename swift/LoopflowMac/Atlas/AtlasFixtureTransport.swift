@@ -416,7 +416,7 @@ extension AtlasFixtureTransport {
         let id = UUID().uuidString
         let steer: Steer = try Self.decode([
             "id": id, "origin_id": "origin_\(UUID().uuidString)", "target": try Self.fields(target), "body": body,
-            "retracted_at": NSNull(), "retractable": true,
+            "retracted_at": NSNull(), "retractable": true, "sentence": "Saved \(id) · Saved for its next turn.",
             "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
         ])
         publishSteer(steer)
@@ -429,6 +429,7 @@ extension AtlasFixtureTransport {
         guard steer.retractable, steer.retractedAt == nil else { return steer }
         var fields = try Self.fields(steer)
         fields["retractable"] = false
+        fields["sentence"] = "Retracted \(id)."
         fields["retracted_at"] = Int64(Date().timeIntervalSince1970)
         fields["deliveries"] = steer.deliveries.map { ["session": $0.session, "sentence": "Taken back before its next turn."] }
         let updated: Steer = try Self.decode(fields)

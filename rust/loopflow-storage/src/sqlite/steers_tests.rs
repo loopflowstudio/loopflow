@@ -910,6 +910,74 @@ fn woken(store: &SqliteStore) -> Vec<(String, bool)> {
         .collect()
 }
 
+#[test]
+fn work_steer_preview_matches_wave_and_repository_delivery() {
+    use loopflow_model::{
+        contract::SteerTarget,
+        durable::TaskId,
+        id::{WaveId, WorkId},
+    };
+
+    let (_home, store, adapter) = fixture();
+    let wave = WaveId::new();
+    let repo = crate::address::CanonicalRepo::from_canonical_path("/repo".into());
+    crate::test_fixture::wave(
+        &store,
+        &crate::work::wave::Wave::new(wave.clone(), "parent".into(), repo.to_string()),
+    );
+    let child = TaskId::new();
+    let repo_work = {
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,created_at)
+             SELECT ?1,repository_id,id,'T-1',1 FROM tasks WHERE id=?2",
+            params![child.as_str(), wave],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET task_id=?1,wave_id=?2,repo='/repo' WHERE id='session'",
+            params![child.as_str(), wave],
+        )
+        .unwrap();
+        conn.query_row(
+            "SELECT id FROM repository_plans WHERE repo='/repo' AND selected=1",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    let unrelated = crate::test_fixture::start_steer_session(&store, "unrelated");
+    let child_work = WorkId::parse(child.as_str()).unwrap();
+    assert_eq!(store.steer_preview_task(&child_work).unwrap(), Some(child));
+
+    for work in [wave.to_string(), repo_work] {
+        let work_id = WorkId::parse(&work).unwrap();
+        assert_eq!(store.steer_preview_task(&work_id).unwrap(), None);
+        let target = SteerTarget::Work { work_id };
+        let preview = store.preview_steer_recipients(&target).unwrap().unwrap();
+        assert!(preview.task.is_none());
+        assert!(!store.has_undelivered_steers("session").unwrap());
+        let steer = if work == wave.as_str() {
+            store.save_wave_steer(&wave, "Author", "Direction", SteerDeliveryMode::Immediate)
+        } else {
+            store.save_repository_steer(&repo, "Author", "Direction", SteerDeliveryMode::Immediate)
+        }
+        .unwrap();
+        let ids = |recipients: crate::steer::SteerRecipients| {
+            recipients
+                .readers
+                .into_iter()
+                .map(|reader| reader.session)
+                .collect::<Vec<_>>()
+        };
+        let expected = ids(preview);
+        assert_eq!(expected, ["session"]);
+        assert_eq!(ids(store.steer_recipients(&steer.id).unwrap()), expected);
+        assert!(read(&store, &unrelated, "native-unrelated").is_empty());
+        assert_eq!(read(&store, &adapter, "native"), [steer]);
+    }
+}
+
 /// The server reads each steer once: one naming a Session wakes it, a Task's
 /// wakes only its primary conversation, and a Task update, a Wave's or a
 /// read one wakes no one.

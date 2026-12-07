@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use loopflow_harness::HarnessKind;
+use loopflow_storage::session::TurnRoute;
 
 use crate::config::{Agent, Config};
 use crate::error::LoadError;
@@ -95,11 +96,12 @@ impl MachineAgents {
 }
 
 /// Called after choosing on the execution Machine, before provider effects.
-pub(crate) fn selection_fallback(
-    config: &Config,
-    selected: &Agent,
-) -> Result<Option<&'static str>, LoadError> {
-    Ok((config.resolve_agents()?.0 != *selected).then_some("agent_unavailable"))
+pub(crate) fn selection_route(config: &Config, selected: &Agent) -> Result<TurnRoute, LoadError> {
+    let (preferred, _) = config.resolve_agents()?;
+    Ok(TurnRoute {
+        agent: preferred.to_string(),
+        fallback_reason: (preferred != *selected).then_some("agent_unavailable"),
+    })
 }
 
 fn unavailable(kind: HarnessKind) -> Option<String> {
@@ -112,7 +114,7 @@ fn unavailable(kind: HarnessKind) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{selection_fallback, MachineAgents};
+    use super::{selection_route, MachineAgents};
     use crate::config::Config;
     use loopflow_harness::HarnessKind;
 
@@ -141,10 +143,9 @@ mod tests {
         machine.checked.insert(HarnessKind::Claude, None);
         let (agent, fallbacks) = machine.resolve(&config).unwrap();
         assert_eq!(agent.to_string(), "claude:haiku");
-        assert_eq!(
-            selection_fallback(&config, &agent).unwrap(),
-            Some("agent_unavailable")
-        );
+        let route = selection_route(&config, &agent).unwrap();
+        assert_eq!(route.agent, "agy");
+        assert_eq!(route.fallback_reason, Some("agent_unavailable"));
         assert_eq!(fallbacks[0].to_string(), "codex:small");
         let outside = Config {
             agents: Vec::new(),

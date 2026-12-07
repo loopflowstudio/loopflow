@@ -48,9 +48,7 @@ struct DTOFixtureTests {
         let sessionReceipt = try JSONSerialization.jsonObject(with: result.bytes)
         try check(SteerReceipt.self, [taskReceipt, sessionReceipt], name: "SteerReceipt")
 
-        let delivery = try loadFixture("steer_delivery.json")
-        try check(SteerDelivery.self, [delivery], name: "SteerDelivery")
-
+        let delivery = try #require(taskReceipt["delivery"] as? [String: Any])
         let definitions = try #require(loadFixture("server_schema.json")["$defs"] as? [String: [String: Any]])
         let required = try #require(definitions["SteerDelivery"]?["required"] as? [String])
         #expect(Set(delivery.keys) == Set(required))
@@ -1157,6 +1155,14 @@ func loadFixtureData(_ name: String) throws -> Data {
         .appendingPathComponent("tests/fixtures/dto")
         .appendingPathComponent(name)
     return try Data(contentsOf: fixtures)
+}
+
+func loadSteerReading() throws -> RawJSON {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let envelope = RawJSON(try Data(contentsOf: root.appendingPathComponent(
+        "rust/loopflow-execution/tests/fixtures/dto/server/steer_got.json")))
+    return try #require(envelope.fields()["result"])
 }
 
 @Test("Session input history retains distinct native results and unknown Process")

@@ -7388,7 +7388,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(steers[0].steer.text, message);
     assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
 
-    let delivery = |steer: SteerId, task| Read::SteerDelivery { steer, task };
+    let delivery = |steer: SteerId, task| Read::SteerGet { steer, task };
     let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
     // Use a separate connection for delivery so receipt updates don't depend on
     // the phone's transcript subscription or its request/reply traffic.
@@ -7397,10 +7397,11 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
     let delivery_id = deliveries.subscribe(delivery_there(), None).unwrap();
-    assert_eq!(
-        deliveries.reading(&delivery_id).unwrap().unwrap()["body"],
-        json!(receipt.delivery)
-    );
+    let saved = deliveries.reading(&delivery_id).unwrap().unwrap()["body"].clone();
+    assert_eq!(saved["id"], receipt.steer_id.to_string());
+    assert_eq!(saved["body"], message);
+    assert_eq!(saved["deliveries"], json!(receipt.delivery.sessions));
+    assert_eq!(saved["sentence"], receipt.delivery.sentence);
 
     // Change what a live reading says. Resend returns the original saved receipt.
     plan.remote
@@ -7419,7 +7420,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         deliveries.reading(&delivery_id).unwrap().unwrap()["body"],
         delivered
     );
-    assert_eq!(delivered["sessions"][0]["session"], id, "{delivered}");
+    assert_eq!(delivered["deliveries"][0]["session"], id, "{delivered}");
     assert!(
         delivered["sentence"]
             .as_str()
@@ -7532,7 +7533,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .unwrap()
         .result;
     assert_eq!(
-        local_delivery["sessions"][0]["session"], id,
+        local_delivery["deliveries"][0]["session"], id,
         "{local_delivery}"
     );
     let local_steers = plan.local.session_steers(id, 0, 32).unwrap().items;

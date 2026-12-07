@@ -64,11 +64,14 @@ pub struct Usage {
 pub struct Steer {
     pub id: SteerId,
     pub origin_id: SteerOriginId,
-    pub target: SteerTarget,
+    /// Repository-scoped steers can be saved before the repository has a Work.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub target: Option<SteerTarget>,
     pub body: String,
     #[serde(deserialize_with = "Option::deserialize")]
     pub retracted_at: Option<i64>,
     pub retractable: bool,
+    pub sentence: String,
     #[serde(deserialize_with = "strict_deliveries")]
     pub deliveries: Vec<SessionDelivery>,
 }

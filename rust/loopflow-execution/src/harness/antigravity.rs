@@ -296,6 +296,7 @@ impl StreamDriver for Driver {
         )?;
         let owner = self.owner.clone();
         let (command, stderr) = self.command(thread.as_ref())?;
+        owner.record_agent(&self.config)?;
         let mut child = super::agent_process::spawn(command, None, &owner, self.kind)?;
         let stopped = self.run.began(child.id());
         let stdin = child.stdin.take().expect("Antigravity stdin was piped");

@@ -747,8 +747,8 @@ connection errors from ended rentals.
 
 Loopflow for iPhone opens on **Working**. Switch to **Ready for you** to filter
 the Task list. That filter is separate from the Flow-driven checkpoint inbox.
-For checkpoints addressed to you, use `lf machine ready` on the Machine
-running the Flow. The Atlas Work tree and native checkpoint inbox are still
+For checkpoints addressed to you across registered Machines, use
+`lf machine ready`. The Atlas Work tree and native checkpoint inbox are still
 planned for iPhone.
 
 Open a Task on your iPhone or iPad over Tailscale. A Task with a conversation

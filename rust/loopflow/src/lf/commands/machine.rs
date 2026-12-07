@@ -6,6 +6,7 @@ use std::io::{self, IsTerminal, Write};
 use std::process::Stdio;
 
 use crate::lf::MachineCommand;
+use loopflow_execution::machine::client::{service_is_stopped, Connection};
 use loopflow_execution::machine::connection::{
     find_machine, install_command, local_machine, probe, report_version, update_command,
     verify_identity, ConnectionFailure, FailureKind, INSTALL_COMMAND,
@@ -13,10 +14,11 @@ use loopflow_execution::machine::connection::{
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::ops::plan_hub;
-use loopflow_execution::read_stream::{Subscription, Transport, Watch};
 use loopflow_execution::store::Store;
-use loopflow_model::contract::ReadyItemKind;
-use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
+use loopflow_model::contract::{MachineState, ReadyItemKind, ReadyList, Remote};
+use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineRef, MachineSetting};
+
+use super::read::Read;
 
 pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
@@ -26,11 +28,11 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
         MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
         MachineCommand::Prune { json } => return prune(*json),
         MachineCommand::Ready {
-            subscribe: true, ..
-        } => return subscribe_ready(Transport::Stdio).map(drop),
+            json, subscribe, ..
+        } => return execution(Read::MachinesReady, *json, *subscribe),
         MachineCommand::State {
-            subscribe: true, ..
-        } => return subscribe_state(Transport::Stdio).map(drop),
+            json, subscribe, ..
+        } => return execution(Read::MachinesState, *json, *subscribe),
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Login { machines, .. } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
@@ -42,36 +44,102 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result
     loopflow_execution::runtime::block_on(run_async(cmd, batch))
 }
 
-/// `lf machine ready --subscribe`: [`ReadyList`] again whenever a Run stops
-/// or answers, a Work opens or closes, or a landing or quota limit changes.
-///
-/// [`ReadyList`]: loopflow_model::contract::ReadyList
-pub(crate) fn subscribe_ready(transport: Transport) -> anyhow::Result<Option<Subscription>> {
-    loopflow_execution::read_stream::start(
-        Watch::State,
-        (),
-        |store, ()| async move {
-            let store = loopflow_execution::read_stream::require_store(store)?;
-            loopflow_execution::ops::machine_state::ready_list(&store.sqlite)
-        },
-        transport,
-    )
+fn execution(read: Read, json: bool, subscribe: bool) -> anyhow::Result<()> {
+    if subscribe {
+        return super::server::print_subscription(
+            super::server::connect_or_start()?,
+            read,
+            loopflow_execution::read_stream::selected(),
+            |_| {},
+        );
+    }
+    let answer = match Connection::open() {
+        Ok(mut connection) => connection.query(&read)?.result,
+        Err(error) if service_is_stopped(&error) => read.clone().read()?,
+        Err(error) => return Err(error),
+    };
+    if json {
+        let answer = loopflow_execution::read_stream::selected_answer(&answer)?;
+        println!("{}", serde_json::to_string(&answer)?);
+    } else if matches!(read, Read::MachinesReady) {
+        print_readings(answer, |ready: &ReadyList| &ready.machine, print_ready)?;
+    } else {
+        print_readings(answer, |state: &MachineState| &state.machine, print_state)?;
+    }
+    Ok(())
 }
 
-/// `lf machine state --subscribe`: [`MachineState`] again whenever a Run,
-/// Work, Workspace or Session here changes.
-///
-/// [`MachineState`]: loopflow_model::contract::MachineState
-pub(crate) fn subscribe_state(transport: Transport) -> anyhow::Result<Option<Subscription>> {
-    loopflow_execution::read_stream::start(
-        Watch::State,
-        (),
-        |store, ()| async move {
-            let store = loopflow_execution::read_stream::require_store(store)?;
-            loopflow_execution::ops::machine_state::machine_state(&store.sqlite)
-        },
-        transport,
-    )
+fn print_readings<T: serde::de::DeserializeOwned>(
+    answer: serde_json::Value,
+    machine: impl Fn(&T) -> &MachineRef,
+    print: impl Fn(T) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    for reading in serde_json::from_value::<Vec<Remote<T>>>(answer)? {
+        match reading {
+            Remote::Live { value } => {
+                println!("{}", machine(&value).name());
+                print(value)?;
+            }
+            Remote::Cached { at, value } => {
+                println!(
+                    "{}: as of {}",
+                    machine(&value).name(),
+                    loopflow_execution::output::format_time(at)
+                );
+                print(value)?;
+            }
+            Remote::Unreachable {
+                machine, reason, ..
+            } => {
+                println!("{}: unreachable ({reason})", machine.name());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn print_ready(ready: ReadyList) -> anyhow::Result<()> {
+    if ready.items.is_empty() {
+        println!("  Nothing waits for you on this Machine.");
+    }
+    let labels = loopflow_execution::ops::machine_state::work_labels(
+        ready.items.iter().filter_map(|item| item.work_id.as_ref()),
+    )?;
+    for item in ready.items {
+        match item.work_id.as_ref().and_then(|work| labels.get(work)) {
+            Some(label) => println!("  {label}: {}", item.sentence),
+            None => println!("  {}", item.sentence),
+        }
+        if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
+            let work = item
+                .work_id
+                .as_ref()
+                .map_or_else(String::new, |work| format!(" --work {work}"));
+            for option in &checkpoint.options {
+                println!(
+                    "    lf run answer {} --generation {} {}{work}",
+                    checkpoint.run_step_id, checkpoint.generation, option.value
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn print_state(state: MachineState) -> anyhow::Result<()> {
+    if state.works.is_empty() {
+        println!("  No Work on this Machine.");
+    }
+    let labels = loopflow_execution::ops::machine_state::work_labels(
+        state.works.iter().map(|work| &work.work_id),
+    )?;
+    for work in state.works {
+        let open = if work.open { " (open)" } else { "" };
+        let label = &labels[&work.work_id];
+        println!("  {label}{open}: {}", work.sentence);
+    }
+    Ok(())
 }
 
 /// `lf machine prune`: store retention, as the Machine server runs it hourly.
@@ -251,53 +319,6 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         }
         MachineCommand::Credentials { cmd } => {
             return super::machine_credentials::receive(cmd).await
-        }
-        MachineCommand::Ready { json, .. } => {
-            let ready = loopflow_execution::ops::machine_state::ready()?;
-            if *json {
-                println!("{}", serde_json::to_string(&ready)?);
-                return Ok(());
-            }
-            if ready.items.is_empty() {
-                println!("Nothing waits for you on this Machine.");
-            }
-            let labels = loopflow_execution::ops::machine_state::work_labels(
-                ready.items.iter().filter_map(|item| item.work_id.as_ref()),
-            )?;
-            for item in &ready.items {
-                match item.work_id.as_ref().and_then(|work| labels.get(work)) {
-                    Some(label) => println!("{label}: {}", item.sentence),
-                    None => println!("{}", item.sentence),
-                }
-                if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
-                    for option in &checkpoint.options {
-                        println!(
-                            "  lf run answer {} --generation {} {}",
-                            checkpoint.run_step_id, checkpoint.generation, option.value
-                        );
-                    }
-                }
-            }
-            return Ok(());
-        }
-        MachineCommand::State { json, .. } => {
-            let state = loopflow_execution::ops::machine_state::machine()?;
-            if *json {
-                println!("{}", serde_json::to_string(&state)?);
-                return Ok(());
-            }
-            if state.works.is_empty() {
-                println!("No Work on this Machine.");
-            }
-            let labels = loopflow_execution::ops::machine_state::work_labels(
-                state.works.iter().map(|work| &work.work_id),
-            )?;
-            for work in &state.works {
-                let open = if work.open { " (open)" } else { "" };
-                let label = labels.get(&work.work_id).expect("labelled every Work");
-                println!("{label}{open}: {}", work.sentence);
-            }
-            return Ok(());
         }
         MachineCommand::Run { run_id, json } => {
             let run = loopflow_execution::ops::run::status_for_selector(run_id)?;

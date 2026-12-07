@@ -105,6 +105,190 @@
     btn.setAttribute("aria-pressed", active ? "true" : "false");
   }
 
+  const panels = new Map();
+
+  function authoredBindings(attr) {
+    return Array.from(mainEl.querySelectorAll("[" + attr + "]")).filter(
+      (element) => !element.parentElement.closest("pre, code")
+    );
+  }
+
+  function isPanel(element) {
+    return panels.get(element.getAttribute("data-panel")) === element;
+  }
+
+  function panelScope(node) {
+    let element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    while (element && element !== mainEl) {
+      if (isPanel(element)) return element;
+      element = element.parentElement;
+    }
+    return mainEl;
+  }
+
+  function revealElement(target) {
+    const keys = [];
+    for (let scope = panelScope(target); scope !== mainEl; scope = panelScope(scope.parentElement)) {
+      keys.unshift(scope.getAttribute("data-panel"));
+    }
+    if (keys.length) selectPanels(keys);
+  }
+
+  function wirePanels(redrawMaps) {
+    const groupOf = (key) => key.split(":", 1)[0];
+    const defaults = new Map();
+    for (const panel of authoredBindings("data-panel")) {
+      const key = panel.getAttribute("data-panel");
+      panels.set(key, panel);
+      const group = groupOf(key);
+      if (!defaults.has(group)) defaults.set(group, key);
+    }
+    if (!panels.size) return;
+
+    const triggers = authoredBindings("data-show").map((element) => ({
+      element,
+      keys: element.getAttribute("data-show").trim().split(/\s+/),
+    }));
+    const active = new Map();
+    function apply(keys) {
+      for (const key of keys) {
+        if (panels.has(key)) active.set(groupOf(key), key);
+      }
+      const isActive = (key) => active.get(groupOf(key)) === key;
+      for (const [key, panel] of panels) panel.toggleAttribute("hidden", !isActive(key));
+      for (const { element, keys } of triggers) setPressed(element, keys.every(isActive));
+      redrawMaps();
+    }
+
+    function select(keys) {
+      apply(keys);
+      const hash = Array.from(active.values()).filter((key) => key !== defaults.get(groupOf(key))).join("&");
+      try {
+        if (window.location.hash.slice(1) !== hash) {
+          window.history.replaceState(null, "", hash ? "#" + hash : window.location.href.split("#", 1)[0]);
+        }
+      } catch (_) {
+        // Desktop can host a page at about:blank, where history writes may fail.
+      }
+    }
+
+    for (const { element, keys } of triggers) {
+      element.addEventListener("click", (event) => {
+        if (event.target.closest("[data-show]") !== element) return;
+        event.preventDefault();
+        select(keys);
+      });
+      if (element.tagName === "BUTTON") continue;
+      element.setAttribute("role", "button");
+      if (!element.hasAttribute("tabindex")) element.setAttribute("tabindex", "0");
+      element.addEventListener("keydown", (event) => {
+        if (event.target !== element) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        event.preventDefault();
+        if (!event.repeat) select(keys);
+      });
+    }
+
+    function applyHash() {
+      apply([...defaults.values(), ...window.location.hash.slice(1).split("&")]);
+    }
+    window.addEventListener("hashchange", applyHash);
+    applyHash();
+    return select;
+  }
+
+  function drawMapWires(stage, svg, nodes, wires) {
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const boxes = new Map(Array.from(nodes, (node) => [node.getAttribute("data-lf-node"), node.getBoundingClientRect()]));
+    const tier = stage.querySelector(".lf-map-tier").getBoundingClientRect();
+    const gutterWidth = rect.right - tier.right;
+    const svgNS = "http://www.w3.org/2000/svg";
+    const lines = document.createDocumentFragment();
+
+    function portPoint(port) {
+      const box = boxes.get(port.node);
+      const fraction = (port.index + 1) / (port.count + 1);
+      const x = box.left - rect.left;
+      const y = box.top - rect.top;
+      switch (port.side) {
+        case "left": return [x, y + box.height * fraction];
+        case "right": return [x + box.width, y + box.height * fraction];
+        case "top": return [x + box.width * fraction, y];
+        case "bottom": return [x + box.width * fraction, y + box.height];
+      }
+    }
+
+    function arrow(tip, from) {
+      const dx = tip[0] - from[0];
+      const dy = tip[1] - from[1];
+      const length = Math.hypot(dx, dy);
+      const ux = dx / length;
+      const uy = dy / length;
+      const size = Math.min(length, 6);
+      const x = tip[0] - ux * size;
+      const y = tip[1] - uy * size;
+      const wing = size / 2;
+      const head = document.createElementNS(svgNS, "polygon");
+      head.setAttribute("points", `${tip} ${x - uy * wing},${y + ux * wing} ${x + uy * wing},${y - ux * wing}`);
+      lines.append(head);
+    }
+
+    for (const wire of wires) {
+      const a = portPoint(wire.start);
+      const b = portPoint(wire.end);
+      const points = [a];
+      if (wire.kind === "adjacent") {
+        const y = a[1] + (b[1] - a[1]) * (wire.track + 1) / (wire.tracks + 1);
+        points.push([a[0], y], [b[0], y]);
+      } else if (wire.kind === "skip") {
+        const distance = gutterWidth * (wire.lane + 1) / 3;
+        const x = wire.side === "left" ? tier.left - rect.left - distance : tier.right - rect.left + distance;
+        points.push([x, a[1]], [x, b[1]]);
+      }
+      points.push(b);
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("d", "M" + points.join(" L"));
+      if (wire.dashed) path.setAttribute("stroke-dasharray", "4 3");
+      lines.append(path);
+      if (wire.start_arrow) arrow(a, points[1]);
+      if (wire.end_arrow) arrow(b, points[points.length - 2]);
+    }
+    svg.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
+    svg.replaceChildren(lines);
+  }
+
+  function wireMaps() {
+    const redraws = [];
+    for (const lens of mainEl.querySelectorAll(".lf-map-lens[data-lf-edges]")) {
+      const wires = JSON.parse(lens.getAttribute("data-lf-edges"));
+      if (!wires.length) continue;
+      const stage = lens.querySelector(".lf-map-stage");
+      const svg = stage.querySelector(".lf-map-wires");
+      const nodes = stage.querySelectorAll(".lf-map-node[data-lf-node]");
+      let scheduled = false;
+      const redraw = () => {
+        if (scheduled) return;
+        scheduled = true;
+        requestAnimationFrame(() => {
+          scheduled = false;
+          drawMapWires(stage, svg, nodes, wires);
+        });
+      };
+      const observer = new ResizeObserver(redraw);
+      observer.observe(stage);
+      for (const node of nodes) observer.observe(node);
+      redraws.push(redraw);
+    }
+    const redrawMaps = () => redraws.forEach((redraw) => redraw());
+    if (redraws.length) {
+      document.fonts.ready.then(redrawMaps);
+      redrawMaps();
+    }
+    return redrawMaps;
+  }
+
   function focusEnd(ta) {
     ta.focus();
     ta.setSelectionRange(ta.value.length, ta.value.length);
@@ -134,6 +318,14 @@
   }
 
   function nearestSection(node) {
+    const scope = panelScope(node);
+    if (scope !== mainEl) {
+      const label = oneLine(scope.getAttribute("data-panel-label"));
+      if (label) return label;
+      for (const heading of scope.querySelectorAll("h1, h2, h3, h4")) {
+        if (panelScope(heading) === scope) return oneLine(heading.textContent);
+      }
+    }
     let cur = node && node.nodeType === 1 ? node : node && node.parentElement;
     while (cur && cur !== document.body) {
       let prev = cur.previousElementSibling;
@@ -155,7 +347,9 @@
   }
 
   function formatLineAnchor(note) {
-    return oneLine(note.path) + ":" + formatLineSpan(note);
+    const scope = panels.get(note.panel);
+    const label = scope ? nearestSection(scope) + " · " : "";
+    return label + oneLine(note.path) + ":" + formatLineSpan(note);
   }
 
   function formatNoteAnchorLabel(note) {
@@ -165,6 +359,7 @@
 
   function pulseElement(target) {
     if (!target) return;
+    revealElement(target);
     try {
       target.scrollIntoView({ behavior: "smooth", block: "center" });
     } catch (_) {}
@@ -173,18 +368,20 @@
   }
 
   function rowsForLineNote(note) {
-    const matched = [];
     const attr = note.side === "old" ? "data-old-line" : "data-line";
     const start = Number(note.lineStart);
     const end = Number(note.lineEnd || note.lineStart);
-    for (const block of mainEl.querySelectorAll(".lf-codeblock[data-path]")) {
-      if (block.getAttribute("data-path") !== note.path) continue;
-      block.querySelectorAll("tr.lf-code-row[" + attr + "]").forEach((tr) => {
-        const ln = Number(tr.getAttribute(attr));
-        if (ln >= start && ln <= end) matched.push(tr);
+    const selector = '.lf-codeblock[data-path="' + CSS.escape(note.path) + '"] tr.lf-code-row[' + attr + ']';
+    function rowsIn(root) {
+      return Array.from(root.querySelectorAll(selector)).filter((row) => {
+        const line = Number(row.getAttribute(attr));
+        return line >= start && line <= end;
       });
     }
-    return matched;
+    const scope = panels.get(note.panel) || mainEl;
+    const scoped = rowsIn(scope).filter((row) => panelScope(row) === scope);
+    // Older drafts or removed panels may only match by path and line.
+    return scoped.length || !panels.size ? scoped : rowsIn(mainEl);
   }
 
   function noteAnchorElement(note) {
@@ -772,25 +969,30 @@
     return mainEl;
   }
 
-  function isExcludedTextNode(node) {
-    const parent = node.parentElement;
-    return (
-      !parent ||
-      Boolean(parent.closest(EXCLUDED_TEXT_SELECTOR)) ||
-      Boolean(parent.closest("[hidden]")) ||
-      Boolean(parent.closest(".lf-notes-hidden .lf-line-note"))
-    );
+  function* scopedTextNodes(scope) {
+    for (let ancestor = scope; ancestor; ancestor = ancestor.parentElement) {
+      if ((ancestor.hasAttribute("hidden") && !isPanel(ancestor)) || ancestor.matches(EXCLUDED_TEXT_SELECTOR)) return;
+    }
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return node.nodeValue ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+        }
+        return isPanel(node) || node.matches(EXCLUDED_TEXT_SELECTOR + ", [hidden], .lf-notes-hidden .lf-line-note")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      },
+    });
+    let node;
+    while ((node = walker.nextNode())) yield node;
   }
 
-  function buildNormalizedIndex(root) {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  function buildNormalizedIndex(scope) {
     let flat = "";
     const positions = [];
     let lastWasSpace = true;
     let lastBlock = null;
-    let node;
-    while ((node = walker.nextNode())) {
-      if (!node.nodeValue || isExcludedTextNode(node)) continue;
+    for (const node of scopedTextNodes(scope)) {
       const block = nearestBlock(node);
       if (lastBlock && block !== lastBlock && !lastWasSpace) {
         flat += " ";
@@ -821,9 +1023,9 @@
     return { flat, positions };
   }
 
-  function findOccurrenceForRange(range, needle) {
+  function findOccurrenceForRange(scope, range, needle) {
     if (!needle) return 0;
-    const index = buildNormalizedIndex(mainEl);
+    const index = buildNormalizedIndex(scope);
     let rangeFlatPos = -1;
     for (let i = 0; i < index.positions.length; i++) {
       const p = index.positions[i];
@@ -847,9 +1049,9 @@
     return count;
   }
 
-  function findNormalizedRange(needle, occurrence) {
+  function findNormalizedRange(scope, needle, occurrence) {
     if (!needle) return null;
-    const index = buildNormalizedIndex(mainEl);
+    const index = buildNormalizedIndex(scope);
     let hit = -1;
     let from = 0;
     const targetOcc = Math.max(0, Number(occurrence) || 0);
@@ -875,12 +1077,9 @@
     }
   }
 
-  function wrapRange(range, noteId) {
-    const walker = document.createTreeWalker(mainEl, NodeFilter.SHOW_TEXT);
+  function wrapRange(scope, range, noteId) {
     const hits = [];
-    let node;
-    while ((node = walker.nextNode())) {
-      if (!node.nodeValue || isExcludedTextNode(node)) continue;
+    for (const node of scopedTextNodes(scope)) {
       try {
         if (!range.intersectsNode(node)) continue;
       } catch (_) {
@@ -925,8 +1124,8 @@
     const sig = JSON.stringify(
       state.notes.map((n) =>
         n.kind === "line"
-          ? [n.id, "line", n.path, n.side, n.lineStart, n.lineEnd]
-          : [n.id, "prose", n.match || n.quote, n.occurrence || 0]
+          ? [n.id, "line", n.panel, n.path, n.side, n.lineStart, n.lineEnd]
+          : [n.id, "prose", n.panel, n.match || n.quote, n.occurrence || 0]
       )
     );
     if (sig === lastHighlightSig) return;
@@ -948,8 +1147,10 @@
           tr.setAttribute("data-lf-line-note-ids", list.join(","));
         }
       } else {
-        const range = findNormalizedRange(oneLine(note.match || note.quote), note.occurrence || 0);
-        if (range) wrapRange(range, note.id);
+        const scope = note.panel ? panels.get(note.panel) : mainEl;
+        if (!scope) continue;
+        const range = findNormalizedRange(scope, oneLine(note.match || note.quote), note.occurrence || 0);
+        if (range) wrapRange(scope, range, note.id);
       }
     }
   }
@@ -958,7 +1159,7 @@
 
   let floatPill = null;
   let floatComposer = null;
-  let pendingSelection = null; // { range, rect, section, quote, match }
+  let pendingSelection = null; // { scope, range, rect, section, quote, match }
   let hoverCardEl = null;
   let hoverHideTimer = null;
 
@@ -1076,10 +1277,11 @@
     state.notes.push({
       id: randomId(),
       kind: "prose",
+      panel: selInfo.scope.getAttribute("data-panel") || undefined,
       section: selInfo.section,
       quote: selInfo.quote.slice(0, 140),
       match: needle,
-      occurrence: findOccurrenceForRange(selInfo.range, needle),
+      occurrence: findOccurrenceForRange(selInfo.scope, selInfo.range, needle),
       text: oneLine(text),
     });
     pendingSelection = null;
@@ -1179,7 +1381,13 @@
           : range.commonAncestorContainer.parentElement;
       if (!containerEl || !mainEl.contains(containerEl)) return clearPendingSelection();
 
+      const scope = panelScope(containerEl);
+      if (panelScope(range.startContainer) !== scope || panelScope(range.endContainer) !== scope) {
+        return clearPendingSelection();
+      }
+
       const selInfo = {
+        scope,
         range,
         rect: range.getBoundingClientRect(),
         section: nearestSection(containerEl),
@@ -1309,7 +1517,8 @@
         }
         lastGutterAnchor = { block, newLine: info.newLine, oldLine: info.oldLine };
 
-        const previewNote = { kind: "line", path, side: rangeSide, lineStart, lineEnd };
+        const panel = panelScope(block).getAttribute("data-panel") || undefined;
+        const previewNote = { kind: "line", panel, path, side: rangeSide, lineStart, lineEnd };
         const selectedRows = rowsForLineNote(previewNote);
         // Span the whole range so a composer that flips above it never covers it.
         const firstRect = (selectedRows[0] || tr).getBoundingClientRect();
@@ -1334,12 +1543,8 @@
           selectedRows: selectedRows.length ? selectedRows : [tr],
           onSave: (val) => {
             state.notes.push({
+              ...previewNote,
               id: randomId(),
-              kind: "line",
-              path,
-              side: rangeSide,
-              lineStart,
-              lineEnd,
               text: val,
             });
             refresh(true);
@@ -1769,6 +1974,7 @@
     }
   });
 
+  const selectPanels = wirePanels(wireMaps());
   wireControls();
   wireCodeBlocks();
   wireSelectionNotes();

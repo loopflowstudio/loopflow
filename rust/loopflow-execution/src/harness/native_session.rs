@@ -307,6 +307,9 @@ pub fn prepare_held_provider(
         if client.launch.executable().is_none() {
             bail!(missing_agent_message(harness.kind()));
         }
+        if !remote {
+            owner.record_agent(&config)?;
+        }
         let (leave, detach) = return_lines(session);
         Ok(HeldProvider {
             client,
@@ -828,7 +831,10 @@ fn run_provider(
         process.process_group(0);
     }
     let spawned = match owned {
-        Some(owner) => crate::harness::agent_process::spawn_native(process, owner, launch.kind),
+        Some(owner) => {
+            owner.record_agent(launch.config)?;
+            crate::harness::agent_process::spawn_native(process, owner, launch.kind)
+        }
         None => {
             let Recording {
                 store,

@@ -4,7 +4,7 @@
 //! supported coding agent. Output can be captured or streamed.
 
 mod availability;
-pub(crate) use availability::selection_fallback;
+pub(crate) use availability::selection_route;
 pub use availability::MachineAgents;
 
 mod session;
@@ -156,6 +156,8 @@ pub struct AgentConfig {
     pub output_schema: Option<serde_json::Value>,
     /// Resolved harness and provider model.
     pub agent: Agent,
+    /// Preferred agent before Machine availability or provider failures can move it.
+    pub routed_agent: Option<String>,
     /// Agents a headless launch moves to when a usage limit, an unavailable
     /// model or a revoked login refuses `agent`, as `Config::resolve_agents`
     /// gives them. Empty when the agent was an explicit `harness:model`.
@@ -192,6 +194,7 @@ impl AgentConfig {
             task_prompt: String::new(),
             skill_invocation: None,
             output_schema: None,
+            routed_agent: None,
             fallback_agents: Vec::new(),
             fallback_reason: None,
             max_turns: None,
@@ -213,9 +216,20 @@ impl AgentConfig {
     pub fn apply_agent_override(&mut self) -> Result<(), crate::error::LoadError> {
         if let Some(agent) = crate::config::agent_override() {
             self.agent = Agent::parse(&agent)?;
+            self.routed_agent = None;
             self.fallback_reason = None;
         }
         Ok(())
+    }
+
+    pub(crate) fn turn_route(&self) -> loopflow_storage::session::TurnRoute {
+        loopflow_storage::session::TurnRoute {
+            agent: self
+                .routed_agent
+                .clone()
+                .unwrap_or_else(|| self.agent.to_string()),
+            fallback_reason: self.fallback_reason,
+        }
     }
 }
 
@@ -242,8 +256,10 @@ impl std::fmt::Debug for AgentConfig {
                 &format_args!("({} bytes)", self.task_prompt.len()),
             )
             .field("agent", &self.agent)
+            .field("routed_agent", &self.routed_agent)
             .field("codex_service_tier", &self.codex_service_tier)
             .field("fallback_agents", &self.fallback_agents)
+            .field("fallback_reason", &self.fallback_reason)
             .field("max_turns", &self.max_turns)
             .field("resume_token", &self.resume_token)
             .field("cwd", &self.cwd)
@@ -758,6 +774,9 @@ fn _run_with_retries(
     let rungs = _agent_order(launch);
     let mut rung = 0;
     let mut attempt = launch.clone();
+    attempt
+        .routed_agent
+        .get_or_insert_with(|| launch.agent.to_string());
     let mut launched = false;
     let mut transient_failures = 0;
     let mut usage_waits = 0;
@@ -1159,7 +1178,12 @@ fn _run_harness_once(
     if retry {
         if let Some(runtime) = runtime {
             runtime
-                .retry_agent_process(provider.to_owned(), model, launch.resume_token.as_ref())
+                .retry_agent_process(
+                    provider.to_owned(),
+                    model,
+                    launch.resume_token.as_ref(),
+                    &launch.turn_route(),
+                )
                 .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
         }
     }

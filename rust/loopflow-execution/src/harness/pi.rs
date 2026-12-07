@@ -259,6 +259,7 @@ impl Driver {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        owner.record_agent(config)?;
         let mut child = super::agent_process::spawn(command, None, &owner, self.kind)
             .with_context(|| {
                 crate::agent::missing_agent_message(loopflow_harness::HarnessKind::Pi)

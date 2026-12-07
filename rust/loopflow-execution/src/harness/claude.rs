@@ -169,6 +169,7 @@ impl Driver {
         self.shutdown_requested.store(false, Ordering::SeqCst);
 
         let owner = self.owner.clone();
+        owner.record_agent(config)?;
         let mut child = super::agent_process::spawn(cmd, None, &owner, self.kind)?;
         let stdin = child
             .stdin

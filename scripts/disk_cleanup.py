@@ -480,6 +480,14 @@ class Cleaner:
         if self._activity().owners(candidate):
             raise RuntimeError("output still has owners after teardown")
 
+    def _registered_worktrees(self, checkout: Path) -> list[Path]:
+        listing = self._command(
+            ["git", "worktree", "list", "--porcelain", "-z"], cwd=checkout, timeout=10
+        )
+        paths = (Path(field[9:]) for field in listing.split("\0") if field.startswith("worktree "))
+        # Git also lists bare repositories and stale registrations.
+        return [path for path in paths if (path / ".git").exists()]
+
     def _ignored_directories(self, checkout: Path) -> set[Path]:
         # Discovery collects these roots without walking their contents. Give
         # Git the same boundary, including when output is not gitignored.
@@ -540,18 +548,9 @@ class Cleaner:
                 if checkout:
                     if checkout not in ignored_by_checkout:
                         if checkout not in registered:
-                            worktrees = self._command(
-                                ["git", "worktree", "list", "--porcelain", "-z"],
-                                cwd=checkout,
-                                timeout=10,
-                            )
-                            for field in worktrees.split("\0"):
-                                if field.startswith("worktree "):
-                                    worktree = Path(field[9:])
-                                    registered.add(worktree)
-                                    # Bare repositories and stale registrations lack a checkout.
-                                    if (worktree / ".git").exists():
-                                        pending.append((worktree, True, worktree))
+                            worktrees = self._registered_worktrees(checkout)
+                            registered.update(worktrees)
+                            pending.extend((path, True, path) for path in worktrees)
                         ignored_by_checkout[checkout] = self._ignored_directories(checkout)
                         gate = checkout / ".lf/tmp/gate"
                         candidates.extend(

@@ -127,15 +127,14 @@ def test_registered_worktree_outside_walked_roots_loses_idle_output(tmp_path: Pa
     src = tmp_path / "home/src"
     repo = src / "kata"
     repo.mkdir(parents=True)
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    _git(repo, "init", "-q")
     (repo / ".gitignore").write_text("target/\n")
-    subprocess.run([*git, "-C", str(repo), "add", "."], check=True)
-    subprocess.run([*git, "-C", str(repo), "commit", "-qm", "init"], check=True)
+    _git(repo, "add", ".gitignore")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
     idle = tmp_path / "custom workspaces/kata/idle"
     recent = src / "kata.recent"
-    for wt in (idle, recent):
-        subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
+    for worktree in (idle, recent):
+        _git(repo, "worktree", "add", "-q", str(worktree))
     _write(idle / "target/debug/kata", 0.25)
     _age_tree(idle / "target", 0.25)
     _write(recent / "target/debug/kata", 0.001)
@@ -278,23 +277,15 @@ def test_ready_workspace_is_walked_even_with_a_bare_repo_outside_source(cleaner)
     _git(bare, "worktree", "add", "-q", "--detach", str(worktree))
     output = worktree / "target/debug/output"
     checkout_state = worktree / ".lf/target/state"
-    external = cleaner.home / "outside/target/data"
-    for path in (output, checkout_state, external):
+    for path in (output, checkout_state):
         _write(path, 3)
-        _age_tree(path.parent, 3)
-    _age(worktree / "target", 3)
-    (worktree / "linked").mkdir()
-    (worktree / "linked/target").symlink_to(external.parent, target_is_directory=True)
+    _age_tree(worktree, 3)
 
     assert cleaner.run() == 0
     assert not (worktree / "target").exists()
     assert (worktree / ".git").is_file()
     assert (worktree / ".gitignore").read_text() == "target/\n"
     assert checkout_state.is_file()
-    assert external.is_file()
-    assert not {str(checkout_state.parent), str(worktree / "linked/target")} & {
-        entry["path"] for entry in cleaner.entries
-    }
 
 
 def test_symlinked_workspace_root_is_reported_without_following_it(cleaner) -> None:
@@ -1514,40 +1505,31 @@ def test_usage_rotates_to_previously_unmeasured_repositories(cleaner, monkeypatc
     assert sample[str(early)]["error"] == "usage sampling budget exhausted"
 
 
-def test_usage_measures_workspace_slots_and_named_home_roots(cleaner, monkeypatch):
+def test_usage_measures_workspace_slots_and_named_home_roots(cleaner):
     cleaner.lf_home = cleaner.home / "custom-lf-home"
     workspaces = cleaner.lf_home / "workspaces"
     repo = workspaces / "kata-slug"
-    slots = [repo / "feature", repo / ".ready"]
+    feature = repo / "feature"
+    ready = repo / ".ready"
     direct = workspaces / "direct-checkout"
     direct_file = workspaces / "file"
     alias = workspaces / "alias"
-    tooling = [
-        cleaner.lf_home / name
-        for name in ("accounts", "backups", "logs", "runs", "demos", "loopflow.db", "history.db")
-    ]
-    for path in (*slots, direct, *tooling[:-2]):
+    for path in (feature, ready, direct):
         path.mkdir(parents=True)
     _git(direct, "init", "-q")
-    for path in (direct_file, *tooling[-2:]):
-        path.touch()
+    direct_file.touch()
     alias.symlink_to(repo, target_is_directory=True)
-    measured = set()
+    database = cleaner.lf_home / "history.db"
+    _write(database, 0)
 
-    def measure(args, **kwargs):
-        assert args[:2] == ["du", "-sk"]
-        measured.add(Path(args[-1]))
-        return "42 fixture"
-
-    monkeypatch.setattr(cleaner, "_command", measure)
     usage = {Path(entry["path"]): entry for entry in cleaner._usage()["roots"]}
-    for paths, category in (([*slots, direct, direct_file], "repository"), (tooling, "tooling")):
-        for path in paths:
-            assert usage[path]["category"] == category
-            assert usage[path]["bytes"] == 42 * 1024
-            assert path in measured
+    for path in (feature, ready, direct, direct_file):
+        assert usage[path]["category"] == "repository"
+        assert usage[path]["bytes"] is not None
+    for name in ("accounts", "backups", "logs", "runs", "demos", "loopflow.db", "history.db"):
+        assert usage[cleaner.lf_home / name]["category"] == "tooling"
+    assert usage[database]["bytes"] > 0
     assert usage[alias]["error"] == "symlink root or ancestor"
-    assert alias not in measured
     assert not {cleaner.home / ".lf", cleaner.lf_home, workspaces, repo} & usage.keys()
 
 

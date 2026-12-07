@@ -29,6 +29,9 @@ struct ChatComposerControls: View {
             }) { EmptyView() }
         }
         .onChange(of: model.composeFocus) { _, _ in focused = true }
+        .onChange(of: focused) { _, focused in
+            if !focused { model.continuityController?.composerBlurred() }
+        }
     }
 }
 

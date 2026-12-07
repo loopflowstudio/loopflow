@@ -23,6 +23,7 @@ use super::memory::{self, ListArgs};
 use super::usage;
 use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
+use crate::server::continuity::SessionContinuityStore;
 use loopflow_execution::engine::steer::{SteerDelivery, SteerDeliveryContext};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -34,8 +35,9 @@ use loopflow_execution::ops::task::{
 use loopflow_execution::read_stream::{Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
+use loopflow_model::contract::SessionContinuity;
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::id::SteerId;
+use loopflow_model::id::{LfSessionId, SteerId};
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -112,6 +114,14 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
         more: String,
+    },
+    /// The held draft's metadata and last reading handoff. Never draft text.
+    #[serde(rename = "session.continuity")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
+    SessionContinuity {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
     },
     /// How the Sessions that could read this saved steer are receiving it.
     #[serde(rename = "steer.delivery")]
@@ -492,7 +502,8 @@ impl Read {
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
             | Self::SteerDelivery { .. }
-            | Self::UsageReport { .. } => return None,
+            | Self::UsageReport { .. }
+            | Self::SessionContinuity { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
             Self::SessionTranscript { id, task, before } => {
                 let mut argv = optional("--work", task.as_ref());
@@ -830,6 +841,7 @@ impl Read {
     pub fn read(self) -> anyhow::Result<serde_json::Value> {
         self.read_with(
             SteerDeliveryContext::Offline,
+            None,
             &|| false,
             |machine, sender, read| Connection::open_on(machine, sender, None)?.query(read),
         )
@@ -838,6 +850,7 @@ impl Read {
     pub(crate) fn read_with(
         mut self,
         steering: SteerDeliveryContext<'_>,
+        continuity: Option<&SessionContinuityStore>,
         cancelled: &dyn Fn() -> bool,
         query: impl FnOnce(&Machine, Sender, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
@@ -852,7 +865,7 @@ impl Read {
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
-        self.read_here_until(steering, cancelled)
+        self.read_here_until(steering, continuity, cancelled)
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
@@ -916,6 +929,7 @@ impl Read {
                 | Self::TaskStatus { .. }
                 | Self::TaskFilesWatch { .. }
                 | Self::SteerDelivery { task: Some(_), .. }
+                | Self::SessionContinuity { task: Some(_), .. }
                 | Self::SessionTranscript {
                     task: Some(_),
                     before: None,
@@ -933,6 +947,9 @@ impl Read {
                 task: Some(issue), ..
             }
             | Self::SteerDelivery {
+                task: Some(issue), ..
+            }
+            | Self::SessionContinuity {
                 task: Some(issue), ..
             }
             | Self::SessionTranscript {
@@ -992,6 +1009,7 @@ impl Read {
     pub(crate) fn read_here_until(
         &self,
         steering: SteerDeliveryContext<'_>,
+        continuity: Option<&SessionContinuityStore>,
         cancelled: &dyn Fn() -> bool,
     ) -> anyhow::Result<serde_json::Value> {
         match self {
@@ -1012,6 +1030,11 @@ impl Read {
             }
             Self::SessionTranscriptChunk { id, more, .. } => {
                 value(&super::session_transcript::chunk(id, more)?)
+            }
+            Self::SessionContinuity { session, .. } => {
+                let continuity = continuity
+                    .ok_or_else(|| invalid("Session continuity requires the Machine server"))?;
+                value(&continuity.read(session)?)
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)
@@ -1338,6 +1361,7 @@ impl Read {
             Self::SessionHistoryGet { .. }
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
+            | Self::SessionContinuity { .. }
             | Self::SteerDelivery { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }

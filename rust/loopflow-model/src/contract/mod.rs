@@ -4,6 +4,7 @@ mod machine_state;
 mod ready;
 mod run;
 mod session;
+mod session_continuity;
 mod session_transcript;
 mod system;
 mod usage;
@@ -18,6 +19,10 @@ pub use run::{
     RunState, RunStatus, RunStep, RunStepState,
 };
 pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
+pub use session_continuity::{
+    ContinuitySeat, DraftText, SessionContinuity, SessionDraft, SessionDraftClaim,
+    SessionReadingHandoff,
+};
 pub use session_transcript::{
     SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItem,
     TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey, TranscriptRequestSource,

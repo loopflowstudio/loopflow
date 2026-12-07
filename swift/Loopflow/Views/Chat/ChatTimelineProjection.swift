@@ -7,12 +7,16 @@ struct ChatTimelineProjection {
             case seam(ChatConversation, ChatItemKey?)
             case item(ChatItemKey)
             case reads(ChatItemKey)
+            case handoffRule(ChatItemKey)
+            case catchUpDigest(ChatItemKey)
         }
 
         enum Content: Sendable {
             case seam(ChatConversation, anchor: ChatItemKey?)
             case item(ChatItem)
             case reads(ReadCluster)
+            case handoffRule(SessionReadingHandoff)
+            case catchUpDigest(ChatCatchUpDigest)
 
             var isTool: Bool {
                 switch self {
@@ -20,7 +24,7 @@ struct ChatTimelineProjection {
                     if case .tool = item.content { return true }
                     return false
                 case .reads: return true
-                case .seam: return false
+                case .seam, .handoffRule, .catchUpDigest: return false
                 }
             }
         }
@@ -31,10 +35,15 @@ struct ChatTimelineProjection {
 
         var itemKey: ChatItemKey? {
             switch content {
-            case .seam: nil
+            case .seam, .handoffRule, .catchUpDigest: nil
             case .item(let item): item.key
             case .reads(let cluster): cluster.id
             }
+        }
+
+        var lastItemKey: ChatItemKey? {
+            if case .reads(let cluster) = content { return cluster.items.last?.key }
+            return itemKey
         }
 
         var id: ID {
@@ -42,6 +51,8 @@ struct ChatTimelineProjection {
             case .seam(let conversation, let anchor): .seam(conversation, anchor)
             case .item(let item): .item(item.key)
             case .reads(let cluster): .reads(cluster.id)
+            case .handoffRule(let handoff): .handoffRule(handoff.lastReadKey)
+            case .catchUpDigest(let digest): .catchUpDigest(digest.anchor)
             }
         }
     }
@@ -101,8 +112,12 @@ struct ChatTimelineProjection {
         turnAnchors.first { $0.itemKey == key }
     }
 
-    init(turns: [ChatTurn] = [], density: ChatDensity = .compact) {
+    init(
+        turns: [ChatTurn] = [], density: ChatDensity = .compact,
+        handoff: SessionReadingHandoff? = nil, digest: ChatCatchUpDigest? = nil
+    ) {
         self.turns = turns
+        let anchoredDigest = digest.flatMap { $0.activity == .outsideWindow ? nil : $0 }
         var rows: [Row] = []
         var turnAnchors: [Row] = []
         for (index, turn) in turns.enumerated() {
@@ -112,6 +127,10 @@ struct ChatTimelineProjection {
                 rows.append(row)
                 if row.itemKey != nil && turnAnchors.last?.turnIndex != index { turnAnchors.append(row) }
                 followsTool = content.isTool
+            }
+
+            if index == 0, let digest, digest.activity == .outsideWindow {
+                append(.catchUpDigest(digest))
             }
 
             if index > 0, turns[index - 1].conversation != turn.conversation {
@@ -131,12 +150,22 @@ struct ChatTimelineProjection {
                 case (.compact, .tool(_, .reads, let status, _, _, _)) where status != .failed:
                     reads.append(item)
                 case (.zen, .thought):
-                    continue
+                    break
                 case (.zen, .tool(_, let effect, let status, _, _, _)) where effect != .edits && status != .failed:
-                    continue
+                    break
                 default:
                     flushReads()
                     append(.item(item))
+                }
+                // Split a folded read run at the exact boundary. A hidden
+                // Zen item can still anchor a rule without revealing the item.
+                if let handoff, handoff.lastReadKey == item.key {
+                    flushReads()
+                    append(.handoffRule(handoff))
+                }
+                if let anchoredDigest, anchoredDigest.anchor == item.key {
+                    flushReads()
+                    append(.catchUpDigest(anchoredDigest))
                 }
             }
             flushReads()

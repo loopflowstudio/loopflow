@@ -696,6 +696,182 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 }
 
 #[test]
+fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+    use loopflow_model::id::LfSessionId;
+    use serde_json::json;
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let database = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let session = LfSessionId::from("session_00000000000040008000000000000000");
+    store.test_session(
+        session.as_str(),
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            [session.as_str()],
+        )
+        .unwrap();
+
+    let server = Server::start(repo.path(), home.path());
+    let connect = || {
+        let client = Connection::open().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        client
+    };
+    let mut mac = connect();
+    let mut phone = connect();
+    let query = Read::SessionContinuity {
+        session: session.clone(),
+        task: None,
+    };
+    let stream = phone.subscribe(query.clone(), None).unwrap();
+    let mac_stream = mac
+        .subscribe(query.clone(), Some(vec!["draft.holder".into()]))
+        .unwrap();
+    let reading =
+        |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
+    let empty = json!({"session_id": session, "draft": null, "handoff": null, "claimed_draft_revision": null});
+    assert_eq!(reading(&mut phone, &stream), empty);
+    assert_eq!(reading(&mut mac, &mac_stream), json!({"draft": {}}));
+    assert_eq!(mac.query(&query).unwrap().result, empty);
+    let revisions = store.revisions().unwrap();
+
+    let mac_seat = ContinuitySeat {
+        id: "mac".into(),
+        device: "Mac".into(),
+    };
+    let phone_seat = ContinuitySeat {
+        id: "phone".into(),
+        device: "iPhone".into(),
+    };
+    let set = |seat: &ContinuitySeat, text: &str| ServerOperation::SessionDraftSet {
+        session: session.clone(),
+        task: None,
+        seat: seat.clone(),
+        text: DraftText(text.into()),
+    };
+    let claim = |seat: &ContinuitySeat| ServerOperation::SessionDraftClaim {
+        session: session.clone(),
+        task: None,
+        seat: seat.clone(),
+    };
+    let error = |result: anyhow::Result<_>| result.unwrap_err().downcast::<Error>().unwrap().code;
+    let text = "Open 🦊";
+    let saved = mac
+        .request_with_id(set(&mac_seat, text), "not-a-durable-write")
+        .unwrap()
+        .result;
+    let seen = reading(&mut phone, &stream);
+    assert_eq!(seen, saved);
+    assert_eq!(seen["draft"]["char_count"], 6);
+    assert!(!seen.to_string().contains(text));
+    assert_eq!(
+        reading(&mut mac, &mac_stream)["draft"]["holder"],
+        json!(mac_seat)
+    );
+    assert_eq!(
+        error(phone.request(set(&phone_seat, ""))),
+        ErrorCode::Conflict
+    );
+    assert_eq!(
+        error(mac.request(set(&mac_seat, &"é".repeat(32_769)))),
+        ErrorCode::Invalid
+    );
+
+    let anchor = TranscriptItemKey {
+        source_gen: "gen".into(),
+        record_locator: "line:8".into(),
+        part_ordinal: 2,
+    };
+    let handoff = |session: LfSessionId| ServerOperation::SessionReadingHandoff {
+        session,
+        task: None,
+        seat: mac_seat.clone(),
+        last_read_key: anchor.clone(),
+    };
+    let stamped = mac.request(handoff(session.clone())).unwrap().result;
+    assert_eq!(reading(&mut phone, &stream), stamped);
+    assert_eq!(stamped["handoff"]["last_read_key"], json!(anchor));
+    assert_eq!(stamped["draft"], saved["draft"]);
+
+    let claimed = phone.request(claim(&phone_seat)).unwrap().result;
+    assert_eq!(claimed["text"], text);
+    assert_eq!(claimed["continuity"]["handoff"], stamped["handoff"]);
+    assert_eq!(
+        claimed["continuity"]["claimed_draft_revision"],
+        saved["draft"]["revision"]
+    );
+    assert_eq!(
+        reading(&mut mac, &mac_stream)["draft"]["holder"],
+        json!(phone_seat)
+    );
+    assert_eq!(reading(&mut phone, &stream), claimed["continuity"]);
+    assert_eq!(phone.request(claim(&phone_seat)).unwrap().result, claimed);
+    assert_eq!(
+        error(mac.request(set(&mac_seat, "late save"))),
+        ErrorCode::Conflict
+    );
+    let cleared = phone.request(set(&phone_seat, "")).unwrap().result;
+    assert!(cleared["draft"].is_null());
+    assert_eq!(
+        cleared["claimed_draft_revision"],
+        saved["draft"]["revision"]
+    );
+    let reopened = mac.subscribe(&query, None).unwrap();
+    assert_eq!(reading(&mut mac, &reopened), cleared);
+    assert_eq!(
+        error(phone.request(claim(&phone_seat))),
+        ErrorCode::NotFound
+    );
+
+    let unknown = LfSessionId::from("session_00000000000040008000000000000001");
+    let missing = Read::SessionContinuity {
+        session: unknown.clone(),
+        task: None,
+    };
+    assert_eq!(error(mac.query(&missing)), ErrorCode::NotFound);
+    assert_eq!(
+        mac.subscribe(missing, None)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(error(mac.request(handoff(unknown))), ErrorCode::NotFound);
+    assert_eq!(store.revisions().unwrap(), revisions);
+    assert!(store
+        .command_answer("not-a-durable-write")
+        .unwrap()
+        .is_none());
+
+    drop(phone);
+    drop(mac);
+    drop(server);
+    let _restarted = Server::start(repo.path(), home.path());
+    let mut mac = connect();
+    assert_eq!(mac.query(&query).unwrap().result, empty);
+    assert_eq!(
+        mac.request(set(&mac_seat, text)).unwrap().result["draft"]["holder"],
+        json!(mac_seat)
+    );
+}
+
+#[test]
 fn configuration_edits_use_the_server_without_work_processes() {
     use loopflow::lf::commands::read::Read;
     use loopflow::lf::commands::write::Write;
@@ -2087,6 +2263,7 @@ fn server_operations_match_their_lf_commands() {
         ),
         Read::SteerDelivery { .. } => unreachable!("steer delivery is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
+        Read::SessionContinuity { .. } => unreachable!("continuity is exercised over the wire"),
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }

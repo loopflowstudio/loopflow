@@ -1,0 +1,20 @@
+{
+  "type": "response",
+  "id": "session-draft-set-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "session_id": "session_00000000000000000000000000000001",
+    "draft": {
+      "holder": {
+        "id": "seat_mac_1",
+        "device": "Mac"
+      },
+      "char_count": 38,
+      "updated_at": 1796507003000,
+      "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
+    },
+    "handoff": null,
+    "claimed_draft_revision": null
+  },
+  "revisions": null
+}

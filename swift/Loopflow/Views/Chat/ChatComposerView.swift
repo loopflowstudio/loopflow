@@ -9,6 +9,10 @@ struct ChatComposerView: View {
     @Environment(\.palette) private var palette
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
+            if !isReadOnly, let draft = model.remoteDraft {
+                ChatDraftStrip(model: model, draft: draft)
+                    .id(draft.holder.id)
+            }
             if !model.submissions.isEmpty {
                 ViewThatFits(in: .vertical) {
                     VStack(alignment: .leading, spacing: Spacing.sm) { receipts }
@@ -104,6 +108,43 @@ struct ChatComposerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Spacing.sm)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+    }
+}
+
+private struct ChatDraftStrip: View {
+    let model: SessionChatModel
+    let draft: SessionDraft
+
+    @Environment(\.palette) private var palette
+    @State private var confirmingReplacement = false
+
+    var body: some View {
+        HStack(spacing: Spacing.sm) {
+            Text("\(draft.holder.device) is drafting (\(draft.charCount) chars)")
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+            Spacer(minLength: 0)
+            Button("Continue here") {
+                if model.draft.isEmpty {
+                    claim()
+                } else {
+                    confirmingReplacement = true
+                }
+            }
+            .buttonStyle(LoopflowButtonStyle())
+            .disabled(model.continuityController?.isTransferring == true)
+            .fixedSize()
+        }
+        .alert("Replace the text in this composer?", isPresented: $confirmingReplacement) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace text", role: .destructive, action: claim)
+        } message: {
+            Text("The draft from \(draft.holder.device) will replace the text here. Attachments and stashed drafts stay here.")
+        }
+    }
+
+    private func claim() {
+        Task { await model.claimDraft(from: draft.holder) }
     }
 }
 

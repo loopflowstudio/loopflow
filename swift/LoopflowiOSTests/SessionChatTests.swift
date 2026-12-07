@@ -141,10 +141,11 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNil(fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id).model.reading.value)
     }
 
-    func testAnotherMachinesSessionStreamsChatWithoutAttaching() async throws {
+    func testAnotherMachinesSessionStreamsAndHandsOffWithoutAttaching() async throws {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }
         await fixture.server.showTranscript(try fixture.page(message: "Live from mini"))
+        await fixture.server.enableContinuity()
         fixture.feed.sessionChats.setForeground(true)
         let workspace = fixture.workspace
         XCTAssertNoThrow(try workspace.inspect().find(button: "Use terminal here"))
@@ -155,6 +156,19 @@ final class SessionChatTests: XCTestCase {
             try await Self.until { stream.isLive }
             XCTAssertNoThrow(try workspace.inspect().find(text: "Live from mini"))
             XCTAssertNoThrow(try workspace.inspect().find(text: "Steer Session"))
+            try await Self.until { stream.model.canHandoffReading }
+            try workspace.inspect().find(button: "Continue on Mac").tap()
+            try await Self.until {
+                (try? workspace.inspect().find(text: "Reading position saved for Mac. This Session keeps running here.")) != nil
+            }
+            let handoffs = await fixture.server.readingHandoffs
+            XCTAssertEqual(handoffs.count, 1)
+            let handoff = try XCTUnwrap(handoffs.first)
+            XCTAssertEqual(handoff["task"], .string(fixture.task.id))
+            XCTAssertEqual(handoff["session"], .string(fixture.sessionID))
+            XCTAssertEqual(handoff["seat"]["device"], .string("iPhone"))
+            let cursor = try XCTUnwrap(stream.model.latestKey)
+            XCTAssertEqual(try JSONDecoder().decode(ChatItemKey.self, from: JSONEncoder().encode(handoff["last_read_key"])), cursor)
         }
         let reads = await fixture.server.transcriptSubscriptions
         XCTAssertEqual(reads, [.object([

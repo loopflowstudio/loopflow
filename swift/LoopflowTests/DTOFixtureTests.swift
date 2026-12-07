@@ -7,6 +7,20 @@ import Testing
 /// the Mac app.
 @Suite("DTO Fixtures")
 struct DTOFixtureTests {
+    @Test func sessionContinuityRoundTripsAndRequiresNullableKeys() throws {
+        let held = try loadFixture("session_continuity.json")
+        let empty: [String: Any] = ["session_id": try #require(held["session_id"]), "draft": NSNull(),
+                                    "handoff": NSNull(), "claimed_draft_revision": NSNull()]
+        try check(SessionContinuity.self, [held, empty], name: "continuity")
+
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let envelope = RawJSON(try Data(contentsOf: root.appendingPathComponent(
+            "rust/loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json")))
+        let result = try #require(envelope.fields()["result"])
+        try check(SessionDraftClaim.self, [try JSONSerialization.jsonObject(with: result.bytes)], name: "claim")
+    }
+
     @Test func sessionTranscriptRoundTripsAndRejectsEveryMissingOrUnknownKey() throws {
         let fixture = try loadFixture("session_transcript.json")
         try check(SessionTranscriptPage.self, #require(fixture["pages"] as? [Any]), name: "pages")

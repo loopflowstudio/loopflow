@@ -61,7 +61,13 @@ public final class SessionChatModel {
     public var density: ChatDensity = .compact {
         didSet { if density != oldValue { projectTimeline() } }
     }
-    var composerDraft = ChatDraft()
+    var composerDraft = ChatDraft() {
+        didSet {
+            if !applyingContinuityDraft, !composerDraft.text.utf8.elementsEqual(oldValue.text.utf8) {
+                continuityController?.composerChanged()
+            }
+        }
+    }
     private(set) var shellError: String?
     private var shellTask: Task<Void, Never>?
 
@@ -71,7 +77,7 @@ public final class SessionChatModel {
         let command = draft.dropFirst()
         return command.allSatisfy(\.isWhitespace) ? "" : String(command)
     }
-    /// Mobile's persisted plain-text draft. Attachments belong to the live composer.
+    /// Plain text shared with mobile persistence and continuity. Attachments stay local.
     public var draft: String {
         get { composerDraft.text }
         set { composerDraft.text = newValue }
@@ -79,6 +85,16 @@ public final class SessionChatModel {
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
+    weak var continuityController: SessionContinuityController?
+    @ObservationIgnored private var applyingContinuityDraft = false
+
+    private(set) var readingHandoff: SessionReadingHandoff?
+    public private(set) var catchUpDigest: ChatCatchUpDigest?
+    @ObservationIgnored private var away: AwayCursor?
+    private(set) var continuityNotice: String?
+    var lastVisibleKey: ChatItemKey?
+    private var followHandoff = false
+    private var followDigest = false
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var timelineRevision = UUID()
@@ -99,9 +115,20 @@ public final class SessionChatModel {
 
     public init() {}
 
+    /// Seed a gap from a cached tail when Chat opens without a live reading.
+    public func markTranscriptGap(since: Date) {
+        guard away == nil, reading.value?.source == .read, let latestKey else { return }
+        away = AwayCursor(key: latestKey, since: since)
+    }
+
     /// `receivedAt` dates the value, not a failed attempt to replace it.
     public func apply(_ next: Reading<ChatTranscript>, receivedAt: Date? = nil) {
         if next.isLoading { return }
+        let wasAvailable = reading.current != nil
+        defer {
+            if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
+            if wasAvailable != (reading.current != nil) { continuityController?.resumePendingWork() }
+        }
         if let metadata = next.value?.session, next.failure == nil || session == nil {
             session = metadata
         }
@@ -117,7 +144,7 @@ public final class SessionChatModel {
 
         let changed = next.value != reading.value
         reading = next
-        if changed || receivedAt != nil { self.receivedAt = receivedAt }
+        if let receivedAt { self.receivedAt = receivedAt }
         if changed {
             presentKeys = Set(next.value?.turns.lazy.flatMap(\.items).map(\.key) ?? [])
             projectTimeline()
@@ -127,10 +154,100 @@ public final class SessionChatModel {
             if let citation, !presentKeys.contains(citation.source) { self.citation = nil }
             if isFollowingLatest { lastSeenKey = latestKey }
         }
+        if let away, let receivedAt, let live = next.current {
+            self.away = nil
+            setCatchUpDigest(ChatCatchUpDigest.compute(after: away, in: live, now: receivedAt))
+        }
+    }
+
+    func replaceDraftFromContinuity(_ text: String) {
+        applyingContinuityDraft = true
+        draft = text
+        applyingContinuityDraft = false
+    }
+
+    var remoteDraft: SessionDraft? {
+        guard continuityController?.isAvailable == true else { return nil }
+        return continuityController?.remoteDraft
+    }
+
+    var handoffDestination: String? {
+        guard let controller = continuityController, controller.isAvailable else { return nil }
+        return controller.seat.device == "Mac" ? "iPhone" : "Mac"
+    }
+
+    public var canHandoffReading: Bool {
+        guard handoffDestination != nil, continuityController?.isTransferring == false,
+              let lastVisibleKey else { return false }
+        return presentKeys.contains(lastVisibleKey)
+    }
+
+    public func handoffReading() async {
+        guard canHandoffReading, let key = lastVisibleKey, let destination = handoffDestination,
+              let controller = continuityController else { return }
+        do {
+            try await controller.handoffReading(at: key)
+            continuityNotice = "Reading position saved for \(destination). This Session keeps running here."
+        } catch {
+            continuityNotice = "Reading handoff not confirmed. \(error.localizedDescription)"
+        }
+    }
+
+    func claimDraft(from holder: ContinuitySeat) async {
+        guard remoteDraft?.holder == holder, let controller = continuityController else { return }
+        do {
+            try await controller.claimDraft()
+        } catch {
+            continuityNotice = "Draft transfer not confirmed. \(error.localizedDescription)"
+        }
+    }
+
+    func dismissContinuityNotice() { continuityNotice = nil }
+
+    func applyReadingHandoff(_ handoff: SessionReadingHandoff?, follow: Bool) {
+        guard handoff != readingHandoff else { return }
+        readingHandoff = handoff
+        followHandoff = handoff != nil && follow
+        projectTimeline()
+    }
+
+    public func setCatchUpDigest(_ digest: ChatCatchUpDigest?) {
+        guard digest != catchUpDigest else { return }
+        catchUpDigest = digest
+        followDigest = digest != nil
+        projectTimeline()
+    }
+
+    var continuityScrollTarget: ChatTimelineProjection.Row.ID? {
+        // A watch can report a handoff before the live tail returns. Wait for
+        // that tail so the gap digest and handoff resolve against the same rows.
+        guard reading.current != nil else { return nil }
+        if followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
+            return .handoffRule(key)
+        }
+        if followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
+            return .catchUpDigest(key)
+        }
+        return nil
+    }
+
+    func followContinuity(to target: ChatTimelineProjection.Row.ID) {
+        guard target == continuityScrollTarget else { return }
+        switch target {
+        case .handoffRule(let key):
+            followHandoff = false
+            lastSeenKey = key
+        case .catchUpDigest(let key):
+            lastSeenKey = presentKeys.contains(key) ? key : nil
+        default: return
+        }
+        followDigest = false
+        setFollowingLatest(false)
     }
 
     private func projectTimeline() {
-        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density)
+        timeline = ChatTimelineProjection(turns: reading.value?.turns ?? [], density: density,
+                                          handoff: readingHandoff, digest: catchUpDigest)
         timelineRevision = UUID()
         if let focusedTurn, timeline.anchor(for: focusedTurn) == nil { self.focusedTurn = nil }
     }
@@ -161,7 +278,7 @@ public final class SessionChatModel {
         timeline.turns.reversed().lazy.flatMap { $0.items.reversed() }
     }
 
-    private var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
+    public var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
 
     public func toggleStash() {
         let previous = stash
@@ -257,7 +374,7 @@ public final class SessionChatModel {
         }
         for row in timeline.rows where row.turnIndex == index {
             switch row.content {
-            case .seam: break
+            case .seam, .handoffRule, .catchUpDigest: break
             case .item(let item): collect(item)
             case .reads(let cluster):
                 reads.append(cluster)
@@ -341,7 +458,7 @@ public final class SessionChatModel {
     var unreadCount: Int? {
         if isFollowingLatest { return 0 }
         guard let lastSeenKey else { return nil }
-        return newestItemsFirst.enumerated().first { $0.element.key == lastSeenKey }?.offset
+        return reading.value?.turns(after: lastSeenKey)?.reduce(0) { $0 + $1.items.count }
     }
 
     var latestLabel: String? {

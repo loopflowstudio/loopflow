@@ -181,6 +181,121 @@ struct SessionChatViewTests {
         #expect(model.lastSeenKey == new.key)
     }
 
+    @Test func continuityToolbarSavesTheVisibleItemAndDraftStripTransfersText() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        let macView = SessionChatView(model: mac.model, actions: actions())
+        let phoneView = SessionChatView(model: phone.model, actions: actions())
+        try await eventually("both seats available", timeout: .seconds(3)) {
+            mac.controller.isAvailable && phone.controller.isAvailable
+        }
+        #expect(try macView.inspect().find(button: "Continue on iPhone").isDisabled())
+
+        let seen = item(1, .message(body: ChatText("Read this")))
+        let unseen = item(2, .message(body: ChatText("Not this yet")))
+        let reading = Reading.available(ChatTranscript(source: .read, turns: [turn([seen, unseen])]))
+        mac.model.apply(reading)
+        phone.model.apply(reading)
+        mac.model.lastVisibleKey = seen.key
+        mac.model.draft = "Check this"
+        try macView.inspect().find(button: "Continue on iPhone").tap()
+        try await eventually("draft and reading saved", timeout: .seconds(3)) {
+            mac.model.continuityNotice != nil && phone.model.readingHandoff != nil
+        }
+        #expect(machine.handoffKey == seen.key)
+        #expect(machine.saves == ["Check this"])
+        _ = try macView.inspect().find(text: "Reading position saved for iPhone. This Session keeps running here.")
+        try macView.inspect().find(button: "Dismiss").tap()
+        #expect(mac.model.continuityNotice == nil)
+        _ = try phoneView.inspect().find(text: "Mac is drafting (10 chars)")
+        _ = try phoneView.inspect().find(text: "Read on Mac up to here")
+        _ = try phoneView.inspect().find(button: "Continue on Mac")
+
+        phone.model.draft = "A local draft"
+        try phoneView.inspect().find(button: "Continue here").tap()
+        #expect(phone.model.draft == "A local draft")
+        #expect(machine.claims.isEmpty)
+        phone.model.draft = ""
+        try phoneView.inspect().find(button: "Continue here").tap()
+        try await eventually("claim moved composer text", timeout: .seconds(3)) {
+            phone.model.draft == "Check this" && mac.model.draft.isEmpty
+        }
+        #expect(machine.claims == [phone.controller.seat])
+    }
+
+    @Test func continuityRulesUseExactAnchorsAtEveryDensityAndHandoffWinsTheScroll() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        try await eventually("both seats available", timeout: .seconds(3)) {
+            mac.controller.isAvailable && phone.controller.isAvailable
+        }
+        func read(_ record: Int) -> ChatItem {
+            item(record, .tool(name: "Read file \(record)", effect: .reads, status: .completed,
+                               input: nil, output: nil, duration: nil))
+        }
+        let first = read(1)
+        let anchor = read(2)
+        let next = read(3)
+        let reply = item(4, .message(body: ChatText("New reply")))
+        let transcript = ChatTranscript(source: .read, turns: [turn([first, anchor, next, reply])])
+        let view = SessionChatView(model: phone.model, actions: actions())
+        let now = Date()
+        let digest = try #require(ChatCatchUpDigest.compute(
+            after: AwayCursor(key: anchor.key, since: now.addingTimeInterval(-240)), in: transcript, now: now
+        ))
+        phone.model.apply(.available(transcript))
+        phone.model.setCatchUpDigest(digest)
+        try await mac.controller.handoffReading(at: anchor.key)
+        try await eventually("handoff scroll takes priority", timeout: .seconds(3)) {
+            phone.model.continuityScrollTarget == .handoffRule(anchor.key)
+        }
+
+        let rule = ChatTimelineProjection.Row.ID.handoffRule(anchor.key)
+        let digestRule = ChatTimelineProjection.Row.ID.catchUpDigest(anchor.key)
+        let variants: [(ChatDensity, [ChatTimelineProjection.Row.ID])] = [
+            (.all, [.item(first.key), .item(anchor.key), rule, digestRule, .item(next.key), .item(reply.key)]),
+            (.compact, [.reads(first.key), rule, digestRule, .reads(next.key), .item(reply.key)]),
+            (.zen, [rule, digestRule, .item(reply.key)]),
+        ]
+        for (density, expected) in variants {
+            phone.model.density = density
+            #expect(phone.model.timeline.rows.map(\.id) == expected)
+            _ = try view.inspect().find(text: "Read on Mac up to here")
+            _ = try view.inspect().find(text: digest.label)
+        }
+        phone.model.followContinuity(to: rule)
+        #expect(!phone.model.isFollowingLatest)
+        #expect(phone.model.latestLabel == "Latest (2 new)")
+        #expect(phone.model.continuityScrollTarget == nil)
+        phone.model.apply(.available(ChatTranscript(source: .read, turns: [
+            turn([first, anchor, next, reply, item(5, .message(body: ChatText("More output")))]),
+        ])))
+        #expect(phone.model.lastSeenKey == anchor.key)
+        #expect(!phone.model.isFollowingLatest)
+        #expect(phone.model.latestLabel == "Latest (3 new)")
+        #expect(phone.model.continuityScrollTarget == nil)
+        let dismiss = try view.inspect().find(ViewType.Button.self, where: {
+            (try? $0.accessibilityLabel().string()) == "Dismiss catch-up"
+        })
+        try dismiss.tap()
+        #expect(phone.model.catchUpDigest == nil)
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: digest.label) }
+
+        let bounded = ChatTranscript(source: .read, hasOlder: true, turns: [turn([reply])])
+        phone.model.apply(.available(bounded))
+        #expect(throws: InspectionError.self) { try view.inspect().find(text: "Read on Mac up to here") }
+        let truncated = try #require(ChatCatchUpDigest.compute(
+            after: AwayCursor(key: anchor.key, since: now), in: bounded, now: now
+        ))
+        phone.model.setCatchUpDigest(truncated)
+        #expect(phone.model.timeline.rows.map(\.id) == [digestRule, .item(reply.key)])
+        _ = try view.inspect().find(text: truncated.label)
+    }
+
     @Test func keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() async throws {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)))

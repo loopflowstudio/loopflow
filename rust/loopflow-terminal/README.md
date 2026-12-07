@@ -1,40 +1,21 @@
-# Terminal state
+# Held terminal replay
 
-```bash
-cargo test -p loopflow-terminal --lib
-```
+The viewer renders the PTY stream. On the server, `Terminal` keeps up to 2 MiB
+of raw output. One scanner tracks current modes and OSC metadata. A second
+scans evicted bytes so replay can begin at a complete character or control
+sequence with the modes active at that position. After a holder gap those
+starting modes are unknown and the server asks the program to redraw.
 
-Pure Rust, zero FFI, zero `unsafe`, and no build script or native archive download.
-Held terminals stream raw PTY bytes straight to native Ghostty clients (Desktop,
-iOS, or an attaching terminal) so only the viewer runs a VT emulator.
+A fresh viewer receives filtered history, current directory, title and Program
+Status, then any unfinished sequence that live output will complete. The filter
+drops queries, clipboard writes, bells and notifications from completed history.
+An exit preview uses the same filter and fits its complete sequences, mode
+header and state into 256 KiB.
 
-## What lives here
+The server answers terminal queries while the sizing viewer is absent or still
+catching up. Its cursor-position reply estimates the row from line feeds and
+uses column one. OSC 7577 is retained as a resume hint.
 
-- **Bounded raw byte ring (`2 MiB`):** grows lazily per terminal and evicts old
-  bytes at ground + UTF-8 character boundaries while a second scanner
-  tracks modes active at the ring start (`Start::Origin` → `Start::Tracked`;
-  `Start::Unknown` after a holder gap or adopting a wrapped holder ring).
-- **Zero-alloc-hot-path byte scanner:** tracks OSC `7` (cwd), OSC `0`/`2` (title),
-  OSC `133;A`/`P` (prompt boundary), validated OSC `7501` (Program Status), raw
-  OSC `7577` (resume hint), unfinished-sequence length, and essential terminal
-  modes (alt-screen `?1049`/`?1047`/`?47`, bracketed paste `?2004`, focus `?1004`,
-  mouse reporting, app cursor/keypad, cursor visibility, autowrap, origin, Kitty
-  keyboard stacks, `modifyOtherKeys`). `observe_aside` updates metadata for
-  lf-synthesized reports without writing them into the ring.
-- **Detached-only query responder:** answers queries that stall detached TUIs
-  (`CSI 6n`/`5n`, `CSI c`/`>c`, OSC `10;?`/`11;?`/`7501;?`, Kitty `CSI ?u`,
-  DECRQM `CSI ?mode$p`) only when no viewer is attached (`CSI 6n` returns a
-  line-feed-based row estimate at column 1).
-- **Replay filter and snapshots:** builds a fresh
-  viewer snapshot (reset preamble + active mode header when `Start::Tracked` +
-  filtered complete ring + current lf OSC state + unfinished tail) and a bounded
-  `256 KiB` exit snapshot (`lf-terminal-screen/1`). Filtering strips questions
-  (CSI queries, OSC `?`, DCS/APC), one-shot effects (`BEL`, OSC `52`/`9`/`99`/`777`),
-  and stale OSC `0`/`2`/`7`/`7501` so replaying history never triggers stale
-  viewer replies or repeated clipboard/notification side effects.
-
-Session ownership, sockets, input control, screen-file I/O (`screens/<session>.screen`),
-and exit settlement remain in [transport](../loopflow-execution/src/transport/README.md).
-The unit tests exercise split escape/UTF-8 boundaries, wrapped alt-screen mode
-retention, detached vs. attached queries, replay-filter round-trips, and adversarial
-input bounds.
+Run `cargo test -p loopflow-terminal --lib` for scanner and replay tests.
+The [transport](../loopflow-execution/src/transport/README.md) owns viewer
+connections, redraws and exit preview files.

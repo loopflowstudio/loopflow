@@ -51,7 +51,7 @@ impl Keyboard {
 
 /// Input and screen modes that can survive eviction of their setting bytes.
 #[derive(Debug, Clone, Copy)]
-pub struct Modes {
+pub(crate) struct Modes {
     dec: u16,
     alternate: Option<u16>,
     keypad: bool,

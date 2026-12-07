@@ -1562,9 +1562,7 @@ impl Entry {
     /// server records output and acknowledgements from typing, including
     /// an empty set of records after the last result is dismissed.
     fn report(&mut self, terminal: &TerminalId, worker: &mpsc::Sender<StoreWork>) {
-        let Some(records) = self.hosted.program_status() else {
-            return;
-        };
+        let records = self.hosted.program_status();
         if !records.seen || self.reported.as_ref() == Some(records) {
             return;
         }

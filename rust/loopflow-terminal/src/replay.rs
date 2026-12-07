@@ -1,6 +1,7 @@
 //! Question-free display replay and cleanup of modes set in the viewer.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use crate::scanner::{number, osc, Event, Scanner};
 
@@ -24,19 +25,18 @@ pub(crate) fn preamble(rows: u16, received_output: bool) -> Vec<u8> {
     bytes
 }
 
-pub(crate) fn history(ring: &VecDeque<u8>, start: usize, end: usize, out: &mut Vec<u8>) {
+pub(crate) fn history(ring: &VecDeque<u8>, range: Range<usize>, out: &mut Vec<u8>) {
     let mut scanner = Scanner::<4096>::default();
-    let mut retained = start..start;
-    for (index, &byte) in ring.iter().enumerate().take(end).skip(start) {
+    let mut retained = range.start..range.start;
+    for (index, &byte) in range.clone().zip(ring.range(range)) {
         let keep = match scanner.scan(byte) {
             Event::Pending | Event::Discard => false,
             Event::Text => !matches!(byte, 0x05 | 0x07),
             Event::Escape(final_byte) => final_byte != b'Z',
             Event::Csi(final_byte) => scanner.data().is_some_and(|data| match final_byte {
                 b'n' | b'c' | b't' | b'x' => false,
-                b'u' | b'q' if data.starts_with(b"?") || data.starts_with(b">") => {
-                    final_byte == b'u' && data.starts_with(b">")
-                }
+                b'u' => !data.starts_with(b"?"),
+                b'q' => !data.starts_with(b"?") && !data.starts_with(b">"),
                 b'p' => data == b"!",
                 b'J' => number(data) != Some(3),
                 _ => true,

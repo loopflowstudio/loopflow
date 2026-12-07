@@ -20,7 +20,7 @@ use super::input::{self, PendingInput};
 use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
-    close_viewers, deliver, dimensions, end_viewers, lifetime, native, output, place_events,
+    close_viewers, dimensions, end_viewers, lifetime, native, output, place_events,
     provider_exit_code, publish_reports, snapshot, viewer_hold, Settling, Sizing, Span, Viewer,
     HEARTBEAT_TIMEOUT, LIMIT,
 };
@@ -52,7 +52,7 @@ pub(super) struct Hosted {
     sizing: Sizing,
     size: (u16, u16),
     pending_input: PendingInput,
-    output: output::Output,
+    output: Box<output::Output>,
     exit: Option<(u8, Instant)>,
     client: Option<native::NativeClient>,
     announced: bool,
@@ -124,7 +124,7 @@ impl Hosted {
             sizing: Sizing::default(),
             size: (24, 80),
             pending_input: PendingInput::default(),
-            output: output::Output::new(true),
+            output: Box::new(output::Output::new()),
             exit: None,
             client: None,
             announced: false,
@@ -155,9 +155,9 @@ impl Hosted {
     /// built at the size its program last drew for.
     pub fn take_up(&mut self, rows: u16, cols: u16, start: u64, through: u64) {
         self.size = dimensions(rows, cols);
-        self.output.resize(self.size.0);
+        self.output.terminal.resize(self.size.0);
         if start != 0 {
-            self.output.restart_at_gap();
+            self.output.terminal.restart_at_gap();
         }
         self.replayed_through = (start < through).then_some(through);
     }
@@ -199,9 +199,9 @@ impl Hosted {
         self.viewers.push(Viewer::new(socket));
     }
 
-    /// The Program Status the execution's output reported, once it has a screen.
-    pub fn program_status(&self) -> Option<&loopflow_model::program_status::Records> {
-        self.output.program_status()
+    /// The Program Status the execution has reported.
+    pub fn program_status(&self) -> &loopflow_model::program_status::Records {
+        self.output.terminal.program_status()
     }
 
     pub fn reset_draft(&mut self, at: Instant) {
@@ -288,7 +288,7 @@ impl Hosted {
                                     "Provider input is busy"
                                 );
                                 if input::keys(&typed).next().is_some() {
-                                    output.acknowledge_results();
+                                    output.terminal.acknowledge_results();
                                 }
                                 if input::edits_prompt(&typed) {
                                     *draft = Some(Instant::now());
@@ -312,11 +312,7 @@ impl Hosted {
                                 if focused {
                                     sizing.touch(viewer);
                                 }
-                                if sizing.held_by(viewer)
-                                    && output
-                                        .terminal()
-                                        .is_some_and(|terminal| terminal.focus_reporting())
-                                {
+                                if sizing.held_by(viewer) && output.terminal.focus_reporting() {
                                     let report: &[u8] = if focused { b"\x1b[I" } else { b"\x1b[O" };
                                     let _ = pending_input.push(report);
                                 }
@@ -402,7 +398,7 @@ impl Hosted {
         let resized = new_size.is_some_and(|size| size != self.size);
         if let Some((rows, cols)) = new_size {
             self.size = (rows, cols);
-            self.output.resize(rows);
+            self.output.terminal.resize(rows);
         }
         let mut continuing_owner = false;
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
@@ -418,7 +414,7 @@ impl Hosted {
                     viewer.catching_up = true;
                     continuing_owner |= self.sizing.held_by(viewer);
                 } else {
-                    self.redraw |= !resized && self.output.wrapped();
+                    self.redraw |= !resized && self.output.terminal.history_truncated();
                     // Select the new owner's dimensions before painting its first
                     // screen, without waiting for a provider redraw.
                     paint(&self.output, child, viewer)?;
@@ -448,11 +444,9 @@ impl Hosted {
                 });
             }
             if fresh {
-                if let Some(status) = self.output.program_status() {
-                    viewer.event(Event::ProgramStatus {
-                        status: status.clone(),
-                    });
-                }
+                viewer.event(Event::ProgramStatus {
+                    status: self.output.terminal.program_status().clone(),
+                });
                 if let Some(client) = &self.client {
                     viewer.event(Event::Return {
                         detach: client.detach.clone(),
@@ -504,7 +498,6 @@ impl Hosted {
         place_events(&self.output, &mut self.viewers, self.announced);
         if let Some(held) = self.client.as_mut().map(native::NativeClient::expire) {
             self.deliver(
-                1,
                 &held,
                 answering && !self.replaying(),
                 Span::Aside { through: None },
@@ -556,7 +549,7 @@ impl Hosted {
                 // A launch that died before reporting its client's end.
                 if let Some(held) = self.client.take().map(native::NativeClient::release) {
                     remove_kept(&self.directory.join(NATIVE_CLIENT));
-                    self.deliver(1, &held, answering, Span::Aside { through: None });
+                    self.deliver(&held, answering, Span::Aside { through: None });
                 }
                 self.exit = Some((provider_exit_code(status), Instant::now()));
             }
@@ -586,7 +579,6 @@ impl Hosted {
             remove_kept(&self.directory.join(EXIT_RECORD));
             for line in &settled.lines {
                 self.deliver(
-                    1,
                     format!("\r\n{line}\r\n").as_bytes(),
                     answering,
                     Span::Aside { through: None },
@@ -609,16 +601,15 @@ impl Hosted {
             self.exit = Some((settled.code, Instant::now()));
         }
         // Include held native output and exit reports before announcing the end.
-        if self.output.ready() && self.output.program_status() != self.reported_status.as_ref() {
-            self.reported_status = self.output.program_status().cloned();
-            if let Some(status) = &self.reported_status {
-                for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
-                    viewer.event(Event::ProgramStatus {
-                        status: status.clone(),
-                    });
-                }
-                place_events(&self.output, &mut self.viewers, self.announced);
+        let status = self.output.terminal.program_status();
+        if self.output.terminal.at_ground() && self.reported_status.as_ref() != Some(status) {
+            self.reported_status = Some(status.clone());
+            for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
+                viewer.event(Event::ProgramStatus {
+                    status: status.clone(),
+                });
             }
+            place_events(&self.output, &mut self.viewers, self.announced);
         }
         if let Some((code, at)) = self.exit {
             if !self.announced && child.drained() && at.elapsed() > Duration::from_millis(50) {
@@ -652,7 +643,6 @@ impl Hosted {
         if let Some((requester, answers, text)) = self.close_notice.take() {
             self.close_reason = CloseReason::Retired;
             self.deliver(
-                1,
                 format!("\r\n{text}\r\n").as_bytes(),
                 answering,
                 Span::Aside { through: None },
@@ -673,12 +663,10 @@ impl Hosted {
     }
 
     fn leave_on_worker(&self, worker: &mpsc::Sender<StoreWork>) {
-        if let Some(bytes) = snapshot::encode(&self.output) {
-            let _ = worker.send(StoreWork::LeaveSnapshot {
-                terminal: self.id.clone(),
-                bytes,
-            });
-        }
+        let _ = worker.send(StoreWork::LeaveSnapshot {
+            terminal: self.id.clone(),
+            bytes: snapshot::encode(&self.output),
+        });
         let _ = worker.send(StoreWork::ReleaseViewerHold {
             terminal: self.id.clone(),
             previous: self.observed_hold,
@@ -696,16 +684,17 @@ impl Hosted {
         }
     }
 
-    fn deliver(&mut self, stream: u8, bytes: &[u8], answering: bool, span: Span) {
-        deliver(
-            &mut self.output,
-            &mut self.viewers,
-            &mut self.pending_input,
-            stream,
-            bytes,
-            answering,
-            span,
-        );
+    fn deliver(&mut self, bytes: &[u8], answering: bool, span: Span) {
+        if bytes.is_empty() {
+            return;
+        }
+        let replies = self.output.terminal.write(bytes, answering);
+        self.pending_input.push(&replies);
+        let reports = self.output.take_reports();
+        self.viewers.retain_mut(|viewer| {
+            !viewer.current() || viewer.deliver(bytes, span, reports.as_deref()).is_ok()
+        });
+        place_events(&self.output, &mut self.viewers, false);
     }
 
     fn deliver_chunk(&mut self, start: u64, raw: bool, bytes: &[u8], answering: bool) {
@@ -721,15 +710,15 @@ impl Hosted {
                 // this chunk. Only answer queries completed in the new bytes.
                 if answering && self.replaying() {
                     let (held, new) = ready.split_at(ready.len().saturating_sub(bytes.len()));
-                    self.deliver(1, held, false, Span::Aside { through: None });
-                    self.deliver(1, new, true, span);
+                    self.deliver(held, false, Span::Aside { through: None });
+                    self.deliver(new, true, span);
                 } else {
-                    self.deliver(1, &ready, answering, span);
+                    self.deliver(&ready, answering, span);
                 }
                 return;
             }
         }
-        self.deliver(1, bytes, answering, Span::Pty { start, end });
+        self.deliver(bytes, answering, Span::Pty { start, end });
     }
 
     /// Bring views that continued from a position to the live stream with
@@ -761,7 +750,7 @@ impl Hosted {
                     Err(error) => {
                         tracing::debug!(%error, viewer = %viewer.id, "view cannot continue from its position; painting it afresh");
                         viewer.catch_up = None;
-                        self.redraw |= !resized && self.output.wrapped();
+                        self.redraw |= !resized && self.output.terminal.history_truncated();
                         paint(&self.output, child, viewer)?;
                         viewer.event(Event::Live);
                         continue;
@@ -780,7 +769,7 @@ impl Hosted {
 
     fn check_gap(&mut self, previous: u64, next: u64) {
         if previous != next {
-            self.output.restart_at_gap();
+            self.output.terminal.restart_at_gap();
         }
     }
 
@@ -799,12 +788,12 @@ impl Hosted {
             let span = Span::Aside {
                 through: Some(chunk.end),
             };
-            self.deliver(1, &ready, answering, span);
+            self.deliver(&ready, answering, span);
         }
         self.check_gap(at, child.position());
         let raw = child.is_raw();
         let exit = ended.finish(raw, || child.restore_modes());
-        self.deliver(1, &exit, answering, Span::Aside { through: None });
+        self.deliver(&exit, answering, Span::Aside { through: None });
     }
 
     /// When this execution next needs a pass with no descriptor ready: held
@@ -893,12 +882,7 @@ pub(super) fn remove_kept(file: &std::path::Path) {
 /// Paint `viewer` the retained screen; it then stands at the PTY position
 /// that screen covers.
 fn paint(output: &output::Output, child: &Source, viewer: &mut Viewer) -> Result<()> {
-    if let Some(snapshot) = output.snapshot() {
-        viewer.stream(Tag::Snapshot, &snapshot)?;
-    }
-    for (stream, bytes) in output.tail() {
-        viewer.stream(Tag::stream(stream), bytes)?;
-    }
+    viewer.stream(Tag::Snapshot, &output.snapshot())?;
     viewer.catching_up = false;
     viewer.place(child.position());
     Ok(())

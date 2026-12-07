@@ -1,10 +1,9 @@
 //! Scan and replay held-terminal output without a VT display grid.
 
 mod modes;
-pub mod repaint;
+mod replay;
 mod scanner;
-mod status;
 mod terminal;
 
-pub use modes::Modes;
-pub use terminal::{Start, Terminal, EXIT_SNAPSHOT_BYTES};
+pub use replay::{AlternateScreen, RESET_DRAWING, RESET_MODES};
+pub use terminal::{Terminal, EXIT_SNAPSHOT_BYTES};

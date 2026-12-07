@@ -27,17 +27,16 @@ fn snapshot_preview_fixture() {
     std::env::set_var("LF_HOME", std::env::var_os("LOOPFLOW_VIEWER_HOME").unwrap());
     ctrlc::set_handler(|| crate::agent::exit_on_interrupt()).unwrap();
     let home = crate::store::lf_home_dir();
-    let mut saved = super::output::Output::new(true);
-    saved.process(1, b"\x1b[?1049h", false);
-    saved.process(1, MODES, false);
-    saved.process(
-        1,
+    let mut saved = super::output::Output::new();
+    saved.terminal.write(b"\x1b[?1049h", false);
+    saved.terminal.write(MODES, false);
+    saved.terminal.write(
         b"\x1b]4;1;rgb:12/34/56\x1b\\\x1b]10;rgb:ab/cd/ef\x1b\\\x1b[31msaved preview",
         false,
     );
     let screens = home.join("screens");
     std::fs::create_dir_all(&screens).unwrap();
-    let bytes = super::snapshot::encode(&saved).unwrap();
+    let bytes = super::snapshot::encode(&saved);
     std::fs::write(screens.join(format!("{SESSION}.screen")), bytes).unwrap();
 
     if matches!(case.as_str(), "resume" | "provider_failure") {
@@ -423,7 +422,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
                 .windows(b"\x1b]777;preview-ready\x07".len())
                 .any(|w| w == b"\x1b]777;preview-ready\x07")
         {
-            assert!(display.modes().alternate_screen());
+            assert!(display.alternate_screen());
             // SIGTERM exercises the registered cleanup; Rust Drop does not run.
             // SAFETY: this is the live child created by this fixture.
             unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) };
@@ -444,7 +443,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
                 .windows(b"live-ready".len())
                 .any(|w| w == b"live-ready")
         {
-            assert!(!display.modes().alternate_screen());
+            assert!(!display.alternate_screen());
             let mut expected = Terminal::new(24);
             if case == "modes" {
                 expected.write(MODES, false);
@@ -508,7 +507,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
         "{error}\n{}",
         String::from_utf8_lossy(&output)
     );
-    assert!(!display.modes().alternate_screen());
+    assert!(!display.alternate_screen());
     let mut fresh = Terminal::new(24);
     assert_eq!(mode_replies(&mut display), mode_replies(&mut fresh));
     // SAFETY: tcgetattr writes a termios for this live PTY.

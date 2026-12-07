@@ -16,7 +16,7 @@ pub mod registry;
 pub use output::local_directory_report;
 mod snapshot;
 mod stream;
-use loopflow_terminal::repaint as terminal;
+use loopflow_terminal as terminal;
 #[cfg(test)]
 mod viewer_tests;
 pub mod wire;
@@ -39,7 +39,6 @@ use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 
 use crate::harness::exit::{ExitSettlement, Settled};
-use input::PendingInput;
 use loopflow_model::id::{LfSessionId, TerminalId};
 use loopflow_storage::sqlite::ViewerHold;
 use wire::{Close, CloseReason, Decoder, Event, Incoming, Outgoing, Reply, Request, Tag};
@@ -639,6 +638,28 @@ impl Viewer {
         Ok(())
     }
 
+    fn deliver(&mut self, bytes: &[u8], span: Span, reports: Option<&[u8]>) -> io::Result<()> {
+        match span {
+            Span::Pty { start, end } => {
+                if self.position != start {
+                    self.place(start);
+                }
+                self.stream(Tag::Out, bytes)?;
+                self.position = end;
+            }
+            Span::Aside { through } => {
+                self.stream(Tag::Aside, bytes)?;
+                if let Some(at) = through.filter(|at| *at != self.position) {
+                    self.place(at);
+                }
+            }
+        }
+        if let Some(reports) = reports {
+            self.stream(Tag::Aside, reports)?;
+        }
+        self.flush()
+    }
+
     fn event(&mut self, event: Event) {
         self.seq += 1;
         self.events.push(wire::event(&self.nonce, self.seq, event));
@@ -908,7 +929,7 @@ fn publish_reports(output: &mut output::Output, viewers: &mut Vec<Viewer>) {
 /// feeding the raw stream to a terminal never sees one split. After the
 /// execution has ended nothing more completes, so they go at once.
 fn place_events(output: &output::Output, viewers: &mut Vec<Viewer>, announced: bool) {
-    let ready = output.ready() || announced;
+    let ready = output.terminal.at_ground() || announced;
     viewers.retain_mut(|viewer| {
         // Pending events and replies consume the same bounded queue as output,
         // including while the program leaves a terminal sequence unfinished.
@@ -930,57 +951,6 @@ enum Span {
     /// lf's own bytes, after which viewers stand at `through` when it is set:
     /// a native client's replacement for output it withheld, settled lines.
     Aside { through: Option<u64> },
-}
-
-/// Feed `bytes` to the retained screen and every current viewer. `answering`
-/// says the screen answers the program's queries: no viewer's terminal
-/// receiving this output will.
-fn deliver(
-    output: &mut output::Output,
-    viewers: &mut Vec<Viewer>,
-    pending_input: &mut PendingInput,
-    stream: u8,
-    bytes: &[u8],
-    answering: bool,
-    span: Span,
-) {
-    if bytes.is_empty() {
-        return;
-    }
-    let replies = output.process(stream, bytes, answering);
-    pending_input.push(&replies);
-    let reports = output.take_reports();
-    viewers.retain_mut(|viewer| {
-        !viewer.current() || {
-            let written = (|| {
-                match span {
-                    Span::Pty { start, end } => {
-                        // Output the ring dropped before this server read it
-                        // never reaches the viewer; its program is asked to
-                        // repaint.
-                        if viewer.position != start {
-                            viewer.place(start);
-                        }
-                        viewer.stream(Tag::Out, bytes)?;
-                        viewer.position = end;
-                    }
-                    Span::Aside { through } => {
-                        viewer.stream(Tag::Aside, bytes)?;
-                        if let Some(through) = through.filter(|through| *through != viewer.position)
-                        {
-                            viewer.place(through);
-                        }
-                    }
-                }
-                if let Some(reports) = &reports {
-                    viewer.stream(Tag::Aside, reports)?;
-                }
-                viewer.flush()
-            })();
-            written.is_ok()
-        }
-    });
-    place_events(output, viewers, false);
 }
 
 pub fn size() -> (u16, u16) {
@@ -1688,9 +1658,9 @@ mod tests {
 
     #[test]
     fn pending_events_are_bounded_even_inside_an_unfinished_terminal_sequence() {
-        let mut output = output::Output::new(true);
-        output.process(1, b"\x1b]unfinished", false);
-        assert!(!output.ready());
+        let mut output = output::Output::new();
+        output.terminal.write(b"\x1b]unfinished", false);
+        assert!(!output.terminal.at_ground());
         let (first, _first_peer) = UnixStream::pair().unwrap();
         let (second, _second_peer) = UnixStream::pair().unwrap();
         let mut viewers = vec![Viewer::new(first), Viewer::new(second)];

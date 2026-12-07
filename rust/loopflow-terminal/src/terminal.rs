@@ -1,19 +1,17 @@
 use std::collections::VecDeque;
 use std::io::Write;
 
-use loopflow_model::program_status::{Records, State};
+use loopflow_model::program_status::{Records, Report, State};
 
 use crate::modes::Modes;
-use crate::repaint;
+use crate::replay;
 use crate::scanner::{number, osc, Event, Scanner};
-use crate::status;
 
 const RING_CAPACITY: usize = 2 * 1024 * 1024;
 pub const EXIT_SNAPSHOT_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum Start {
+enum Start {
     #[default]
     Origin,
     Tracked,
@@ -93,12 +91,8 @@ impl Terminal {
         self.head.len == 0
     }
 
-    pub fn wrapped(&self) -> bool {
-        self.start() != Start::Origin
-    }
-
-    pub fn start(&self) -> Start {
-        self.tail.origin
+    pub fn history_truncated(&self) -> bool {
+        self.tail.origin != Start::Origin
     }
 
     pub fn restart_at_gap(&mut self) {
@@ -116,8 +110,8 @@ impl Terminal {
         self.modes.dec(1004) == Some(true)
     }
 
-    pub fn modes(&self) -> &Modes {
-        &self.modes
+    pub fn alternate_screen(&self) -> bool {
+        self.modes.alternate_screen()
     }
 
     pub fn title(&self) -> Option<&str> {
@@ -217,11 +211,11 @@ impl Terminal {
                         _ => return,
                     };
                     replies.extend_from_slice(reply);
-                    replies.push(if terminator == b'\\' { 0x1b } else { 0x07 });
                     if terminator == b'\\' {
-                        replies.push(b'\\');
+                        replies.push(0x1b);
                     }
-                } else if matches!(code, 0 | 2 | 7 | 133 | 7501 | 7577) && payload != b"?" {
+                    replies.push(terminator);
+                } else if payload != b"?" {
                     self.metadata.observe(code, payload);
                 }
             }
@@ -256,42 +250,43 @@ impl Terminal {
     }
 
     pub fn snapshot(&self, state: &[u8]) -> Vec<u8> {
-        self.replay(state, RING_CAPACITY, true)
+        let end = self.complete_end();
+        let mut bytes = replay::preamble(self.rows, self.received_output);
+        self.replay_history(&self.tail, 0..end, &mut bytes);
+        bytes.extend_from_slice(state);
+        // Live output may finish the last control sequence or UTF-8 character.
+        bytes.extend(self.ring.range(end..));
+        bytes
     }
 
     pub fn exit_snapshot(&self, state: &[u8]) -> Vec<u8> {
-        self.replay(state, EXIT_SNAPSHOT_BYTES, false)
-    }
-
-    fn replay(&self, state: &[u8], limit: usize, live: bool) -> Vec<u8> {
-        let mut bytes = repaint::preamble(self.rows, self.received_output);
-        let complete = self.ring.len().saturating_sub(self.head.len);
+        let end = self.complete_end();
+        let mut bytes = replay::preamble(self.rows, self.received_output);
+        // Budget for the mode header before choosing a ground-aligned start.
+        let reserve = bytes.len().saturating_add(state.len()).saturating_add(512);
+        let cutoff = end.saturating_sub(EXIT_SNAPSHOT_BYTES.saturating_sub(reserve));
         let mut tail = self.tail.clone();
         let mut start = 0;
-        if !live {
-            // Leave space for the preamble, tracked modes and authoritative OSC
-            // state within the same 256 KiB bound as the display tail.
-            let reserve = bytes.len().saturating_add(state.len()).saturating_add(512);
-            let cutoff = complete.saturating_sub(limit.saturating_sub(reserve));
-            for &byte in self.ring.iter().take(complete) {
-                if start >= cutoff && tail.scanner.len == 0 {
-                    break;
-                }
-                tail.advance(byte);
-                start += 1;
-            }
+        while start < end && (start < cutoff || tail.scanner.len != 0) {
+            tail.advance(self.ring[start]);
+            start += 1;
         }
-        if tail.origin == Start::Tracked && tail.scanner.len == 0 {
-            tail.modes.encode(&mut bytes);
-        }
-        repaint::history(&self.ring, start, complete, &mut bytes);
-        if state.len() <= limit.saturating_sub(bytes.len()) || live {
+        self.replay_history(&tail, start..end, &mut bytes);
+        if state.len() <= EXIT_SNAPSHOT_BYTES.saturating_sub(bytes.len()) {
             bytes.extend_from_slice(state);
         }
-        if live {
-            bytes.extend(self.ring.iter().skip(complete));
-        }
         bytes
+    }
+
+    fn complete_end(&self) -> usize {
+        self.ring.len().saturating_sub(self.head.len)
+    }
+
+    fn replay_history(&self, tail: &Tail, range: std::ops::Range<usize>, bytes: &mut Vec<u8>) {
+        if tail.origin == Start::Tracked && tail.scanner.len == 0 {
+            tail.modes.encode(bytes);
+        }
+        replay::history(&self.ring, range, bytes);
     }
 }
 
@@ -310,7 +305,7 @@ impl Metadata {
                 self.status.clear_live();
             }
             7501 => {
-                if let Some(report) = status::decode(payload) {
+                if let Some(report) = Report::decode_payload(payload) {
                     self.status.apply(report);
                 }
             }
@@ -430,7 +425,7 @@ mod tests {
             terminal.write(tail, false);
             // Evict past the first byte of the latest sequence.
             terminal.write(&vec![b'x'; RING_CAPACITY - tail.len() + 1], false);
-            assert_eq!(terminal.start(), Start::Tracked);
+            assert_eq!(terminal.tail.origin, Start::Tracked);
             assert_eq!(terminal.ring.front(), Some(&b'x'));
             assert!(terminal.ring.capacity() <= RING_CAPACITY);
             for snapshot in [terminal.snapshot(&[]), terminal.exit_snapshot(&[])] {
@@ -446,9 +441,9 @@ mod tests {
             }
             assert!(terminal.exit_snapshot(&[]).len() <= EXIT_SNAPSHOT_BYTES);
             terminal.restart_at_gap();
-            assert_eq!(terminal.start(), Start::Unknown);
+            assert_eq!(terminal.tail.origin, Start::Unknown);
             terminal.write(&vec![b'x'; RING_CAPACITY + 1], false);
-            assert_eq!(terminal.start(), Start::Unknown);
+            assert_eq!(terminal.tail.origin, Start::Unknown);
         }
     }
 

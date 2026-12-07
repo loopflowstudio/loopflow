@@ -19,11 +19,10 @@ fn path(session: &str) -> PathBuf {
 }
 
 /// Encode a preview without touching disk or SQLite on the relay thread.
-pub(super) fn encode(output: &Output) -> Option<Vec<u8>> {
-    let screen = output.terminal()?;
+pub(super) fn encode(output: &Output) -> Vec<u8> {
     let mut bytes = HEADER.to_vec();
-    bytes.extend(screen.exit_snapshot(&output.state()));
-    Some(bytes)
+    bytes.extend(output.terminal.exit_snapshot(&output.state()));
+    bytes
 }
 
 /// Write pre-encoded snapshot bytes for whoever reopens the terminal's Session.

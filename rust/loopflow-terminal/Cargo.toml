@@ -6,7 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-base64 = "0.22"
 loopflow-model = { path = "../loopflow-model" }
 
 [lints]

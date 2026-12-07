@@ -64,27 +64,8 @@ SUPPORTED_CAPTURE_LOOKUP = CaptureLookup("session_inputs by receipt_key", …)
 
 ## Passes
 
-### Pass 1: The probe in `scripts/check_migrations.py`
-
-- Add `CaptureLookup`, `SUPPORTED_CAPTURE_LOOKUP`, the probe ID constants, and one `_verify_capture(conn, lookup, migration)` that fails with the migration and lookup named.
-- Move runner-faithful foreign-key handling into `_apply`.
-- Replay and probe on every run with `origin/main`; probe after each candidate in `_check_staging`.
-- Run `uv run --managed-python python scripts/check_migrations.py` on the real repo and keep the 31 existing tests green.
-- Rerun the one-off real-history December script from `.lf/scratch/` and keep its output for the PR description. Do not commit the script.
-
-### Pass 2: Regression tests
-
-In `python/tests/test_check_migrations.py`, on temp repos whose `origin/main` carries toy `agent_sessions` and `session_inputs` tables with the seed's columns:
-
-- December-shape cutover (a `session_events` table keeps its columns while `kind='captured'` rows move out): `_compare` is clean and the pre-December lookup fails with the migration and lookup named.
-- An unrelated additive migration passes end to end through the CLI.
-- A preserving expand (adds `session_captures`, copies rows, keeps `session_inputs`, marks `-- leaving: session_inputs LOO-1`) passes.
-- `session_inputs` replaced by an equivalent readable view passes `_verify_capture` (called directly, since `_compare` still wants a contract for a table drop).
-- Missing owner, duplicate owner, changed `session_id`, changed `seq`, and broken `current_capture` each fail with the migration and lookup named.
-- Dropping `session_inputs`: fails when unaged, unmarked, or missing `-- exports:` (from `_check_contract`); fails when aged and valid but the lookup still reads `session_inputs`; passes when aged and valid and the lookup is repinned to `session_captures`. An aged unrelated contract that empties `session_inputs` fails.
-- `origin/main` with `agent_sessions` but a seed the schema rejects fails, naming the lookup.
-
-Then run `uv run python scripts/check_repo_rules.py`, `uv run --managed-python python scripts/check_architecture.py`, and `uv run python scripts/schema_page.py --check`.
+- Pass 1 complete in `311e0d538`. The real CI entry point resolved the seeded capture. See `.lf/scratch/december-capture-replay.txt` for the PR description. The December schema comparison found no breaks while the old lookup lost the capture. The replacement lookup uses indexes for both the receipt key and the Session ID.
+- Pass 2 complete in `489486ee17`. All 50 focused tests passed, along with Ruff, repository rules, architecture, schema page, and the replay used by model size and due removals. Due removals listed schema entries with Task states reported as unknown by the existing tracker reader.
 
 ## Deferred findings
 

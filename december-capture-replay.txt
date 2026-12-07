@@ -1,0 +1,7 @@
+single_writer_run_session_steer_move.sql (SQLite 3.50.4)
+old lookup: []
+new lookup: [('session_0123456789abcdef0123456789abcdef', 42, 'session_0123456789abcdef0123456789abcdef', 42)]
+drops=[], breaks=[]
+Supported lookup query plan:
+SEARCH c USING INDEX sqlite_autoindex_session_inputs_1 (receipt_key=?)
+SEARCH s USING INDEX sqlite_autoindex_agent_sessions_1 (id=?) LEFT-JOIN

@@ -158,11 +158,17 @@ lf session history show SESSION --instructions --json # why each instruction/ski
 lf session usage --work INF-123 --json                # token and cost breakdown
 lf session usage --weekly --json                      # weekly context cost and turn latency
 lf run ls --json                                      # active and recent Runs
+lf machine state --json                               # all reported execution across registered Machines
 lf machine ready --json                               # Ready Work (`status: ["ready"]`) and provider waits across registered Machines
 ```
 
-Add `--subscribe` to `lf work tree`, `lf work ls`, `lf work show`, `lf memory list`, `lf session ls`, `lf session history`,
-`lf session transcript`, `lf machine state`, `lf machine ready`, or `lf repo tracker` for live NDJSON updates until stdin closes.
+Both Machine commands return entries with `machine`, `label`, and `reading`.
+Check `reading.kind` before reading `reading.value`.
+
+Add `--subscribe` to `lf work tree`, `lf work ls`, `lf work show`,
+`lf memory list`, `lf session ls`, `lf session history`, `lf session transcript`,
+`lf machine state`, `lf machine ready`, or `lf repo tracker` for live NDJSON
+updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
 pane automation, and `lf --machine <id>` to run any command on a remote

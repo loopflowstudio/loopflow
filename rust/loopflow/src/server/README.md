@@ -31,15 +31,16 @@ nc -U ~/.lf/machine.sock
 
 `work.tree` accepts `{ root, depth, include_ended }`, returns `WorkList`, and
 supports live subscriptions (`Watch::Planning`). `root: null` starts at
-`My Work`; `include_ended: false` prunes ended subtrees (always keeping an
-explicitly requested `root`). Each `Work` carries optional typed modalities
-(`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`.
+`My Work`. Depth counts levels below the root, defaults to 64, and is capped
+at 64. `include_ended: false` prunes ended subtrees and keeps the root itself.
+Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`,
+`chat`) plus `ended`, `rank`, and `owner`.
 
 ```json
 {"type":"request","id":"wg-1","operation":{"kind":"work.get","directory":"/repo","work":"LOO-12"},"select":null,"sender":null,"request_id":null}
 ```
 
-`work.get` returns `WorkDetail` (`work` matching `work.tree` byte-for-byte,
+`work.get` returns `WorkDetail` (`work` from the same projection as `work.tree`,
 root→leaf `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`). Its
 planning facts carry no local path, Workspace, or Run. `lf work show --json`
 and `work.get` return the same projection on the same Machine. `spend.machines`
@@ -47,9 +48,9 @@ is a flat list of `MachineSpend` entries (`machine_id`, `completeness`,
 `synced_at`, `cost_usd`, `input_tokens`, `output_tokens`). It sums attributed
 turns for this Work and its descendants using live local history (`synced_at: null`)
 on the answering Machine and cached daily rollups from the Personal channel
-(`synced_at: Some(...)`) for other Machines. If local history is unreadable,
-its last rollup is used when available. Cost is `null` when no turn reported
-it, and `completeness: "partial"` when only some did.
+for other Machines (with a Unix timestamp in `synced_at`). If local history is
+unreadable, its last rollup is used when available. Cost is `null` when no turn
+reported it, and `completeness: "partial"` when only some did.
 
 `work.open` (`{ directory, work, watching: bool }`) updates `watching` on the
 owning Machine and returns the updated `WorkExecution`.
@@ -88,7 +89,7 @@ owning Machine and returns the updated `WorkExecution`.
 
 `machines.state` accepts `{ status: Option<Vec<WorkExecutionStatus>> }` for
 one-shot reads and subscriptions from local clients, returning
-`Vec<MachineReading<MachineState>>` (this Machine first, then live registered
+`Vec<MachineReading<MachineState>>` (this Machine first, then registered
 peers sorted by `MachineId`, excluding ended rentals and blank routes). Each
 entry puts `machine` and `label` at the top level beside `reading`
 (`live | cached | unreachable`); `MachineState` carries no inner `machine`
@@ -96,10 +97,9 @@ field.
 
 - `status: null` returns full `MachineState` (`observed_at`, `works`,
   `unbound_workspaces`, `unbound_sessions`, `provider_limits`).
-- `status: [...]` (used by `lf machine ready` and Mobile with
-  `status: ["ready"]`) retains only matching `works`, clears
-  `unbound_workspaces` and `unbound_sessions`, and passes `provider_limits`
-  through.
+- `status: [...]` retains matching `works`, clears `unbound_workspaces` and
+  `unbound_sessions`, and passes `provider_limits` through. `lf machine ready`
+  passes `status: ["ready"]`.
 - Each peer is asked only single-Machine unfiltered
   `machine.state(status: null)`, and `machines.state` from a peer connection is
   refused with `invalid`. Peer connections verify `Welcome.machine.id` against

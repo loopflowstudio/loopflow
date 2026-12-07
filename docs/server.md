@@ -14,10 +14,9 @@ running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
-Server protocol revision 16 carries Work IDs as strings in Session, memory,
-and activity readings. Planning rows carry direct Work parents and effective
-tracker links. Update the app, CLI, and Machines you connect to
-together so they can negotiate the same revision.
+Server protocol revision 23 serves scoped Work trees and a shared Machine
+execution feed. Update the Desktop app, iPhone app, CLI, and servers on the
+Machines you connect to together so they can negotiate the same revision.
 
 ## Pick the right command
 
@@ -152,16 +151,16 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 
 | Operation | What it returns or changes |
 |---|---|
-| `work.tree` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Defaults to `My Work` (`root: null`) and prunes ended subtrees unless `include_ended: true`. Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
-| `machines.state` | Returns an array of `MachineReading<MachineState>` across this Machine and live registered peers. Accepts an optional `status` filter (`running`, `ready`, `waiting`, `held`, `idle`); `lf machine state --json` reads unfiltered (`status: null`) and `lf machine ready --json` queries `status: ["ready"]`. |
-| `machine.state` | Single-Machine `MachineState`: `observed_at`, `works` (one `WorkExecution` per active or watched Work with `watching`, derived `status`, `primary_run`, `checkpoints`, `workspaces`, `sessions`, and `sentence`), `unbound_workspaces`, `unbound_sessions`, and `provider_limits` (active provider rate-limit waits on this Machine). When `status` is set, retains matching `works`, clears `unbound_workspaces` and `unbound_sessions`, and passes `provider_limits` through. |
+| `work.tree` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
+| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state`. `lf machine state --json` passes `status: null` and `lf machine ready --json` passes `status: ["ready"]`. |
+| `machine.state` | Returns local `MachineState` with `observed_at`, `works`, `unbound_workspaces`, `unbound_sessions`, and `provider_limits`. The `works` entries are `WorkExecution` records for Work with local activity, a watch, or a hold. A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits through. |
 | `run.get` | A Run with its named or frozen ephemeral Flow and steps. |
 | `session.get` | A Session with presence, bind-once `work_id`, viewers, usage and recorded route. Unrecorded `routed_agent` and `fallback_reason` are `null`. |
 | `steer.get` | A saved steer with its `origin_id`, receipt `sentence`, per-Session `deliveries`, and `retractable` flag, or `null` if absent. One-shot reads and subscriptions follow the supplied Task to its Machine. A repository steer has a null target until its repository has a Work. |
 | `steer.preview` | The Sessions delivery would reach, with their receipt sentences. Wave and repository targets cover their subtree on the saving Machine. A Task preview follows its owner. An absent target returns `null`. An unreachable owner returns `unavailable`. |
 | `checkpoint.reply` | Atomically answers a step at its waiting generation and starts its continuation. The winner gets `accepted`. Repeat replies get `already_answered` with the winning answer. A stale generation returns `conflict`. |
 | `steer.retract` | Atomically retracts a steer before any Session claims it. |
-| `work.open` | Sets `watching` (`true` or `false`) on the owning Machine, advances the planning revision, and returns the updated `WorkExecution`. |
+| `work.open` | Sets `watching` (`true` or `false`) on the owning Machine and returns the updated `WorkExecution`. When the bit changes, the Machine advances its planning revision. |
 
 `machines.state` returns this Machine first, followed by registered peers in
 Machine ID order. Ended rentals and peers without a route are excluded. Each
@@ -186,12 +185,11 @@ delivery. These reads watch the `planning`, `sessions`, `graphs`, and
   “as of” time. Answering while their owner is offline returns `unavailable`
   and names the Machine.
 
-Each `WorkExecution.status` is derived once in Rust in precedence order: `held`
-(paused on this Machine), `ready` (an unanswered checkpoint addressed to you or
-a blocked PR landing on one of the Work's live Workspaces), `running`,
-`waiting`, or `idle`. Ready belongs to Work only: Session turn completions and
-unbound Workspaces stay out of Ready, and watching a Work (`watching: true`)
-does not hide its checkpoints from Ready.
+Rust derives `WorkExecution.status` in order of precedence. A local pause gives
+`held`. An unanswered checkpoint addressed to you or a blocked PR landing on
+one of the Work's live Workspaces gives `ready`, including when you are watching
+that Work. A running or waiting primary Run gives `running` or `waiting`.
+Everything else is `idle`.
 
 Send `work` with every `checkpoint.reply`. A Work ID routes to its owner.
 A null Work answers locally. A step missing from the local store in that case

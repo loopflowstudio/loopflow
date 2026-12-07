@@ -24,20 +24,20 @@ Machine placement, Task execution state, and compiled Graph views.
 `WorkspaceList`), and `*Request`/`*Result` (`RunAdmitRequest`,
 `RunAdmitResult`, `CheckpointReplyRequest`, `CheckpointReplyResult`).
 
-Target wire types use `WorkId` everywhere (never `RepositoryId`). `Work`
-carries 0..=1 typed external modalities (`repository`, `tracker`, `doc`,
-`chat`) plus `ended`, `rank`, and `owner` (with optional `machine_id`, no local
-label). `WorkSpend` holds a flat `machines: Vec<MachineSpend>` with
-`completeness` and `synced_at`.
+Target wire types identify repositories by their `WorkId`. `Work` has one
+nullable field per modality (`repository`, `tracker`, `doc`, `chat`) and carries
+`ended`, `rank`, and `owner`. A `WorkOwner` can include a `machine_id`. Machine
+labels come from `MachineReading.label`. `WorkSpend` holds a flat
+`machines: Vec<MachineSpend>` with `completeness` and `synced_at`.
 
 A Machine reports its `MachineState` (`observed_at`, `works: Vec<WorkExecution>`,
 `unbound_workspaces`, `unbound_sessions`, and `provider_limits: Vec<ProviderLimit>`
 for active rate-limit waits in force on that Machine). Each `WorkExecution`
 carries `watching` and one canonical Rust-derived `status: WorkExecutionStatus`
-(`running | ready | waiting | held | idle`); `ready` covers unanswered
-person-addressed checkpoints and blocked PR landings on the Work's live
-Workspaces (never Session turn completions or unbound Workspaces). All-Machines
-reads wrap per-Machine payloads in `MachineReading<T>` (`machine`, `label`,
+(`held`, `ready`, `running`, `waiting`, `idle` in order of precedence). `ready`
+covers unanswered checkpoints addressed to a person and blocked PR landings
+on the Work's live Workspaces. All-Machines reads wrap per-Machine payloads in
+`MachineReading<T>` (`machine`, `label`,
 `reading`) to distinguish a live answer, a cached value with a timestamp, and
 an unreachable Machine with no payload:
 

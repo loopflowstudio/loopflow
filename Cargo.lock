@@ -1811,10 +1811,13 @@ name = "loopflow-model"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "hex",
  "rusqlite",
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
  "thiserror 2.0.21",
  "time",
  "uuid",

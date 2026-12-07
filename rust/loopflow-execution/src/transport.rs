@@ -9,6 +9,7 @@ pub mod input;
 mod lifetime;
 mod native;
 mod output;
+pub mod program_resume;
 mod relay;
 use relay::{attach_with_terminal, RelayInput, STDOUT_HOLDS_RECORD};
 pub use relay::{relay, relay_over, relay_socket, ReturnCommand};

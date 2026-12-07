@@ -237,7 +237,7 @@ public enum ServerOperation: Encodable, Sendable {
         case kind, bytes, session, request, rows, cols, task, machine, settings, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
         case placement
-        case query, change, seat, text, lastReadKey = "last_read_key"
+        case query, change
     }
     public func encode(to encoder: Encoder) throws {
         switch self {
@@ -262,25 +262,14 @@ public enum ServerOperation: Encodable, Sendable {
         case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
         case .sessionDraftSet(let session, let task, let seat, let text):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.draft.set", forKey: .kind)
-            try box.encode(session, forKey: .session)
-            try box.encode(task, forKey: .task)
-            try box.encode(seat, forKey: .seat)
-            try box.encode(text, forKey: .text)
+            try TaggedFields("session.draft.set", ["session": session, "task": task, "seat": seat, "text": text])
+                .encode(to: encoder, tag: "kind")
         case .sessionDraftClaim(let session, let task, let seat):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.draft.claim", forKey: .kind)
-            try box.encode(session, forKey: .session)
-            try box.encode(task, forKey: .task)
-            try box.encode(seat, forKey: .seat)
+            try TaggedFields("session.draft.claim", ["session": session, "task": task, "seat": seat])
+                .encode(to: encoder, tag: "kind")
         case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("session.reading.handoff", forKey: .kind)
-            try box.encode(session, forKey: .session)
-            try box.encode(task, forKey: .task)
-            try box.encode(seat, forKey: .seat)
-            try box.encode(lastReadKey, forKey: .lastReadKey)
+            try TaggedFields("session.reading.handoff", ["session": session, "task": task, "seat": seat, "last_read_key": lastReadKey])
+                .encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

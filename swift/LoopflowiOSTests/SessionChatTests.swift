@@ -158,8 +158,11 @@ final class SessionChatTests: XCTestCase {
             XCTAssertNoThrow(try workspace.inspect().find(text: "Steer Session"))
             try await Self.until { stream.model.canHandoffReading }
             try workspace.inspect().find(button: "Continue on Mac").tap()
-            try await Self.until { await fixture.server.readingHandoffs.count == 1 }
+            try await Self.until {
+                (try? workspace.inspect().find(text: "Reading position saved for Mac. This Session keeps running here.")) != nil
+            }
             let handoffs = await fixture.server.readingHandoffs
+            XCTAssertEqual(handoffs.count, 1)
             let handoff = try XCTUnwrap(handoffs.first)
             XCTAssertEqual(handoff["task"], .string(fixture.task.id))
             XCTAssertEqual(handoff["session"], .string(fixture.sessionID))

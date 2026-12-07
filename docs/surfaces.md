@@ -741,15 +741,17 @@ switch between a Task's interactive Sessions).
 
 ### Pick up between Mac and iPhone
 
-Suppose you are reading `LOO-12` in Desktop's **Chat** pane and have typed half
-a steer before stepping away from your desk. Press `h` while the Chat pane has
-focus and you aren't in a text field, or click **Continue on iPhone** in the
-toolbar. Desktop flushes your draft to the Session's owning Machine, records
-the bottom-most visible transcript item, and confirms the position was saved
-and the Session keeps running untouched. If there's no visible transcript
-item yet, the handoff button is disabled.
+Click **Continue on iPhone** in Mac Chat, or press `h` with the transcript
+focused. Chat saves pending draft text before recording the bottom-most visible
+item. The button becomes available once an item is visible. To hand off in the
+other direction, tap **Continue on Mac** on the phone. Both actions leave the
+running terminal and its grid untouched.
 
-Open `LOO-12` on your iPhone and **Session** stays in Chat:
+Open the same Session on iPhone. If the handoff is newer than the last
+transcript the phone received, Chat scrolls once to the marked item. An open
+Chat follows a new handoff as it arrives. The mark works inside a folded
+**Compact** read group or a hidden **Zen** item. It appears only while the
+item is in the loaded window.
 
 ```text
 ─────── Read on Mac up to here ───────
@@ -759,50 +761,31 @@ Mac is drafting (38 chars) · Continue here
 [ Steer Session…                          ]
 ```
 
-Tap **Continue here** to move the draft into the phone's composer. The Mac
-clears its copy if you haven't edited it, even if you send the draft from your
-phone before the Mac wakes. If the phone's composer already has text, confirm
-before replacing it. To go the other way, tap **Continue on Mac** in the
-iPhone toolbar and pick up in Desktop's Chat pane. Neither direction attaches
-a terminal, shifts terminal focus, or resizes the held PTY.
+Tap **Continue here** to move the text into the phone’s composer. If it already
+contains text, Chat asks before replacing it. The Mac clears its confirmed
+copy if you haven’t edited it, even if the phone sends it before the Mac wakes.
+Attachments and stashed drafts stay on their device.
 
-- **One held draft per Session.** Drafting in Chat syncs to the owning Machine
-  after a short pause (no per-keystroke mirroring) and clears immediately when
-  the composer is emptied or sent. The Machine keeps draft text only in memory
-  and prunes drafts left idle for 24 hours on later continuity writes. Other
-  devices show who holds the draft and its character count. Only composer text
-  transfers when you tap **Continue here**. Attachments and stashed drafts stay
-  on the device. Local drafts survive disconnects and server restarts untouched,
-  and older servers that do not support continuity stay quiet while Chat and
-  steers keep working.
-- **Reading handoff follows once.** A handoff inserts a quiet `Read on Mac up to
-  here` (or `Read on iPhone up to here`) hairline rule immediately after the
-  recorded item—even when that item is folded inside a **Compact** read group or
-  hidden in **Zen**—and scrolls to it once: live when the other device is
-  already subscribed, or on open when the handoff is newer than the last
-  transcript that device received. If the recorded item has aged past the loaded
-  tail window, no rule is inserted.
-- **Deterministic catch-up summary after being away.** When Chat returns after
-  the transcript was out of reach—a dropped connection, Mac sleep, or iPhone
-  suspend or cold relaunch—it counts committed activity strictly past the last
-  item received before the gap and renders one quiet hairline rule at the resume
-  point. On a cold iPhone launch, the cached tail supplies the last received item
-  and the time it was received.
+Each Session has one shared draft. Typing saves it after a short pause, and
+sending or emptying the composer clears it immediately. Other devices see the
+holder and character count until they claim it. The owning Machine keeps drafts
+and handoffs in memory and prunes them on writes after 24 idle hours. Requests
+follow a Task when it moves Machines, but its saved position and draft stay on
+the previous Machine. Local composer text survives a disconnect or server
+restart. Chat and steers also work with older servers.
 
-  ```text
-  While away (4 min): 2 turns finished, 3 commands ran, none failed.
-  ```
+After a disconnect, Mac sleep, or iPhone suspend, Chat counts committed activity
+past the last received item. A relaunched iPhone uses its cached transcript and
+receipt time. Switching to another Mac app keeps the transcript live.
 
-  Counts come strictly from committed transcript facts (finished or interrupted
-  turns, commands, file edits, failed tools, and omitted records—never
-  LLM-summarized). Nothing new landed means no rule appears; if activity moved
-  past the bounded tail window while away, the rule reports truncation instead
-  of inventing counts. Switching away from Desktop on a Mac keeps reading live
-  and never adds a catch-up rule. When both a handoff rule and a catch-up rule
-  are present, Chat scrolls to the handoff rule.
-- **Tasks on another Machine.** Draft requests, handoff requests, and
-  continuity subscriptions follow the Task to its owning Machine. Drafts
-  and handoffs held in the old Machine's memory do not migrate.
+```text
+While away (4 min): 2 turns finished, 3 commands ran, none failed.
+```
+
+The summary counts finished or interrupted turns, commands, file edits, failed
+tools, and omitted records. An empty interval stays quiet. If the last received
+item has aged past the loaded window, Chat reports that limit. When both rules
+appear, Chat scrolls to the reading handoff.
 
 ## Script Desktop
 

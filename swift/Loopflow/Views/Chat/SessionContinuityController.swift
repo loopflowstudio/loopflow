@@ -26,10 +26,9 @@ public final class SessionContinuityController {
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, any Error>?
     @ObservationIgnored private var transcriptBeforeWatch: Date?
-    @ObservationIgnored private var receivedBaseline = false
     @ObservationIgnored private var readingRevision = 0
     @ObservationIgnored private var editRevision = 0
-    @ObservationIgnored private var confirmedDraft: (revision: String, edit: Int)?
+    @ObservationIgnored private var confirmedDraftRevision: String?
     @ObservationIgnored private var dirty: Bool
     @ObservationIgnored private var heldDraft = false
     @ObservationIgnored private var recoveryAttempted = false
@@ -62,7 +61,6 @@ public final class SessionContinuityController {
         // Start before the host applies its first fresh tail. The two watches
         // may deliver in either order, so their current timestamps can't race.
         transcriptBeforeWatch = model?.receivedAt
-        receivedBaseline = false
         reader = Task { [weak self] in
             do {
                 for try await bytes in stream.lines {
@@ -115,8 +113,10 @@ public final class SessionContinuityController {
             defer { self?.saving = nil }
             let reply = try await query.setSessionDraft(session: session, task: route, seat: seat, text: text)
             guard let self else { return }
-            confirmedDraft = reply.draft.map { ($0.revision, edit) }
-            if editRevision == edit { dirty = false }
+            if editRevision == edit {
+                confirmedDraftRevision = reply.draft?.revision
+                dirty = false
+            }
             if readingRevision == reading { receive(reply) }
             // The watch can report the transfer before the save reply arrives.
             clearClaimedDraft()
@@ -143,13 +143,10 @@ public final class SessionContinuityController {
     }
 
     func composerChanged() {
+        confirmedDraftRevision = nil
         editRevision += 1
         dirty = true
         scheduleSave()
-    }
-
-    func transcriptAvailabilityChanged() {
-        resumePendingWork()
     }
 
     private func requireAvailable() throws {
@@ -164,10 +161,10 @@ public final class SessionContinuityController {
         if let next {
             let remoteHandoff = next.handoff.flatMap { $0.from.id == seat.id ? nil : $0 }
             let shouldFollow = remoteHandoff.map { handoff in
-                receivedBaseline || transcriptBeforeWatch.map { handoff.recordedAt > $0 } ?? true
+                transcriptBeforeWatch.map { handoff.recordedAt > $0 } ?? true
             } ?? false
             model?.applyReadingHandoff(remoteHandoff, follow: shouldFollow)
-            receivedBaseline = true
+            transcriptBeforeWatch = nil
             let ownsDraft = next.draft?.holder.id == seat.id
             clearClaimedDraft()
             heldDraft = ownsDraft
@@ -180,10 +177,9 @@ public final class SessionContinuityController {
     }
 
     private func clearClaimedDraft() {
-        guard let confirmedDraft, confirmedDraft.edit == editRevision,
-              confirmedDraft.revision == continuity?.claimedDraftRevision else { return }
+        guard let confirmedDraftRevision, confirmedDraftRevision == continuity?.claimedDraftRevision else { return }
         model?.replaceDraftFromContinuity("")
-        self.confirmedDraft = nil
+        self.confirmedDraftRevision = nil
         editRevision += 1
         dirty = false
     }
@@ -203,7 +199,7 @@ public final class SessionContinuityController {
         }
     }
 
-    private func resumePendingWork() {
+    func resumePendingWork() {
         if canRecoverClaim {
             Task { [weak self] in
                 guard let self, canRecoverClaim else { return }
@@ -235,7 +231,7 @@ public final class SessionContinuityController {
         // the reply after a newer observation shows another seat took it.
         if editRevision == edit, heldDraft {
             model?.replaceDraftFromContinuity(reply.text)
-            confirmedDraft = reply.continuity.draft.map { ($0.revision, edit) }
+            confirmedDraftRevision = reply.continuity.draft?.revision
             dirty = false
         }
     }

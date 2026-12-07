@@ -93,8 +93,7 @@ actor HeldServer: ServerCarrier {
                                    "unavailable": page == nil ? "Machine offline" as Any : NSNull()]])
             case "session.continuity" where supportsContinuity:
                 answer(id, result: NSNull())
-                let body = ["session_id": try XCTUnwrap(operation?["session"] as? String) as Any,
-                            "draft": NSNull(), "handoff": NSNull()]
+                let body = try emptyContinuity(for: operation)
                 deliver(["type": "reading", "id": id as Any, "checkpoint": "continuity",
                          "frame": ["answers": NSNull(), "read_at": NSNull(), "body": body, "unavailable": NSNull()]])
             default:
@@ -104,8 +103,7 @@ actor HeldServer: ServerCarrier {
             deliver(reading(id, answers: json["checkpoint"]))
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
-            let session = try XCTUnwrap(operation?["session"] as? String)
-            answer(id, result: ["session_id": session as Any, "draft": NSNull(), "handoff": NSNull()])
+            answer(id, result: try emptyContinuity(for: operation))
         case "request" where kind == "session.steer":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
             let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
@@ -140,6 +138,11 @@ actor HeldServer: ServerCarrier {
     func close() async {
         receiving?.resume(returning: nil)
         receiving = nil
+    }
+
+    private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
+        ["session_id": try XCTUnwrap(operation?["session"] as? String),
+         "draft": NSNull(), "handoff": NSNull(), "claimed_draft_revision": NSNull()]
     }
 
     private func answer(_ id: String?, result: Any) {

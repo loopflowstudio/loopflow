@@ -83,63 +83,30 @@ subscription names it in an `unavailable` frame.
 
 ## Session continuity
 
-`session.continuity` (one-shot read and live `subscribe`) plus
-`session.draft.set`, `session.draft.claim`, and `session.reading.handoff`
-(additive `ServerOperation` requests on protocol revision 19) hold one
-ephemeral draft and one reading-position handoff per Session strictly in server
-memory. The server checks the existing Session record but writes neither
-continuity data nor request receipts to SQLite.
+The owning Machine holds one draft and one reading handoff per Session in RAM.
+Pass the Task to route requests to its Machine. Subscriptions follow Task moves
+and report `unavailable` when the Machine goes offline. Drafts and handoffs
+stay on the Machine that received them. All four operations return `not_found`
+for an unknown Session.
 
-```json
-// Subscribe to continuity metadata (never includes raw draft text)
-{"type":"subscribe","id":"sc-1","operation":{"kind":"session.continuity","session":"session_21fe…","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+| Operation | Behavior |
+|---|---|
+| `session.continuity` | Read or subscribe to draft metadata, the last claimed revision, and the reading handoff. All three are null for an untouched Session. |
+| `session.draft.set` | Save text under the install’s seat ID, or clear it with `""`. A draft held by another seat returns `conflict`. Each nonempty save gets a new revision. |
+| `session.draft.claim` | Transfer ownership and return the text to the caller. Claiming as the holder returns the same draft and revision. An empty draft returns `not_found`. |
+| `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. Await the draft save before sending a handoff. |
 
-// Claim the draft on iPhone — returns text only to the claiming client
-{"type":"request","id":"dc-1","operation":{"kind":"session.draft.claim","session":"session_21fe…","task":"LOO-12","seat":{"id":"seat_iphone_1","device":"iPhone"}},"select":null,"sender":null,"request_id":null}
-```
+On transfer, the Machine publishes the outgoing revision as
+`claimed_draft_revision` and assigns the new holder a fresh revision. The marker
+survives clearing the draft. A returning client clears its local copy only when
+the marker matches its confirmed edit. A server restart clears the draft, handoff, and claim marker.
+Draft text stays out of broadcasts, logs, SQLite, and the journal.
+[Example claim response](../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json).
 
-```json
-{
-  "text": "Check the retry budget before landing.",
-  "continuity": {
-    "session_id": "session_21fe…",
-    "draft": {"holder": {"id": "seat_iphone_1", "device": "iPhone"}, "char_count": 38, "updated_at": 1796507012000, "revision": "8cb6221f-b8f1-4592-8641-06d956cad713"},
-    "handoff": {"from": {"id": "seat_mac_1", "device": "Mac"}, "last_read_key": {"source_gen": "gen_1", "record_locator": "line:18", "part_ordinal": 0}, "handed_off_at": 1796507004000},
-    "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
-  }
-}
-```
-
-- **Seats and ownership.** Each app install identifies itself with
-  `seat: { id, device }` (`ContinuitySeat`, preserved across reconnects).
-  `session.draft.set` upserts (or clears with `""`) when the draft is empty or
-  held by `seat`, returning `SessionContinuity` or `conflict` when another seat
-  holds it. Every nonempty save and ownership transfer assigns a new opaque
-  draft `revision`. `session.draft.claim` transfers ownership to `seat` and
-  publishes the outgoing revision as `claimed_draft_revision`. That marker
-  survives a draft clear so a returning client can remove its unchanged,
-  confirmed copy without treating an empty server as evidence of a transfer.
-  Claiming as the current holder is idempotent (enabling lost-reply recovery).
-  Claim returns `not_found` when no draft exists.
-  `session.reading.handoff` records `{ from, last_read_key,
-  handed_off_at }` without carrying draft text. Await any pending
-  `session.draft.set` before sending the handoff. Both timestamps are Unix
-  milliseconds.
-- **Privacy and lifecycle.** Draft text stays only in server RAM (never written
-  to SQLite, `.lf/journal`, or logs; debug formatting redacts it) and never
-  appears on `session.continuity` broadcasts. All four operations return
-  `not_found` for a Session this Machine has no record of; a known untouched
-  Session reads `{ draft: null, handoff: null, claimed_draft_revision: null }`.
-  Restarting the server drops continuity while clients retain their local drafts.
-- **Peer routing and bounds.** Passing `task` forwards all four operations to
-  the Task's owning Machine (`session.continuity` subscriptions follow Task
-  moves and emit `unavailable` when that Machine is offline). The old Machine's
-  in-memory draft and handoff do not migrate. Drafts are capped
-  at `64 KiB` UTF-8 (`seat.id` 1–128 bytes, `seat.device` 1–64 bytes,
-  `TranscriptItemKey` string fields ≤ 512 bytes; invalid inputs return
-  `invalid`). The store tracks up to `1,024` Sessions and prunes entries idle
-  over 24 hours on writes. At capacity, it evicts the oldest entry without an
-  active watch or answers `busy` if all entries are watched.
+Drafts accept up to 64 KiB of UTF-8. Seat IDs accept 1–128 bytes, device names
+1–64 bytes, and each transcript key string up to 512 bytes. Violations return
+`invalid`. Writes prune state idle for 24 hours. At 1,024 Sessions, admission
+evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 
 ## Client contract invariants
 

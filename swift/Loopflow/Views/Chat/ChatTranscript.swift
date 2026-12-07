@@ -20,10 +20,6 @@ public struct ChatTranscript: Equatable, Sendable {
         }
     }
 
-    var newestItemsFirst: some Collection<ChatItem> {
-        turns.reversed().lazy.flatMap { $0.items.reversed() }
-    }
-
     /// The bounded suffix after an exact key, or nil when the window doesn't
     /// contain that key. An empty suffix is evidence that nothing was appended.
     func turns(after key: ChatItemKey) -> [(state: ChatTurn.State, items: ArraySlice<ChatItem>)]? {

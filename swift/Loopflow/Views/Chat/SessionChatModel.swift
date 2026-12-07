@@ -125,7 +125,7 @@ public final class SessionChatModel {
         let wasAvailable = reading.current != nil
         defer {
             if wasAvailable, reading.current == nil { markTranscriptGap(since: .now) }
-            if wasAvailable != (reading.current != nil) { continuityController?.transcriptAvailabilityChanged() }
+            if wasAvailable != (reading.current != nil) { continuityController?.resumePendingWork() }
         }
         lastReadSucceeded = next.current != nil
         if case .unreadable(let reason) = next.value?.source {
@@ -270,7 +270,7 @@ public final class SessionChatModel {
     }
 
     private var newestItemsFirst: some Collection<ChatItem> {
-        (reading.value ?? ChatTranscript(source: .noConversation)).newestItemsFirst
+        timeline.turns.reversed().lazy.flatMap { $0.items.reversed() }
     }
 
     public var latestKey: ChatItemKey? { newestItemsFirst.first?.key }

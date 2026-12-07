@@ -1602,14 +1602,25 @@ fn run() -> anyhow::Result<()> {
         if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
             if let Ok(cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
                 match &cli.command {
+                    Some(Commands::Config { cmd: None, matrix }) => {
+                        let _settings = loopflow_execution::config::settings::select_invocation(
+                            cli.setting_values()?,
+                        );
+                        return loopflow::lf::commands::config::matrix(
+                            &configuration_directory(&cli)?,
+                            cli.work.as_deref(),
+                            matrix,
+                        );
+                    }
                     Some(Commands::Config {
                         cmd:
-                            loopflow::lf::ConfigCommand::Import {
+                            Some(loopflow::lf::ConfigCommand::Import {
                                 path,
                                 pointer,
                                 global,
                                 replace,
-                            },
+                            }),
+                        ..
                     }) => {
                         let repo = configuration_directory(&cli)?;
                         let saved = loopflow_execution::config::files::import(
@@ -1623,7 +1634,7 @@ fn run() -> anyhow::Result<()> {
                         println!("Imported declarations into {}", saved.display());
                         return Ok(());
                     }
-                    Some(Commands::Config { cmd }) if cmd.is_declaration() => {
+                    Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration() => {
                         let _settings = loopflow_execution::config::settings::select_invocation(
                             cli.setting_values()?,
                         );
@@ -1639,7 +1650,8 @@ fn run() -> anyhow::Result<()> {
                         );
                     }
                     Some(Commands::Config {
-                        cmd: loopflow::lf::ConfigCommand::Scope(scope),
+                        cmd: Some(loopflow::lf::ConfigCommand::Scope(scope)),
+                        ..
                     }) => {
                         journal::mark_effect_free_read();
                         return scope.run(cli.wave.as_deref(), cli.work.as_deref(), || {
@@ -1647,28 +1659,32 @@ fn run() -> anyhow::Result<()> {
                         });
                     }
                     Some(Commands::Config {
-                        cmd: loopflow::lf::ConfigCommand::Catalog { json },
+                        cmd: Some(loopflow::lf::ConfigCommand::Catalog { json }),
+                        ..
                     }) => {
                         journal::mark_effect_free_read();
                         return loopflow::lf::commands::config::catalog(*json);
                     }
                     Some(Commands::Config {
-                        cmd: loopflow::lf::ConfigCommand::Migrate { accept },
+                        cmd: Some(loopflow::lf::ConfigCommand::Migrate { accept }),
+                        ..
                     }) => return loopflow_execution::config::migrate::run(*accept),
                     Some(Commands::Config {
-                        cmd: loopflow::lf::ConfigCommand::Retained { replace, keep },
+                        cmd: Some(loopflow::lf::ConfigCommand::Retained { replace, keep }),
+                        ..
                     }) => {
                         journal::mark_effect_free_read();
                         return loopflow::lf::commands::config::retained(*replace, *keep);
                     }
                     Some(Commands::Config {
                         cmd:
-                            loopflow::lf::ConfigCommand::Settings {
+                            Some(loopflow::lf::ConfigCommand::Show {
                                 skill,
                                 graph,
                                 step,
                                 output,
-                            },
+                            }),
+                        ..
                     }) => {
                         journal::mark_effect_free_read();
                         let _settings = loopflow_execution::config::settings::select_invocation(
@@ -1858,7 +1874,8 @@ fn run() -> anyhow::Result<()> {
             cli.command,
             Some(
                 Commands::Config {
-                    cmd: loopflow::lf::ConfigCommand::Settings { .. }
+                    cmd: None | Some(loopflow::lf::ConfigCommand::Show { .. }),
+                    ..
                 } | Commands::Open(_)
             )
         )
@@ -2009,7 +2026,8 @@ fn run() -> anyhow::Result<()> {
         && !matches!(
             cli.command,
             Some(Commands::Config {
-                cmd: loopflow::lf::ConfigCommand::Repo { .. }
+                cmd: Some(loopflow::lf::ConfigCommand::Repo { .. }),
+                ..
             })
         )
     {
@@ -2987,8 +3005,15 @@ fn dispatch_here(
             *json,
         );
     }
-    if let Some(Commands::Config { cmd }) = &cli.command {
-        if cmd.is_declaration() {
+    if let Some(Commands::Config { cmd, matrix }) = &cli.command {
+        if cmd.is_none() {
+            return loopflow::lf::commands::config::matrix(
+                &configuration_directory(&cli)?,
+                cli.work.as_deref(),
+                matrix,
+            );
+        }
+        if let Some(cmd) = cmd.as_ref().filter(|cmd| cmd.is_declaration()) {
             return in_directory_runtime(args, |repo| {
                 loopflow::lf::commands::config::declaration(
                     cmd,
@@ -3150,7 +3175,7 @@ fn execute_command(
         ) => {
             unreachable!("Desktop, opening, page, and eval dispatch precede Work preparation")
         }
-        Some(Commands::Config { cmd }) => match cmd {
+        Some(Commands::Config { cmd: Some(cmd), .. }) => match cmd {
             loopflow::lf::ConfigCommand::Import {
                 path,
                 pointer,
@@ -3184,7 +3209,7 @@ fn execute_command(
             loopflow::lf::ConfigCommand::Catalog { json } => {
                 loopflow::lf::commands::config::catalog(*json)
             }
-            loopflow::lf::ConfigCommand::Settings {
+            loopflow::lf::ConfigCommand::Show {
                 skill,
                 graph,
                 step,
@@ -3222,6 +3247,9 @@ fn execute_command(
                 )
             }),
         },
+        Some(Commands::Config { cmd: None, .. }) => {
+            unreachable!("matrix dispatch precedes Work binding")
+        }
         Some(Commands::ContextBlock {
             delivery,
             moment,

@@ -435,10 +435,11 @@ impl Cli {
                         cmd: TaskCommand::Status { .. }
                     }
                     | Commands::Config {
-                        cmd: ConfigCommand::Settings { .. }
+                        cmd: None | Some(ConfigCommand::Show { .. }),
+                        ..
                     }
             )
-        ) || matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration());
+        ) || matches!(&self.command, Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration());
         if uses_work_scope && !(self.task.is_some() && self.wave.is_some()) {
             self.work = self.work.take().or(self.task.take()).or(self.wave.take());
         }
@@ -499,7 +500,8 @@ impl Cli {
                                 | commands::memory::MemoryCommand::Search { .. }
                         }
                         | Commands::Config {
-                            cmd: ConfigCommand::Settings { .. } | ConfigCommand::Scope(_)
+                            cmd: None | Some(ConfigCommand::Show { .. } | ConfigCommand::Scope(_)),
+                            ..
                         }
                         | Commands::Task {
                             cmd: TaskCommand::Status { .. }
@@ -512,7 +514,7 @@ impl Cli {
                         | Commands::Ws { .. }
                 )
             )
-            && !matches!(&self.command, Some(Commands::Config { cmd }) if cmd.is_declaration())
+            && !matches!(&self.command, Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration())
         {
             return Err(clap::Error::raw(
                 clap::error::ErrorKind::ArgumentConflict,
@@ -749,10 +751,13 @@ pub enum Commands {
         #[command(subcommand)]
         cmd: Option<RepoCommand>,
     },
-    /// Read and declare Loopflow settings
+    /// Inspect Skill routing and usage, or read and declare settings
+    #[command(args_conflicts_with_subcommands = true)]
     Config {
+        #[command(flatten)]
+        matrix: commands::config::MatrixOptions,
         #[command(subcommand)]
-        cmd: ConfigCommand,
+        cmd: Option<ConfigCommand>,
     },
     /// Manage the installed Loopflow release and exported skills
     #[command(name = "self")]
@@ -1243,7 +1248,7 @@ impl Commands {
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } | Self::Repo { .. } => false,
             Self::Steer { .. } => true,
-            Self::Config { cmd } => cmd.changes_work(),
+            Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
             Self::List { .. }
             | Self::Help { .. }
@@ -1670,7 +1675,7 @@ impl ConfigCommand {
     pub fn changes_work(&self) -> bool {
         match self {
             Self::User { .. }
-            | Self::Settings { .. }
+            | Self::Show { .. }
             | Self::Catalog { .. }
             | Self::Scope { .. }
             | Self::Get { .. }
@@ -1749,7 +1754,7 @@ const SETTING_KEYS: &str = "`lf config catalog` lists every preference and where
 Values use YAML; false disables and [] clears an additive list.
 In a repository, settings sync across your Machines. Use --work <name> to select an area.
 --local edits .lf/config.local.yaml, --global edits ~/.lf/config.yaml, and --shared edits .lf/config.yaml.
-`lf config settings --skill <name> --json` explains effective values and sources.";
+`lf config show --skill <name> --json` explains effective values and sources.";
 
 #[derive(Subcommand, Debug)]
 pub enum FlowCommand {
@@ -3270,7 +3275,8 @@ pub enum ConfigCommand {
     /// Inspect effective settings and declarations for Global, a checkout or a Wave
     Scope(commands::setting::ScopeArgs),
     /// Show effective settings and their sources without launching
-    Settings {
+    #[command(alias = "settings")]
+    Show {
         #[arg(long)]
         skill: Option<String>,
         #[arg(long)]

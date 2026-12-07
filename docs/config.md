@@ -13,18 +13,17 @@ read-only to `lf`). Launch settings can target a Skill or Flow step.
 lf config                     # interactive TTY matrix (table when piped)
 lf config --json              # machine-readable routes + rollup usage
 lf config --work platform     # start scoped to an area
+lf config --global --window 7d # My Work across repositories, last seven UTC days
 ```
 
 ```text
-Scope: repository (loopflow)   Window: 30d   Total: $142.80 · Avg/task: $4.46
+Scope: Repository (loopflow)   Window: 30d
+Total: $142.80   Avg/task: $4.46   Priced tasks: 32/34
 Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
-design            claude:opus    My Work          48     1.9M   $28.40   19.9%          0
-implement         codex          repo            312    14.2M   $64.10   44.9%          3
-concept-review    claude:opus    repo             61     2.7M   $24.90   17.4%          1
-commit-message    claude:haiku   My Work         190     0.4M    $0.85    0.6%          0
-
-Top tasks (30d): LOO-1278 ($18.20), LOO-1241 ($14.90), ...
-[Enter] edit  [u] clear  [x] explain  [s] scope  [w] window (7d/30d/all)  [q] quit
+commit-message    claude:haiku   Synced Work     190   400000    $0.85    0.6%          0
+concept-review    claude:opus    Shared project   61  2700000   $24.90   17.4%          1
+design            claude:opus    Synced Work      48  1900000   $28.40   19.9%          0
+implement         codex          Shared project  312 14200000   $64.10   44.9%          3
 ```
 
 Bare `lf config` pairs each Skill's effective agent and winning layer with its
@@ -32,13 +31,16 @@ usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
 fallback counts, plus total spend, average spend per Task, and the top-10 Tasks
 in the selected window (`7d`, `30d`, or `all`).
 
-- **Interactive edits in place:** press `Enter` to set an agent override at the
-  active scope, `u` to clear it (recording a `cleared` tombstone that falls
-  through to the next layer), `x` to inspect the full precedence chain, `s` to
-  switch scopes, and `w` to toggle the time window.
+- **Interactive edits in place:** use the arrow keys to select a Skill, then
+  press `Enter` to set its agent at the current scope, `u` to clear it, or `x`
+  to explain its route. Clearing records a tombstone so the Skill inherits
+  from the next layer. Press `t` for the top Tasks by spend, `w` to cycle the
+  window, and `s` to enter a Work selector (`*` for My Work, blank for the
+  repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
-  `lf config` prints a plain formatted table; `lf config --json` returns the
-  `routes` and `usage` objects.
+  or the terminal is smaller than 80×24, `lf config` prints a plain table.
+  `lf config --json` returns `routes` keyed by Skill and a `usage` report.
+  A removed Skill can still appear in usage without a current route.
 - **Rollup-backed and honest about missing data:** `lf config` reads
   `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
   it and spend + fallbacks cover every synced Machine. Unpriced turns report
@@ -49,6 +51,9 @@ in the selected window (`7d`, `30d`, or `all`).
   twice. A fallback counts when the alternate agent starts a recorded turn. A
   refusal that never starts a turn does not count. Older and imported turns
   without launch evidence still contribute any usage they reported.
+
+The matrix opens at repository scope inside Git and at My Work outside Git.
+The default window is 30 UTC days including today.
 
 ## Common recipes
 

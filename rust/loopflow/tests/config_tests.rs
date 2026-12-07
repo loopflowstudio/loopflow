@@ -705,3 +705,193 @@ fn work_step2_single_writer_acceptance() {
         );
     }
 }
+
+#[test]
+fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
+    use crate::isolated_lf::isolated_read;
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let read = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&read(args)).unwrap();
+    repo.create_file(
+        ".lf/config.yaml",
+        "# Committed fallback route\nagent: codex\n",
+    );
+    repo.create_file(".lf/skills/aaa-matrix/SKILL.md", "A routing fixture.\n");
+    repo.stage_all();
+    repo.commit("Matrix fixture");
+
+    let server = MachineServer::start(lf, home.path());
+    let task = json(&["work", "create", "Tune routing", "--json"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    drop(server);
+
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let today = time::OffsetDateTime::now_utc().date();
+    for (day, work, skill, cost, routed, fallbacks) in [
+        (today, id, "aaa-matrix", Some(2.50), 2, 1),
+        (
+            today - time::Duration::days(10),
+            id,
+            "retired-skill",
+            None,
+            0,
+            0,
+        ),
+        (today, "", "unrelated", Some(40.0), 2, 0),
+    ] {
+        db.execute(
+            "INSERT INTO usage_daily_rollups (machine_id,day,work_id,skill,agent,
+             turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
+             cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,updated_at,
+             routed_turns,fallback_turns)
+             VALUES('fixture',?1,?2,?3,'claude',2,CASE WHEN ?4 IS NULL THEN 0 ELSE 2 END,
+             2,10,5,0,2,0,?4,1,?5,?6)",
+            rusqlite::params![day.to_string(), work, skill, cost, routed, fallbacks],
+        )
+        .unwrap();
+    }
+    let history = home.path().join("history.db");
+    if history.exists() {
+        fs::remove_file(&history).unwrap();
+    }
+    fs::create_dir(&history).unwrap();
+
+    let scoped = json(&["config", "--work", id, "--json"]);
+    assert_eq!(scoped["scope"], format!("Work ({id})"));
+    assert_eq!(scoped["usage"]["top_tasks"][0]["work_id"], id);
+    let mut wire = scoped.clone();
+    wire["routes"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|skill, _| skill == "aaa-matrix");
+    wire["scope"] = "Work (00000000-0000-4000-8000-000000000004)".into();
+    wire["usage"]["top_tasks"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/config_matrix.json"
+    ))
+    .unwrap();
+    assert_eq!(wire, expected);
+    assert_eq!(json(&["config", "--json"])["usage"], scoped["usage"]);
+    assert_eq!(
+        json(&["config", "--global", "--json"])["usage"]["total_cost_usd"],
+        42.50
+    );
+    assert_eq!(
+        json(&["config", "--window", "7d", "--json"])["usage"]["skills"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let table = read(&["config", "--work", id]);
+    assert!(table.contains("retired-skill") && table.contains("Not in catalog"));
+    assert!(table.contains("Fallbacks") && table.contains("Avg/task: $2.50"));
+    assert!(!table.contains("\x1b"));
+    assert_eq!(
+        json(&["config", "show", "--skill", "aaa-matrix", "--json"]),
+        json(&["config", "settings", "--skill", "aaa-matrix", "--json"]),
+    );
+    let explained = json(&["config", "explain", "agent", "--json"]);
+    assert!(!explained["layers"].as_array().unwrap().is_empty());
+
+    assert_git_config_unchanged(repo.path(), || {
+        let mut command = Command::new(lf);
+        command
+            .env_clear()
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(repo.path())
+            .args(["config", "--work", id]);
+        // Set the slave size before lf evaluates its TTY mode.
+        unsafe {
+            command.pre_exec(|| {
+                let size = libc::winsize {
+                    ws_col: 80,
+                    ws_row: 24,
+                    ws_xpixel: 0,
+                    ws_ypixel: 0,
+                };
+                if libc::ioctl(0, libc::TIOCSWINSZ, &size) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let (mut pty, mut child) = support::spawn_in_terminal(&mut command);
+        let mut shown = Vec::new();
+        let mut beside = |input: &str, expected: &str| {
+            pty.write_all(input.as_bytes()).unwrap();
+            shown.clear();
+            let start = std::time::Instant::now();
+            while !String::from_utf8_lossy(&shown).contains(expected) {
+                let remaining = 5_000i32.saturating_sub(start.elapsed().as_millis() as i32);
+                let mut poll = libc::pollfd {
+                    fd: pty.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                let ready = unsafe { libc::poll(&mut poll, 1, remaining) };
+                assert!(
+                    ready > 0,
+                    "waiting for {expected:?}, saw {}",
+                    String::from_utf8_lossy(&shown)
+                );
+                let mut buffer = [0; 4096];
+                let n = pty.read(&mut buffer).unwrap_or_else(|error| {
+                    panic!(
+                        "waiting for {expected:?}: {error}; saw {}",
+                        String::from_utf8_lossy(&shown)
+                    )
+                });
+                assert_ne!(n, 0, "terminal closed waiting for {expected:?}");
+                shown.extend_from_slice(&buffer[..n]);
+            }
+        };
+        beside("", "Fallbacks");
+        beside("\x1b[B", "> aaa-matrix");
+        beside("\r", "Set agent for aaa-matrix");
+        beside("claude:opus\r", "Saved agent override");
+        let key = "skill.aaa-matrix.agent";
+        let explanation = || json(&["config", "explain", "--work", id, key, "--json"]);
+        assert_eq!(explanation()["value"], "claude:opus");
+        beside("x", "agent = claude:opus");
+        beside("\r", "> aaa-matrix");
+        beside("u", "Cleared agent override");
+        let cleared = explanation();
+        assert_eq!(cleared["value"], "codex");
+        assert_eq!(cleared["layers"][1]["value"]["kind"], "cleared");
+        beside("t", "Top tasks by spend");
+        beside("\rw", "Window: all");
+        beside("s", "blank for repository");
+        beside("*\r", "Scope: My Work");
+        beside("q", "\x1b[?1049l");
+        assert!(child.wait().unwrap().success());
+    });
+    assert!(history.is_dir());
+}
+
+#[test]
+fn config_matrix_outside_git_reads_my_work_without_creating_a_store() {
+    let directory = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let output = crate::isolated_lf::isolated_read(
+        directory.path(),
+        home.path(),
+        &["config", "--json"],
+        None,
+    );
+    let matrix: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(matrix["scope"], "My Work");
+    assert!(matrix["routes"]["implement"].is_object());
+    assert!(matrix["usage"]["total_cost_usd"].is_null());
+    assert!(!home.path().join("loopflow.db").exists());
+    assert!(directory.path().read_dir().unwrap().next().is_none());
+}

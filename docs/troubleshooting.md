@@ -174,7 +174,7 @@ request.
 
 ```bash
 lf set --global agents claude,codex
-lf config settings --skill qa --explain
+lf config show --skill qa --explain
 ```
 
 Sign in again natively on the execution Machine if credentials expired, then

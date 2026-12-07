@@ -56,3 +56,10 @@ and `lf work sync`. For scheduled jobs, check the Work's destination with
 `lf --work WORK config explain machine.tasks --json`. The effective `value`
 is the Machine ID or `null` if no Machine is configured. The layers still
 show the declared alias. This is a placement preference, not a Task claim.
+
+## Inspect routing with `lf config`
+
+Bare `lf config` opens the Skill routing and spend matrix. With piped output
+it prints a table. Use `lf config --json` for routes and rollup usage, and
+`lf config show` for the previous `lf config settings` output. The old
+`settings` spelling remains a hidden alias.

@@ -14,7 +14,8 @@ struct TaskWorkspaceView: View {
     /// The pane chosen here; until then the Session, or Changes before there is one.
     @State private var chosen: Pane?
     @State private var confirmingAbandon = false
-    @State private var selectedSession: String?
+    @State private var selectedSession: TaskSession?
+    @State private var showingAllSessions = false
     @State private var takeover = TerminalTakeover()
     @State private var terminalDrafts: [String: String] = [:]
     @State private var outline: WorkflowOutline?
@@ -50,11 +51,30 @@ struct TaskWorkspaceView: View {
     }
 
     private var primarySession: String? { task.primarySession ?? begun }
-    private var session: String? { selectedSession ?? primarySession }
+    private var session: String? { selectedSession?.id ?? primarySession }
+    private var taskSessions: [TaskSession] {
+        guard case .value(let current) = reading else { return [] }
+        return current.work.sessions
+    }
+    private var sessionSeed: TranscriptSession? {
+        (taskSessions.first { $0.id == session } ?? selectedSession)?.transcriptSession
+    }
     private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
+    private var sessionStream: SessionTranscriptStream? {
+        guard pane == .session, let session else { return nil }
+        return feed.sessionChats.stream(for: session, task: task.id)
+    }
+    private var terminalTarget: String? {
+        guard let stream = sessionStream, sessionSeed?.isHeadless != true,
+              stream.model.session?.isHeadless != true else { return nil }
+        return stream.sessionID
+    }
+    private var terminalSession: String? {
+        guard let target = terminalTarget, takeover.mode == .terminal(target) else { return nil }
+        return target
+    }
     private var chatSession: String? {
-        guard pane == .session, let session, takeover.mode != .terminal(session) else { return nil }
-        return session
+        terminalSession == nil ? sessionStream?.sessionID : nil
     }
 
     var body: some View {
@@ -78,17 +98,18 @@ struct TaskWorkspaceView: View {
         .navigationTitle(task.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let (reading, row, actions) = current {
+            if let (_, row, actions) = current {
                 ToolbarItem(placement: .topBarTrailing) {
-                    metadata(row, actions, sessions: reading.work.sessions)
+                    metadata(row, actions)
                 }
             }
         }
+        .sheet(isPresented: $showingAllSessions) { sessionPicker.allSessions }
         .overlay { NoticeView(center: feed.notices) }
         .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,
                             presenting: sessionToConfirm) { target in
             Button("Open terminal") {
-                guard pane == .session, session == target else { return }
+                guard terminalTarget == target else { return }
                 Perf.opening(task.id)
                 takeover.mode = .terminal(target)
             }
@@ -117,8 +138,8 @@ struct TaskWorkspaceView: View {
     }
 
     private var sessionToConfirm: String? {
-        if case .confirming(let session) = takeover.mode { return session }
-        return nil
+        guard let target = terminalTarget, takeover.mode == .confirming(target) else { return nil }
+        return target
     }
 
     private var confirmingTerminal: Binding<Bool> {
@@ -267,7 +288,7 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func metadata(_ row: RoadmapTask, _ actions: TaskActions, sessions: [TaskSession]) -> some View {
+    private func metadata(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
         let (issue, directory) = (row.task.identifier, row.task.repo)
         let pending = feed.pendingChanges.controlRequest(for: issue) != nil
         func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
@@ -314,18 +335,23 @@ struct TaskWorkspaceView: View {
                 Button("Copy branch") { UIPasteboard.general.string = branch }
             }
             if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
-            ForEach(sessions.filter(\.interactive)) { session in
-                Button("Open \(session.title)") {
-                    if self.session != session.id { takeover.mode = .chat }
-                    selectedSession = session.id == primarySession ? nil : session.id
-                    chosen = .session
-                }
-            }
+            sessionPicker
         } label: {
             Image(systemName: "ellipsis")
         }
+        .menuOrder(.fixed)
         .accessibilityLabel("Task actions")
         .accessibilityIdentifier("task-metadata-menu")
+    }
+
+    private var sessionPicker: TaskSessionPicker {
+        TaskSessionPicker(sessions: taskSessions, showingAll: $showingAllSessions, open: openSession)
+    }
+
+    private func openSession(_ session: TaskSession) {
+        if self.session != session.id { takeover.mode = .chat }
+        selectedSession = session.id == primarySession ? nil : session
+        chosen = .session
     }
 
     private func move(_ row: RoadmapTask, to wave: String?) {
@@ -345,8 +371,8 @@ struct TaskWorkspaceView: View {
     @ViewBuilder private var content: some View {
         switch pane {
         case .session:
-            if let session {
-                sessionPane(session).id(session)
+            if let stream = sessionStream {
+                sessionPane(stream).id(stream.sessionID)
             } else {
                 StateView("No conversation yet", sentence: "Run the Task to start one.")
             }
@@ -359,8 +385,8 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    @ViewBuilder private func sessionPane(_ session: String) -> some View {
-        if takeover.mode == .terminal(session) {
+    @ViewBuilder private func sessionPane(_ stream: SessionTranscriptStream) -> some View {
+        if let session = terminalSession {
             VStack(spacing: 0) {
                 Button("Back to Chat") { takeover.mode = .chat }
                     .buttonStyle(LoopflowButtonStyle())
@@ -376,11 +402,52 @@ struct TaskWorkspaceView: View {
             }
         } else {
             SessionChatContainerView(client: client, task: task, notices: feed.notices,
-                stream: feed.sessionChats.stream(for: session, task: task.id), checkout: workspace?.worktree,
+                stream: stream, session: sessionSeed, checkout: workspace?.worktree,
                 directory: lastRow?.task.repo ?? workspace?.worktree,
-                pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url) {
-                takeover.mode = .confirming(session)
+                pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
+                requestTerminal: terminalTarget.map { target in
+                    { if terminalTarget == target { takeover.mode = .confirming(target) } }
+                })
+        }
+    }
+}
+
+/// Keep the Task menu short while giving every recorded headless Session a route to Chat.
+struct TaskSessionPicker: View {
+    let sessions: [TaskSession]
+    @Binding var showingAll: Bool
+    let open: (TaskSession) -> Void
+
+    var body: some View {
+        let headless = sessions.headlessSessions(recentlyEnded: 5)
+        ForEach(sessions.filter(\.interactive)) { session in
+            Button("Open \(session.title)") { open(session) }
+        }
+        if !headless.isEmpty {
+            Section("Headless Sessions") {
+                ForEach(headless, content: headlessButton)
+                Button("All Sessions…") { showingAll = true }
             }
+        }
+    }
+
+    var allSessions: some View {
+        NavigationStack {
+            List(sessions.headlessSessions(), rowContent: headlessButton)
+                .navigationTitle("Headless Sessions")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingAll = false }
+                    }
+                }
+        }
+    }
+
+    private func headlessButton(_ session: TaskSession) -> some View {
+        Button("\(session.title) · \(session.completedAt == nil ? "Headless" : "Ended")") {
+            open(session)
+            showingAll = false
         }
     }
 }

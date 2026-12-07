@@ -12,6 +12,8 @@ actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let plan: Any
     private var transcript: SessionTranscriptPage?
+    private var transcriptReaders: [String: String] = [:]
+    private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
@@ -48,6 +50,17 @@ actor HeldServer: ServerCarrier {
     func refuse(_ message: String) { refusal = message }
     func showTranscript(_ page: SessionTranscriptPage) { transcript = page }
 
+    func updateTranscript(_ page: SessionTranscriptPage) throws {
+        transcript = page
+        try readTranscript(XCTUnwrap(transcriptReaders[page.sessionId]))
+    }
+
+    func updateDelivery(steer: String, sentence: String) throws {
+        reading(try XCTUnwrap(deliveryReaders[steer]), body: [
+            "reached": "owner", "runs_on": NSNull(), "sentence": sentence, "sessions": [],
+        ])
+    }
+
     @MainActor func client() -> RemoteMobileClient {
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
@@ -83,14 +96,19 @@ actor HeldServer: ServerCarrier {
             case "session.transcript":
                 let request = try JSONDecoder().decode(JSONValue.self, from: message)
                 transcriptSubscriptions.append(request["operation"])
+                let id = try XCTUnwrap(id)
+                transcriptReaders[try XCTUnwrap(operation?["id"] as? String)] = id
                 answer(id, result: NSNull())
-                let page = try transcript.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
-                deliver(["type": "reading", "id": id as Any, "checkpoint": "transcript",
-                         "frame": ["answers": NSNull(), "read_at": NSNull(), "body": page ?? NSNull(),
-                                   "unavailable": page == nil ? "Machine offline" as Any : NSNull()]])
+                try readTranscript(id)
+            case "steer.delivery":
+                deliveryReaders[try XCTUnwrap(operation?["steer"] as? String)] = try XCTUnwrap(id)
+                answer(id, result: NSNull())
             default:
                 notFound(id)
             }
+        case "cancel":
+            transcriptReaders = transcriptReaders.filter { $0.value != id }
+            deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "checkpoint":
             deliver(reading(id, answers: json["checkpoint"]))
         case "request" where kind == "session.steer":
@@ -136,6 +154,17 @@ actor HeldServer: ServerCarrier {
     private func notFound(_ id: String?) {
         deliver(["type": "error", "id": id as Any, "code": "not_found", "message": "not read here",
                  "data": NSNull(), "revisions": NSNull()])
+    }
+
+    private func readTranscript(_ id: String) throws {
+        let page = try transcript.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+        reading(id, body: page, unavailable: page == nil ? "Machine offline" : nil)
+    }
+
+    private func reading(_ id: String, body: Any?, unavailable: String? = nil) {
+        deliver(["type": "reading", "id": id, "checkpoint": UUID().uuidString,
+                 "frame": ["answers": NSNull(), "read_at": NSNull(), "body": body ?? NSNull(),
+                           "unavailable": unavailable as Any? ?? NSNull()]])
     }
 
     private func reading(_ id: String?, answers: Any?) -> [String: Any] {

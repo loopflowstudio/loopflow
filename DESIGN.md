@@ -24,7 +24,7 @@ A terminal with a memory. The terminal pane is the product; everything around it
 - **App shape scale (Folio Instrument):** row `2`, control `3`, container `4`, pane `6`, floating layer `8` (website keeps its CSS tokens separately).
 - **Desk, stage, and spine:** The focused pane lifts from the darker `desk` onto the lit `stage` with a 1 pt hairline edge and no shadow (160 ms shift, instant under Reduce Motion). Selected rows, active tabs, and person requests carry a 2 pt neutral ink spine over a low-opacity fill; colored spines belong only to status (Checkpoint, failure).
 - **Links:** Underlined primary text ink in neutral themes (accent ink where clearly separated from failure ink, as in Terracotta) so links never read as errors.
-- **Buttons:** `24 pt` high in Compact (`28 pt` in Comfortable), `13 pt` text, neutral; at most one accent button per surface.
+- **Buttons:** `24 pt` high in Compact and `28 pt` in Comfortable, with `11–12 pt` labels in pane chrome. Use neutral ink and at most one accent button per surface.
 - **Empty/failed states:** Left-aligned serif title, one sentence, next-step buttons (no icon over centered title). In a pane sitting beside a Brief, use the lede step instead of a second serif title.
 
 ## Visual Intent

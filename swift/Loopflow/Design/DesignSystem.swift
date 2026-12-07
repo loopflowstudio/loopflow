@@ -34,13 +34,54 @@ public enum ZIndex {
 
 public enum CornerRadius {
     /// Buttons, fields, chips.
-    public static let control: CGFloat = 4
+    public static let control: CGFloat = 3
     /// Rows and their selection.
-    public static let row: CGFloat = 8
-    /// Panes and cards.
-    public static let pane: CGFloat = 12
+    public static let row: CGFloat = 2
+    public static let container: CGFloat = 4
+    public static let pane: CGFloat = 6
     /// Popovers, palettes, sheets.
-    public static let floating: CGFloat = 16
+    public static let floating: CGFloat = 8
+}
+
+public enum Mark {
+    public static let hairline: CGFloat = 1
+    public static let spine: CGFloat = 2
+    public static let tick = CGSize(width: 2, height: 8)
+}
+
+public enum InterfaceDensity: String, CaseIterable, Sendable {
+    case compact, comfortable
+
+    public static let columnMax: CGFloat = 720
+    public var title: String { rawValue.capitalized }
+    public var stripHeight: CGFloat { self == .compact ? 32 : 38 }
+    public var columnInset: CGFloat { self == .compact ? Spacing.lg : Spacing.xl }
+    public var textInset: CGFloat { self == .compact ? Spacing.md : 14 }
+    public var turnGap: CGFloat { self == .compact ? Spacing.sm : Spacing.md }
+    public var requestPadV: CGFloat { self == .compact ? Spacing.xs : 7 }
+    public var controlHeight: CGFloat { self == .compact ? HitTarget.minimum : 28 }
+}
+
+public extension EnvironmentValues {
+    @Entry var interfaceDensity: InterfaceDensity = .compact
+}
+
+public extension UserDefaults {
+    static let interfaceDensityKey = "interfaceDensity"
+}
+
+public extension View {
+    func persistedInterfaceDensity() -> some View {
+        modifier(PersistedInterfaceDensity())
+    }
+}
+
+private struct PersistedInterfaceDensity: ViewModifier {
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
+
+    func body(content: Content) -> some View {
+        content.environment(\.interfaceDensity, density)
+    }
 }
 
 /// Bundled faces (see `AppFontRegistration`): Old Standard TT Regular, Atkinson
@@ -56,6 +97,7 @@ public enum CornerRadius {
 /// | display     | Old Standard        | 34  | 34     |
 /// | title       | Old Standard        | 26  | 26     |
 /// | lede        | Atkinson 600        | 17  | 20     |
+/// | paneTitle   | Atkinson 600        | 15  | 17     |
 /// | text        | Atkinson 400        | 13  | 17     |
 /// | textStrong  | Atkinson 600        | 13  | 17     |
 /// | meta        | Atkinson 400        | 11  | 13     |
@@ -78,10 +120,14 @@ public enum Typography {
     public static let lede = step(sansStrongFace, mac: 17, iPhone: 20, .title3)
     /// Everything else.
     public static let text = step(sansFace, mac: textSize, iPhone: 17, .body)
-    /// The selected row's title, a pane's name.
+    /// The selected row's title.
     public static let textStrong = step(sansStrongFace, mac: textSize, iPhone: 17, .body)
+    public static let paneTitle = step(sansStrongFace, mac: paneTitleSize, iPhone: 17, .headline)
+    public static let paneTitleSize: CGFloat = 15
+    public static let paneTitleTracking: CGFloat = -0.01 * paneTitleSize
     /// Counts, times, secondary facts.
-    public static let meta = step(sansFace, mac: 11, iPhone: 13, .footnote)
+    public static let meta = step(sansFace, mac: metaSize, iPhone: 13, .footnote)
+    public static let metaSize: CGFloat = 11
     /// Inline IDs, paths, commands.
     public static let monoSize: CGFloat = 12
     public static let mono = step(monoFace, mac: monoSize, iPhone: 14, .subheadline)

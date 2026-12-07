@@ -146,6 +146,7 @@ struct SettingsWindow: View {
         .environment(\.palette, appearance.effectiveTheme.palette)
         .environment(\.theme, appearance.effectiveTheme)
         .preferredColorScheme(appearance.effectiveTheme.colorScheme)
+        .persistedInterfaceDensity()
     }
 
     private var scrollTarget: String? {

@@ -32,6 +32,7 @@ struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
     @Environment(\.undoManager) private var undoManager
     @FocusedValue(\.consoleActions) private var actions
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
     var body: some Commands {
         CommandGroup(after: .newItem) {
             action("new-task")
@@ -48,6 +49,9 @@ struct ConsoleCommands: Commands {
                 ForEach(AppearanceMode.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
             }
             .disabled(appearance.saving || appearance.editing)
+            Picker("Interface Density", selection: $density) {
+                ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
             Button("Navigator") { actions?.navigate() }.keyboardShortcut("k")
             Button("Toggle Sidebar") { actions?.toggleSidebar() }.keyboardShortcut("\\")
             Button("Focus Sidebar") { actions?.focusSidebar() }.disabled(actions == nil)

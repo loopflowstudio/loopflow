@@ -3,14 +3,14 @@ import SwiftUI
 
 enum SettingsMatch: Identifiable {
     case pane(SettingsPane)
-    case autosave, chatBusySendMode, appearanceMode, theme, mobileAccess
+    case autosave, chatBusySendMode, appearanceMode, theme, interfaceDensity, mobileAccess
     case setting(ConfigurationDefinition, SettingsPane)
 
     var pane: SettingsPane {
         switch self {
         case .pane(let pane): pane
         case .autosave, .chatBusySendMode: .general
-        case .appearanceMode, .theme: .appearance
+        case .appearanceMode, .theme, .interfaceDensity: .appearance
         case .mobileAccess: .mobile
         case .setting(_, let pane): pane
         }
@@ -23,6 +23,7 @@ enum SettingsMatch: Identifiable {
         case .chatBusySendMode: UserDefaults.chatBusySendModeKey
         case .appearanceMode: "appearance-mode"
         case .theme: "theme"
+        case .interfaceDensity: UserDefaults.interfaceDensityKey
         case .mobileAccess: "mobile-access"
         case .setting(let definition, _): definition.key
         }
@@ -42,6 +43,7 @@ enum SettingsMatch: Identifiable {
         case .chatBusySendMode: "Send while Chat is busy"
         case .appearanceMode: "Appearance mode"
         case .theme: "Theme"
+        case .interfaceDensity: "Interface density"
         case .mobileAccess: "Mobile access"
         case .setting(let definition, _): definition.title
         }
@@ -54,6 +56,7 @@ enum SettingsMatch: Identifiable {
         case .chatBusySendMode: [title, id, "Steer Queue Option Enter busy-send"]
         case .appearanceMode: [title, "System Light Dark"]
         case .theme: [title, "Customize or import a theme"]
+        case .interfaceDensity: [title, "Compact Comfortable"]
         case .mobileAccess: [title, "Tailscale iPhone pairing QR code and Machine address"]
         case .setting(let definition, _):
             [title, definition.key, definition.description, definition.lifecycle, definition.section?.rawValue,
@@ -67,7 +70,7 @@ extension SettingsNavigation {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
-        rows += [.autosave, .chatBusySendMode, .appearanceMode, .theme, .mobileAccess]
+        rows += [.autosave, .chatBusySendMode, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
         for definition in catalogue where !definition.isContainer && definition.pane != .appearance {
             rows += definition.panes.map { .setting(definition, $0) }
         }

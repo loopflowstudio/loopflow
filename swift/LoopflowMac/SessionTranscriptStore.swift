@@ -161,7 +161,7 @@ final class SessionTranscriptStore {
     private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
         tailRevision += 1
         if case .unreadable(let reason, _) = page.conversation?.content {
-            model.apply(.available(ChatTranscript(source: .unreadable(reason: reason)), readAt: readAt))
+            model.apply(.available(ChatTranscript(source: .unreadable(reason: reason), session: page.session), readAt: readAt))
         } else {
             window.replaceTail(page)
             publish(readAt: readAt, receivedAt: Date())

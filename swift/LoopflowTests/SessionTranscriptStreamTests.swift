@@ -6,6 +6,79 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStreamTests {
+    @Test func headlessEndStopsWritesEvenWhenProviderRowsAreUnreadable() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        defer { peer.close(); fixture.remove() }
+        let stream = fixture.stream()
+        defer { stream.suspend() }
+        stream.model.draft = "Try the smaller diff"
+        stream.resume()
+        try await peer.waitForMessages("subscribe")
+        let items = [item(1, "latest")]
+        try await peer.reading(try page(items: items, interactive: false))
+        try await eventually("running headless Chat", timeout: .seconds(2)) { stream.model.canSubmit }
+        #expect(stream.model.session?.isHeadless == true)
+        await stream.model.submit { body, requestID in
+            try await stream.steer(body: body, requestID: requestID, directory: "/repo")
+        }
+        stream.model.draft = "Keep this draft"
+        let receivedAt = stream.model.receivedAt
+
+        try await peer.reading(try page(items: items, interactive: false, endedAt: 1_000, unreadable: "Provider busy"))
+        try await eventually("recorded end", timeout: .seconds(2)) { stream.model.session?.isEnded == true }
+        #expect(stream.isLive)
+        #expect(!stream.model.canSubmit)
+        #expect(stream.model.reading.failure == "Provider busy")
+        #expect(stream.model.receivedAt == receivedAt)
+        #expect(rows(stream) == ["latest"])
+
+        try await peer.reading(nil, unavailable: "Store unavailable")
+        try await eventually("connection failure", timeout: .seconds(2)) { !stream.isLive }
+        #expect(stream.model.session?.isEnded == true)
+        #expect(rows(stream) == ["latest"])
+
+        let delivery = try await peer.deliveryReading()
+        try await eventually("delivery still updates after end", timeout: .seconds(2)) {
+            if case .saved(let receipt) = stream.model.submissions.first?.state { return receipt.sentence == delivery }
+            return false
+        }
+        try await peer.reading(try page(items: items, interactive: false, endedAt: 1_000))
+        try await eventually("readable ended tail", timeout: .seconds(2)) { stream.model.reading.current != nil }
+        #expect(!stream.model.canSubmit)
+        #expect(await peer.steerWrites.count == 1)
+
+        stream.suspend()
+        let reopened = fixture.stream()
+        #expect(reopened.model.session?.isEnded == true)
+        #expect(reopened.model.session?.isHeadless == true)
+        #expect(reopened.model.reading.failure != nil)
+        #expect(reopened.model.draft == "Keep this draft")
+        #expect(!reopened.model.canSubmit)
+    }
+
+    @Test(arguments: [true, false])
+    func olderPageLimitOnlySuggestsATerminalForInteractiveSessions(interactive: Bool) async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        defer { peer.close(); fixture.remove() }
+        let stream = fixture.stream()
+        defer { stream.suspend() }
+        for index in 1...8 {
+            await peer.answer(String(index), with: try page(before: String(index - 1), items: [item(index, "earlier")]))
+        }
+        stream.resume()
+        try await peer.waitForMessages("subscribe")
+        try await peer.reading(try page(before: "8", items: [item(9, "latest")], interactive: interactive))
+        try await eventually("live tail", timeout: .seconds(2)) { stream.isLive }
+        for _ in 0..<9 { await stream.loadEarlier() }
+
+        #expect(rows(stream).count == 9)
+        #expect(stream.notice == (interactive
+            ? "Eight earlier pages are loaded. Use the terminal for more history."
+            : "Eight earlier pages are loaded."))
+    }
+
     @Test func cachedTailStaysStaleUntilLiveAndCanBeForgotten() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
@@ -456,18 +529,25 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
     ]
 }
 
-private func page(generation: String = "gen", before: String? = nil, items: [[String: Any]]) throws -> SessionTranscriptPage {
+private func page(generation: String = "gen", before: String? = nil, items: [[String: Any]],
+                  interactive: Bool = true, endedAt: Int64? = nil, unreadable: String? = nil) throws -> SessionTranscriptPage {
+    let content: [String: Any]
+    if let unreadable {
+        content = ["kind": "unreadable", "reason": unreadable, "facts": []]
+    } else {
+        content = ["kind": "read", "turns": [["key": items[0]["key"] as Any,
+                   "id": "turn", "state": "running", "started_at": NSNull(), "ended_at": NSNull(),
+                   "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]]]
+    }
     let page: [String: Any] = [
         "session_id": sessionID,
-        "session": ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()],
+        "session": ["interactive": interactive, "title": "Fixture", "skill": NSNull(), "ended_at": endedAt as Any? ?? NSNull()],
         "conversation": [
             "harness": "codex", "agent_session_id": "active",
             "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
             "window": ["source_gen": generation, "older": before as Any? ?? NSNull(), "trailing_partial": false,
                        "source_bytes": NSNull(), "last_written_at": NSNull()],
-            "content": ["kind": "read", "turns": [["key": items[0]["key"] as Any,
-                        "id": "turn", "state": "running", "started_at": NSNull(), "ended_at": NSNull(),
-                        "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]]],
+            "content": content,
         ],
     ]
     return try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: page))

@@ -26,6 +26,11 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
     public let skill: String?
     public let endedAt: Int64?
 
+    public var isHeadless: Bool { !interactive }
+    public var isEnded: Bool { endedAt != nil }
+    public var label: String { skill ?? title }
+    var isEndedHeadless: Bool { isHeadless && isEnded }
+
     public init(interactive: Bool = false, title: String = "", skill: String? = nil, endedAt: Int64? = nil) {
         self.interactive = interactive
         self.title = title

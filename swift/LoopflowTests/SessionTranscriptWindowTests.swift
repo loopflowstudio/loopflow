@@ -3,6 +3,21 @@ import Loopflow
 import Testing
 
 struct SessionTranscriptWindowTests {
+    @Test func metadataComesFromTheTailWithOrWithoutAProviderConversation() throws {
+        var window = SessionTranscriptWindow()
+        let awaiting = try page(content: nil, interactive: false)
+        window.replaceTail(awaiting)
+        #expect(window.transcript?.source == .noConversation)
+        #expect(window.transcript?.session == awaiting.session)
+
+        let ended = try page(before: "older", turns: [turn([item(2, "last")])],
+                             interactive: false, endedAt: 1_000)
+        window.replaceTail(ended)
+        #expect(window.prepend(try messages([1]), before: "older"))
+        #expect(rows(window) == ["1", "last"])
+        #expect(window.transcript?.session == ended.session)
+    }
+
     @Test func stitchesAcrossPagesWithoutJoiningAnEarlierProviderThread() throws {
         var window = SessionTranscriptWindow()
         window.replaceTail(try page(before: "same", turns: [turn([item(2, "updated"), item(3, "tail")],
@@ -250,9 +265,12 @@ private func messages(before: String? = nil, _ ids: [Int]) throws -> SessionTran
 }
 
 private func page(before: String? = nil, generation: String = "gen", thread: String = "active",
-                  content: [String: Any]? = ["kind": "read"], turns: [[String: Any]] = []) throws -> SessionTranscriptPage {
+                  content: [String: Any]? = ["kind": "read"], turns: [[String: Any]] = [],
+                  interactive: Bool = true, endedAt: Int64? = nil) throws -> SessionTranscriptPage {
     let session = "session_00000000000000000000000000000001"
-    let metadata: [String: Any] = ["interactive": true, "title": "Fixture", "skill": NSNull(), "ended_at": NSNull()]
+    let metadata: [String: Any] = [
+        "interactive": interactive, "title": "Fixture", "skill": NSNull(), "ended_at": endedAt as Any? ?? NSNull(),
+    ]
     guard var content else {
         return try decode(["session_id": session, "session": metadata, "conversation": NSNull()])
     }

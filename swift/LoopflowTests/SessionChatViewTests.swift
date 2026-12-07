@@ -29,6 +29,62 @@ struct SessionChatViewTests {
         #expect(retries == 1)
     }
 
+    @Test func headlessChatSteersUntilEndedAndKeepsReceipts() async throws {
+        let model = SessionChatModel()
+        let view = SessionChatView(
+            model: model, actions: actions(), session: TranscriptSession(title: "Step title"),
+            waitingInTerminal: "A terminal prompt from the host"
+        )
+        _ = try view.inspect().find(text: "Step title")
+        _ = try view.inspect().find(text: "Headless")
+
+        let running = TranscriptSession(title: "Step title", skill: "implement")
+        model.apply(.available(ChatTranscript(source: .noConversation, session: running)))
+        model.draft = "Use the smaller diff"
+        let live = try view.inspect()
+        _ = try live.find(text: "implement")
+        _ = try live.find(text: "No conversation yet")
+        _ = try live.find(text: "Waiting for this Session to start.")
+        _ = try live.find(text: "Steer Session")
+        #expect(!(try live.find(button: "Steer").isDisabled()))
+        #expect(throws: InspectionError.self) { try live.find(text: "Waiting in terminal") }
+        #expect(throws: InspectionError.self) { try live.find(button: "Open TUI") }
+
+        await model.submit { body, _ in
+            #expect(body == "Use the smaller diff")
+            return ChatSteerReceipt(steerID: "steer-1", sentence: "Queued")
+        }
+        model.draft = "Keep this unsent draft"
+        model.restoreUnconfirmed(id: "unknown", body: "Earlier steer", reason: "Connection lost")
+        let ended = TranscriptSession(title: running.title, skill: running.skill, endedAt: 1_000)
+        model.apply(.available(ChatTranscript(source: .unreadable(reason: "Provider busy"), session: ended)))
+        let unreadable = try view.inspect()
+        _ = try unreadable.find(text: "Ended · read-only")
+        _ = try unreadable.find(text: "Provider busy")
+        #expect(throws: InspectionError.self) { try unreadable.find(text: "This Session ended with no recorded messages.") }
+        model.apply(.available(ChatTranscript(source: .noConversation, session: ended)))
+        model.apply("Already received it", forSteer: "steer-1")
+
+        let finished = try view.inspect()
+        _ = try finished.find(text: "Ended")
+        _ = try finished.find(text: "This Session ended with no recorded messages.")
+        _ = try finished.find(text: "Ended · read-only")
+        _ = try finished.find(text: "Already received it")
+        #expect(throws: InspectionError.self) { try finished.find(ViewType.TextField.self) }
+        #expect(throws: InspectionError.self) { try finished.find(button: "Steer") }
+        #expect(throws: InspectionError.self) { try finished.find(button: "Resend") }
+        #expect(!model.canSubmit)
+        await model.submit(using: actions().steer)
+        await model.resend("unknown", using: actions().steer)
+        #expect(model.draft == "Keep this unsent draft")
+        #expect(model.submissions.count == 2)
+        try finished.find(button: "Dismiss").tap()
+        #expect(model.submissions.count == 1)
+
+        model.apply(.available(ChatTranscript(source: .read, session: ended)))
+        _ = try view.inspect().find(text: "This Session ended with no recorded messages.")
+    }
+
     @Test func staleReadingRetainsRowsAndDraftButCannotSteer() throws {
         let model = SessionChatModel()
         model.draft = "keep this draft"

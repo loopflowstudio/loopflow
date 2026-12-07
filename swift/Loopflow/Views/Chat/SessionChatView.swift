@@ -34,6 +34,7 @@ public struct SessionChatView: View {
     let actions: SessionChatActions
     let waitingInTerminal: String?
     let referencePrefixes: Set<String>
+    let hostSession: TranscriptSession?
 
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -46,11 +47,13 @@ public struct SessionChatView: View {
     public init(
         model: SessionChatModel,
         actions: SessionChatActions,
+        session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = []
     ) {
         self.model = model
         self.actions = actions
+        self.hostSession = session
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
     }
@@ -62,7 +65,7 @@ public struct SessionChatView: View {
             if let reason = model.reading.failure, model.reading.value != nil {
                 banner(staleTitle, sentence: reason) { retry }
             }
-            if let waitingInTerminal, model.lastReadSucceeded {
+            if let waitingInTerminal, model.lastReadSucceeded, session?.isHeadless != true {
                 banner("Waiting in terminal", sentence: waitingInTerminal) {
                     Button("Open TUI", action: actions.openTerminal)
                         .buttonStyle(LoopflowButtonStyle())
@@ -70,7 +73,7 @@ public struct SessionChatView: View {
             }
             transcript
             Divider()
-            ChatComposerView(model: model, steer: actions.steer)
+            ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true, steer: actions.steer)
         }
         .foregroundStyle(palette.text)
         .background(palette.background)
@@ -92,12 +95,25 @@ public struct SessionChatView: View {
         }
     }
 
+    private var session: TranscriptSession? { model.session ?? hostSession }
+
     private var toolbar: some View {
         @Bindable var model = model
+        let headless = session.flatMap { $0.isHeadless ? $0 : nil }
         return HStack(spacing: Spacing.md) {
-            Text("Transcript")
-                .font(Typography.textStrong)
-                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Spacing.xxs) {
+                Text(verbatim: headless?.label ?? "Transcript")
+                    .font(Typography.textStrong)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if let headless {
+                    HStack(spacing: Spacing.xs) {
+                        badge("Headless")
+                        if headless.isEnded { badge("Ended") }
+                    }
+                    .fixedSize()
+                }
+            }
             Spacer(minLength: 0)
             Picker("Transcript detail", selection: $model.density) {
                 ForEach(ChatDensity.allCases, id: \.self) { density in
@@ -112,14 +128,22 @@ public struct SessionChatView: View {
         .padding(.vertical, Spacing.xs)
     }
 
+    private func badge(_ label: String) -> some View {
+        Text(verbatim: label)
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, Spacing.xs)
+            .background(palette.surfaceMuted, in: Capsule())
+    }
+
     @ViewBuilder
     private var transcript: some View {
         if let value = model.reading.value {
             if let title = value.emptyTitle {
-                let next = value.source == .noConversation
-                    ? "Send a message to start the conversation."
-                    : "Send a message or wait for the next reply."
-                StateView(title, sentence: next) {
+                let isFresh = model.reading.failure == nil
+                let readingSession = isFresh ? session : value.session
+                StateView(readingSession?.isEndedHeadless == true ? "This Session ended with no recorded messages." : title,
+                          sentence: isFresh ? emptySentence(source: value.source) : nil) {
                     if value.hasOlder { loadEarlier }
                 }
             } else if case .factsOnly(let reason, let count) = value.source {
@@ -140,6 +164,14 @@ public struct SessionChatView: View {
         } else {
             StateView("Reading transcript")
         }
+    }
+
+    private func emptySentence(source: ChatSource) -> String? {
+        if session?.isHeadless == true {
+            guard session?.isEnded != true else { return nil }
+            return source == .noConversation ? "Waiting for this Session to start." : "Waiting for recorded messages."
+        }
+        return source == .noConversation ? "Send a message to start the conversation." : "Send a message or wait for the next reply."
     }
 
     private func timeline(hasOlder: Bool) -> some View {
@@ -260,6 +292,9 @@ public struct SessionChatView: View {
 
     private var staleTitle: String {
         let time = model.receivedAt?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        if session?.isEndedHeadless == true {
+            return time.map { "As of \($0)" } ?? "Last good reading"
+        }
         if model.reading.value?.turns.last?.state == .running {
             return time.map { "Was working as of \($0)" } ?? "Was working at the last good reading"
         }

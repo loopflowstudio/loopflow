@@ -227,7 +227,8 @@ keystrokes or resizes.
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
   and matching PR references open its diff or pull request.
-- Use **Steer** during a turn or **Send** when idle to submit a Session steer.
+- Use **Steer** during a turn or for a running headless Session, or **Send**
+  when an interactive Session is idle.
   Press ↑ in an empty composer to recall your last prompt. A saved steer shows
   the Machine’s delivery sentence, such as `Saved <steer ID> · "LOO-12" already
   received it`. The eight newest saved steers in the Session update live and
@@ -262,10 +263,10 @@ interactive conversations):
 |---|---|
 | Provider blocked on a terminal prompt (interactive only) | **Waiting in terminal** banner with **Open TUI** |
 | Running headless Session before its first message | **No conversation yet** (`Waiting for this Session to start.`) |
-| Ended headless Session | **Ended** badge and **Ended · read-only** footer (or `This Session ended with no recorded messages.` when empty); prior receipts stay visible |
+| Ended headless Session | **Ended** badge and **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**; **Steer Session** stays available while active |
-| Stream disconnects or Machine unreachable | Last good rows and draft stay visible (`As of HH:MM:SS · Nothing here says it stopped` or `Was working as of HH:MM:SS`), **Steer Session** disables, **Retry** reconnects |
+| Stream disconnects or Machine unreachable | Last good rows stay visible with their time, the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Task runs on another Machine | Live transcript, paging, and steers routed to the Task's Machine (follows Task moves); **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
@@ -666,7 +667,8 @@ list).
   on the branch, or the file itself otherwise.
 - **Steer without opening a terminal.** Below the transcript, **Steer Session**
   accepts typed or iOS-dictated text and submits an explicit Session steer
-  (**Send**, or **Steer** while a turn is running). Once the Machine confirms
+  (**Steer** during a turn or for a running headless Session, **Send** when an
+  interactive Session is idle). Once the Machine confirms
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
   their last receipt while offline. Drafts survive tab switches, backgrounding,
@@ -684,12 +686,13 @@ list).
   Switching to another paired Machine blocks resending steers saved under the
   previous pairing until you reconnect it, and forgetting a Machine deletes its
   cached transcripts, drafts, and unconfirmed steers from the phone.
-- **Offline and missing states stay honest.** The phone caches the last tail
-  page per conversation, including headless metadata and ended state. Offline or
-  after a failed read, those rows stay visible under **As of HH:MM:SS · Nothing
-  here says it stopped** (or **Was working as of HH:MM:SS** if a turn was
-  running), with **Send** / **Steer** and **Resend** disabled and **Retry**
-  ready. Source states never collapse to an empty chat: a running Session with
+- **Offline and missing states stay honest.** The phone caches the last usable
+  tail page, including its headless metadata and ended state. Offline or
+  after a failed read, those rows stay visible with their time and **Retry**.
+  **Send**, **Steer**, and **Resend** are disabled. If no end is recorded,
+  the banner says **Nothing here says it stopped** or **Was working as of
+  HH:MM:SS**. An ended headless Session keeps its badge and read-only footer.
+  Source states never collapse to an empty chat: a running Session with
   no provider thread yet reads **No conversation yet**, an ended headless
   Session with no messages reads **This Session ended with no recorded
   messages.**, an expired or missing provider transcript reports **\<n\>

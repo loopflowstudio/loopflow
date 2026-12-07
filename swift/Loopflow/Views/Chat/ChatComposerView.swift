@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatComposerView: View {
     @Bindable var model: SessionChatModel
+    let isReadOnly: Bool
     let steer: SessionChatModel.Steer
 
     @Environment(\.palette) private var palette
@@ -18,6 +19,20 @@ struct ChatComposerView: View {
                 }
                 .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
             }
+            if isReadOnly {
+                Text("Ended · read-only")
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+            } else {
+                composer
+            }
+        }
+        .padding(Spacing.md)
+        .background(palette.surfaceMuted)
+    }
+
+    private var composer: some View {
+        Group {
             Text("Steer Session")
                 .font(Typography.textStrong)
                 .accessibilityAddTraits(.isHeader)
@@ -41,8 +56,6 @@ struct ChatComposerView: View {
                     .disabled(!model.canSubmit)
             }
         }
-        .padding(Spacing.md)
-        .background(palette.surfaceMuted)
     }
 
     private var receipts: some View {
@@ -81,7 +94,7 @@ struct ChatComposerView: View {
             }
             if submission.state != .submitting {
                 HStack(spacing: Spacing.sm) {
-                    if case .unconfirmed = submission.state {
+                    if !isReadOnly, case .unconfirmed = submission.state {
                         Button("Resend") { Task { await model.resend(submission.id, using: steer) } }
                             .buttonStyle(LoopflowButtonStyle())
                             .disabled(!model.canResend(submission))

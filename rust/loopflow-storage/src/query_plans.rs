@@ -280,6 +280,19 @@ pub fn assert_no_empty_writes<R>(store: &SqliteStore, run: impl FnOnce() -> R) -
 /// stays this small because concurrency bounds it; one over history does not.
 const LIVE_SUBSET_ROWS: i64 = 1_000;
 
+fn query_plan(conn: &rusqlite::Connection, sql: &str) -> Vec<String> {
+    let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    // Lookups planned from the schema keep their `?` placeholders.
+    let unbound = vec![rusqlite::types::Null; explain.parameter_count()];
+    explain
+        .query_map(rusqlite::params_from_iter(unbound), |row| {
+            row.get::<_, String>(3)
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap()
+}
+
 /// Each plan step of `statements` that scans a growing table, unanalyzed and
 /// then measured. Walking a partial index counts as a scan once the index
 /// holds `LIVE_SUBSET_ROWS` in the measured statistics. Leaves `store`
@@ -310,17 +323,7 @@ pub fn growing_scans(store: &SqliteStore, statements: &[String]) -> Vec<String> 
                     growing.extend(alias);
                 }
             }
-            let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-            // Lookups planned from the schema keep their `?` placeholders.
-            let unbound = vec![rusqlite::types::Null; explain.parameter_count()];
-            let details = explain
-                .query_map(rusqlite::params_from_iter(unbound), |row| {
-                    row.get::<_, String>(3)
-                })
-                .unwrap()
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .unwrap();
-            for detail in details {
+            for detail in query_plan(&conn, sql) {
                 let table = detail
                     .strip_prefix("SCAN ")
                     .and_then(|rest| rest.split_whitespace().next());
@@ -661,6 +664,11 @@ mod tests {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;
         let traced = statements(&store, || {
+            let workspace = store
+                .live_task_workspace(&task, &repository)
+                .unwrap()
+                .unwrap();
+            assert_eq!(workspace.work_id.as_ref(), Some(&task));
             assert!(store.repository_has_task(&repository, &task).unwrap());
             assert!(!store
                 .repository_has_task(&loopflow_model::durable::RepositoryId::new(), &task)
@@ -937,6 +945,10 @@ mod tests {
 
     #[test]
     fn workspace_delivery_uses_partial_indexes_with_a_large_ended_history() {
+        use crate::sqlite::workspaces::{
+            ATTACH_WORKSPACE_PR, RECORD_WORKSPACE_PR_COPY, RESERVE_WORKSPACE_PR, WORKSPACE_PR,
+        };
+
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
         let repo = crate::test_fixture::repository(&store, "/repo");
@@ -994,20 +1006,21 @@ mod tests {
                     .unwrap();
                 assert_eq!(id, "ws_00000000000000000000000000000000");
             }
+            for sql in [
+                WORKSPACE_PR,
+                RESERVE_WORKSPACE_PR,
+                ATTACH_WORKSPACE_PR,
+                RECORD_WORKSPACE_PR_COPY,
+            ] {
+                let plan = super::query_plan(&conn, sql);
+                assert!(
+                    plan.iter()
+                        .any(|step| step.starts_with("SEARCH pull_requests")
+                            && step.contains("pull_requests_current_workspace")),
+                    "{plan:?}"
+                );
+            }
         }
-        let current = "SELECT github_number FROM pull_requests WHERE workspace_id=?1
-            AND historical=0 AND workspace_id IS NOT NULL";
-        let plan: String = conn
-            .query_row(
-                &format!("EXPLAIN QUERY PLAN {current}"),
-                ["ws_00000000000000000000000000000000"],
-                |r| r.get(3),
-            )
-            .unwrap();
-        assert!(
-            plan.starts_with("SEARCH") && plan.contains("pull_requests_current_workspace"),
-            "{plan}"
-        );
         assert!(conn.execute(
             "INSERT INTO pull_requests(id,workspace_id,task_id,sequence,slug,branch,base_commit,created_at,updated_at)
              SELECT 'pr_ffffffffffffffffffffffffffffffff',id,work_id,2002,slug,branch,base_commit,1,1 FROM workspaces

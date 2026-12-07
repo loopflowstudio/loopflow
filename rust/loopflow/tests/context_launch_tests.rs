@@ -919,20 +919,18 @@ fn claude_terminal_delivers_large_first_turn_without_prompt_arguments() {
 #[test]
 fn claude_opens_lf_created_worktree_already_trusted() {
     let repo = TestRepo::new();
-    let worktree = repo.path().with_file_name(format!(
-        "{}.agent-trust",
-        repo.path().file_name().unwrap().to_string_lossy()
-    ));
-    loopflow_execution::git::worktree_add(
-        repo.path(),
-        &worktree,
-        "agent-trust",
-        loopflow_execution::git::WorktreeBranch::New {
-            start_point: "HEAD",
-        },
-    )
-    .unwrap();
     let home = tempfile::tempdir().unwrap();
+    let placed = native_codex_command(
+        repo.path(),
+        home.path(),
+        &["wt", "create", "agent-trust", "--persistent", "--json"],
+    )
+    .env("LF_HOME", home.path().join("machine"))
+    .output()
+    .unwrap();
+    assert!(placed.status.success(), "{placed:?}");
+    let placed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
+    let worktree = Path::new(placed["path"].as_str().unwrap());
     let bin = home.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let provider = bin.join("claude");
@@ -949,7 +947,7 @@ fn claude_opens_lf_created_worktree_already_trusted() {
         .env("LF_HOME", home.path().join("machine"))
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
-        .current_dir(&worktree)
+        .current_dir(worktree)
         .args(["-i", "-a", "claude", ":", "hello"])
         .stdin(std::process::Stdio::null())
         .output()

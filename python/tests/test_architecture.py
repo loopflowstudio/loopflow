@@ -352,30 +352,78 @@ def test_only_workspace_storage_can_write_its_tables(repo: Path, sql: str, table
     assert f"Workspace SQL writes {table} outside its storage module at {path}:1" in _errors(repo)
 
 
-def test_only_workspace_ops_can_call_unowned_writes(repo: Path) -> None:
+@pytest.mark.parametrize(
+    "writer",
+    [
+        "reserve_workspace",
+        "sync_workspace",
+        "reserve_workspace_pr",
+        "attach_workspace_pr",
+        "record_workspace_pr_copy",
+        "settle_unowned_pr",
+        "end_unowned_workspace",
+    ],
+)
+def test_only_workspace_ops_can_call_workspace_writes(repo: Path, writer: str) -> None:
     path = "rust/loopflow-execution/src/ops/other_writer.rs"
-    _write(repo, path, "fn write() { SqliteStore::end_unowned_workspace(store, id) }\n")
-    assert f"Workspace write end_unowned_workspace outside ops/workspace at {path}:1" in _errors(
-        repo
-    )
+    _write(repo, path, f"fn write() {{ SqliteStore::{writer}(store, id) }}\n")
+    assert f"Workspace write {writer} outside ops/workspace at {path}:1" in _errors(repo)
 
 
-def test_only_workspace_ops_can_apply_placement(repo: Path) -> None:
+def test_only_workspace_ops_can_materialize_workspaces(repo: Path) -> None:
     git = str(architecture.GIT_WORKTREES)
     _write(
         repo,
         git,
-        "pub(crate) fn apply_placement_plan() {}\n"
-        "fn bypass() { apply_placement_plan() }\n"
-        "#[cfg(test)]\nfn fixture() { apply_placement_plan() }\n",
+        "pub(crate) fn materialize_workspace() {}\n"
+        "fn bypass() { materialize_workspace() }\n"
+        "#[cfg(test)]\nfn fixture() { materialize_workspace() }\n",
     )
     other = "rust/loopflow-execution/src/ops/checkout.rs"
-    _write(repo, other, "fn bypass() { git::worktrees::apply_placement_plan() }\n")
-    _write(repo, str(architecture.WORKSPACE_OPS), "fn place() { apply_placement_plan() }\n")
-    assert [error for error in _errors(repo).splitlines() if "apply_placement_plan" in error] == [
-        f"apply_placement_plan outside ops/workspace at {git}:2",
-        f"apply_placement_plan outside ops/workspace at {other}:1",
+    _write(repo, other, "fn bypass() { git::worktrees::materialize_workspace() }\n")
+    _write(repo, str(architecture.WORKSPACE_OPS), "fn place() { materialize_workspace() }\n")
+    assert [error for error in _errors(repo).splitlines() if "materialize_workspace" in error] == [
+        f"materialize_workspace outside ops/workspace at {git}:2",
+        f"materialize_workspace outside ops/workspace at {other}:1",
     ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'git(&["worktree", "add", path]);',
+        'cmd.args([r#"worktree"#, /* subcommand */ "add"]);',
+        'cmd.arg("worktree")\n    .arg("add");',
+        'shell(r#"git -C repo worktree add --detach checkout"#);',
+        r'shell("git worktree\tadd checkout");',
+    ],
+)
+def test_raw_worktree_add_must_stay_in_git_worktrees(repo: Path, command: str) -> None:
+    paths = [
+        str(architecture.GIT_WORKTREES.with_name("mod.rs")),
+        str(architecture.WORKSPACE_OPS),
+        "rust/loopflow/src/lf/commands/checkout.rs",
+    ]
+    for path in paths:
+        _write(repo, path, f"fn bypass() {{\n    {command}\n}}\n")
+
+    assert sorted(error for error in _errors(repo).splitlines() if "git worktree add" in error) == [
+        f"git worktree add outside git/worktrees at {path}:2" for path in sorted(paths)
+    ]
+
+
+def test_raw_worktree_add_check_allows_git_worktrees_comments_and_tests(repo: Path) -> None:
+    add = 'fn add() { git(&["worktree", "add", path]); }\n'
+    _write(repo, str(architecture.GIT_WORKTREES), add)
+    _write(
+        repo,
+        "rust/loopflow-execution/src/ops/checkout.rs",
+        "// git worktree add checkout\n"
+        '/* git(&["worktree", "add", path]); */\n'
+        'fn move_checkout() { git(&["worktree", "move", old, new]); }\n'
+        "#[cfg(test)]\n" + add,
+    )
+    assert architecture.check_repository(repo).ok
 
 
 def test_workspace_writer_check_allows_reads_tests_and_the_owner(repo: Path) -> None:

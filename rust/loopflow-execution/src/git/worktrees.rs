@@ -1,10 +1,11 @@
 use crate::error::GitError;
 use crate::git::worktree_name::WorktreeName;
 use crate::git::{
-    acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch, git_stdout,
-    is_clean, rev_parse, worktree_add, worktree_remove_owned, WorktreeBranch,
+    acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch,
+    git_mutation, git_stdout, is_clean, rev_parse, worktree_remove_owned,
 };
 use crate::naming::git_user;
+use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -465,56 +466,49 @@ pub(super) fn registered_worktrees(
 // ---- Ready checkout ----
 
 /// Move the ready checkout to `destination` on a new `branch` at `base`, and
-/// start making the next; the cost is the diff since it was made. False when
-/// there is none to take, or it is still being made, leaving `destination`
-/// absent.
-pub(crate) fn take_ready_checkout(
+/// start making the next. False leaves `destination` untouched.
+fn take_ready_checkout(
     main: &Path,
-    ready: &Path,
-    destination: &Path,
-    branch: &str,
+    workspace: &WorkspaceRecord,
     base: &str,
-) -> bool {
+    force: bool,
+) -> Result<bool, GitError> {
+    let destination = &workspace.path;
+    let ready = destination.with_file_name(".ready");
     if !ready.join(".git").is_file()
-        || !std::fs::symlink_metadata(ready).is_ok_and(|meta| meta.is_dir())
-        || !current_branch(ready).is_ok_and(|branch| branch.is_none())
-        || !is_clean(ready).unwrap_or(false)
+        || !std::fs::symlink_metadata(&ready).is_ok_and(|meta| meta.is_dir())
+        || !current_branch(&ready).is_ok_and(|branch| branch.is_none())
+        || !is_clean(&ready).unwrap_or(false)
     {
-        return false;
+        return Ok(false);
     }
-    // A single --force replaces a stale registration at the destination; Git
-    // still refuses a checkout locked while `worktree add` makes it.
-    let moved = Command::new("git")
-        .arg("-C")
-        .arg(main)
-        .args(["worktree", "move", "--force"])
-        .arg(ready)
-        .arg(destination)
-        .output();
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(main).args(["worktree", "move"]);
+    if force {
+        // Replace a stale destination registration, never a locked checkout.
+        cmd.arg("--force");
+    }
+    let moved = cmd.arg(&ready).arg(destination).output();
     if !moved.as_ref().is_ok_and(|output| output.status.success()) {
         tracing::warn!(ready = %ready.display(), output = ?moved, "ready checkout was not taken");
-        return false;
+        return Ok(false);
     }
-    let switched = Command::new("git")
-        .arg("-C")
-        .arg(destination)
-        .args(["switch", "--quiet", "--no-track", "-c", branch, base])
-        .output();
-    if switched
-        .as_ref()
-        .is_ok_and(|output| output.status.success())
-    {
-        prepare_ready_checkout(main, ready);
-        return true;
-    }
-    tracing::warn!(%branch, output = ?switched, "ready checkout did not switch to the Task's branch");
-    let _ = Command::new("git")
-        .arg("-C")
-        .arg(main)
-        .args(["worktree", "remove", "--force"])
-        .arg(destination)
-        .output();
-    false
+    // A failing post-checkout hook can leave both a branch and local files.
+    // Report that failure and retain the checkout, just as a cold add does.
+    run_checkout_command(
+        destination,
+        destination,
+        &[
+            "switch",
+            "--quiet",
+            "--no-track",
+            "-c",
+            &workspace.branch,
+            base,
+        ],
+    )?;
+    prepare_ready_checkout(main, &ready);
+    Ok(true)
 }
 
 /// Start making the ready checkout unless one exists, in its own session so it
@@ -1670,51 +1664,104 @@ pub(crate) fn plan_branch_placement(
     })
 }
 
-pub(crate) fn apply_placement_plan(
-    repo: &Path,
-    plan: &PlacementPlan,
-    publish_upstream: bool,
+pub(crate) fn checkout_path_exists(path: &Path) -> std::io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum WorktreeBranch<'a> {
+    New { start_point: &'a str },
+    TrackOrigin,
+    Existing,
+}
+
+#[derive(Debug)]
+pub(crate) enum CheckoutPurpose {
+    Placement,
+    Restore { fetch_from_origin: bool },
+}
+
+pub(crate) fn materialize_workspace(
+    main: &Path,
+    workspace: &WorkspaceRecord,
+    branch: WorktreeBranch<'_>,
+    purpose: CheckoutPurpose,
 ) -> Result<(), GitError> {
-    if plan.strategy != PlacementStrategy::UseExistingWorktree && plan.worktree_path.exists() {
+    let path = &workspace.path;
+    if checkout_path_exists(path)? {
         return Err(GitError::CommandFailed {
             command: "git worktree add".to_string(),
-            stderr: format!("worktree path already exists: {:?}", plan.worktree_path),
+            stderr: format!("worktree path already exists: {}", path.display()),
         });
     }
-    match plan.strategy {
-        PlacementStrategy::UseExistingWorktree => {}
-        PlacementStrategy::CheckoutExisting => {
-            let remote_branch = format!("origin/{}", plan.branch);
-            let mode = if branch_exists(repo, &plan.branch)? {
-                WorktreeBranch::Existing
-            } else {
-                WorktreeBranch::Track {
-                    remote: &remote_branch,
-                }
-            };
-            worktree_add(repo, &plan.worktree_path, &plan.branch, mode)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let restore = matches!(purpose, CheckoutPurpose::Restore { .. });
+    checkout_branch(main, workspace, branch, restore)?;
+    super::mark_lf_created(path);
+    super::scratch::ensure(path)?;
+    match purpose {
+        CheckoutPurpose::Restore { fetch_from_origin } => {
+            super::scratch::restore_if_empty(path, fetch_from_origin);
         }
-        PlacementStrategy::Create => {
-            if branch_exists(repo, &plan.branch)? {
-                return Err(GitError::CommandFailed {
-                    command: "git worktree add".to_string(),
-                    stderr: format!("branch exists without worktree: {}", plan.branch),
-                });
-            }
-            worktree_add(
-                repo,
-                &plan.worktree_path,
-                &plan.branch,
-                WorktreeBranch::New {
-                    start_point: &plan.base_ref,
-                },
-            )?;
-            if publish_upstream {
-                schedule_upstream_sync(plan.worktree_path.clone(), plan.branch.clone());
-            }
+        CheckoutPurpose::Placement if !matches!(branch, WorktreeBranch::New { .. }) => {
+            super::scratch::restore_if_empty(path, true);
         }
+        CheckoutPurpose::Placement => {}
     }
     Ok(())
+}
+
+fn checkout_branch(
+    main: &Path,
+    workspace: &WorkspaceRecord,
+    mode: WorktreeBranch<'_>,
+    force: bool,
+) -> Result<(), GitError> {
+    let branch = workspace.branch.as_str();
+    let path = workspace.path.to_string_lossy();
+    let mut args = vec!["worktree", "add"];
+    if force {
+        args.push("--force");
+    }
+    let remote;
+    match mode {
+        WorktreeBranch::New { start_point } => {
+            if branch_exists(main, branch)? {
+                return Err(GitError::CommandFailed {
+                    command: "git worktree add".into(),
+                    stderr: format!("branch exists without worktree: {branch}"),
+                });
+            }
+            if take_ready_checkout(main, workspace, start_point, force)? {
+                return Ok(());
+            }
+            args.extend(["--no-track", "-b", branch, &path, start_point]);
+        }
+        WorktreeBranch::TrackOrigin => {
+            remote = format!("origin/{branch}");
+            args.extend(["--track", "-b", branch, &path, &remote]);
+        }
+        WorktreeBranch::Existing => args.extend([path.as_ref(), branch]),
+    }
+    run_checkout_command(main, &workspace.path, &args)
+}
+
+fn run_checkout_command(repo: &Path, path: &Path, args: &[&str]) -> Result<(), GitError> {
+    git_mutation(repo, args).map_err(|error| match error {
+        GitError::CommandFailed { command, stderr } if path.join(".git").exists() => {
+            GitError::CommandFailed {
+                command,
+                stderr: format!("Checkout retained at {}; Git checkout/setup failed. Repair the reported failure before continuing.\n{stderr}", path.display()),
+            }
+        }
+        error => error,
+    })
 }
 
 /// Persistent branches keep their checkout and local plans after delivery.

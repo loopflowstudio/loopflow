@@ -141,7 +141,8 @@
                   "kind": "tool",
                   "name": "shell",
                   "status": "completed",
-                  "input": null,
+                  "subject": {"kind": "command", "text": "cargo test"},
+                  "input": {"text": "{\"command\":\"cargo test\"}", "total_bytes": 24, "more": null},
                   "output": {
                     "text": "résumé",
                     "total_bytes": 20028,

@@ -282,6 +282,22 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
     assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
     assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
 
+    let mut tool = wire["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|page| page.pointer("/conversation/content/turns"))
+        .flat_map(|turns| turns.as_array().into_iter().flatten())
+        .flat_map(|turn| turn["items"].as_array().into_iter().flatten())
+        .map(|item| &item["content"])
+        .find(|content| content["kind"] == "tool")
+        .expect("a pinned tool item")
+        .clone();
+    tool["subject"] = Value::Null;
+    assert_exact::<TranscriptItemContent>(&tool);
+    tool.as_object_mut().unwrap().remove("subject");
+    assert!(serde_json::from_value::<TranscriptItemContent>(tool).is_err());
+
     for content in [
         json!({"kind": "read", "turns": [], "reason": "unexpected"}),
         json!({"kind": "facts_only", "reason": "missing", "facts": [], "turns": []}),

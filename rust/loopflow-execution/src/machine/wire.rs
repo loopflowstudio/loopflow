@@ -18,9 +18,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 20;
-/// Revision 20 requires Session metadata on transcript pages.
-pub const MIN_REVISION: u32 = 20;
+pub const REVISION: u32 = 21;
+/// Revision 21 requires a nullable subject on transcript tools.
+pub const MIN_REVISION: u32 = 21;
 /// The largest message a control connection carries, so a reading never waits
 /// behind a large body. Larger messages travel on a ticketed connection.
 pub const MAX_MESSAGE: usize = 1024 * 1024;

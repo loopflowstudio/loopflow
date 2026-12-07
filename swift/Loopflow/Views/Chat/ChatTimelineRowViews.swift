@@ -173,8 +173,10 @@ struct ChatTimelineRowView: View {
                 if expanded { prose(body, key: item.key) }
             }
             .foregroundStyle(palette.textSecondary)
-        case .tool(let name, _, let status, let input, let output, _):
-            tool(item.key, name: name, status: status, input: input, output: output)
+        case .tool(let name, let effect, let status, let subject, let input, let output, let duration):
+            tool(item.key, presentation: ChatToolPresentation(name: name, effect: effect, status: status,
+                                                             subject: subject, duration: duration),
+                 input: input, output: output)
         case .omittedRecord(let reason, let sourceBytes):
             VStack(alignment: .leading, spacing: Spacing.xxs) {
                 Text("Record not shown (\(sourceBytes) bytes)")
@@ -187,21 +189,45 @@ struct ChatTimelineRowView: View {
     }
 
     private func tool(
-        _ key: ChatItemKey, name: String, status: ChatItem.ToolStatus, input: ChatText?, output: ChatText?
+        _ key: ChatItemKey, presentation: ChatToolPresentation, input: ChatText?, output: ChatText?
     ) -> some View {
-        let failed = status == .failed
-        let hasDetails = input != nil || output != nil
+        let failed = presentation.status == .failed
+        let hasDetails = input != nil || output != nil || presentation.name != presentation.title
         let expanded = failed || model.isExpanded(key)
+        let reference = presentation.reference(trackerPrefixes: referencePrefixes)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            if hasDetails && !failed {
-                disclosure(expanded, toggle: { model.toggleExpanded(key) }) {
-                    toolLabel(name, status: status)
+            HStack(spacing: Spacing.sm) {
+                if hasDetails && !failed {
+                    disclosure(expanded, fillsRow: reference == nil, toggle: { model.toggleExpanded(key) }) {
+                        toolTitle(presentation, includesSubject: reference == nil)
+                        if reference == nil { toolDetail(presentation) }
+                    }
+                } else {
+                    toolTitle(presentation, includesSubject: reference == nil)
+                    if reference == nil { toolDetail(presentation) }
                 }
-            } else {
-                HStack(spacing: Spacing.sm) { toolLabel(name, status: status) }
-                    .frame(minHeight: HitTarget.control)
+                if let reference, let subject = presentation.subject {
+                    Link(destination: reference) {
+                        Text(verbatim: subject.text)
+                            .font(Typography.mono)
+                            .foregroundStyle(palette.accentInk)
+                            .lineLimit(1)
+                            .padding(.horizontal, Spacing.xs)
+                            .background(palette.background, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                            .frame(minHeight: HitTarget.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    toolDetail(presentation)
+                }
             }
+            .frame(minHeight: HitTarget.control)
             if expanded {
+                if presentation.name != presentation.title {
+                    Text(verbatim: presentation.name)
+                        .font(Typography.meta)
+                        .foregroundStyle(palette.textSecondary)
+                }
                 if let input { payload(input, title: "Input", key: key, field: .input) }
                 if let output {
                     // The window reads input chunks before output chunks.
@@ -222,17 +248,24 @@ struct ChatTimelineRowView: View {
     }
 
     @ViewBuilder
-    private func toolLabel(_ name: String, status: ChatItem.ToolStatus) -> some View {
-        Text(verbatim: name).font(Typography.textStrong)
-        if status != .completed {
-            Text(verbatim: status.label)
+    private func toolTitle(_ presentation: ChatToolPresentation, includesSubject: Bool) -> some View {
+        Text(verbatim: presentation.title).font(Typography.textStrong)
+        if includesSubject, let subject = presentation.subject {
+            Text(verbatim: subject.text).font(Typography.mono).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func toolDetail(_ presentation: ChatToolPresentation) -> some View {
+        if let detail = presentation.detail {
+            Text(verbatim: "· \(detail)")
                 .font(Typography.meta)
-                .foregroundStyle(status == .failed ? palette.failure : palette.textSecondary)
+                .foregroundStyle(presentation.status == .failed ? palette.failure : palette.textSecondary)
         }
     }
 
     private func disclosure<Label: View>(
-        _ expanded: Bool, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label
+        _ expanded: Bool, fillsRow: Bool = true, toggle: @escaping () -> Void, @ViewBuilder label: () -> Label
     ) -> some View {
         Button {
             willToggleDisclosure(expanded)
@@ -244,7 +277,7 @@ struct ChatTimelineRowView: View {
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityHidden(true)
                 label()
-                Spacer(minLength: 0)
+                if fillsRow { Spacer(minLength: 0) }
             }
             .frame(minHeight: HitTarget.control)
             .contentShape(Rectangle())
@@ -297,18 +330,6 @@ struct ChatTimelineRowView: View {
                 Button("Load more") { loadMore(key) }
                     .buttonStyle(LoopflowButtonStyle())
             }
-        }
-    }
-}
-
-private extension ChatItem.ToolStatus {
-    var label: String {
-        switch self {
-        case .pending: "Pending"
-        case .running: "Running"
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .interrupted: "Interrupted"
         }
     }
 }

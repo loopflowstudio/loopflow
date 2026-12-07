@@ -49,7 +49,7 @@ public struct ChatCatchUpDigest: Equatable, Sendable {
             }
             for item in items {
                 switch item.content {
-                case .tool(_, let effect, let status, _, _, _):
+                case .tool(_, let effect, let status, _, _, _, _):
                     guard status != .pending, status != .running else { continue }
                     if effect == .runs { counts.commands += 1 }
                     if effect == .edits { counts.edits += 1 }

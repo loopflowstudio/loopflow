@@ -81,7 +81,8 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
         case request(from: RequestSource, body: ChatText)
         case message(body: ChatText)
         case thought(body: ChatText)
-        case tool(name: String, effect: ToolEffect, status: ToolStatus, input: ChatText?, output: ChatText?, duration: Duration?)
+        case tool(name: String, effect: ToolEffect, status: ToolStatus, subject: TranscriptToolSubject? = nil,
+                  input: ChatText?, output: ChatText?, duration: Duration?)
         case omittedRecord(reason: String, sourceBytes: UInt64)
     }
 

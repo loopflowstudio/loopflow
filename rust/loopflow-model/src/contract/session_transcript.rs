@@ -179,6 +179,8 @@ pub enum TranscriptItemContent {
         name: String,
         status: Lifecycle,
         #[serde(deserialize_with = "Option::deserialize")]
+        subject: Option<TranscriptToolSubject>,
+        #[serde(deserialize_with = "Option::deserialize")]
         input: Option<TranscriptText>,
         #[serde(deserialize_with = "Option::deserialize")]
         output: Option<TranscriptText>,
@@ -203,6 +205,24 @@ pub enum TranscriptToolEffect {
     Runs,
     Edits,
     Other,
+}
+
+/// One entity from the tool's input, not a claim about its output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum TranscriptToolSubject {
+    File { text: String },
+    Command { text: String },
+    Query { text: String },
+}
+
+impl TranscriptToolSubject {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::File { text } | Self::Command { text } | Self::Query { text } => text,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

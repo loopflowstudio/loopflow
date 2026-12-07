@@ -79,7 +79,7 @@ struct ChatTimelineProjection {
         private static func coveredSeconds(in items: [ChatItem]) -> TimeInterval? {
             var spans: [(start: Date, length: TimeInterval)] = []
             for item in items {
-                guard case .tool(_, _, _, _, _, let duration?) = item.content,
+                guard case .tool(_, _, _, _, _, _, let duration?) = item.content,
                       let at = item.at,
                       let start = at.wholeMatch(of: fractionalTimestamp)?.output
                           ?? at.wholeMatch(of: wholeTimestamp)?.output else { return nil }
@@ -157,11 +157,11 @@ struct ChatTimelineProjection {
 
             for item in turn.items {
                 switch (density, item.content) {
-                case (.compact, .tool(_, .reads, let status, _, _, _)) where status != .failed:
+                case (.compact, .tool(_, .reads, let status, _, _, _, _)) where status != .failed:
                     reads.append(item)
                 case (.zen, .thought):
                     break
-                case (.zen, .tool(_, let effect, let status, _, _, _)) where effect != .edits && status != .failed:
+                case (.zen, .tool(_, let effect, let status, _, _, _, _)) where effect != .edits && status != .failed:
                     break
                 default:
                     flushReads()

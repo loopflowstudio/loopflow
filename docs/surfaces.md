@@ -844,7 +844,8 @@ holder and character count until they claim it. The owning Machine keeps drafts
 and handoffs in memory and prunes them on writes after 24 idle hours. Requests
 follow a Task when it moves Machines, but its saved position and draft stay on
 the previous Machine. Local composer text survives a disconnect or server
-restart. Chat and steers also work with older servers.
+restart. Desktop, iPhone, and the Machine server need compatible protocol
+versions for Chat and steers.
 
 After a disconnect, Mac sleep, or iPhone suspend, Chat counts committed activity
 past the last received item. A relaunched iPhone uses its cached transcript and

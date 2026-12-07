@@ -369,6 +369,31 @@ struct SessionChatViewTests {
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
     }
 
+    @Test func toolChipOpensTheFileWithoutExpandingAndDisclosureKeepsRawDetails() async throws {
+        let model = SessionChatModel()
+        model.density = .all
+        let input = #"{"file_path":"src/parser.rs","offset":8}"#
+        let call = item(1, .tool(name: "read_file", effect: .reads, status: .completed,
+                                 subject: .init(kind: .file, text: "src/parser.rs"),
+                                 input: ChatText(input), output: ChatText("file contents"), duration: .milliseconds(18)))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([call])])))
+        var opened: [MarkdownReference] = []
+        let chat = SessionChatView(model: model, actions: actions(openReference: { opened.append($0) }))
+        let window = host(chat)
+        defer { window.contentView = nil }
+        try await settle(window, "file subject beside the Read disclosure") {
+            element("src/parser.rs", in: window) != nil && element("Read", in: window) != nil
+        }
+        #expect(throws: InspectionError.self) { try chat.inspect().find(text: input) }
+        try press("src/parser.rs", in: window)
+        #expect(opened == [.file(path: "src/parser.rs", line: nil)])
+        #expect(!model.isExpanded(call.key))
+        try press("Read", in: window)
+        _ = try chat.inspect().find(text: "read_file")
+        _ = try chat.inspect().find(text: input)
+        _ = try chat.inspect().find(text: "file contents")
+    }
+
     enum Disclosure: String, CaseIterable {
         case reads = "8 reads"
         case thought = "Thought"

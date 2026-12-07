@@ -432,7 +432,7 @@ public final class SessionChatModel {
         func collect(_ item: ChatItem) {
             switch item.content {
             case .thought where density != .all: items.insert(item.key)
-            case .tool(_, _, let status, let input, let output, _)
+            case .tool(_, _, let status, _, let input, let output, _)
                 where status != .failed && (input != nil || output != nil):
                 items.insert(item.key)
             default: break

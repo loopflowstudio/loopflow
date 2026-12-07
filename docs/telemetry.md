@@ -174,8 +174,9 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   never fold unknown calls as reads. On Codex, where most calls run through
   `exec`, scripts calling `tools.apply_patch` are classified as `edits` while
   other `exec` calls stay `runs`. `subject` is always present:
-  `{"kind": "file" | "command" | "query", "text": "…"}` (bounded text extracted
-  once by the Machine across harnesses) or `null` when none applies. Without
+  `{"kind": "file" | "command" | "query", "text": "…"}` (up to 256 UTF-8 bytes
+  extracted by the Machine from structured tool arguments) or `null` when
+  there is no usable subject. Long targets are omitted, not shortened. Without
   `--json`, `lf session transcript` prints the subject after `Tool <name>` when
   present. `duration_ms` is always present: integer milliseconds when measured
   (`0` is a measured 0 ms call, distinct from `null`), or `null` while the tool

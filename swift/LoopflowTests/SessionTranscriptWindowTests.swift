@@ -244,11 +244,11 @@ struct SessionTranscriptWindowTests {
     }
 
     @Test
-    func passesWireEffectAndDurationThrough() throws {
+    func passesWireEffectSubjectAndDurationThrough() throws {
         var window = SessionTranscriptWindow()
-        window.replaceTail(try page(turns: [turn([tool(1, name: "anything", effect: "edits", durationMs: 420)])]))
+        window.replaceTail(try page(turns: [turn([tool(1, name: "anything", effect: "edits", durationMs: 420, subject: ["kind": "file", "text": "src/main.rs"])])]))
         #expect(window.transcript?.turns.first?.items.first?.content ==
-                .tool(name: "anything", effect: .edits, status: .completed, input: nil, output: nil,
+                .tool(name: "anything", effect: .edits, status: .completed, subject: .init(kind: .file, text: "src/main.rs"), input: nil, output: nil,
                       duration: .milliseconds(420)))
     }
 }
@@ -298,9 +298,9 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
 }
 
 private func tool(_ id: Int, name: String, effect: String = "runs", durationMs: Int? = nil,
-                  input: [String: Any]? = nil, output: [String: Any]? = nil) -> [String: Any] {
+                  subject: [String: String]? = nil, input: [String: Any]? = nil, output: [String: Any]? = nil) -> [String: Any] {
     ["key": wireKey(id, "gen"), "native_id": NSNull(), "at": NSNull(),
-     "content": ["kind": "tool", "name": name, "effect": effect, "status": "completed",
+     "content": ["kind": "tool", "name": name, "effect": effect, "status": "completed", "subject": subject as Any? ?? NSNull(),
                  "input": input as Any? ?? NSNull(), "output": output as Any? ?? NSNull(),
                  "duration_ms": durationMs as Any? ?? NSNull()]]
 }

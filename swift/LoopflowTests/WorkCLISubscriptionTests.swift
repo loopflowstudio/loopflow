@@ -61,7 +61,7 @@ struct WorkCLISubscriptionTests {
         }
     }
 
-    @Test("Load initializes working Task and repository conversations without a Start click", arguments: [false, true])
+    @Test("Load opens missing conversations and presents known Task Sessions in Chat", arguments: [false, true])
     func workingTaskConversationOpensAutomatically(prepared: Bool) async throws {
         let fixture = try WorkCLIFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -92,7 +92,10 @@ struct WorkCLISubscriptionTests {
         let otherStore = otherRegistry.sessionStore(repository: repository.id, repoPath: fixture.repo.path, query: query)
         let workspace = try #require(registry.retained(model.workspaceKey(for: .task(id: id), repository: repository.id)))
         let store = registry.sessionStore(repository: repository.id, repoPath: fixture.repo.path, query: query)
-        try await eventually { workspace.multiplexer.sessionPane?.sessionId != nil && store.sessions.first { $0.record.taskPrimary }?.state == .prepared }
+        let state: SessionItem.State = prepared ? .pending : .prepared
+        try await eventually {
+            workspace.multiplexer.sessionPane?.sessionId != nil && store.sessions.first { $0.record.taskPrimary }?.state == state
+        }
         #expect(model.selection == nil)
         // The repository's own conversation opens on the same load, in its scope checkout.
         let repositoryWorkspace = try #require(registry.retained(model.workspaceKey(for: nil, repository: repository.id)))
@@ -104,7 +107,7 @@ struct WorkCLISubscriptionTests {
         await model.refreshSessions()
         model.openWarmConversations()
         let session = try #require(store.sessions.first { $0.record.taskPrimary })
-        #expect(session.state == .prepared)
+        #expect(session.state == state)
         #expect(session.record.workspace?.identity == location)
         #expect(session.record.action != nil)
         let recorded = try await query.sessionPage(cwd: fixture.repo.path).entries
@@ -119,8 +122,8 @@ struct WorkCLISubscriptionTests {
         #expect(recorded.allSatisfy {
             !registry.surfaces.hasSurface(.session($0.id, machineId: location.machineId))
         })
-        try await eventually { otherStore.sessions.first { $0.record.taskPrimary }?.state == .prepared }
-        #expect(otherStore.sessions.first { $0.record.taskPrimary }?.id == session.id)
+        try await eventually { otherStore.sessions.first { $0.record.taskPrimary }?.id == session.id }
+        if prepared { #expect(otherStore.sessions.first { $0.record.taskPrimary }?.state == .pending) }
     }
 
     @Test(arguments: ["complete", "abandon"])

@@ -17,7 +17,7 @@ struct SessionTranscriptStoreTests {
         let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
         let first = SessionTranscriptRegistry(directory: directory)
         #expect(first.mode(for: identity) == .tui)
-        first.toggle(identity)
+        first.setMode(.chat, for: identity)
         let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         defer { frames.finish() }
         let sessions = workspace.sessionStore(repoPath: "/checkout", query: registry(subscribe: { _ in

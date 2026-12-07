@@ -127,18 +127,19 @@ struct DesktopActionContext {
         }
     }
 
-    fileprivate var chatTarget: (PaneState, SessionTranscriptKey)? {
+    fileprivate var chatTarget: (PaneState, SessionTranscriptKey, SessionsStore)? {
         guard let workspace, let pane else { return nil }
         let target = pane.sessionId == nil ? workspace.multiplexer.sessionPane : pane
         guard let target, let key = SessionTranscriptKey(pane: target, workspace: workspace),
-              model.headlessSession(key.sessionId, in: workspace) == nil else { return nil }
-        return (target, key)
+              let sessions = workspaces.store(for: workspace),
+              sessions.interactiveSession(in: target) != nil else { return nil }
+        return (target, key, sessions)
     }
 
     fileprivate var chatModel: SessionChatModel? {
         guard let workspace, let pane, let key = SessionTranscriptKey(pane: pane, workspace: workspace),
               model.headlessSession(key.sessionId, in: workspace) != nil
-                || SessionTranscriptRegistry.shared.mode(for: key) == .chat else { return nil }
+                || workspaces.store(for: workspace)?.sessionMode(key, in: pane) == .chat else { return nil }
         return SessionTranscriptRegistry.shared.store(for: key)?.model
     }
 
@@ -646,10 +647,11 @@ struct DesktopAction {
         },
         DesktopAction("toggle-chat", "Toggle Chat", scope: .pane, keys: [.init(.character("g"), [.command, .shift])],
             available: { $0.chatTarget != nil }) { context in
-            guard let (pane, key) = context.chatTarget else {
+            guard let workspace = context.workspace, let (pane, key, sessions) = context.chatTarget else {
                 throw DesktopTargetError("Address an interactive Session pane to switch between Chat and TUI.")
             }
-            SessionTranscriptRegistry.shared.toggle(key)
+            let mode: SessionChatStateStore.Mode = sessions.sessionMode(key, in: pane) == .chat ? .tui : .chat
+            sessions.showSessionMode(mode, in: pane, workspace: workspace)
             return DesktopActionOutcome(pane: pane.id, tab: nil)
         },
         DesktopAction("files", "Show Files", scope: .pane,

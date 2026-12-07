@@ -207,15 +207,16 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Chat and TUI in a Session pane
 
-Interactive Session panes with a live terminal on this Mac open in **TUI**.
+Interactive Session panes with a live terminal on this Mac default to **TUI**.
 When a Session has no live terminal attached here, the pane opens directly in
-**Chat** so you can read the transcript or send immediately without a
-"Not running here" wall. Click **Chat** or **TUI** in the pane strip (or press
-**⌘⇧G**, including from a companion Shell or Browser pane) to switch in place.
+**Chat** so you can read the transcript or send immediately. Click **Chat** or
+**TUI** in the pane strip (or press **⌘⇧G**, including from a companion Shell
+or Browser pane) to switch in place.
 Choosing **TUI** when no terminal is running opens and connects it; while a
 terminal is open, switching to **Chat** leaves it running without sending
 keystrokes or resizes. Under **TUI**, the Chat composer hides so there is never
-a competing text input beside the terminal.
+a competing text input beside the terminal. Your draft is waiting when you
+return to **Chat**.
 
 The single pane strip shows the Work title on the left and `Chat │ TUI` on the
 right; hovering reveals **Zoom**, **Close**, and **Hide** over the trailing
@@ -370,7 +371,7 @@ The Task actions menu (**⌘/**), Dashboard menu, and Session pane switcher show
 all running headless Sessions and the five most recently ended.
 Split panes can show different transcripts side by side and restore them after
 a Desktop restart. Choose an interactive Session in the switcher to return to
-its terminal.
+its conversation.
 
 The pane strip shows the title and any distinct skill (for example,
 **implement · Fix paging**). Use the composer to send direction and follow its

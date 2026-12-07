@@ -517,7 +517,7 @@ struct WorkspaceSessionLifecycleTests {
         #expect(store.sessions.first?.state == .prepared)
     }
 
-    @Test("A consumed first launch offers Try again from the pane")
+    @Test("Choosing TUI retries a consumed first launch")
     func consumedLaunchRecoversFromThePane() async throws {
         let reads = RecordedArguments()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
@@ -531,10 +531,10 @@ struct WorkspaceSessionLifecycleTests {
         #expect(pending.state == .pending)
         #expect(await reads.all.isEmpty)
 
-        let view = recoveryPane(store)._sessionPlaceholder(pending)
-        let button = try view.inspect().find(viewWithAccessibilityIdentifier: "session-open-here-consumed").button()
-        #expect(try button.labelView().text().string() == "Try again")
-        try button.tap()
+        let view = recoveryPane(store)
+        view.workspace.multiplexer.load(sessionId: consumed.id, location: consumed.workspace?.identity)
+        let pane = try #require(view.workspace.multiplexer.sessionPane)
+        store.showSessionMode(.tui, in: pane, workspace: view.workspace)
         let deadline = ContinuousClock.now + .seconds(3)
         while store.sessions.first?.state != .prepared, ContinuousClock.now < deadline { await Task.yield() }
         #expect(store.sessions.first?.state == .prepared)
@@ -564,34 +564,36 @@ struct WorkspaceSessionLifecycleTests {
         let reads = RevealReads()
         let response = AsyncStream<Void>.makeStream()
         let store = SessionsStore(repoPath: "/tmp/repo", query: RegistryQuery { args, _ in
-            let id = args[2]
+            #expect(args.prefix(3) == ["session", "resume", "--task"])
+            let id = args[3]
             await reads.record(id)
             for await _ in response.stream { break }
             return session(id: id, state: "closed")
         })
-        store.reconcile(try records(["a", "b", "c", "unseen"].map { session(id: $0, state: "closed") }))
+        store.reconcile(try records([session(id: "named", state: "closed")]))
         let registry = SessionsWorkspaceRegistry(localMachineId: fixtureMachineId)
         var workspaces: [SessionsWorkspace] = []
-        for id in ["a", "b", "c"] {
-            let workspace = registry.open(WorkWorkspaceKey(repository: "repo", kind: .task, id: id), title: id, location: nil)
-            workspace.multiplexer.load(sessionId: id)
+        for id in ["named", "a", "b", "c"] {
+            let place = WorkspaceIdentity(machineId: fixtureMachineId, worktree: "/tmp/repo.\(id)")
+            let workspace = registry.open(WorkWorkspaceKey(repository: "repo", kind: .task, id: id), title: id, location: place)
+            if id == "named" { workspace.multiplexer.load(sessionId: id, location: place) }
             workspaces.append(workspace)
         }
         registry.openWarmConversations(store: store)
         let deadline = ContinuousClock.now + .seconds(3)
         while await reads.ids.count < 2, ContinuousClock.now < deadline { await Task.yield() }
         // Slots go out in this order; arrival at the query crosses actors and may swap.
-        #expect(registry.warmWork.map(\.id) == ["c", "b", "a"])
+        #expect(registry.warmWork.map(\.id) == ["c", "b", "a", "named"])
         #expect(await reads.ids.sorted() == ["b", "c"])
         #expect(registry.preparationCount == 2)
-        workspaces[0].closePane(workspaces[0].multiplexer.sessionPane!.id)
-        workspaces[2].closePane(workspaces[2].multiplexer.sessionPane!.id)
+        workspaces[1].closePane(try #require(workspaces[1].multiplexer.sessionPane?.id))
+        workspaces[3].closePane(try #require(workspaces[3].multiplexer.sessionPane?.id))
         response.continuation.finish()
         while registry.preparationCount > 0, ContinuousClock.now < deadline { await Task.yield() }
         #expect(item(store, "b")?.state == .prepared)
         #expect(item(store, "c")?.surface == nil)
         #expect(item(store, "a")?.surface == nil)
-        #expect(item(store, "unseen")?.surface == nil)
+        #expect(item(store, "named")?.state == .pending)
         #expect(await reads.ids.sorted() == ["b", "c"])
     }
 

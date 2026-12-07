@@ -99,6 +99,7 @@ public struct SessionChatView: View {
     let referencePrefixes: Set<String>
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
+    let showsComposer: Bool
 
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
@@ -121,7 +122,8 @@ public struct SessionChatView: View {
         session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
         referencePrefixes: Set<String> = [],
-        link: PendingChanges.Link = .connected
+        link: PendingChanges.Link = .connected,
+        showsComposer: Bool = true
     ) {
         self.model = model
         self.actions = actions
@@ -129,6 +131,7 @@ public struct SessionChatView: View {
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
         self.link = link
+        self.showsComposer = showsComposer
     }
 
     public var body: some View {
@@ -154,8 +157,10 @@ public struct SessionChatView: View {
                 }
             }
             transcript
-            ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
-                             actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
+            if showsComposer {
+                ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
+                                 actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
+            }
         }
         .allowsHitTesting(!model.commandListOpen)
         .overlay(alignment: .top) {

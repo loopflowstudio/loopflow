@@ -119,7 +119,10 @@ struct WorkspacePanesTests {
         view.sessions.reconcile([record])
         workspace.multiplexer.load(sessionId: record.id, location: location)
         #expect(workspace.multiplexer.visibleLayout?.allPanes.count == 1)
-        _ = try view.inspect().find(viewWithAccessibilityIdentifier: "pane-refresh-session").button()
+        let pane = workspace.multiplexer.focusedPane
+        let menu = try view.inspect().find(viewWithAccessibilityIdentifier: "pane-program-\(pane.id)")
+            .find(ViewType.Menu.self)
+        _ = try menu.find(viewWithAccessibilityIdentifier: "pane-refresh-session").button()
     }
 
     @Test("Refresh addresses the Task’s repository rather than the last warm repository")
@@ -187,7 +190,7 @@ struct WorkspacePanesTests {
         _ = try view.inspect().find(viewWithAccessibilityIdentifier: "open-conversation").button()
     }
 
-    @Test("After a move, a Task's Files pane names no place in its strip; a shell left behind still does")
+    @Test("A moved shell puts its folder in the strip when the sidebar is closed")
     func movedTaskStripContext() throws {
         let (workspace, view) = taskPanes()
         let mini = WorkspaceIdentity(machineId: "mini", worktree: "/mini/task-a")
@@ -202,7 +205,13 @@ struct WorkspacePanesTests {
         let filesView = try #require(try strip(files.id))
         #expect((try? filesView.inspect().find(viewWithAccessibilityIdentifier: "pane-context-\(files.id)")) == nil)
         let shellView = try #require(try strip(shell.id))
-        #expect((try? shellView.inspect().find(viewWithAccessibilityIdentifier: "pane-context-\(shell.id)")) != nil)
+        _ = try shellView.inspect().find(text: "Shell")
+        #expect((try? shellView.inspect().find(viewWithAccessibilityIdentifier: "pane-context-\(shell.id)")) == nil)
+        var context = shellView.context
+        context.showsSidebar = { false }
+        let standalone = SessionPaneView(pane: shell, isFocused: false, sessions: view.sessions, workspace: workspace,
+                                         context: context, onFocus: { _, _ in })
+        _ = try standalone.inspect().find(viewWithAccessibilityIdentifier: "pane-context-\(shell.id)")
     }
 
     @Test("Rendering borrows Task A while B is selected, retaining Files and caller-owned focus")
@@ -375,7 +384,7 @@ struct WorkspacePanesTests {
         ("started", "New conversation"),
         ("resumed", "Resumed in a new process"),
     ])
-    func sessionStripShowsProviderWithoutTransitionHeader(kind: String, header: String) throws {
+    func sessionStripShowsWorkTitleWithoutTransitionHeader(kind: String, header: String) throws {
         let (workspace, view) = taskPanes()
         let transition: [String: Any] = [
             "kind": kind, "from_provider_session": kind == "resumed" ? "thread" as Any : NSNull(),
@@ -389,7 +398,8 @@ struct WorkspacePanesTests {
         let pane = workspace.multiplexer.focusedPane
         let program = try view.inspect().find(viewWithAccessibilityIdentifier: "pane-program-\(pane.id)")
             .find(ViewType.Menu.self).labelView()
-        #expect(try program.text().string() == "Claude")
+        #expect(try program.text().string() == "Task A")
+        #expect(throws: (any Error).self) { try program.find(text: "Claude") }
         #expect(throws: (any Error).self) { try view.inspect().find(text: header) }
     }
 
@@ -410,30 +420,39 @@ struct WorkspacePanesTests {
         #expect(throws: (any Error).self) { try view.inspect().find(text: "Opening… Input paused.") }
     }
 
-    @Test func openingSessionShowsOneSpinnerAtATime() throws {
-        let (workspace, view) = taskPanes()
-        let record = try session("primary", ["provider": "claude"])
-        view.sessions.reconcile([record])
+    @Test func openingSessionShowsOneSpinnerAtATime() async throws {
+        let request = AsyncStream<Void>.makeStream()
+        let response = AsyncStream<Void>.makeStream()
+        defer { request.continuation.finish(); response.continuation.finish() }
+        let query = RegistryQuery { _, _ in
+            request.continuation.yield(())
+            for await _ in response.stream { break }
+            throw CancellationError()
+        }
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "task-a"),
+            title: "Task A", location: location, localMachineId: location.machineId)
+        let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+        let record = try session("opening-\(UUID())")
+        sessions.reconcile([record])
         workspace.multiplexer.load(sessionId: record.id, location: location)
-        workspace.conversationRequest = UUID()
-        // Empty pane: centered placeholder owns the spinner, strip keeps its Refresh icon.
-        let emptyRefresh = try view.inspect().find(viewWithAccessibilityIdentifier: "pane-refresh-session")
-        #expect(throws: (any Error).self) { try emptyRefresh.find(ViewType.ProgressView.self) }
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let terminal = try #require(pane.terminal)
+        let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
+                                   context: PaneContext(notices: { NoticeCenter() }), onFocus: { _, _ in })
+        let opening = Task { await sessions.select(record.id) }
+        for await _ in request.stream { break }
+        let stripID = "pane-opening-session"
+        #expect(throws: (any Error).self) { try view.inspect().find(viewWithAccessibilityIdentifier: stripID) }
+        #expect(try view.inspect().find(SessionOpeningView.self).actualView().screen == nil)
 
-        // Retained scrollback: placeholder stays clear, strip takes the spinner.
-        let terminal = try #require(workspace.multiplexer.focusedPane.terminal)
-        view.sessions.noteSurfaceClosed(terminal, output: "Previous output")
-        _ = view.sessions.release(record.id)
-        let retainedRefresh = try view.inspect().find(viewWithAccessibilityIdentifier: "pane-refresh-session")
-        _ = try retainedRefresh.find(ViewType.ProgressView.self)
-        #expect(try retainedRefresh.accessibilityLabel().string() == "Refresh session")
-        #expect(try retainedRefresh.accessibilityValue().string() == "Opening session")
-
-        view.sessions.noteSurfaceClosed(terminal, output: "  \n")
-        let blankRefresh = try view.inspect().find(viewWithAccessibilityIdentifier: "pane-refresh-session")
-        #expect(throws: (any Error).self) { try blankRefresh.find(ViewType.ProgressView.self) }
-        let opening = try view.inspect().find(SessionOpeningView.self).actualView()
-        #expect(opening.screen == nil)
+        sessions.noteSurfaceClosed(terminal, output: "Previous output")
+        let spinner = try view.inspect().find(viewWithAccessibilityIdentifier: stripID)
+        #expect(try spinner.accessibilityLabel().string() == "Opening session")
+        let retained = try view.inspect().find(SessionOpeningView.self).actualView()
+        #expect(retained.screen == "Previous output")
+        #expect(try retained.inspect().findAll(ViewType.ProgressView.self).isEmpty)
+        response.continuation.finish()
+        await opening.value
     }
 
     @Test("Every Task pane hides on hover and the header's Show… restores it")

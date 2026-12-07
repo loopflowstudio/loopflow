@@ -2332,6 +2332,9 @@ pub struct CheckpointAnswerArgs {
     pub generation: u64,
     /// `continue`, or a loop decision: advance, iterate, blocked
     pub value: String,
+    /// Route the reply to the Machine running this Work
+    #[arg(long, value_name = "WORK")]
+    pub work: Option<String>,
     /// The Session answering; a person answers without one
     #[arg(long)]
     pub session: Option<loopflow_model::id::LfSessionId>,

@@ -2346,6 +2346,30 @@ async fn operate(
     terminals: Option<Arc<Registry>>,
     continuity: Arc<super::continuity::SessionContinuityStore>,
 ) -> Answer {
+    use crate::lf::commands::write::Write;
+
+    if matches!(
+        operation.write(),
+        Some(Write::CheckpointReply {
+            session: Some(_),
+            ..
+        })
+    ) && (local_authority.is_none() || !matches!(origin, Origin::Local { .. }))
+    {
+        return Answer::read(Err(Write::checkpoint_session_requires_local()));
+    }
+    if local_authority.is_none()
+        && matches!(origin, Origin::Machine(_))
+        && matches!(
+            operation.write(),
+            Some(Write::CheckpointReply { .. } | Write::WorkOpen { .. })
+        )
+    {
+        return Answer::read(Err(Error::new(
+            ErrorCode::Invalid,
+            "A forwarded Work change requires the Machine connection over SSH",
+        )));
+    }
     if request_id.is_some()
         && matches!(
             operation,

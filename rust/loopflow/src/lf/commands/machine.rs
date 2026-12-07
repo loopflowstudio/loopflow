@@ -65,11 +65,7 @@ fn execution(read: Read, json: bool, subscribe: bool) -> anyhow::Result<()> {
     } else if matches!(read, Read::MachinesReady) {
         print_readings(answer, |ready: &ReadyList| &ready.machine, print_ready)?;
     } else {
-        print_readings(
-            answer,
-            |state: &MachineState| &state.machine,
-            |state, _| print_state(state),
-        )?;
+        print_readings(answer, |state: &MachineState| &state.machine, print_state)?;
     }
     Ok(())
 }
@@ -77,17 +73,13 @@ fn execution(read: Read, json: bool, subscribe: bool) -> anyhow::Result<()> {
 fn print_readings<T: serde::de::DeserializeOwned>(
     answer: serde_json::Value,
     machine: impl Fn(&T) -> &MachineRef,
-    print: impl Fn(T, bool) -> anyhow::Result<()>,
+    print: impl Fn(T) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    for (index, reading) in serde_json::from_value::<Vec<Remote<T>>>(answer)?
-        .into_iter()
-        .enumerate()
-    {
-        let local = index == 0;
+    for reading in serde_json::from_value::<Vec<Remote<T>>>(answer)? {
         match reading {
             Remote::Live { value } => {
                 println!("{}", machine(&value).name());
-                print(value, local)?;
+                print(value)?;
             }
             Remote::Cached { at, value } => {
                 println!(
@@ -95,7 +87,7 @@ fn print_readings<T: serde::de::DeserializeOwned>(
                     machine(&value).name(),
                     loopflow_execution::output::format_time(at)
                 );
-                print(value, local)?;
+                print(value)?;
             }
             Remote::Unreachable {
                 machine, reason, ..
@@ -108,32 +100,26 @@ fn print_readings<T: serde::de::DeserializeOwned>(
     Ok(())
 }
 
-fn print_ready(ready: ReadyList, local: bool) -> anyhow::Result<()> {
+fn print_ready(ready: ReadyList) -> anyhow::Result<()> {
     if ready.items.is_empty() {
         println!("  Nothing waits for you on this Machine.");
     }
     let labels = loopflow_execution::ops::machine_state::work_labels(
         ready.items.iter().filter_map(|item| item.work_id.as_ref()),
     )?;
-    let command = if local {
-        "lf".to_owned()
-    } else {
-        let peer = ready
-            .machine
-            .id
-            .as_ref()
-            .context("Peer reading has no Machine ID")?;
-        format!("lf --machine {peer}")
-    };
     for item in ready.items {
         match item.work_id.as_ref().and_then(|work| labels.get(work)) {
             Some(label) => println!("  {label}: {}", item.sentence),
             None => println!("  {}", item.sentence),
         }
         if let ReadyItemKind::Checkpoint { checkpoint } = &item.kind {
+            let work = item
+                .work_id
+                .as_ref()
+                .map_or_else(String::new, |work| format!(" --work {work}"));
             for option in &checkpoint.options {
                 println!(
-                    "    {command} run answer {} --generation {} {}",
+                    "    lf run answer {} --generation {} {}{work}",
                     checkpoint.run_step_id, checkpoint.generation, option.value
                 );
             }

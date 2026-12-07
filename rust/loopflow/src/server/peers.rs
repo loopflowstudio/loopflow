@@ -99,6 +99,13 @@ impl PeerPool {
         change: &Write,
         request_id: Option<String>,
     ) -> Result<Response> {
+        if matches!(change, Write::CheckpointReply { .. }) {
+            // Establish reachability before sending a reply. An idle read pipe
+            // can outlive the peer that supplied a cached checkpoint.
+            return Connection::open_on(machine, sender, None)?
+                .request_as(change, None, request_id, ErrorCode::OutcomeUnknown, None)
+                .map_err(RequestError::into_error);
+        }
         self.request(machine, Some(sender), change, request_id, None, &mut |_| {})
     }
 

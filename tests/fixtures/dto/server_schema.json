@@ -22453,7 +22453,7 @@
           "type": "array"
         },
         "open": {
-          "description": "A person has this Work open on this Machine, so its checkpoints are theirs.",
+          "description": "Set on the Machine running the Work. Its checkpoints address the person while open.",
           "type": "boolean"
         },
         "primary_run": {
@@ -23310,7 +23310,8 @@
               "kind": "checkpoint.reply",
               "run_step_id": "step_00000000000000000000000000000001",
               "session": null,
-              "value": "continue"
+              "value": "continue",
+              "work": null
             }
           ],
           "properties": {
@@ -23338,15 +23339,27 @@
                   "type": "null"
                 }
               ],
-              "description": "The Session answering, accepted only while the checkpoint is\naddressed to it; `null` is the person, who may always answer."
+              "description": "A Session on the local socket can answer a checkpoint addressed\nto it; `null` is the person, who may always answer."
             },
             "value": {
               "type": "string"
+            },
+            "work": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The Work whose checkpoint this is; `null` answers on this Machine."
             }
           },
           "required": [
             "kind",
             "directory",
+            "work",
             "run_step_id",
             "generation",
             "value",
@@ -23372,7 +23385,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Open the Work to the person on this Machine, or close it: its\ncheckpoints then address the person, or an open ancestor's Session.\nOne Machine-local fact; nothing else changes. Answers when it was\nopened here, `null` once closed.",
+          "description": "Open or close the Work on the Machine that runs it. Answers when it was\nopened there, `null` once closed.",
           "examples": [
             {
               "directory": "/repo",

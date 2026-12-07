@@ -130,6 +130,23 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_reply_requires_work_and_takes_attribution_from_the_transport() {
+        let raw = include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/checkpoint_reply.json"
+        );
+        let mut value: serde_json::Value = serde_json::from_str(raw).unwrap();
+        let decoded: ClientMessage = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+
+        value["operation"].as_object_mut().unwrap().remove("work");
+        assert!(serde_json::from_value::<ClientMessage>(value.clone()).is_err());
+        value["operation"]["work"] = serde_json::Value::Null;
+        value["operation"]["answered_from"] =
+            serde_json::Value::String(loopflow_model::durable::MachineId::new().to_string());
+        assert!(serde_json::from_value::<ClientMessage>(value).is_err());
+    }
+
+    #[test]
     fn a_request_another_machine_sent_carries_its_secrets_and_never_prints_them() {
         let raw = include_str!(
             "../../../loopflow-execution/tests/fixtures/dto/server/machine_request.json"

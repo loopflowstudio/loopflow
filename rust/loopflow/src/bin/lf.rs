@@ -1065,23 +1065,9 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
             },
             *json,
         ),
-        TaskCommand::Reply(loopflow::lf::CheckpointAnswerArgs {
-            step,
-            generation,
-            value,
-            session,
-            json,
-        }) => loopflow::lf::commands::graph::reply_checkpoint(
-            cli,
-            repo,
-            loopflow_model::contract::CheckpointReplyRequest {
-                run_step_id: step.clone(),
-                generation: *generation,
-                value: value.clone(),
-            },
-            session.clone(),
-            *json,
-        ),
+        TaskCommand::Reply(args) => {
+            loopflow::lf::commands::graph::reply_checkpoint(cli, repo, args)
+        }
         TaskCommand::Run(_) => unreachable!("task run dispatches as an ordinary run"),
         TaskCommand::Auto { .. } => {
             unreachable!("auto on and shared mutation dispatch precede this command")

@@ -3,7 +3,8 @@
 //! once exactly one advances the Run and the other reads the winning answer.
 
 use loopflow_model::contract::{CheckpointReplyRequest, CheckpointReplyResult};
-use loopflow_model::id::LfSessionId;
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::{LfSessionId, WorkId};
 use loopflow_storage::sqlite::run_admission::InitialRun;
 use loopflow_storage::sqlite::runs::CheckpointReading;
 use loopflow_storage::work::task::Task;
@@ -41,6 +42,8 @@ fn decision(value: &str) -> Result<Option<GraphDecision>, Error> {
 pub(in crate::ops) async fn reply(
     store: &SharedStore,
     request: &CheckpointReplyRequest,
+    work: Option<&WorkId>,
+    from: Option<MachineId>,
     by: Option<&LfSessionId>,
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<CheckpointReply> {
@@ -49,7 +52,21 @@ pub(in crate::ops) async fn reply(
         result: CheckpointReplyResult::AlreadyAnswered { answer },
         start: None,
     };
-    let (task, arrival) = match sqlite.checkpoint(request).map_err(written)? {
+    let read = || {
+        sqlite.checkpoint(request, work).map_err(|error| {
+            if work.is_none() && matches!(error, crate::store::StoreError::NotFound) {
+                return Error::new(
+                    ErrorCode::NotFound,
+                    format!(
+                        "Checkpoint {} was not found on this Machine. Pass --work to route it.",
+                        request.run_step_id
+                    ),
+                );
+            }
+            written(error)
+        })
+    };
+    let (task, arrival) = match read()? {
         CheckpointReading::Answered(answer) => return Ok(answered(answer)),
         CheckpointReading::Waiting { task, arrival, .. } => (task, arrival),
     };
@@ -61,12 +78,15 @@ pub(in crate::ops) async fn reply(
     // start, which refuses preparation: its answer is then the reply.
     let (task, selection, next) = match prepare(store, &task, arrival, request, merges) {
         Ok(prepared) => prepared,
-        Err(error) => match sqlite.checkpoint(request).map_err(written)? {
+        Err(error) => match read()? {
             CheckpointReading::Answered(answer) => return Ok(answered(answer)),
             CheckpointReading::Waiting { .. } => return Err(error),
         },
     };
-    let from = crate::store::machines::local_machine(sqlite)?.id;
+    let from = match from {
+        Some(id) => id,
+        None => crate::store::machines::local_machine(sqlite)?.id,
+    };
     let result = sqlite
         .answer_checkpoint(request, &from, by, &next)
         .map_err(written)?;

@@ -297,8 +297,9 @@ Machine, with the exact command that answers each:
 lf run answer <run_step_id> --generation <generation> continue --work <ID>
 ```
 
-Passing `--work <ID>` routes the reply to the Machine running that Work
-(omitting `--work` answers only checkpoints in this Machine's local store).
+Passing `--work <ID>` uses the Work route in this Machine's plan to reach the
+Machine running it. Omitting `--work` answers a checkpoint in this Machine's
+local store.
 
 An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.

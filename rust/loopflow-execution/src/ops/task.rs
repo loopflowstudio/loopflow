@@ -773,12 +773,14 @@ pub fn admit_task_run(
 /// `checkpoint.reply`: answer the exact waiting step and generation once.
 pub fn reply_checkpoint(
     request: &loopflow_model::contract::CheckpointReplyRequest,
+    work: Option<&loopflow_model::id::WorkId>,
+    from: Option<loopflow_model::durable::MachineId>,
     by: Option<&loopflow_model::id::LfSessionId>,
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<super::run::checkpoint::CheckpointReply> {
     crate::runtime::block_on(async {
         let store = task_store().await?;
-        super::run::checkpoint::reply(&store, request, by, merges).await
+        super::run::checkpoint::reply(&store, request, work, from, by, merges).await
     })
 }
 

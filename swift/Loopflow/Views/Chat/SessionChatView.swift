@@ -290,7 +290,6 @@ public struct SessionChatView: View {
                    let lines = model.liveTail {
                     ChatLiveTailRow(lines: lines)
                         .padding(.top, Spacing.md)
-                        .id(ChatTimelineProjection.Row.ID.liveTail)
                 }
             }
             .scrollTargetLayout()

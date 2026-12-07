@@ -922,10 +922,6 @@ public struct RegistryQuery: Sendable {
         try subscribe(.sessionContinuity(session: session, task: task))
     }
 
-    public func sessionLiveTail(session: String, task: String?) async throws -> SessionLiveTail {
-        try await serve(.sessionLiveTail(session: session, task: task)).decode(SessionLiveTail.self)
-    }
-
     public func subscribeSessionLiveTail(session: String, task: String?) throws -> LineSubscription {
         try subscribe(.sessionLiveTail(session: session, task: task))
     }

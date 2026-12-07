@@ -8,7 +8,6 @@ struct ChatTimelineProjection {
             case item(ChatItemKey)
             case handoffRule(ChatItemKey)
             case catchUpDigest(ChatItemKey)
-            case liveTail
         }
 
         enum Content: Sendable {

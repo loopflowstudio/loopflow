@@ -11,17 +11,15 @@ use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::AbortHandle;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::continuity::SessionContinuityStore;
-use super::live_tail::LiveTailStore;
 use super::outbox::{Materializing, Outbox, Retained};
 use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
 use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK};
+use super::HostedSessions;
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
-use loopflow_execution::transport::registry::Registry;
-use loopflow_model::contract::{Remote, SessionLiveTail};
+use loopflow_model::contract::Remote;
 use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::StoreRevisions;
@@ -35,10 +33,8 @@ struct Key {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Subscriptions {
-    terminals: Option<Arc<Registry>>,
-    pub(crate) continuity: SessionContinuityStore,
-    live_tail: Arc<LiveTailStore>,
+pub(super) struct Subscriptions {
+    hosted: Arc<HostedSessions>,
     demands: Mutex<HashMap<Key, Arc<Demand>>>,
     revisions: Mutex<Weak<watch::Receiver<Option<StoreRevisions>>>>,
 }
@@ -107,16 +103,11 @@ pub(super) struct Delivery {
 }
 
 impl Subscriptions {
-    pub(super) fn new(terminals: Option<Arc<Registry>>) -> Self {
+    pub(super) fn new(hosted: Arc<HostedSessions>) -> Self {
         Self {
-            terminals,
+            hosted,
             ..Self::default()
         }
-    }
-
-    /// Called by the blocking query worker after resolving the owning Machine.
-    pub(crate) fn read_live_tail(&self, session: LfSessionId) -> Result<SessionLiveTail, Error> {
-        self.live_tail.read(session, self.terminals.as_deref())
     }
 
     pub(super) fn join(
@@ -835,7 +826,8 @@ impl Producer {
         };
         // Only admission of an untracked Session needs the durable registry.
         let state =
-            tokio::task::spawn_blocking(move || registry.continuity.subscribe(session)).await??;
+            tokio::task::spawn_blocking(move || registry.hosted.continuity.subscribe(session))
+                .await??;
         self.watched(state, select, |state| Ok(serde_json::to_value(state)?))
             .await
     }
@@ -845,8 +837,9 @@ impl Producer {
             return Ok(());
         };
         let mut state = registry
+            .hosted
             .live_tail
-            .subscribe(session, registry.terminals.clone());
+            .subscribe(session, registry.hosted.terminals.clone());
         drop(registry);
         state.wait_for(Option::is_some).await?;
         self.watched(state, select, |reading| {
@@ -914,7 +907,7 @@ impl Producer {
         let terminals = self
             .registry
             .upgrade()
-            .and_then(|registry| registry.terminals.clone());
+            .and_then(|registry| registry.hosted.terminals.clone());
         #[cfg(test)]
         let mut pause = super::service::subscription_measurement::take_pause(_id, "setup");
         let notify = wake.clone();

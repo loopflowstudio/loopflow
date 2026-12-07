@@ -9,7 +9,7 @@ use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::observe::{Cache, FactWatcher};
 use loopflow_execution::transport::registry::{ObservedScreen, Registry, ScreenWatch};
 use loopflow_model::contract::{SessionLiveTail, TranscriptItemContent, TranscriptTurn};
-use loopflow_model::id::LfSessionId;
+use loopflow_model::id::{LfSessionId, TerminalId};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use tokio::sync::{watch, Notify};
@@ -20,7 +20,7 @@ type Reading = Option<Result<SessionLiveTail, Error>>;
 
 #[derive(Default)]
 pub(super) struct LiveTailStore {
-    entries: Mutex<HashMap<LfSessionId, Arc<watch::Sender<Reading>>>>,
+    entries: Mutex<HashMap<LfSessionId, watch::Sender<Reading>>>,
 }
 
 impl std::fmt::Debug for LiveTailStore {
@@ -43,7 +43,6 @@ impl LiveTailStore {
             return sender.subscribe();
         }
         let (sender, receiver) = watch::channel(None);
-        let sender = Arc::new(sender);
         entries.insert(session.clone(), sender.clone());
         let entries = Arc::downgrade(self);
         tokio::spawn(async move {
@@ -59,7 +58,7 @@ impl LiveTailStore {
                 let mut entries = lock(&store.entries);
                 if entries
                     .get(&session)
-                    .is_some_and(|tx| Arc::ptr_eq(tx, &sender))
+                    .is_some_and(|tx| tx.same_channel(&sender))
                 {
                     entries.remove(&session);
                 }
@@ -70,20 +69,20 @@ impl LiveTailStore {
 
     pub(super) fn read(
         &self,
-        session: LfSessionId,
+        session: &LfSessionId,
         terminals: Option<&Registry>,
     ) -> Result<SessionLiveTail, Error> {
         let current = lock(&self.entries)
-            .get(&session)
+            .get(session)
             .filter(|sender| sender.receiver_count() != 0)
             .and_then(|sender| sender.borrow().clone());
         if let Some(current) = current {
             return current;
         }
-        let transcript_anchor = match (read_turn(&session)?, terminals) {
+        let transcript_anchor = match (read_turn(session)?, terminals) {
             (Some(turn), Some(registry)) => {
                 let screen = tokio::runtime::Handle::current()
-                    .block_on(registry.observe_session(&session))
+                    .block_on(registry.observe_session(session))
                     .map_err(unavailable)?
                     .snapshot();
                 screen
@@ -94,7 +93,7 @@ impl LiveTailStore {
             _ => None,
         };
         Ok(SessionLiveTail {
-            session_id: session,
+            session_id: session.clone(),
             lines: transcript_anchor.as_ref().map(|_| Vec::new()),
             transcript_anchor,
         })
@@ -205,7 +204,7 @@ enum Baseline {
     #[default]
     Joining,
     Pending,
-    Screen(Arc<ObservedScreen>),
+    Screen(ScreenBaseline),
     Interrupted,
 }
 
@@ -251,12 +250,14 @@ impl Preview {
             // A Chat → TUI → Chat switch can drop the last observer before
             // the resize. A new observer cannot tell whether the repaint ended.
             Baseline::Joining if screen.grid_revision != 0 => self.baseline = Baseline::Interrupted,
-            Baseline::Joining | Baseline::Pending => self.baseline = Baseline::Screen(screen),
+            Baseline::Joining | Baseline::Pending => {
+                self.baseline = Baseline::Screen(ScreenBaseline::new(&screen))
+            }
             Baseline::Screen(baseline)
                 if baseline.terminal == screen.terminal
                     && baseline.grid_revision == screen.grid_revision =>
             {
-                return Some(new_screen_lines(baseline, &screen, &self.committed));
+                return Some(baseline.new_lines(&screen, &self.committed));
             }
             // Rewrapping can arrive over several frames and look like new output.
             // Wait for the transcript to advance before comparing rows again.
@@ -331,84 +332,103 @@ fn status_cells(row: &str) -> Option<(&str, &str)> {
     Some((label, right.trim_start()))
 }
 
-/// Rows new since `baseline`, which is the screen at the last commit or the
-/// first one seen in a turn. The caller matches the grid and terminal identity.
-fn new_screen_lines(
-    baseline: &ObservedScreen,
-    screen: &ObservedScreen,
-    committed: &[String],
-) -> Vec<String> {
-    // OpenCode puts its sidebar to the right of the command hint on a wide
-    // grid. Plain VT rows can splice prose and sidebar text together.
-    if baseline.rows.iter().chain(&screen.rows).any(|row| {
+// OpenCode's wide layout splices prose and sidebar text onto the same VT rows.
+fn has_sidebar(screen: &ObservedScreen) -> bool {
+    screen.rows.iter().any(|row| {
         row.split_once("  ctrl+p commands    ")
             .is_some_and(|(_, side)| !side.trim().is_empty())
-    }) {
-        return Vec::new();
+    })
+}
+
+struct ScreenBaseline {
+    terminal: TerminalId,
+    grid_revision: u64,
+    has_sidebar: bool,
+    rows: BTreeSet<String>,
+    status: Vec<(String, String)>,
+}
+
+impl ScreenBaseline {
+    fn new(screen: &ObservedScreen) -> Self {
+        let rows: BTreeSet<_> = screen
+            .rows
+            .iter()
+            .filter_map(|row| row_content(plain_row(row).trim_end()).map(Cow::into_owned))
+            .collect();
+        let status = rows
+            .iter()
+            .filter_map(|row| status_cells(row))
+            .map(|(label, right)| (label.to_owned(), right.to_owned()))
+            .collect();
+        Self {
+            terminal: screen.terminal.clone(),
+            grid_revision: screen.grid_revision,
+            has_sidebar: has_sidebar(screen),
+            rows,
+            status,
+        }
     }
 
-    let baseline_rows: Vec<_> = baseline.rows.iter().map(|row| plain_row(row)).collect();
-    let previous: BTreeSet<_> = baseline_rows
-        .iter()
-        .filter_map(|row| row_content(row.trim_end()))
-        .collect();
-    let previous_status: BTreeSet<_> = previous
-        .iter()
-        .filter_map(|row| status_cells(row))
-        .collect();
-    let mut result = Vec::new();
-    let mut bytes = 0;
-    for row in screen.rows.iter().rev() {
-        let row = plain_row(row);
-        let row = row.trim_end();
-        let Some(content) = row_content(row) else {
-            continue;
-        };
-        // A terminal may repaint the same row a few characters at a time.
-        // Compare across the grid: previously seen prose can move when it scrolls.
-        if content.is_empty()
-            || previous
-                .range::<str, _>((Included(content.as_ref()), Unbounded))
-                .next()
-                .is_some_and(|known| known.starts_with(content.as_ref()))
-            || status_cells(&content).is_some_and(|cells| previous_status.contains(&cells))
-        {
-            continue;
+    // A repaint can shorten a row, move it, or change the hint between status cells.
+    fn contains(&self, content: &str) -> bool {
+        self.rows
+            .range::<str, _>((Included(content), Unbounded))
+            .next()
+            .is_some_and(|row| row.starts_with(content))
+            || status_cells(content).is_some_and(|(label, right)| {
+                self.status.iter().any(|(l, r)| l == label && r == right)
+            })
+    }
+
+    fn new_lines(&self, screen: &ObservedScreen, committed: &[String]) -> Vec<String> {
+        if self.has_sidebar || has_sidebar(screen) {
+            return Vec::new();
         }
-        // The provider can flush before the PTY delivers (or finishes
-        // drawing) those rows. Match visible fragments against the bounded
-        // canonical turn so a late repaint cannot revive the committed prose.
-        if !committed.is_empty() {
-            let fragment = normalize_whitespace(&content);
-            if committed.iter().any(|body| body.contains(&fragment)) {
+        let mut result = Vec::new();
+        let mut bytes = 0;
+        for row in screen.rows.iter().rev() {
+            let row = plain_row(row);
+            let row = row.trim_end();
+            let Some(content) = row_content(row) else {
+                continue;
+            };
+            if content.is_empty() || self.contains(&content) {
                 continue;
             }
+            // The provider can flush before the PTY delivers (or finishes
+            // drawing) those rows. Match visible fragments against the bounded
+            // canonical turn so a late repaint cannot revive the committed prose.
+            if !committed.is_empty() {
+                let fragment = normalize_whitespace(&content);
+                if committed.iter().any(|body| body.contains(&fragment)) {
+                    continue;
+                }
+            }
+            let clipped = if row.len() > MAX_LINE_BYTES {
+                const MORE: &str = "…";
+                let end = row.floor_char_boundary(MAX_LINE_BYTES - MORE.len());
+                format!("{}{MORE}", &row[..end])
+            } else {
+                row.to_owned()
+            };
+            bytes += clipped.len();
+            if bytes > MAX_TOTAL_BYTES {
+                break;
+            }
+            result.push(clipped);
+            if result.len() == MAX_LINES {
+                break;
+            }
         }
-        let clipped = if row.len() > MAX_LINE_BYTES {
-            const MORE: &str = "…";
-            let end = row.floor_char_boundary(MAX_LINE_BYTES - MORE.len());
-            format!("{}{MORE}", &row[..end])
-        } else {
-            row.to_owned()
-        };
-        bytes += clipped.len();
-        if bytes > MAX_TOTAL_BYTES {
-            break;
-        }
-        result.push(clipped);
-        if result.len() == MAX_LINES {
-            break;
-        }
+        result.reverse();
+        result
     }
-    result.reverse();
-    result
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
-    use loopflow_model::id::TerminalId;
     use serde::Deserialize;
 
     use super::*;
@@ -490,24 +510,22 @@ mod tests {
             ),
         ] {
             let mut screen = captured_screens(capture);
-            let before_prose = screen("before_prose");
+            let before_prose = ScreenBaseline::new(&screen("before_prose"));
             let streaming = screen("streaming");
-            let committed = screen("committed");
+            let committed = ScreenBaseline::new(&screen("committed"));
             let tool_started = screen("tool_started");
             let tool_repaint = screen("tool_repaint");
             let tool_finished = screen("tool_finished");
 
-            let prose = new_screen_lines(&before_prose, &streaming, &[]);
+            let prose = before_prose.new_lines(&streaming, &[]);
             assert_eq!(prose.len(), prose_lines, "{prose:?}");
             assert!(prose[0].contains("A sundial uses a shadow"));
             assert!(prose.iter().all(|row| row.chars().count() > 30));
-            assert_eq!(new_screen_lines(&committed, &tool_started, &[]), tool);
-            assert!(new_screen_lines(&tool_started, &tool_started, &[]).is_empty());
-            assert!(new_screen_lines(&tool_started, &tool_repaint, &[]).is_empty());
-            assert_eq!(
-                new_screen_lines(&tool_started, &tool_finished, &[]),
-                finished
-            );
+            assert_eq!(committed.new_lines(&tool_started, &[]), tool);
+            let baseline = ScreenBaseline::new(&tool_started);
+            assert!(baseline.new_lines(&tool_started, &[]).is_empty());
+            assert!(baseline.new_lines(&tool_repaint, &[]).is_empty());
+            assert_eq!(baseline.new_lines(&tool_finished, &[]), finished);
         }
     }
 
@@ -515,9 +533,9 @@ mod tests {
     fn live_tail_omits_wide_opencode_rows_shared_with_the_sidebar() {
         let mut screen =
             captured_screens(include_str!("../../tests/fixtures/live_tail/opencode.json"));
-        let before = screen("wide_before");
+        let before = ScreenBaseline::new(&screen("wide_before"));
         for phase in ["wide_streaming", "wide_tool_started", "wide_tool_finished"] {
-            assert!(new_screen_lines(&before, &screen(phase), &[]).is_empty());
+            assert!(before.new_lines(&screen(phase), &[]).is_empty());
         }
     }
 
@@ -596,11 +614,12 @@ mod tests {
             grid_revision: baseline.grid_revision,
             rows: vec!["footer".to_owned(), "Already comm\u{1b}".to_owned()],
         };
-        assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
+        let baseline = ScreenBaseline::new(&baseline);
+        assert!(baseline.new_lines(&screen, &[]).is_empty());
         screen
             .rows
             .extend((0..10).map(|n| format!("{n}\u{1b} new")));
-        let lines = new_screen_lines(&baseline, &screen, &[]);
+        let lines = baseline.new_lines(&screen, &[]);
         assert_eq!(lines.len(), MAX_LINES);
         assert_eq!(lines[0], "2 new");
         assert_eq!(lines[7], "9 new");
@@ -608,7 +627,7 @@ mod tests {
         screen.rows = (0..10)
             .map(|n| format!("{n}{}", "🍃".repeat(180)))
             .collect();
-        let lines = new_screen_lines(&baseline, &screen, &[]);
+        let lines = baseline.new_lines(&screen, &[]);
         assert_eq!(lines.len(), 4);
         assert!(lines[0].starts_with('6'));
         assert!(lines

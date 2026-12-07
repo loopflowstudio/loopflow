@@ -251,32 +251,18 @@ keystrokes or resizes.
   MCP tools stay `other` (with `mcp__<server>__<verb>` and underscored names
   split with spaces for display), and Codex `exec` calls invoking
   `tools.apply_patch` appear as edits in every detail mode.
-- **Live tail** previews unflushed output inline while an interactive Session is
-  mid-turn. Up to eight quiet monospace lines appear directly beneath the active
-  assistant turn, aligned with the transcript column, showing new lines on the
-  held terminal screen before the provider flushes them to disk:
-
-  ```text
-  Running cargo test -p loopflow-execution
-
-  Live tail
-  test transport::registry::tests::passive_live_tail ... ok
-  test result: ok. 14 passed; 0 failed
-  ```
-
-  As soon as the canonical transcript flushes those rows—or the turn ends, the
-  terminal exits, or the connection drops—**Live tail** clears in place and the
-  committed transcript takes over. A terminal resize clears the preview until
-  the transcript advances, including when you switch back from Terminal to
-  Chat mid-turn. In OpenCode's side-by-side layout, Chat shows the committed
-  transcript while the terminal sidebar shares rows with the conversation.
-  Toggle **Live tail** from the pane strip (or run **Toggle live tail** from the
-  Chat command list, `?`). It defaults to on, persists per device, and works in
-  **All**, **Compact**, and **Zen** detail modes. Turning it off clears the preview and stops the stream
-  immediately. Live tail never attaches a terminal viewer, changes PTY size,
-  sends input, or writes into transcript history, and Find (**⌘F**), Cite, Copy,
-  and reading handoffs ignore it. Headless Sessions have no held terminal, so
-  they hide the toggle and stream directly from the transcript.
+- **Live tail** shows up to eight monospace lines from the held terminal at the
+  bottom of an interactive turn. For example, a test result can appear there
+  while the provider is still writing its reply. The committed transcript
+  replaces the preview in place. Find, Cite, Copy, and reading handoffs use the
+  committed rows.
+- Toggle **Live tail** in the pane strip or choose **Toggle live tail** in the
+  Chat command list (`?`). It defaults to on in every detail mode and remembers
+  your choice per device. Turning it off stops the watch immediately.
+  The preview clears when the turn, terminal, or connection ends. After a
+  terminal resize it waits for the next transcript update. OpenCode's
+  side-by-side layout also suppresses the preview because the sidebar shares
+  rows with the conversation. Headless Sessions show only the transcript.
 - Human prompts sit on a tinted surface, and wide panes center the transcript
   and composer on the same reading column. The composer’s top fade leaves
   the transcript’s scroll area unchanged.
@@ -802,15 +788,10 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   dismiss the keyboard. Tap a long reply or tool output to expand it.
   **Load earlier** reads older pages across provider threads. Chat keeps up to
   eight earlier pages until you leave the Session or background the app. For
-  further interactive Session history, open the terminal. While an interactive
-  Session is mid-turn, **Live tail** previews unflushed terminal lines inline
-  at the bottom of the active turn without attaching a terminal or resizing the
-  Machine’s grid, and clears in place as committed transcript rows land. The
-  preview pauses through a terminal resize or when OpenCode displays its sidebar
-  alongside the conversation. Toggle **Live tail** in the Chat `···` menu
-  (or **Toggle live tail** in **⌘K** with a hardware keyboard). Turning it off stops the stream immediately, and
-  live-tail lines are never cached on the phone. [Chat detail
-  modes](#chat-and-tui-in-a-session-pane).
+  further interactive Session history, open the terminal. Toggle **Live tail**
+  in the Chat `···` menu or choose **Toggle live tail** in **⌘K** with a hardware
+  keyboard. The phone caches only committed transcript rows.
+  [Chat detail modes and live tail](#chat-and-tui-in-a-session-pane).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
   file, its contents. Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns

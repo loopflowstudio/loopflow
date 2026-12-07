@@ -2,7 +2,7 @@
 mod answers;
 pub(crate) mod boundary;
 pub mod connect;
-pub(crate) mod continuity;
+mod continuity;
 mod live_tail;
 mod loopback;
 pub(crate) mod machines;
@@ -16,12 +16,13 @@ mod remote;
 pub mod schema;
 mod service;
 mod session_runtime;
-pub(crate) mod subscriptions;
+mod subscriptions;
 mod ticket;
 mod wake;
 pub mod wire;
 
 pub use loopflow_execution::machine::socket_path;
+pub(crate) use session_runtime::HostedSessions;
 
 /// Each terminal bridge holds two descriptors, and a supervisor's default soft
 /// limit is low. macOS refuses a soft limit above `OPEN_MAX` even when the hard

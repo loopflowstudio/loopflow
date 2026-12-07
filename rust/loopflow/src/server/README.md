@@ -125,48 +125,35 @@ evicts the oldest unwatched entry or returns `busy` when every entry is watched.
 
 ## Session live tail
 
-`session.live_tail` reads or subscribes to ephemeral screen lines from a held
-interactive terminal that are new since the active turn started or since the
-canonical transcript last advanced.
+`session.live_tail` reads or subscribes to new screen rows on a held interactive
+terminal. A local read takes `task: null`. Passing a Task routes to its Machine
+and subscriptions follow moves. An offline Machine reports `unavailable`.
+An unknown Session returns `not_found`. [Example request](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail.json)
+and [response](../../../loopflow-execution/tests/fixtures/dto/server/session_live_tail_answer.json).
 
-```json
-{"type":"subscribe","id":"lt-1","operation":{"kind":"session.live_tail","session":"session_…","task":"LOO-12"},"select":null,"resume":null,"sender":null}
-```
+| `lines` | Meaning |
+|---|---|
+| `null` | No running turn on a held interactive terminal. |
+| `[]` | A turn is running and the preview is empty. |
+| Array of text | Up to eight new rows, at most 512 UTF-8 bytes each and 2,048 bytes total, newest rows retained. |
 
-```json
-{"session_id":"session_…","lines":["test transport::registry::tests::passive_live_tail ... ok","test result: ok. 14 passed; 0 failed"],"transcript_anchor":"d9dd7b5a…"}
-```
+`transcript_anchor` is null with null lines. Otherwise it is the SHA-256 digest
+of the bounded running turn encoded as compact JSON with sorted keys. Chat
+matches this digest to the canonical page even when the two streams arrive out
+of order.
 
-- **Routing & errors.** Pass `task` to route to the Task’s owning Machine; a
-  `null` Task reads locally. Subscriptions follow Task moves and emit
-  `unavailable` while that Machine is offline. Unknown Session IDs return
-  `not_found`.
-- **Payload semantics.** `lines` is `null` when the Session is idle, ended,
-  headless, or has no held terminal on the answering Machine. A running turn
-  on a held terminal returns `[]` when the preview is empty or up to 8 trailing
-  lines (512 bytes per line, 2,048 UTF-8 bytes total, oldest dropped first).
-  The first observer mid-turn establishes a
-  baseline. Other observers of the same Session share its current reading.
-  A transcript advance resets that baseline. New screen rows that repeat
-  text from the bounded canonical turn are skipped if the display repaints late.
-  A grid change or terminal replacement clears the preview until the transcript
-  advances. A first observer joining mid-turn after a viewer resize also waits
-  for that advance. OpenCode's side-by-side layout leaves the preview empty.
-- **Handoff.** `transcript_anchor` is the SHA-256 digest of the bounded running
-  turn encoded as sorted, compact JSON. It is `null` when `lines` is `null`.
-  Chat uses the anchor to match preview lines to the canonical page when the
-  two subscriptions arrive in either order.
-- **Passive observation & lifecycle.** The owning Machine keeps one shared
-  observer per watched Session (leading-edge immediate snapshot, 60 ms trailing
-  coalesce, zero work when unwatched) and tears it down as soon as the last
-  subscriber drops. Observation reads the held `libghostty-vt` screen read-only
-  and never attaches a viewer, joins PTY sizing, or emits input, focus reports,
-  or terminal query replies. Lines stay strictly in RAM—never logged, persisted
-  to SQLite, or cached on disk.
-- **Compatibility.** Protocol revision 23 adds `session.live_tail` while
-  keeping `MIN_REVISION = 22`. Clients speaking to a revision 22 server ignore
-  the unrecognized-operation error quietly while continuing to read
-  `session.transcript`.
+The first subscriber sets the screen baseline. A canonical advance resets it,
+and a late repaint skips text already in the committed turn. After a resize or
+terminal replacement, the preview waits for a canonical advance. Joining a
+previously resized terminal mid-turn also waits. OpenCode's wide sidebar shares
+rows with the transcript and yields an empty preview.
+
+All subscribers share one passive libghostty-vt observer. The first change
+after a quiet period publishes immediately and bursts coalesce over 60 ms.
+Dropping the last subscriber releases the observer. Reading the screen leaves
+PTY input, focus, query handling, and viewer sizing to the terminal. Preview
+text stays in memory. Revision 23 adds this operation. Chat on a revision 22
+server continues with the canonical transcript when the preview is unavailable.
 
 ## Client contract invariants
 

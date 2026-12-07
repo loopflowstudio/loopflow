@@ -23,7 +23,7 @@ use super::memory::{self, ListArgs};
 use super::usage;
 use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
-use crate::server::subscriptions::Subscriptions;
+use crate::server::HostedSessions;
 use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
@@ -861,12 +861,9 @@ impl Read {
         if let Some(source) = self.machine_source() {
             return crate::server::machines::read_offline(source);
         }
-        self.read_with(
-            SteerDeliveryContext::Offline,
-            None,
-            &|| false,
-            |machine, sender, read| Connection::open_on(machine, sender, None)?.query(read),
-        )
+        self.read_with(None, &|| false, |machine, sender, read| {
+            Connection::open_on(machine, sender, None)?.query(read)
+        })
     }
 
     /// The single-Machine read that an aggregate asks here and of every peer.
@@ -880,8 +877,7 @@ impl Read {
 
     pub(crate) fn read_with(
         mut self,
-        steering: SteerDeliveryContext<'_>,
-        subscriptions: Option<&Subscriptions>,
+        hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
         query: impl FnOnce(&Machine, Sender, &Read) -> anyhow::Result<Response>,
     ) -> anyhow::Result<serde_json::Value> {
@@ -896,7 +892,7 @@ impl Read {
             self.localize_peer_reading(&mut result, &machine, &route)?;
             return Ok(result);
         }
-        self.read_here_until(steering, subscriptions, cancelled)
+        self.read_here_until(hosted, cancelled)
     }
 
     /// What `machine` answered for this read, as this Machine names it: the
@@ -1043,8 +1039,7 @@ impl Read {
     /// string.
     pub(crate) fn read_here_until(
         &self,
-        steering: SteerDeliveryContext<'_>,
-        subscriptions: Option<&Subscriptions>,
+        hosted: Option<&HostedSessions>,
         cancelled: &dyn Fn() -> bool,
     ) -> anyhow::Result<serde_json::Value> {
         match self {
@@ -1058,6 +1053,8 @@ impl Read {
                 let store = loopflow_execution::store::read_existing_registry()?
                     .ok_or_else(|| anyhow::anyhow!("no Loopflow store exists on this Machine"))?;
                 let _snapshot = store.sqlite.read_snapshot()?;
+                let steering =
+                    hosted.map_or(SteerDeliveryContext::Offline, HostedSessions::steering);
                 value(&steering.steer(&store.sqlite, steer)?)
             }
             Self::SessionTranscript { id, before, .. } => {
@@ -1067,14 +1064,14 @@ impl Read {
                 value(&super::session_transcript::chunk(id, more)?)
             }
             Self::SessionContinuity { session, .. } => {
-                let subscriptions = subscriptions
+                let hosted = hosted
                     .ok_or_else(|| invalid("Session continuity requires the Machine server"))?;
-                value(&subscriptions.continuity.read(session)?)
+                value(&hosted.continuity.read(session)?)
             }
             Self::SessionLiveTail { session, .. } => {
-                let subscriptions = subscriptions
+                let hosted = hosted
                     .ok_or_else(|| invalid("Session live tail requires the Machine server"))?;
-                value(&subscriptions.read_live_tail(session.clone())?)
+                value(&hosted.read_live_tail(session)?)
             }
             Self::CreationGet { request_id, .. } => {
                 value(&loopflow_execution::engine::creation::lookup(request_id)?)

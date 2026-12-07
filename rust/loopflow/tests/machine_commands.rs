@@ -658,7 +658,11 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
         .output()
         .unwrap();
     assert_success(&set);
-    assert!(String::from_utf8_lossy(&set.stdout).contains("work_settings"));
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&set.stdout).trim(),
+        format!("{name}: machine.session saved")
+    );
 
     let mut record: Value = serde_json::from_str::<Vec<Value>>(include_str!(
         "../../../tests/fixtures/dto/sessions.json"

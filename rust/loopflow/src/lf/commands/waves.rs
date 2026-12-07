@@ -2291,9 +2291,10 @@ impl<'a> DetailReads<'a> {
                 None => {
                     let repo = &repositories[&task.repository_id];
                     let resolved = loopflow_execution::config::resolved_with_work_settings(
-                        repo,
-                        repo,
+                        Some(repo),
+                        Some(repo),
                         &work_settings[&task.id],
+                        None,
                     )?;
                     let graph = resolved.settings["graph"]
                         .selected()
@@ -2371,9 +2372,10 @@ async fn snapshot_task_detail(
         .get(&task.repository_id)
         .ok_or_else(|| anyhow!("Task {} has no repository reading", task.id))?;
     let agent = loopflow_execution::config::resolved_with_work_settings(
-        task.worktree.as_deref().unwrap_or(repo),
-        repo,
+        Some(task.worktree.as_deref().unwrap_or(repo)),
+        Some(repo),
         &reads.work_settings[&task.id],
+        None,
     )
     .and_then(|settings| loopflow_execution::config::Agent::parse(settings.config.agent()?));
     let provider = agent

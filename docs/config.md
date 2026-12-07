@@ -237,6 +237,9 @@ nested match, and `--work platform/sync` selects the nested Work explicitly
 `My Work`, Org Areas (`studio`, `studio/platform`), tracker identifiers or
 unique prefixes (`LOO-14`), and exact Work IDs across registered repositories
 (an Area in another repository is addressed from outside by its Work ID).
+For `set`, `unset`, and `get` with `--local`, the selected Work must belong to
+a repository with a checkout on this Machine. The file is that repository's
+`.lf/config.local.yaml`.
 
 When `lf config explain` targets Work in another registered repository, it reads
 `.lf/config.yaml` from that repository's registered checkout on this Machine. If

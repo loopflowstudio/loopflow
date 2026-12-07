@@ -267,6 +267,10 @@ pub(crate) fn work_locator(id: &loopflow_model::id::WorkId) -> std::path::PathBu
     std::path::Path::new("work_settings").join(id.as_str())
 }
 
+pub fn locator_work(path: &std::path::Path) -> Option<loopflow_model::id::WorkId> {
+    loopflow_model::id::WorkId::parse(path.strip_prefix("work_settings").ok()?.to_str()?).ok()
+}
+
 pub fn is_work_locator(locator: &str) -> bool {
     std::path::Path::new(locator).starts_with("work_settings")
 }

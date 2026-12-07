@@ -21,6 +21,24 @@ pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     select(&store.sqlite, directory, address, false)
 }
 
+/// The human planning view of an Org Area, outside a repository checkout.
+pub fn show_personal(directory: &Path, address: &str) -> Result<bool> {
+    if loopflow_execution::repo::discover_repo_root(directory)?.is_some() {
+        return Ok(false);
+    }
+    let Some(store) = read_existing_registry()? else {
+        return Ok(false);
+    };
+    let Some(work) = store.sqlite.personal_work_at(address)? else {
+        return Ok(false);
+    };
+    println!("{}", work.title);
+    if let Some(brief) = work.description.filter(|brief| !brief.is_empty()) {
+        println!("{brief}");
+    }
+    Ok(true)
+}
+
 pub(super) fn select(
     store: &loopflow_storage::sqlite::SqliteStore,
     directory: &Path,

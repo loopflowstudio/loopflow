@@ -83,22 +83,29 @@ pub(crate) fn select_personal(
     if let Some(id) = select_exact(conn, None, selector.id())? {
         return Ok(Some(id));
     }
-    if let Some(address) = selector.name_address() {
-        let root = WorkId::PERSONAL_ROOT_ID;
-        let selected = if address.contains('/') {
-            select_below(conn, None, root, address)?
-        } else {
-            select_match(conn, address, named_matches(conn, None, address, root)?)?
-        };
-        if selected.is_some() {
-            return Ok(selected);
-        }
+    if let Some(id) = select_personal_name(conn, selector)? {
+        return Ok(Some(id));
     }
     select_match(
         conn,
         selector.id(),
         prefix_matches(conn, None, None, selector)?,
     )
+}
+
+pub(crate) fn select_personal_name(
+    conn: &Connection,
+    selector: &WorkSelector<'_>,
+) -> StoreResult<Option<WorkId>> {
+    let Some(address) = selector.name_address() else {
+        return Ok(None);
+    };
+    let root = WorkId::PERSONAL_ROOT_ID;
+    if address.contains('/') {
+        select_below(conn, None, root, address)
+    } else {
+        select_match(conn, address, named_matches(conn, None, address, root)?)
+    }
 }
 
 pub(crate) fn select_in_scope(

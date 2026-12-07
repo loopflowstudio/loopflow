@@ -6,11 +6,11 @@ use loopflow_model::contract::{
     Comment, MemoryNote, Setting, Work, WorkDetail, WorkList, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId};
-use loopflow_model::id::{WorkId, WorkSelector};
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
 
 use super::usage_rollups::subtree_spend;
-use crate::work::ancestry::{full_lineage, select_in, spend_subtree};
+use crate::work::ancestry::{full_lineage, spend_subtree};
 use crate::{StoreError, StoreResult};
 
 /// This read must see a missing history file as missing, even when the shared
@@ -24,19 +24,8 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
     }
     let mut conn = super::open_unmigrated(path)?;
     let snapshot = conn.savepoint()?;
-    let id = match WorkId::parse(address).ok() {
-        Some(id)
-            if snapshot
-                .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
-                .exists([&id])? =>
-        {
-            Some(id)
-        }
-        _ => match super::repositories::repository_id_in(&snapshot, repo)? {
-            Some(repository) => select_in(&snapshot, &repository, &WorkSelector::parse(address))?,
-            None => None,
-        },
-    };
+    let id =
+        super::work_tree::select_anywhere(&snapshot, (!repo.is_empty()).then_some(repo), address)?;
     let Some(id) = id else {
         return Ok(None);
     };
@@ -45,12 +34,14 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
 
     let mut memory = Vec::new();
     let mut settings = Vec::new();
-    let mut owner_channel = "personal";
+    let mut owner_channel = super::plan_carriers::PERSONAL_CHANNEL.to_owned();
     for owner in &lineage {
         if owner.is_repository() {
-            owner_channel = repo;
+            owner_channel =
+                super::plan_carriers::owner_repo(&snapshot, "tasks", owner.id.as_str())?
+                    .ok_or(StoreError::NotFound)?;
         }
-        memory.extend(memory_in(&snapshot, owner_channel, owner)?);
+        memory.extend(memory_in(&snapshot, &owner_channel, owner)?);
         settings.extend(
             super::work_records::settings_in(&snapshot, owner.id.as_str())?
                 .into_iter()

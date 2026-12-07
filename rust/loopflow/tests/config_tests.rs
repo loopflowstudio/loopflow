@@ -475,10 +475,23 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(note.owner, org);
     assert_eq!(note.body, edited);
 
-    run(&["config", "set", "--global", key, "codex:global"]);
+    assert_eq!(
+        run(&[
+            "config",
+            "set",
+            "--global",
+            "skill.implement.agent",
+            "codex:global"
+        ])
+        .trim(),
+        "My Work: skills.implement.agent saved"
+    );
     run(&["config", "set", "--work", "feature", "agent", "codex"]);
     run(&["config", "set", "--work", "feature", "yolo", "true"]);
-    run(&["config", "unset", "--work", "feature", "yolo"]);
+    assert_eq!(
+        run(&["config", "unset", "--work", "feature", "yolo"]).trim(),
+        "feature: yolo unset"
+    );
     let mini = |args: &[&str]| isolated_read(hub_repo.path(), &hub_home, args, None);
     mini(&["config", "set", "--work", "feature", "context.diff", "true"]);
     mini(&["config", "set", "--global", "skills.review.agent", "claude"]);
@@ -642,6 +655,18 @@ fn work_step2_single_writer_acceptance() {
     )));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
+    assert_eq!(
+        run(&["config", "get", "--work", "feature", "agent"]).trim(),
+        "feature: no agent"
+    );
+    let human = run(&["config", "explain", "--work", "feature", key]);
+    let repo_name = repo_path.file_name().unwrap().to_str().unwrap();
+    for label in ["feature", repo_name, "studio", "My Work"] {
+        assert!(human.contains(&format!("\n  {label}  ")), "{human}");
+    }
+    for id in [&work_id, &repo_work, &org, &root] {
+        assert!(!human.contains(id.as_str()), "{human}");
+    }
     let arguments = ["config", "explain", "--work", "feature", key, "--json"];
     let cli: ConfigExplain = serde_json::from_str(&run(&arguments)).unwrap();
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
@@ -737,4 +762,200 @@ fn work_step2_single_writer_acceptance() {
             malformed
         );
     }
+}
+
+#[test]
+fn config_explains_the_selected_work_even_outside_its_repository() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+    use loopflow_execution::{ops::work, store::opening::open_ephemeral};
+    use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, WorkDetail};
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let first = TestRepo::new();
+    let second = TestRepo::new();
+    let outside = tempfile::tempdir_in("/tmp").unwrap();
+    let store = open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |directory: &Path, args: &[&str]| isolated_read(directory, home.path(), args, None);
+    let org = work::create(
+        &store,
+        &[
+            PlanField::Parent(Some(WorkId::personal_root())),
+            PlanField::ShortName(Some("studio".into())),
+            PlanField::Title(Some("Studio planning".into())),
+            PlanField::Description(Some("Decide what ships next.".into())),
+        ],
+    )
+    .unwrap()
+    .id;
+
+    assert_eq!(
+        run(
+            outside.path(),
+            &["config", "set", "--work", "studio", "agent", "pi"]
+        )
+        .trim(),
+        "studio: agent saved"
+    );
+    let detail: WorkDetail =
+        serde_json::from_str(&run(outside.path(), &["work", "get", "studio", "--json"])).unwrap();
+    assert_eq!(detail.work.id, org);
+    assert_eq!(
+        run(outside.path(), &["work", "show", "studio"]).trim(),
+        "Studio planning\nDecide what ships next."
+    );
+    let explained = run(
+        outside.path(),
+        &["config", "explain", "--work", "STUDIO", "agent"],
+    );
+    assert!(explained.contains("\n  studio  pi\n"), "{explained}");
+    assert!(!explained.contains(".lf/config.yaml"), "{explained}");
+    assert_eq!(
+        run(
+            outside.path(),
+            &["config", "set", "--work", "my WORK", "agent", "codex"]
+        )
+        .trim(),
+        "My Work: agent saved"
+    );
+    assert_eq!(
+        run(
+            outside.path(),
+            &["config", "get", "--work", "My Work", "agent"]
+        )
+        .trim(),
+        "codex"
+    );
+
+    first.create_file(".lf/config.yaml", "agent: opencode\n");
+    second.create_file(
+        ".lf/config.yaml",
+        "skills: {foreign: {agent: claude:foreign}}\n",
+    );
+    second.create_file(".lf/skills/foreign.md", "Explain the foreign checkout.\n");
+    let area = |repo: &TestRepo| -> String {
+        let created: serde_json::Value = serde_json::from_str(&run(
+            repo.path(),
+            &["work", "create", "--name", "feature", "--json"],
+        ))
+        .unwrap();
+        created["task"]["id"].as_str().unwrap().into()
+    };
+    area(&first);
+    let foreign = area(&second);
+    let second_path = second.path().canonicalize().unwrap();
+    let repository = store
+        .repository_id(second_path.to_str().unwrap())
+        .unwrap()
+        .unwrap();
+    work::update(
+        &store,
+        &WorkId::parse(repository.as_str()).unwrap(),
+        &[PlanField::Parent(Some(org.clone()))],
+        None,
+        None,
+    )
+    .unwrap();
+    work::add_memory(
+        &store,
+        &WorkId::parse(&foreign).unwrap(),
+        "Foreign Work note.",
+        "fixture",
+    )
+    .unwrap();
+
+    let local = run(
+        first.path(),
+        &["config", "explain", "--work", "feature", "agent"],
+    );
+    assert!(local.starts_with("agent = opencode\n"), "{local}");
+    for cwd in [outside.path(), first.path()] {
+        let explained: ConfigExplain = serde_json::from_str(&run(
+            cwd,
+            &[
+                "config",
+                "explain",
+                "--work",
+                &foreign,
+                "skill.foreign.agent",
+                "--json",
+            ],
+        ))
+        .unwrap();
+        assert_eq!(explained.value, Some("claude:foreign".into()));
+        assert!(explained.layers.iter().any(|layer| layer.source
+            == ConfigLayerSource::RepoGitConfig {
+                repository_id: repository.clone()
+            }));
+    }
+    assert_eq!(
+        run(
+            first.path(),
+            &[
+                "config",
+                "set",
+                "--work",
+                &foreign,
+                "skill.implement.agent",
+                "codex"
+            ]
+        )
+        .trim(),
+        "feature: skills.implement.agent saved"
+    );
+    let detail: WorkDetail =
+        serde_json::from_str(&run(first.path(), &["work", "get", &foreign, "--json"])).unwrap();
+    assert_eq!(detail.memory[0].body, "Foreign Work note.");
+
+    let local = run(
+        outside.path(),
+        &[
+            "config", "set", "--local", "--work", &foreign, "chrome", "false",
+        ],
+    );
+    assert_eq!(
+        local.trim(),
+        format!(
+            "{}: chrome saved",
+            second_path.join(".lf/config.local.yaml").display()
+        )
+    );
+
+    let name = second_path.file_name().unwrap().to_str().unwrap();
+    drop(second);
+    let result = isolated_lf(
+        outside.path(),
+        home.path(),
+        &["config", "explain", "--work", &foreign, "agent"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let human = String::from_utf8(result.stdout).unwrap();
+    assert!(human.starts_with("agent = pi\n"), "{human}");
+    assert!(!human.contains(".lf/config.yaml"), "{human}");
+    let warning = format!("repository {name} has no checkout on this Machine");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stderr)
+            .matches(&warning)
+            .count(),
+        1
+    );
+
+    let missing = isolated_lf(
+        outside.path(),
+        home.path(),
+        &["config", "explain", "--work", "unknown-work", "agent"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr)
+        .contains("Work \"unknown-work\" is not registered"));
 }

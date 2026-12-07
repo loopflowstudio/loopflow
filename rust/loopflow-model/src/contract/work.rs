@@ -26,9 +26,10 @@ pub struct Work {
     #[serde(deserialize_with = "Option::deserialize")]
     pub short_name: Option<String>,
     pub title: String,
-    /// Present only on Repository Work. Its remote URL may be absent.
+    /// Present only when this Work is the Repository itself, not on its descendants.
     #[serde(deserialize_with = "Option::deserialize")]
     pub repository_id: Option<RepositoryId>,
+    /// Optional remote metadata, including on Repository Work.
     #[serde(deserialize_with = "Option::deserialize")]
     pub remote_url: Option<String>,
 }

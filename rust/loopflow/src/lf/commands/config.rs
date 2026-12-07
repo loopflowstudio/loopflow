@@ -50,17 +50,20 @@ pub fn declaration(
         "--global and --shared select files at repository or global scope"
     );
     use loopflow_execution::config::files::Destination;
-    let in_repo = loopflow_execution::repo::discover_repo_root(repo)?.is_some();
     let global = options.global;
     let Some(edit) = edit else {
+        if let Some(address) = work {
+            let (explained, missing_checkout) = config::explain_work(repo, address, key)?;
+            if let Some(id) = missing_checkout.filter(|_| !json) {
+                eprintln!(
+                    "repository {} has no checkout on this Machine",
+                    config::work_label(&id)
+                );
+            }
+            return print_explanation(&explained, json);
+        }
         let destination = if global {
             Destination::PersonalGlobal {}
-        } else if let Some(address) = work {
-            let id = config::select_work(repo, address)?;
-            Destination::PersonalWave {
-                repository: repo.to_owned(),
-                wave: id.to_string(),
-            }
         } else if let Some(wave) = wave {
             Destination::PersonalWave {
                 repository: repo.to_owned(),
@@ -74,7 +77,11 @@ pub fn declaration(
         let explained = config::explain(&destination, key)?;
         return print_explanation(&explained, json);
     };
-    let saved = if global || options.shared || (address.is_none() && (options.local || !in_repo)) {
+    let saved = if global
+        || options.shared
+        || (address.is_none()
+            && (options.local || loopflow_execution::repo::discover_repo_root(repo)?.is_none()))
+    {
         let destination = if global {
             Destination::PersonalGlobal {}
         } else {
@@ -82,9 +89,6 @@ pub fn declaration(
         };
         config::destination_declaration(&destination, key, edit)?
     } else {
-        if let (Some(address), SettingEdit::Set(_) | SettingEdit::Unset) = (address, edit) {
-            config::import_work_settings(repo, address)?;
-        }
         config::work_declaration(repo, address, options.local, key, edit)?
     };
     match edit {
@@ -114,10 +118,10 @@ fn print_explanation(
     for layer in &explained.layers {
         let source = match &layer.source {
             ConfigLayerSource::Invocation => "Invocation".into(),
-            ConfigLayerSource::WorkSetting { work_id } => format!("Work {work_id}"),
+            ConfigLayerSource::WorkSetting { work_id } => config::work_label(work_id),
             ConfigLayerSource::RepoGitConfig { .. } => ".lf/config.yaml".into(),
             ConfigLayerSource::PersonalGlobal { .. } if host_local => "~/.lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { .. } => "My Work".into(),
+            ConfigLayerSource::PersonalGlobal { work_id } => config::work_label(work_id),
             ConfigLayerSource::Builtin => "Built-in".into(),
             _ => continue,
         };
@@ -173,7 +177,7 @@ pub fn show(
     options: &ShowOptions,
 ) -> anyhow::Result<()> {
     let work = work
-        .map(|address| config::select_work(repo, address))
+        .map(|address| config::select_checkout_work(repo, address))
         .transpose()?;
     let wave = work.as_ref().map(|id| id.as_str()).or(wave);
     let output = loopflow_execution::engine::config::inspect(repo, wave, skill, graph, step)?;

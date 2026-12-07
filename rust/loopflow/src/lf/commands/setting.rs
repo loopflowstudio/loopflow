@@ -2,7 +2,8 @@
 use std::path::{Path, PathBuf};
 
 use loopflow_execution::config::files::Destination;
-use loopflow_execution::engine::config::{scope, ScopeTarget};
+use loopflow_execution::config::{keys, settings};
+use loopflow_execution::engine::config::{scope, work_label, Declaration, ScopeTarget};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 
 /// Which file a setting is declared in; `lf --wave <name>` selects a Wave's.
@@ -26,7 +27,7 @@ impl DestinationArgs {
 }
 
 pub(super) fn print_saved(
-    saved: &loopflow_execution::engine::config::Declaration,
+    saved: &Declaration,
     key: &str,
     value: Option<&str>,
     json: bool,
@@ -36,33 +37,49 @@ pub(super) fn print_saved(
         .filter(|_| key.rsplit('.').next() == Some("default_agent"))
         .and_then(loopflow_execution::config::settings::old_default_agent_warning)
     {
-        eprintln!("warning: {}: {warning}", saved.path.display());
+        eprintln!("warning: {}: {warning}", declaration_target(saved));
     }
     if json {
         println!("{}", serde_json::to_string_pretty(&saved)?);
     } else {
         println!(
-            "{}: {key} {}",
-            saved.path.display(),
+            "{}: {} {}",
+            declaration_target(saved),
+            declaration_key(saved, key),
             if value.is_some() { "saved" } else { "unset" },
         );
     }
     Ok(())
 }
 
-pub(super) fn print_declared(
-    declared: &loopflow_execution::engine::config::Declaration,
-    key: &str,
-    json: bool,
-) -> anyhow::Result<()> {
+pub(super) fn print_declared(declared: &Declaration, key: &str, json: bool) -> anyhow::Result<()> {
     if json {
         println!("{}", serde_json::to_string_pretty(&declared)?);
     } else if declared.value.is_null() {
-        println!("{}: no {key}", declared.path.display());
+        println!(
+            "{}: no {}",
+            declaration_target(declared),
+            declaration_key(declared, key)
+        );
     } else {
         print!("{}", serde_yaml_ng::to_string(&declared.value)?);
     }
     Ok(())
+}
+
+fn declaration_target(declaration: &Declaration) -> String {
+    settings::locator_work(&declaration.path).map_or_else(
+        || declaration.path.display().to_string(),
+        |id| work_label(&id),
+    )
+}
+
+fn declaration_key(declaration: &Declaration, key: &str) -> String {
+    if keys::tracker_path(&key.split('.').collect::<Vec<_>>()).is_some() {
+        declaration.key.clone()
+    } else {
+        keys::typed_key(key)
+    }
 }
 
 #[derive(clap::Args, Debug)]

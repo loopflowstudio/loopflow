@@ -125,7 +125,7 @@ pub fn scope(
             .transpose()?;
         let work = work
             .map(|work| {
-                super::select_work(
+                super::select_checkout_work(
                     repository
                         .as_deref()
                         .context("select a checkout for Work")?,

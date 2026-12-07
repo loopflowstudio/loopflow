@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::repositories::repository_id_in;
 use super::{work_records, SqliteStore};
 use crate::planning_sync::TrackerKind;
-use crate::work::ancestry::select_in;
+use crate::work::ancestry::{select_in, select_personal_name};
 use crate::{StoreError, StoreResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +89,42 @@ pub(super) fn selected(
     }
 }
 
+pub(super) fn select_anywhere(
+    conn: &Connection,
+    repo: Option<&str>,
+    address: &str,
+) -> StoreResult<Option<WorkId>> {
+    let selector = WorkSelector::parse(address);
+    if let Some(repo) = repo {
+        if let Some(repository) = repository_id_in(conn, repo)? {
+            if let Some(id) = select_in(conn, &repository, &selector)? {
+                return Ok(Some(id));
+            }
+        }
+    }
+    let exact = if address.eq_ignore_ascii_case("My Work") {
+        Some(WorkId::personal_root())
+    } else {
+        selector.exact_id.clone()
+    };
+    if let Some(id) = exact {
+        if conn
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1")?
+            .exists([&id])?
+        {
+            return Ok(Some(id));
+        }
+    }
+    if let Some(id) = select_personal_name(conn, &selector)? {
+        return Ok(Some(id));
+    }
+    super::children::resolve_task_id_in(conn, address, None, None)?
+        .map(|id| {
+            WorkId::parse(id.as_str()).map_err(|error| StoreError::InvalidData(error.to_string()))
+        })
+        .transpose()
+}
+
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
     let address = named_address();
     let mut query =
@@ -160,6 +196,33 @@ impl SqliteStore {
 
     pub fn work_at(&self, repo: &str, address: &str) -> StoreResult<Option<WorkRow>> {
         self.work_at_from(repo, address, None)
+    }
+
+    /// Prefer the current repository, then resolve in the Machine's saved tree.
+    pub fn select_work_anywhere(
+        &self,
+        repo: Option<&str>,
+        address: &str,
+    ) -> StoreResult<Option<WorkId>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        select_anywhere(&snapshot, repo, address)
+    }
+
+    /// A Personal Work brief does not need the subtree's spend or Task pane.
+    pub fn personal_work_at(&self, address: &str) -> StoreResult<Option<WorkRow>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let Some(id) = select_anywhere(&snapshot, None, address)? else {
+            return Ok(None);
+        };
+        if !snapshot
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
+            .exists([&id])?
+        {
+            return Ok(None);
+        }
+        at(&snapshot, &id)
     }
 
     pub fn work_at_from(

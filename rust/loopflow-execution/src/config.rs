@@ -762,20 +762,21 @@ fn file_layers(
 
 /// Resolve one known Work using the settings already read for the planning pane.
 pub fn resolved_with_work_settings(
-    checkout: &Path,
-    repository: &Path,
+    checkout: Option<&Path>,
+    repository: Option<&Path>,
     work: &[WorkSettings],
+    skill: Option<&crate::graph::Skill>,
 ) -> Result<settings::ResolvedSettings, LoadError> {
     let outside = settings::outside()?;
     let layers = layers_for_work(
-        Some(checkout),
-        Some(repository),
+        checkout,
+        repository,
         None,
         &outside.home,
         outside.remote.as_deref(),
         work.iter(),
     )?;
-    settings::resolve_with(&layers, None, &outside)
+    settings::resolve_with(&layers, skill, &outside)
 }
 
 struct LegacyWave {

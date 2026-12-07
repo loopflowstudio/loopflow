@@ -719,7 +719,8 @@ with `lf work update <address> --name work-tree`. Clear it with `--name none`
 to free the name for a sibling. Paths through that Work then use its ID segment.
 Both edits keep the checkout, Graph, PR, and tracker links on the same Work.
 Use `lf work status <address>` or `lf work show <address>` to read the brief,
-placement, links, and any execution details.
+placement, links, and any execution details. Outside a checkout, `lf work show`
+also reads the title and brief of an Org Area such as `studio`.
 
 In `lf work show --json`, `row.task.parent_id` identifies the direct parent.
 `row.task.rank_area_id` identifies the closest named Work, including the row

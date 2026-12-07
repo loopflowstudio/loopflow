@@ -790,6 +790,14 @@ mod tests {
             let _ = store.work_at(&repo, "LOO-999999").unwrap();
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
+            assert_eq!(
+                store.select_work_anywhere(None, "PROBE-1").unwrap(),
+                Some(work_id.clone())
+            );
+            assert!(store
+                .select_work_anywhere(None, "platform/sync")
+                .unwrap()
+                .is_none());
             let _ = store.work_links(&work_id).unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
         });

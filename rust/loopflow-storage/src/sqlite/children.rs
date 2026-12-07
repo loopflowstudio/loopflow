@@ -563,7 +563,7 @@ impl SqliteStore {
         super::work_local::fail_completion_in(&conn, task, request, error)
     }
 
-    /// Settle one completion request without changing execution.
+    /// Settle one completion request, keeping the Run's cursor and history.
     pub fn complete_task(&self, task: &Task, request: i64) -> StoreResult<CompletionSettlement> {
         validate_task(task)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
@@ -2225,6 +2225,7 @@ fn complete_children(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<Chil
     let mut completions = Vec::with_capacity(children.len());
     for task in children {
         let pr = active_task_pr_on(conn, &task.id)?;
+        let step = parked_step(conn, &task.id)?;
         let outcome = if pr.as_ref().is_some_and(|pr| pr.phase() == PrPhase::Merged) {
             record_task_completion(conn, &task.id, None)?;
             ChildOutcome::Done
@@ -2233,7 +2234,6 @@ fn complete_children(conn: &Connection, parent: &TaskId) -> StoreResult<Vec<Chil
             ChildOutcome::Abandoned
         };
         let children = complete_children(conn, &task.id)?;
-        let step = parked_step(conn, &task.id)?;
         completions.push(ChildCompletion {
             task,
             outcome,
@@ -2360,7 +2360,11 @@ fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
         "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1)
             OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
-            OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)",
+            OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)
+            OR COALESCE((
+                SELECT step<>'start' OR lf_process_id IS NOT NULL
+                FROM runs WHERE task_id=?1 AND is_primary=1 ORDER BY rowid DESC LIMIT 1
+            ), 0)",
         [task.as_str()],
         |row| row.get(0),
     )?)

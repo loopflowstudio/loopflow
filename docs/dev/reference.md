@@ -70,7 +70,8 @@ their receipts and local execution. Planning ingestion keeps a Linear Project's
 released `## KRs` and `## Metric targets` sections out of its description and in
 place when the description is edited. Task creation/edits
 and plan creation/edits and membership moves use common transactions and field
-receipts. Task deletion commits local removal and its pending receipt without changing execution.
+receipts. Task deletion ends the standing Run without changing its cursor or
+process history. Only a retirement receipt releases its Workspace.
 Field conflicts go to the change sent last: an unsent save rebases onto the observed
 provider value and still delivers, and a provider edit observed after an attempted
 write is adopted.

@@ -60,10 +60,16 @@ public final class TerminalLink {
     @ObservationIgnored private var attachment: RemoteAttachment?
     @ObservationIgnored private var events: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var size: TerminalGeometry?
+    private enum Lifespan {
+        case waitingForGrid, fitted(TerminalGeometry), closed
+    }
+
+    @ObservationIgnored private var lifespan = Lifespan.waitingForGrid
     @ObservationIgnored private var sentSize: TerminalGeometry?
-    @ObservationIgnored private var wantsOpen = true
-    @ObservationIgnored private var resumeOnReturn = false
+    private var size: TerminalGeometry? {
+        if case .fitted(let size) = lifespan { return size }
+        return nil
+    }
     /// Keep trying the first shell on open until a start or attach is confirmed.
     @ObservationIgnored private var startsShell = true
     /// From asking for the Session to its first screen, and from input to the next output.
@@ -82,21 +88,26 @@ public final class TerminalLink {
     /// The terminal view reports the grid that fits the phone. The first report opens the Session.
     public func fit(columns: Int, rows: Int) {
         guard columns > 0, rows > 0 else { return }
-        size = TerminalGeometry(columns: columns, rows: rows)
-        if wantsOpen {
-            wantsOpen = false
+        let size = TerminalGeometry(columns: columns, rows: rows)
+        switch lifespan {
+        case .closed: return
+        case .waitingForGrid:
+            lifespan = .fitted(size)
             Task { await open() }
-        } else if state == .live, sentSize != size {
-            do {
-                try attachment?.resize(columns: columns, rows: rows)
-                sentSize = size
-            } catch { fail(error.localizedDescription) }
+        case .fitted:
+            lifespan = .fitted(size)
+            if state == .live, sentSize != size {
+                do {
+                    try attachment?.resize(columns: columns, rows: rows)
+                    sentSize = size
+                } catch { fail(error.localizedDescription) }
+            }
         }
     }
 
     public func open() async {
-        guard let size else { wantsOpen = true; return }
-        close()
+        guard let size else { return }
+        disconnect()
         state = .opening
         hasSnapshot = false
         openingObserved = false
@@ -105,9 +116,11 @@ public final class TerminalLink {
         }
         let opening = generation
         do {
-            let link = try await client.attach(target, task: task.id, size: size)
+            let link = try await client.terminalAttachment(target, task: task.id) { opening == generation }
             guard opening == generation else { link.close(); return }
             attachment = link
+            try await link.attach(size: size)
+            guard opening == generation else { return }
             sentSize = size
             startsShell = false
             events = Task { [weak self] in
@@ -147,7 +160,7 @@ public final class TerminalLink {
 
     private func begin() async {
         guard let size else { return }
-        close()
+        disconnect()
         state = .opening
         let opening = generation
         do {
@@ -194,24 +207,13 @@ public final class TerminalLink {
         catch { fail("That may not have been delivered. Reconnect and check before sending it again.") }
     }
 
-    /// Leaving the foreground drops the connection; the Session keeps running.
-    public func suspend() {
-        switch state {
-        case .opening, .live, .disconnected:
-            resumeOnReturn = true
-            close()
-            state = .disconnected("Paused while the app was away.")
-        case .elsewhere, .ended, .notRunning, .notStarted, .unavailable: break
-        }
-    }
-
-    public func resume() async {
-        guard resumeOnReturn else { return }
-        resumeOnReturn = false
-        await open()
-    }
-
+    /// The last view let go. A queued grid update or retry must not reopen this link.
     public func close() {
+        lifespan = .closed
+        disconnect()
+    }
+
+    private func disconnect() {
         startupStep = nil
         generation += 1
         events?.cancel()
@@ -260,7 +262,7 @@ public final class TerminalLink {
     private func fail(_ message: String) {
         opening?.finish(.failed)
         echo?.finish(.failed)
-        close()
+        disconnect()
         state = .disconnected(message)
     }
 }

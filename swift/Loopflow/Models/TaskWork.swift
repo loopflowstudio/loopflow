@@ -266,7 +266,7 @@ extension TaskGraph {
     }
 }
 
-public struct TaskSession: Codable, Sendable, Equatable, Identifiable {
+public struct TaskSession: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
     public let interactive: Bool

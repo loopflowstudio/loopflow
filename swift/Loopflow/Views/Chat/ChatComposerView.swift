@@ -5,6 +5,7 @@ struct ChatComposerView: View {
     let isReadOnly: Bool
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
+    var canSend = true
 
     @Environment(\.palette) private var palette
 
@@ -31,7 +32,11 @@ struct ChatComposerView: View {
                 if model.stash != nil || !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
+                #if os(iOS)
+                ChatComposerControls(model: model, actions: actions, canSend: canSend)
+                #else
                 ChatComposerControls(model: model, actions: actions)
+                #endif
             }
         }
         .padding(.horizontal, Spacing.md)
@@ -97,7 +102,7 @@ struct ChatComposerView: View {
                     if !isReadOnly, case .unconfirmed = submission.state {
                         Button("Resend") { Task { await model.resend(submission.id, using: actions.steer) } }
                             .buttonStyle(LoopflowButtonStyle())
-                            .disabled(!model.canResend(submission))
+                            .disabled(!canSend || !model.canResend(submission))
                     }
                     Button("Dismiss") { model.dismiss(submission.id) }
                         .buttonStyle(LoopflowButtonStyle())
@@ -153,6 +158,7 @@ struct ChatComposerField<Input: View>: View {
     let enabled: Bool
     let focused: Bool
     let submit: () -> Void
+    var shortcut: KeyboardShortcut?
     @ViewBuilder let input: () -> Input
     @Environment(\.palette) private var palette
 
@@ -164,6 +170,7 @@ struct ChatComposerField<Input: View>: View {
             Button(title, action: submit)
                 .buttonStyle(LoopflowButtonStyle(.accent))
                 .fixedSize(horizontal: true, vertical: false)
+                .keyboardShortcut(shortcut)
                 .disabled(!enabled)
                 .padding([.bottom, .trailing], Spacing.xs)
         }

@@ -145,11 +145,11 @@ struct SessionTranscriptStreamTests {
         await peer.answer("earlier", with: earlier)
         let chats = SessionChats(client: fixture.client, cache: fixture.cache)
         let stream = chats.stream(for: sessionID, task: taskID)
-        defer { chats.select(nil) }
+        defer { chats.show(deck: nil, sheet: nil) }
         stream.model.draft = "unfinished"
         stream.persistDraft()
         chats.setForeground(true)
-        chats.select(stream)
+        chats.show(deck: stream, sheet: nil)
         try await peer.waitForMessages("subscribe", kind: "session.transcript")
         try await peer.reading(tail)
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
@@ -177,14 +177,14 @@ struct SessionTranscriptStreamTests {
         #expect(fixture.stream().model.draft == "")
     }
 
-    @Test func returningFromAFileKeepsLoadedHistoryUntilChatIsDeselected() async throws {
+    @Test func showingAndClosingAChildChatKeepsTheDeckTranscriptLive() async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
         let chats = SessionChats(client: fixture.client, cache: fixture.cache)
-        defer { chats.select(nil); peer.close(); fixture.remove() }
+        defer { chats.show(deck: nil, sheet: nil); peer.close(); fixture.remove() }
         await peer.answer("older", with: try page(items: [item(1, "earlier")]))
         let stream = chats.stream(for: sessionID, task: taskID)
-        chats.select(stream)
+        chats.show(deck: stream, sheet: nil)
         chats.setForeground(true)
         try await peer.waitForMessages("subscribe", kind: "session.transcript")
         try await peer.reading(try page(before: "older", items: [item(2, "é", more: "chunk", total: 6)]))
@@ -195,16 +195,34 @@ struct SessionTranscriptStreamTests {
         #expect(rows(stream) == ["earlier", "é🦊"])
         let reading = try #require(stream.model.reading.current)
 
-        // Pushing a file does not change the workspace's Session selection.
-        chats.select(stream)
+        let child = chats.stream(for: "headless-child", task: taskID)
+        chats.show(deck: stream, sheet: child)
+        try await peer.waitForMessages("subscribe", kind: "session.transcript", count: 2)
+        try await peer.reading(try page(session: child.sessionID, items: [item(3, "child")], interactive: false))
+        try await eventually("child receives its own transcript", timeout: .seconds(2)) { child.isLive }
+        let childSubscription = try await #require(peer.messages.first(where: {
+            $0["type"] == .string("subscribe") && $0["operation"]["id"] == .string(child.sessionID)
+        })?["id"])
+        #expect(rows(child) == ["child"])
+        #expect(stream.isLive)
         #expect(stream.model.reading.current == reading)
+        #expect(chats.liveSnippet(for: sessionID) == .live("é🦊"))
+
+        chats.show(deck: stream, sheet: nil)
+        try await peer.waitForMessages("cancel", id: childSubscription)
+        #expect(!child.isLive)
+        #expect(stream.model.reading.current == reading)
+        let cachedAt = try #require(child.model.receivedAt)
+        #expect(await chats.cachedSnippet(for: child.sessionID) == .cached("child", asOf: cachedAt))
+        #expect(await chats.cachedSnippet(for: "never-opened") == .none)
         await stream.loadMore(key) // Already fully expanded.
         let messages = await peer.messages
-        #expect(messages.filter { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") }.count == 1)
+        #expect(messages.filter { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("session.transcript") &&
+            $0["operation"]["id"] == .string(sessionID) }.count == 1)
         #expect(messages.filter { $0["operation"]["before"] == .string("older") }.count == 1)
         #expect(messages.filter { $0["operation"]["kind"] == .string("session.transcript.chunk") }.count == 1)
 
-        chats.select(nil)
+        chats.show(deck: nil, sheet: nil)
         #expect(stream.model.reading.current == nil)
         #expect(rows(stream) == ["é"])
     }
@@ -594,7 +612,7 @@ private func item(_ id: Int, _ text: String, generation: String = "gen", more: S
     ]
 }
 
-private func page(generation: String = "gen", before: String? = nil, items: [[String: Any]],
+private func page(session: String = sessionID, generation: String = "gen", before: String? = nil, items: [[String: Any]],
                   interactive: Bool = true, endedAt: Int64? = nil, unreadable: String? = nil) throws -> SessionTranscriptPage {
     let content: [String: Any]
     if let unreadable {
@@ -605,7 +623,7 @@ private func page(generation: String = "gen", before: String? = nil, items: [[St
                    "model": NSNull(), "usage": NSNull(), "continuation": false, "items": items]]]
     }
     let page: [String: Any] = [
-        "session_id": sessionID,
+        "session_id": session,
         "session": ["interactive": interactive, "title": "Fixture", "skill": NSNull(), "ended_at": endedAt as Any? ?? NSNull()],
         "conversation": [
             "harness": "codex", "agent_session_id": "active",
@@ -659,7 +677,7 @@ private actor TranscriptPeer: ServerCarrier {
     private nonisolated let replies: AsyncStream<Data>.Continuation
     private let deliveryRegistration: AsyncStream<Void>?
     private let continuity: Bool
-    private var subscription: String?
+    private var subscriptions: [String: String] = [:]
     private var continuitySubscription: String?
     private(set) var messages: [JSONValue] = []
     private var byCursor: [String: SessionTranscriptPage] = [:]
@@ -700,8 +718,9 @@ private actor TranscriptPeer: ServerCarrier {
         let op = msg["operation"]
         switch (msg["type"], op["kind"]) {
         case (.string("subscribe"), .string("session.continuity")):
-            #expect(op["session"] == .string(sessionID) && op["task"] == .string(taskID))
+            #expect(op["task"] == .string(taskID))
             guard continuity else { try refusal(id, "invalid", "Older Machine"); return }
+            #expect(op["session"] == .string(sessionID))
             continuitySubscription = id
             try response(id, NSNull())
         case (.string("request"), .string("session.draft.claim")) where continuity:
@@ -713,9 +732,9 @@ private actor TranscriptPeer: ServerCarrier {
         case (.string("subscribe"), .string("session.transcript")):
             #expect(op["task"] == .string(taskID))
             if absent { try refusal(id, "not_found", "Session was not found"); return }
-            #expect(op["id"] == .string(sessionID))
+            guard case .string(let session) = op["id"] else { throw RegistryQueryError("Missing Session ID") }
             #expect(op["before"] == .null)
-            subscription = id
+            subscriptions[session] = id
             try response(id, NSNull())
         case (.string("request"), .string("session.transcript")):
             #expect(op["task"] == .string(taskID))
@@ -767,7 +786,7 @@ private actor TranscriptPeer: ServerCarrier {
 
     func reading(_ page: SessionTranscriptPage?, unavailable: String? = nil, answers: Int? = nil) throws {
         let result = try page.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
-        try reading(id: #require(subscription), body: result, unavailable: unavailable, answers: answers)
+        try reading(id: #require(subscriptions[page?.sessionId ?? sessionID]), body: result, unavailable: unavailable, answers: answers)
     }
 
     func handoffFromMac(_ cursor: ChatItemKey, after receipt: Date) throws {

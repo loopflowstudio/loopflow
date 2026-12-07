@@ -1720,7 +1720,7 @@ mod tests {
             r#"{"kind":"task.interrupt","directory":"/r","issue":"FIX-1"}"#,
             r#"{"kind":"session.steer","directory":"/r","session":null,"wave":"product","task":null,"message":"ship by Friday","delivery":"after_turn"}"#,
             r#"{"kind":"steer.retract","directory":"/r","steer":"9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"}"#,
-            r#"{"kind":"checkpoint.reply","directory":"/r","run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
+            r#"{"kind":"checkpoint.reply","directory":"/r","work":null,"run_step_id":"step_00000000000000000000000000000001","generation":1,"value":"continue","session":null}"#,
             r#"{"kind":"work.open","directory":"/r","work":"task_00000000000040008000000000000001","open":true}"#,
             r#"{"kind":"wave.plan.connect","directory":"/r","wave":null,"project":null,"all":true,"team_key":null,"team_name":null}"#,
             r#"{"kind":"wave.plan.reteam","directory":"/r","apply":false}"#,

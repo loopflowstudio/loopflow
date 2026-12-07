@@ -197,13 +197,7 @@ private struct AtlasSessionPane: View {
                 Spacer(minLength: 0)
             }
         }
-        .background(theme.terminal.background.color)
-        .clipShape(.rect(cornerRadius: PaneGeometry.cornerRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .strokeBorder(focused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .paneStage(focused: focused)
         .task {
             guard attachment == nil else { return }
             readingAttachment = true

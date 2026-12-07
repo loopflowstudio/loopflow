@@ -82,6 +82,7 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
         }
         .environment(workspace)
         .environment(\.paneWindowVisible, windowVisible)
+        .background(palette.desk)
         .background { PaneWindowVisibility(visible: $windowVisible) }
         .onChange(of: store.zoomedPaneId) { _, _ in endWorkspaceAction() }
         .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
@@ -93,12 +94,41 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
             browserAnimation: DesignAnimation.panel(!animateBrowser || reduceMotion || !windowVisible),
             store: workspace.multiplexer, paneContent: paneContent)
             .padding(PaneGeometry.spacing)
-            .background(palette.surfaceMuted)
             .accessibilityIdentifier("sessions-multiplexer")
     }
 
     private func endWorkspaceAction() {
         Perf.stateObserved(Perf.retainedWorkspaceAction, id: "workspace", owner: workspace.performanceOwner)
+    }
+}
+
+extension View {
+    func paneStage(focused: Bool) -> some View {
+        modifier(PaneStage(focused: focused))
+    }
+}
+
+private struct PaneStage: ViewModifier {
+    let focused: Bool
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.paneWindowVisible) private var windowVisible
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CornerRadius.pane)
+        let animation = DesignAnimation.standard(reduceMotion || !windowVisible)
+        // Animate the frame separately from the retained terminal's layout.
+        content
+            .background {
+                shape.fill(focused ? palette.stage : palette.desk)
+                    .animation(animation, value: focused)
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(focused ? palette.stageEdge : .clear, lineWidth: Mark.hairline)
+                    .animation(animation, value: focused)
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -371,6 +401,8 @@ struct SplitDivider: View {
             .fill(hovering || dragStart != nil ? palette.borderActive : .clear)
             .frame(width: axis == .vertical ? sizing.divider : nil,
                    height: axis == .horizontal ? sizing.divider : nil)
+            .overlay(alignment: axis == .vertical ? .top : .leading) { tick }
+            .overlay(alignment: axis == .vertical ? .bottom : .trailing) { tick }
             .contentShape(Rectangle())
             .onHover { inside in
                 guard hovering != inside else { return }
@@ -402,6 +434,17 @@ struct SplitDivider: View {
                 commit?(value)
             }
     }
+
+    private var tick: some View {
+        let vertical = axis == .vertical
+        return Rectangle()
+            .fill(palette.registerTick)
+            .frame(width: vertical ? Mark.tick.width : Mark.tick.height,
+                   height: vertical ? Mark.tick.height : Mark.tick.width)
+            .padding(vertical ? .vertical : .horizontal, Spacing.xxs)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
 }
 
 struct SessionPaneView: View {
@@ -409,7 +452,6 @@ struct SessionPaneView: View {
     @Environment(\.theme) private var theme
     private let transcripts = SessionTranscriptRegistry.shared
     @State private var changingSession = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let pane: PaneState
     let isFocused: Bool
     let sessions: SessionsStore
@@ -469,22 +511,7 @@ struct SessionPaneView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: Bool.self) { $0.size.width >= TaskFileChrome.dockedWidth } action: { filesDocked = $0 }
-        .background(theme.terminal.background.color)
-        .clipShape(RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius))
-        // Retained pane selection is not proof of native keyboard focus. Only the
-        // frame animates: an animated pane would animate its terminal's layout too.
-        .overlay {
-            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .strokeBorder(isFocused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
-                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
-                .allowsHitTesting(false)
-        }
-        .background {
-            RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
-                .fill(theme.terminal.background.color)
-                .shadow(color: theme.palette.shadow.opacity(isFocused ? 0.08 : 0), radius: 2, y: 1)
-                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
-        }
+        .paneStage(focused: isFocused)
         .renderFlash()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(_title), \(isFocused ? "active" : "open")")

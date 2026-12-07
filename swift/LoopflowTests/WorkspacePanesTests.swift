@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
@@ -10,6 +11,29 @@ import ViewInspector
 @MainActor
 struct WorkspacePanesTests {
     private let location = WorkspaceIdentity(machineId: "fixture", worktree: "/fixture/task-a")
+
+    @Test func focusLightsThePaneAndOnlyTheFocusedPaneHasAnEdge() throws {
+        let theme = try #require(ThemeDefinition.builtins.first { $0.name == "Loopflow Dark" })
+        let palette = theme.palette
+        let renderer = ImageRenderer(content: HStack(spacing: 0) {
+            Color.clear.frame(width: 32, height: 32).paneStage(focused: false)
+            Color.clear.frame(width: 32, height: 32).paneStage(focused: true)
+            VStack(spacing: 0) {
+                palette.desk.frame(height: 16)
+                palette.stage.frame(height: 16)
+            }
+            .frame(width: 16)
+        }
+        .background(palette.desk)
+        .environment(\.palette, palette))
+        let bitmap = NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
+
+        #expect(bitmap.colorAt(x: 16, y: 8) == bitmap.colorAt(x: 72, y: 8))
+        #expect(bitmap.colorAt(x: 48, y: 24) == bitmap.colorAt(x: 72, y: 24))
+        #expect(bitmap.colorAt(x: 16, y: 0) == bitmap.colorAt(x: 16, y: 8))
+        #expect(bitmap.colorAt(x: 48, y: 0) != bitmap.colorAt(x: 48, y: 8))
+        #expect(bitmap.colorAt(x: 32, y: 0) == bitmap.colorAt(x: 16, y: 8))
+    }
 
     private func session(_ id: String, _ fields: [String: Any] = [:]) throws -> SessionRecord {
         var wire = try loadFixture("session.json")

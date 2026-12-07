@@ -8,6 +8,8 @@ struct PendingSessionSteer: Codable, Equatable, Sendable {
     let sessionID: String
     let task: String?
     let directory: String
+    // Pending records from older versions used immediate delivery.
+    var delivery: SteerDeliveryMode?
 }
 
 /// Display data may be purged. An unsent draft or an uncertain write may not.

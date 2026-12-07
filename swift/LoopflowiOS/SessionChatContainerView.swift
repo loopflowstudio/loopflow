@@ -57,8 +57,8 @@ struct SessionChatContainerView: View {
     }
 
     private var actions: SessionChatActions {
-        SessionChatActions(steer: { body, requestID in
-            try await stream.steer(body: body, requestID: requestID, directory: directory)
+        SessionChatActions(steer: { body, requestID, delivery in
+            try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: directory)
         }, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in

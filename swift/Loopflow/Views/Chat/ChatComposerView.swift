@@ -72,7 +72,7 @@ struct ChatComposerView: View {
                 .textSelection(.enabled)
             switch submission.state {
             case .submitting:
-                Text("Submitting")
+                Text(verbatim: submission.delivery.pendingLabel)
                     .foregroundStyle(palette.textSecondary)
             case .saved(let receipt):
                 Text(verbatim: receipt.steerID)

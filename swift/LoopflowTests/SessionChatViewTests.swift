@@ -57,7 +57,7 @@ struct SessionChatViewTests {
         let model = SessionChatModel()
         let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Queued")
         let view = SessionChatView(
-            model: model, actions: actions(steer: { body, _ in
+            model: model, actions: actions(steer: { body, _, _ in
                 #expect(body == "Use the smaller diff")
                 return receipt
             }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil),
@@ -328,7 +328,7 @@ struct SessionChatViewTests {
         let receipt = ChatSteerReceipt(
             steerID: "steer-1", sentence: "Saved to the Session. Delivery waits for the next tool call."
         )
-        await model.submit { _, _ in receipt }
+        await model.submit { _, _, _ in receipt }
         _ = try view.inspect().find(text: receipt.steerID)
         _ = try view.inspect().find(text: receipt.sentence)
         let delivered = "Delivered to the Session."
@@ -336,7 +336,7 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: delivered)
         #expect(throws: InspectionError.self) { try view.inspect().find(text: receipt.sentence) }
         model.draft = "check back"
-        await model.submit { _, _ in throw URLError(.networkConnectionLost) }
+        await model.submit { _, _, _ in throw URLError(.networkConnectionLost) }
         _ = try view.inspect().find(text: "Delivery unconfirmed")
         #expect(!(try view.inspect().find(button: "Resend").isDisabled()))
         model.apply(model.reading.failed("Offline"))
@@ -592,7 +592,7 @@ struct SessionChatViewTests {
         var sent: [String] = []
         var completed: [String] = []
         let window = host(SessionChatView(model: model, actions: actions(
-            steer: { body, _ in
+            steer: { body, _, _ in
                 sent.append(body)
                 return ChatSteerReceipt(steerID: "test", sentence: "Saved")
             },
@@ -646,6 +646,47 @@ struct SessionChatViewTests {
         try press("@first.swift", in: window)
         #expect(model.draft == "@first.swift ")
         #expect(window.firstResponder === editor)
+    }
+
+    @Test(arguments: SteerDeliveryMode.allCases)
+    func busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(
+        preference: SteerDeliveryMode
+    ) async throws {
+        let suite = "busy-send-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        if preference == .afterTurn { defaults.set(preference.rawValue, forKey: UserDefaults.chatBusySendModeKey) }
+        let model = SessionChatModel()
+        let reply = item(1, .message(body: ChatText("Still running")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([reply], state: .running)])))
+        var deliveries: [SteerDeliveryMode] = []
+        let (receipts, acknowledge) = AsyncStream<ChatSteerReceipt>.makeStream()
+        defer { acknowledge.finish() }
+        let chat = SessionChatView(model: model, actions: actions(steer: { _, _, delivery in
+            deliveries.append(delivery)
+            for await receipt in receipts { return receipt }
+            throw CancellationError()
+        }))
+        let window = host(chat.defaultAppStorage(defaults))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+
+        for (index, mode) in [preference, preference.alternate].enumerated() {
+            editor.insertText("Keep the small diff", replacementRange: editor.selectedRange())
+            let modifiers: NSEvent.ModifierFlags = index == 0 ? [] : .option
+            editor.keyDown(with: try terminalKeyEvent("\r", 36, modifiers))
+            let feedback = mode == .immediate ? "Sending" : "Queueing"
+            try await settle(window, "native editor submitted the draft") { deliveries.count == index + 1 }
+            #expect(deliveries.last == mode)
+            #expect(model.submissions.last?.state == .submitting)
+            _ = try chat.inspect().find(text: feedback)
+            acknowledge.yield(ChatSteerReceipt(steerID: "saved-\(index)", sentence: "Saved"))
+            try await settle(window, "Machine acknowledged request") {
+                model.submissions.last?.state == .saved(ChatSteerReceipt(steerID: "saved-\(index)", sentence: "Saved"))
+            }
+        }
+        #expect(deliveries == [preference, preference.alternate])
     }
 
     @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
@@ -710,7 +751,7 @@ struct SessionChatViewTests {
         #expect(model.composerDraft.attachments == [.quote(text: "this", source: reply.key)])
     }
 
-    private func host(_ view: SessionChatView) -> NSWindow {
+    private func host(_ view: some View) -> NSWindow {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
@@ -775,7 +816,7 @@ struct SessionChatViewTests {
         retry: @escaping () -> Void = {},
         openTerminal: @escaping () -> Void = {},
         openReference: @escaping (MarkdownReference) -> Void = { _ in },
-        steer: @escaping SessionChatModel.Steer = { _, _ in
+        steer: @escaping SessionChatModel.Steer = { _, _, _ in
             Issue.record("Unexpected steer")
             throw CancellationError()
         },

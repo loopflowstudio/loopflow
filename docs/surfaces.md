@@ -294,9 +294,9 @@ Each completed reference stays editable at the caret and travels as typed.
   steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
   if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID. The Machine that saved the steer remembers its receipt
-  for one day. Resending after a Task moves can save a second steer on the new
-  Machine.
+  original request ID and delivery mode, even if you changed the default.
+  The Machine that saved the steer remembers its receipt for one day.
+  Resending after a Task moves can save a second steer on the new Machine.
 
 #### Find and navigate by keyboard
 

@@ -24,7 +24,7 @@ struct ChatComposerControls: View {
                 }
                 .padding(Spacing.sm)
                 .chatComposerField(focused: focused, palette: palette)
-            ChatComposerSubmitBar(title: model.submitLabel, enabled: model.canSubmit, submit: {
+            ChatComposerSubmitBar(title: model.submitLabel(), enabled: model.canSubmit, submit: {
                 Task { await model.submit(using: actions.steer) }
             }) { EmptyView() }
         }

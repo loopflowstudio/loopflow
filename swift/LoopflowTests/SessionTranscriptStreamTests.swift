@@ -76,8 +76,8 @@ struct SessionTranscriptStreamTests {
         try await peer.reading(try page(items: items, interactive: false))
         try await eventually("running headless Chat", timeout: .seconds(2)) { stream.model.canSubmit }
         #expect(stream.model.session?.isHeadless == true)
-        await stream.model.submit { body, requestID in
-            try await stream.steer(body: body, requestID: requestID, directory: "/repo")
+        await stream.model.submit { body, requestID, delivery in
+            try await stream.steer(body: body, requestID: requestID, delivery: delivery, directory: "/repo")
         }
         stream.model.draft = "Keep this draft"
         let receivedAt = stream.model.receivedAt
@@ -252,13 +252,15 @@ struct SessionTranscriptStreamTests {
         let stream = fixture.stream()
         defer { stream.suspend() }
         stream.resume()
-        let tail = try page(items: [item(1, "ready")])
+        let tail = try page(items: [item(1, "ready")], interactive: false)
         try await first.waitForMessages("subscribe", kind: "session.transcript")
         try await first.reading(tail)
         try await eventually("first live page", timeout: .seconds(2)) { stream.isLive }
         await first.replyToSteer(.disconnect)
         stream.model.draft = "please keep it wide"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, directory: "/original/worktree") }
+        await stream.model.submit(delivery: .afterTurn) {
+            try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/original/worktree")
+        }
         guard case .unconfirmed = try #require(stream.model.submissions.first).state else {
             Issue.record("The answer was lost after dispatch")
             return
@@ -270,7 +272,7 @@ struct SessionTranscriptStreamTests {
         #expect(firstWrite["operation"] == .object([
             "kind": .string("session.steer"), "session": .string(sessionID), "wave": .null, "task": .string(taskID),
             "message": .string("please keep it wide"), "directory": .string("/original/worktree"),
-            "delivery": .string("immediate"),
+            "delivery": .string("after_turn"),
         ]))
         stream.suspend()
 
@@ -279,12 +281,13 @@ struct SessionTranscriptStreamTests {
         let restored = try #require(restarted.model.submissions.first)
         #expect(restored.id == stored.id)
         #expect(restored.body == stored.body)
+        #expect(restored.delivery == .afterTurn)
         guard case .unconfirmed = restored.state else {
             Issue.record("An unacknowledged write returns to the composer as unconfirmed")
             return
         }
         let steer: SessionChatModel.Steer = {
-            try await restarted.steer(body: $0, requestID: $1, directory: "/moved/worktree")
+            try await restarted.steer(body: $0, requestID: $1, delivery: $2, directory: "/moved/worktree")
         }
         await restarted.model.resend(restored.id, using: steer)
         #expect(await second.steerWrites.isEmpty)
@@ -331,7 +334,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
         #expect(await peer.steerWrites.isEmpty)
 
-        await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, directory: "/new") }
+        await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/new") }
         let resend = try #require(await peer.steerWrites.first)
         #expect(resend["request_id"] == .string("legacy"))
         #expect(resend["operation"] == .object([
@@ -397,7 +400,7 @@ struct SessionTranscriptStreamTests {
 
         await peer.replyToSteer(.error("invalid"))
         stream.model.draft = "keep my draft"
-        let steer: SessionChatModel.Steer = { try await stream.steer(body: $0, requestID: $1, directory: "/first") }
+        let steer: SessionChatModel.Steer = { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/first") }
         await stream.model.submit(using: steer)
         #expect(stream.model.draft == "keep my draft")
         #expect(try fixture.cache.loadDraft(sessionID).text == "keep my draft")
@@ -411,14 +414,14 @@ struct SessionTranscriptStreamTests {
         let pending = try #require(stream.model.submissions.last)
         guard case .unconfirmed = pending.state else { Issue.record("Expected unknown outcome"); return }
         await peer.replyToSteer(.error("conflict"))
-        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, directory: nil) }
+        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: nil) }
         guard case .unconfirmed = try #require(stream.model.submissions.last).state else {
             Issue.record("A failed resend is not evidence about the first write"); return
         }
         #expect(try fixture.cache.loadDraft(sessionID).pending.first?.id == pending.id)
 
         await peer.replyToSteer(.saved)
-        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, directory: "/moved") }
+        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/moved") }
         let writes = await peer.steerWrites
         #expect(writes.suffix(3).allSatisfy { $0["request_id"] == .string(pending.id) })
         #expect(writes.suffix(3).allSatisfy { $0["operation"]["directory"] == .string("/first") })
@@ -447,7 +450,7 @@ struct SessionTranscriptStreamTests {
         try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: true)
         try Data().write(to: fixture.cache.support)
         stream.model.draft = "don't lose this"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, directory: "/repo") }
+        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/repo") }
         #expect(await peer.steerWrites.isEmpty)
         #expect(stream.model.draft == "don't lose this")
         guard case .failed(let reason) = try #require(stream.model.submissions.first).state else {
@@ -470,7 +473,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
 
         stream.model.draft = "Check the receipt"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, directory: "/repo") }
+        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2, directory: "/repo") }
         try await peer.waitForMessages("subscribe", kind: "steer.delivery")
         let delivery = try #require(await peer.deliverySubscription)
         stream.model.dismiss(try #require(stream.model.submissions.first).id)

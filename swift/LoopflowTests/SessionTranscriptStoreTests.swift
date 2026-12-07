@@ -328,7 +328,7 @@ struct SessionTranscriptStoreTests {
             }, unreadable: { nil })
         }, change: { write, id in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the second case"))
+                                           message: "Check the second case", delivery: .afterTurn))
             let count = operations.withLock { operations in
                 operations.append(id)
                 return operations.count
@@ -354,7 +354,7 @@ struct SessionTranscriptStoreTests {
 
         store.model.draft = "Check the second case"
         let steer: SessionChatModel.Steer = store.steer
-        await store.model.submit(using: steer)
+        await store.model.submit(delivery: .afterTurn, using: steer)
         let submission = try #require(store.model.submissions.first)
         guard case .unconfirmed = submission.state else {
             Issue.record("An ambiguous write was not marked unconfirmed")
@@ -437,7 +437,7 @@ struct SessionTranscriptStoreTests {
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
         }, change: { write, _ in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the fixture"))
+                                           message: "Check the fixture", delivery: .immediate))
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
         let store = makeStore(query)
@@ -477,7 +477,7 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.reading.current?.source == .noConversation }
 
         store.model.draft = "Please try this"
-        await store.model.submit { try await store.steer(body: $0, requestID: $1) }
+        await store.model.submit { try await store.steer(body: $0, requestID: $1, delivery: $2) }
         let submission = try #require(store.model.submissions.first)
         #expect(submission.state == .failed(reason: "The Machine is busy"))
         #expect(store.model.draft == "Please try this")

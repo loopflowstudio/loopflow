@@ -27,7 +27,7 @@ public struct ChatSteerReceipt: Equatable, Sendable {
 @MainActor
 @Observable
 public final class SessionChatModel {
-    public typealias Steer = @MainActor (_ body: String, _ requestID: String) async throws -> ChatSteerReceipt
+    public typealias Steer = @MainActor (_ body: String, _ requestID: String, _ delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt
 
     /// The host throws this only when it knows the write did not take effect.
     /// A lost or undecodable reply is not a rejection.
@@ -45,6 +45,7 @@ public final class SessionChatModel {
         }
 
         public let id: String
+        let delivery: SteerDeliveryMode
         let draft: ChatDraft
         public var body: String { draft.wire }
         public fileprivate(set) var state: State
@@ -537,8 +538,12 @@ public final class SessionChatModel {
         return "Latest"
     }
 
-    var submitLabel: String {
-        session?.isHeadless == true || reading.value?.turns.last?.state == .running ? "Steer" : "Send"
+    var isBusy: Bool {
+        session?.isHeadless == true || reading.value?.turns.last?.state == .running
+    }
+
+    func submitLabel(busyMode: SteerDeliveryMode = .immediate) -> String {
+        isBusy ? busyMode.label : "Send"
     }
 
     private var canWrite: Bool {
@@ -563,17 +568,19 @@ public final class SessionChatModel {
         return false
     }
 
-    public func submit(using steer: Steer) async {
+    public func submit(delivery: SteerDeliveryMode = .immediate, using steer: Steer) async {
         guard canSubmit else { return }
-        let submission = Submission(id: UUID().uuidString, draft: composerDraft, state: .submitting)
+        let submission = Submission(id: UUID().uuidString, delivery: isBusy ? delivery : .immediate,
+                                    draft: composerDraft, state: .submitting)
         composerDraft = ChatDraft()
         submissions.append(submission)
         await send(submission, using: steer)
     }
 
-    public func restoreUnconfirmed(id: String, body: String, reason: String) {
+    public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
         guard !submissions.contains(where: { $0.id == id }) else { return }
-        submissions.append(Submission(id: id, draft: ChatDraft(text: body), state: .unconfirmed(reason: reason)))
+        submissions.append(Submission(id: id, delivery: delivery, draft: ChatDraft(text: body),
+                                      state: .unconfirmed(reason: reason)))
     }
 
     public func resetComposer() {
@@ -624,7 +631,7 @@ public final class SessionChatModel {
     private func send(_ submission: Submission, using steer: Steer) async {
         let state: Submission.State
         do {
-            state = .saved(try await steer(submission.body, submission.id))
+            state = .saved(try await steer(submission.body, submission.id, submission.delivery))
         } catch let rejection as SteerRejected {
             if case .unconfirmed = submission.state {
                 // A rejected resend does not establish what the first attempt did.

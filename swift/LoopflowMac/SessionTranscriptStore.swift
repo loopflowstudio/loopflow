@@ -343,10 +343,10 @@ final class SessionTranscriptStore {
         }
     }
 
-    func steer(body: String, requestID: String) async throws -> ChatSteerReceipt {
+    func steer(body: String, requestID: String, delivery: SteerDeliveryMode) async throws -> ChatSteerReceipt {
         do {
             return try await query.steerSession(directory: directory, session: sessionID, task: task,
-                                                message: body, requestID: requestID)
+                                                message: body, delivery: delivery, requestID: requestID)
                 .chatReceipt(task: task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
             throw SessionChatModel.SteerRejected(error.message)

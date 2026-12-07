@@ -7,6 +7,17 @@ scripts/disk-cleanup.sh             # run the enabled cleaner now
 scripts/disk-cleanup.sh uninstall   # disable cleanup and remove this schedule
 ```
 
+A `--dry-run` inspects checkouts, logs each decision, and writes
+`~/Library/Logs/loopflow-disk-cleanup.json` without deleting files or signaling
+processes:
+
+```text
+2026-12-07 14:17:02 discovered 12 candidates across 48 checkouts and 1420 directories in 1.8 seconds
+2026-12-07 14:17:03 candidate build 4294967296 bytes /Users/dev/.lf/workspaces/loopflow-306e2db2/.ready/target: eligible
+2026-12-07 14:17:03 kept /Users/dev/.lf/workspaces/loopflow-306e2db2/.ready/target (dry run)
+2026-12-07 14:17:03 done: 91268055040 bytes free, delta 0; removed 0 allocated bytes; failures=0
+```
+
 This repository utility is not shipped in Python wheels, source distributions or
 DMGs, and product installation never enables it. `install` copies this same runner
 and its dependencies into `~/.lf-machine/maintenance/disk-cleanup/versions/`, so a
@@ -18,15 +29,22 @@ policy. Background throttling can starve process inspection under build load.
 The schedule and private configuration belong to this machine.
 
 Ignored, untracked `target`, `.build`, `DerivedData`, `node_modules` and `.venv`
-roots anywhere under `~/src` (`LOOPFLOW_SRC` overrides it) are candidates. Nested
-worktrees use their own Git rules. Git lists registered worktrees inside ignored
-containers. Git enumeration and traversal skip generated contents, ignored data
-trees and `.lf` state, without reading tracked file contents or running content
-filters. Deletion still requires the checkout's actual ignore rules.
-Global Xcode Build/Index and shared generated caches are included; SourcePackages
-and embedded Git checkouts survive. Cargo profiles can be reclaimed separately.
-Discovery excludes symlinks and stops at
-two minutes or 100,000 entries, reporting incomplete coverage.
+roots anywhere under `~/src` (`LOOPFLOW_SRC` overrides it) and `~/.lf/workspaces`
+(`LF_HOME` overrides `~/.lf`, covering managed `<repo-slug>/<slot>` Workspaces
+and pre-warmed `.ready` slots) are candidates. Nested worktrees use their own
+Git rules. For every discovered checkout, `git worktree list` enqueues every
+registered worktree wherever it lives — covering worktrees inside ignored
+containers as well as Workspaces in a custom or former `workspaces_dir`, without
+reading `~/.lf/config.yaml`. (A repository whose main checkout lives outside
+`~/src` and whose Workspaces sit in a custom `workspaces_dir` is not reached.)
+Git enumeration and traversal skip generated contents, ignored data trees,
+`.git` and `.lf` inside checkouts, without reading tracked file contents or
+running content filters. Deletion still requires the checkout's actual ignore
+rules. Global Xcode Build/Index and shared generated caches are included;
+SourcePackages and embedded Git checkouts survive. Cargo profiles can be
+reclaimed separately. Discovery excludes symlinks (including a symlinked
+`~/.lf/workspaces`) and stops at two minutes or 100,000 entries, reporting
+incomplete coverage.
 
 Idle builds need two hours without writes, one hour below 64 GiB free, or
 fifteen minutes below 32 GiB. Largest candidates go first; recovering space
@@ -64,8 +82,10 @@ repository), which is never a candidate. The demo writes the marker at release,
 never at creation: writing it restarts the retention window, so a long live review
 cannot age out. Demos write no `.cleanup-evidence.json`, so a released root has an
 unknown outcome and waits two days.
-Ordinary Home/account history, databases, backups, experiment data, source
-worktrees, simulator devices, general app caches and Trash are never candidates.
+Ordinary Home/account history, durable `$LF_HOME` state outside `workspaces`
+(databases, backups, logs, runs, accounts), experiment data, source worktrees
+(including pre-warmed `.ready` slots), simulator devices, general app caches and
+Trash are never candidates.
 
 Native cache maintenance runs even with plentiful free space. Private
 `config.json` accepts `cache_caps` in bytes: `uv_bytes` defaults to **8 GiB per
@@ -76,7 +96,10 @@ Native reader locks preserve active installers, without force. The cleaner
 checks the running sccache server's native eviction limit and reports an unknown
 or oversized limit; configure sccache itself before starting its server.
 
-Docker maintenance requires a local Unix engine. Its engine-owned BuildKit cache
+Docker maintenance requires a local Unix engine; when that daemon is stopped
+(including Docker CLI `failed to connect to the docker API at unix://` errors
+from `buildx inspect` or container/image listing), Docker maintenance is
+retained as `local engine not running` rather than failing cleanup. Its engine-owned BuildKit cache
 keeps recently used (24h) and in-use records, pruning older unused records toward
 the cap. Only images older than 24h with registry digests and no container
 references are removed, without force. Local unpublished images, all containers,
@@ -98,8 +121,16 @@ missing or older receipt is not proof of success. Positive `target_shortfall_byt
 means space remains below target even when cleanup exits zero.
 
 Private `~/.lf-machine/maintenance/disk-cleanup/usage.json` retains at most 168
-observations and 4 MiB. Each run measures source directories, tooling, temporary
-roots and observation-only app data, caches, Downloads and Trash. Sampling is
+observations and 4 MiB. Each run measures `~/src` repositories, individual
+managed Workspace slots under `~/.lf/workspaces/<repo-slug>/<slot>` (including
+`.ready`, or the direct entry if a child is itself a checkout, file, or symlink;
+a symlinked `workspaces` root records `"symlink root or ancestor"`), durable
+`$LF_HOME` sub-roots (`accounts`, `backups`, `logs`, `runs`, `demos`,
+`loopflow.db`, `history.db`) rather than one monolithic `~/.lf` walk, other
+tooling, temporary roots, and observation-only app data, caches, Downloads and
+Trash. Workspaces in a custom `workspaces_dir` are not parsed from
+`~/.lf/config.yaml`; add that directory via `usage_roots` in `config.json` if
+you want it measured separately. Sampling is
 limited to 256 roots and two minutes. Unreadable or timed-out measurements have
 null bytes and a visible error; they never masquerade as zero. Least recently inspected roots go first so later repositories do not starve.
 Deltas compare the last known measurement of the same root, with its timestamp;

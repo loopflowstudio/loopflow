@@ -136,10 +136,11 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   `lf run` resumes from the saved position.
   The Auto switch can be turned off during a hold.
 - **Task workspace:** three resizable panes: `session` (conversation — **TUI**
-  by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
-  on **⌘⇧G**), `shell`
+  when a live terminal is attached, or directly in [**Chat**](#chat-and-tui-in-a-session-pane)
+  when no terminal is open here, with **⌘⇧G** switching in place), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
-  log, local dev URLs). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
+  log, local dev URLs). The focused pane sits on a lit stage above the quieter
+  desk, shifting with focus (instant under Reduce Motion). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
   without moving typing focus. **⌘⌥L** switches between the Session and the
   Browser, or the Shell if the Browser is hidden. Background
   **Browser** and HTML review panes never steal typing focus when they load or
@@ -206,16 +207,26 @@ Queries support `wave:`, `task:`, `kind:task|wave`, and
 
 ### Chat and TUI in a Session pane
 
-Interactive Session panes open in **TUI** by default. Click **Chat** in the pane strip or
-press **⌘⇧G** to read the same Session’s live transcript. The shortcut also
-works from a companion Shell or Browser pane. Chat works before a terminal has
-opened. An open terminal keeps running while Chat is visible and receives no
-keystrokes or resizes.
+Interactive Session panes with a live terminal on this Mac open in **TUI**.
+When a Session has no live terminal attached here, the pane opens directly in
+**Chat** so you can read the transcript or send immediately without a
+"Not running here" wall. Click **Chat** or **TUI** in the pane strip (or press
+**⌘⇧G**, including from a companion Shell or Browser pane) to switch in place.
+Choosing **TUI** when no terminal is running opens and connects it; while a
+terminal is open, switching to **Chat** leaves it running without sending
+keystrokes or resizes. Under **TUI**, the Chat composer hides so there is never
+a competing text input beside the terminal.
+
+The single pane strip shows the Work title on the left and `Chat │ TUI` on the
+right; hovering reveals **Zoom**, **Close**, and **Hide** over the trailing
+edge without shifting controls. Click the title to switch agents, pick another
+Session, open companion panes, **Refresh session**, or **Reset session**.
+Healthy **Available** status stays quiet; only actionable states (**Waiting**,
+**Error**, **Stale**) appear in the strip.
 
 - Hold the backtick key while reading to peek at the terminal. Release it to
   return to the same scroll position. In the composer, a backtick types normally.
-  Select **TUI** to resume using the terminal. If the pane has no live surface,
-  use its **Open** button to connect.
+  Select **TUI** to resume using the terminal (or connect one if none is open).
 - **Load earlier** reads previous pages, including earlier provider threads.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding
@@ -225,61 +236,65 @@ keystrokes or resizes.
   Chat-or-TUI mode and reading place locally across Desktop restarts (a newer
   Mac–iPhone handoff still takes precedence; if the saved item has aged past the
   loaded tail, Chat opens detached with **Latest**). Headless Sessions always
-  open in Chat and still restore their reading place. Expanded rows, transcript
-  detail, draft, attachments, stash, and steer receipts also survive pane zoom,
-  hide, and Work switches. If every Desktop window showing a Chat is minimized
-  or covered, Chat stays connected and draws the newest transcript when you return.
-- Switch transcript detail between **All**, **Compact**, and **Zen** from the
-  pane strip’s detail menu (or **⌘⇧D**, or `v` while reading). **All**
-  shows expanded thoughts in dimmer secondary text and every tool call as its
-  own row. **Compact** (the default) collapses consecutive thoughts and settled
-  non-edit work—reads, commands, and `other` tools—into one inline summary line
-  with the covered time when every item has timing (for example,
-  `Thought · 4 commands · 2 reads`, or `4 reads · 0.3s` with overlapping spans
-  counted once; timing is omitted when unmeasured, such as on Antigravity). File
-  edits, failed or interrupted calls, and pending or running tools keep their
-  own rows, and a running tool joins the summary behind it once it settles.
-  **Zen** hides thoughts and settled non-edit tools while keeping file edits
-  and failed, interrupted, pending, or running calls visible. Individual tool
-  rows summarize what the tool is doing or did from the Machine’s normalized `effect`, `status`,
-  `subject`, and `duration_ms`
+  open in Chat and still restore their reading place. Expanded rows, draft,
+  attachments, stash, and steer receipts also survive pane zoom, hide, and Work
+  switches. If every Desktop window showing a Chat is minimized or covered,
+  Chat stays connected and draws the newest transcript when you return.
+- Switch transcript **Activity** between **Grouped**, **Full**, and **Essential**
+  in **Settings → General**, the **View → Activity** menu, **⌘⇧D**, or `v`
+  while reading (the setting applies across Sessions and persists across
+  restarts). **Full** shows expanded thoughts in dimmer secondary text and every
+  tool call as its own row. **Grouped** (the default) collapses consecutive
+  thoughts and settled non-edit work—reads, commands, and `other` tools—into one
+  inline summary line with the covered time when every item has timing (for
+  example, `Thought · 4 commands · 2 reads`, or `4 reads · 0.3s` with
+  overlapping spans counted once; timing is omitted when unmeasured, such as on
+  Antigravity). File edits, failed or interrupted calls, and pending or running
+  tools keep their own rows, and a running tool joins the summary behind it once
+  it settles. **Essential** hides thoughts and settled non-edit tools while
+  keeping file edits and failed, interrupted, pending, or running calls visible.
+  Individual tool rows summarize what the tool is doing or did from the
+  Machine’s normalized `effect`, `status`, `subject`, and `duration_ms`
   ([Live bounded transcripts](telemetry.md#live-bounded-transcripts))—for
   example, `Reading src/parser.rs` → `Read src/parser.rs · 18ms`, or
   `Running cargo test` → `Ran cargo test · 1.8s` (multi-line commands show their
   first non-empty line). File paths and fetched web URLs appear as clickable
-  references. Expand a row to see the raw tool name, input, and output. Unknown and
-  MCP tools stay `other` (with `mcp__<server>__<verb>` and underscored names
-  split with spaces for display), and Codex `exec` calls invoking
-  `tools.apply_patch` appear as edits in every detail mode.
-- Human prompts sit on a tinted surface, and wide panes center the transcript
-  and composer on the same reading column. The composer’s top fade leaves
-  the transcript’s scroll area unchanged.
-  Hover a turn to reveal **Copy**, **Cite** when it has a reply, and its recorded
-  start time (`HH:MM`, `Yesterday`, or date) beside the start of the turn.
-  The slot never shifts the text, and scrolling hides it until you move the pointer.
+  underlined links. Expand a row with details to see its input and output.
+  Unknown and MCP tools stay `other` (with `mcp__<server>__<verb>` and
+  underscored names split with spaces for display), and Codex `exec` calls
+  invoking `tools.apply_patch` appear as edits in every activity mode.
+- Human prompts sit on a quiet tinted surface with a leading ink spine, and wide
+  panes align the header title, transcript, prompts, code blocks, and composer
+  on the same 720 pt reading column. Hover or focus a code block to reveal
+  **Copy code**. Hover a turn to reveal **Copy**, **Cite** when it has a reply,
+  and its recorded start time (`HH:MM`, `Yesterday`, or date) at the
+  top-trailing corner without shifting text; scrolling hides it until you move
+  the pointer.
 - Click a checkout file reference to open **Files** beside the Session at the
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
   and matching PR references open its diff or pull request.
-- Click **Continue on iPhone** in the pane strip to save your reading position
-  and pending draft text without touching the running terminal. See
+- Open the composer’s **+** menu and choose **Continue on iPhone** (or press `h`
+  while reading an interactive Session) to save your reading position and
+  pending draft text without touching the running terminal. See
   [Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone).
 
 #### Compose, cite, and run local commands
 
-The floating **Steer session** composer grows from one line to five as you type
-(`Steer session · @ files, # work, $ skills, ! shell` on a local checkout),
-with an inline bottom row for **Restore stash** when stashed, active send
-status, and the submit or stop button.
+The 2-row resting composer aligns with the transcript rail and grows to five
+lines as you type (with a short `Message …` or `Steer …` placeholder). Its
+bottom control row puts a **+** insert menu on the left (`@` files, `#` Work,
+`$` Skills, `!` local shell, plus **Restore stash** and **Continue on iPhone**
+or **Continue on Mac** when available) and the send controls on the right.
 
-While a turn or headless Session is running, `Enter` submits using your
-configured busy-send mode: **Steer** by default (delivers after a tool call or
-at the next turn) or **Queue** (waits until the current turn finishes). Press
-`⌥↩` (`Option+Enter`) to send with the alternate mode for that message; the
-composer shows a quiet hint (`↩ Steer · ⌥↩ Queue`, or the reverse when
-**Queue** is the default). Click the hint or open **Settings → General**
+While a turn or headless Session is running, a `Steer │ Queue` switch appears
+beside the Send/Stop button so `Enter` submits using the selected mode:
+**Steer** by default (delivers after a tool call or at the next turn) or
+**Queue** (waits until the current turn finishes). Press `⌥↩` (`Option+Enter`)
+to send with the alternate mode for that message, or open **Settings → General**
 (**⌘,**) to change the default. In an idle interactive Session, `Enter` is
-**Send**. `Shift+Enter` inserts a newline. For example, type
+**Send** (waking an ended Session automatically if needed). `Shift+Enter`
+inserts a newline. For example, type
 `Compare @README.md with #LOO-12 using $debug`.
 Each completed reference stays editable at the caret and travels as typed.
 
@@ -317,7 +332,7 @@ Each completed reference stays editable at the caret and travels as typed.
 #### Find and navigate by keyboard
 
 Press **⌘F** in a focused Chat pane to search the rows shown by the current
-detail mode—prose, thoughts, tool inputs and outputs, and folded work summaries.
+activity mode—prose, thoughts, tool inputs and outputs, and folded work summaries.
 Step through matches (`2 of 10`) with `Enter` and `Shift+Enter`. A collapsed
 disclosure opens only while it holds the active match and closes again when you
 move on or close Find, leaving manually opened disclosures unchanged. When
@@ -336,7 +351,7 @@ With the transcript focused, use these shortcuts.
 | `G` | Jump to the latest turn |
 | `/` | Focus the composer |
 | `h` | Save the reading position for iPhone (interactive Sessions) |
-| `v` or **⌘⇧D** | Cycle detail (**All**, **Compact**, **Zen**); **⌘⇧D** works from the composer too |
+| `v` or **⌘⇧D** | Cycle activity (**Grouped**, **Full**, **Essential**); **⌘⇧D** works from the composer too |
 | `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** stays Navigate) |
 | `Esc` | Close the nearest layer (command list → completion picker → Find → cite pill → composer focus → turn focus) and return focus to the previous target—composer or transcript, with `PageUp`/`PageDown` and `j`/`k` working immediately |
 
@@ -358,19 +373,20 @@ a Desktop restart. Choose an interactive Session in the switcher to return to
 its terminal.
 
 The pane strip shows the title and any distinct skill (for example,
-**implement · Fix paging**). Use the **Steer session** composer to send
-direction and follow its delivery receipt. Saved receipts stay visible and
-dismissible after the Session ends.
+**implement · Fix paging**). Use the composer to send direction and follow its
+delivery receipt. Saved receipts stay visible and dismissible after the Session
+ends.
 
 #### Transcript states
 
 | Condition | Chat shows |
 |---|---|
+| Interactive Session before its first message | Blank canvas above the active composer (send a message or switch to **TUI**) |
 | Provider blocked on a terminal prompt (interactive only) | **Waiting in terminal** banner with **Open TUI** |
 | Running headless Session before its first message | **No conversation yet** (`Waiting for this Session to start.`) |
 | Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
-| Transcript unreadable while the Machine answers | Last good rows with **Retry**. **Steer Session** stays available while active |
+| Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time, the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
 | Task runs on another Machine | Live transcript, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
@@ -690,8 +706,9 @@ alias or description. Select a result with ↑/↓ and Return to reveal the
 control. A switch in the results edits the destination shown beside it.
 
 **General**, **Appearance**, **Shortcuts**, **Agents**, **Machines**, and
-**Mobile** hold personal preferences. **General** includes Task Files autosave
-and the Chat busy-send default (**Steer** vs **Queue**). Use **Machines** to
+**Mobile** hold personal preferences. **General** includes Task Files autosave,
+the Chat busy-send default (**Steer** vs **Queue**), and Chat **Activity**
+(**Grouped**, **Full**, **Essential**). Use **Machines** to
 check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
 global file for settings such as Machine pools and SSH forwarding.
 
@@ -739,7 +756,10 @@ repository settings**. The switch shows **On**. **In effect** still shows
   values arrive.
   Settings and the CLI share the same [configuration files](config.md).
 
-**Appearance** selects themes or opens the color editor. **Shortcuts** shows
+**Appearance** selects themes, sets **Interface density** (**Compact** by
+default, or **Comfortable** for roomier strips, padding, and controls at the
+same text size; also in the **View** menu), or opens the color editor.
+**Shortcuts** shows
 the keyboard reference. **Mobile** shows a green dot and pairing code when
 [phone access](server.md#phone-access) is ready. While **Machines** is open,
 it checks up to four registered identities at once and distinguishes
@@ -769,14 +789,14 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   and status, with a Machine badge for remote Tasks. An open stream supplies a
   live snippet. A saved snippet shows its time today or its date on earlier days.
   Cards without either show the Graph step when available. Tap a card to open its Chat.
-- **Read a conversation.** Switch between **All**, **Compact**, and **Zen** in
-  the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
+- **Read a conversation.** Switch activity between **Grouped**, **Full**, and
+  **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
   reply you’re reading. Tap **Latest** to resume following and see new output. Drag down to
   dismiss the keyboard. Tap a long reply or tool output to expand it.
   **Load earlier** reads older pages across provider threads. Chat keeps up to
   eight earlier pages until you leave the Session or background the app. For
-  further interactive Session history, open the terminal. [Chat detail
+  further interactive Session history, open the terminal. [Chat activity
   modes](#chat-and-tui-in-a-session-pane).
 - **Browse details.** Tap a transcript path to see its diff or, for an unchanged
   file, its contents. Files, directories, and diffs from the checkout open in
@@ -786,10 +806,11 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   Sessions, running headless Sessions, and the five most recently ended.
   **All Sessions…** opens the full headless list. A headless Session streams
   in the sheet while the parent Chat keeps its history and scroll position.
-- **Steer without opening a terminal.** Below the transcript, **Steer Session**
-  accepts typed or iOS-dictated text and submits an explicit Session steer
-  (**Steer** during a turn or for a running headless Session, **Send** when an
-  interactive Session is idle). Once the Machine confirms
+- **Steer without opening a terminal.** Below the transcript, the composer
+  accepts typed or iOS-dictated text, offers the **+** menu for references and
+  handoff, and submits an explicit Session steer (with a `Steer │ Queue` switch
+  during a turn or running headless Session, and **Send** when an interactive
+  Session is idle). Once the Machine confirms
   it, the steer ID and delivery sentence appear beside the message. The eight
   newest saved steers in the Session update as they are received, keeping
   their last receipt while offline. Drafts survive panel switches, backgrounding,
@@ -811,8 +832,9 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   **Send**, **Steer**, and **Resend** until the link returns. If the last
   reading has no recorded end, Chat says **Was working as of HH:MM:SS** or
   **Nothing here says it stopped**.
-- **Read a Session with missing history.** A running Session awaiting its
-  provider thread shows **No conversation yet**. An empty ended headless Session
+- **Read a Session with missing history.** An empty interactive Session opens
+  directly above the composer. A running headless Session awaiting its provider
+  thread shows **No conversation yet**. An empty ended headless Session
   says **This Session ended with no recorded messages.** Missing or expired
   transcripts show the recorded turn count. **Transcript unreadable** offers
   **Retry**.
@@ -840,32 +862,32 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   | **⌘[** / **⌘]** | Move left or right across the three panels (Task list · Chat · Checkout) |
   | **⌘O** | Open the Session Overview grid |
   | **⌘F** | Find in the loaded transcript |
-  | **⌘⇧D** | Cycle transcript detail (**All**, **Compact**, **Zen**) |
+  | **⌘⇧D** | Cycle transcript activity (**Grouped**, **Full**, **Essential**) |
   | **⌘S** | Stash or restore the current draft |
   | **⌘K** | Open the Chat command list |
   | **⌘↩** | Send or steer from the composer |
 
 ### Pick up between Mac and iPhone
 
-Click **Continue on iPhone** in Mac’s Session pane strip. In an interactive
-Session, you can also press `h` with the transcript focused. Chat saves pending
-draft text before recording the bottom-most visible item. The button becomes
-available once an item is visible. To hand off in the other direction, choose
-**Continue on Mac** in the Chat `···` menu on the phone. Both actions leave the
-running terminal and its grid untouched.
+Open the composer’s **+** menu and choose **Continue on iPhone** on Mac (or
+press `h` with the transcript focused in an interactive Session). Chat saves
+pending draft text before recording the bottom-most visible item. The action
+becomes available once an item is visible. To hand off in the other direction,
+choose **Continue on Mac** in the Chat `···` menu or the composer’s **+** menu
+on the phone. Both actions leave the running terminal and its grid untouched.
 
 Open the same Session on iPhone. If the handoff is newer than the last
 transcript the phone received, Chat scrolls once to the marked item. An open
 Chat follows a new handoff as it arrives. The mark works inside a folded
-**Compact** work summary or a hidden **Zen** item. It appears only while the
-item is in the loaded window.
+**Grouped** work summary or a hidden **Essential** item. It appears only while
+the item is in the loaded window.
 
 ```text
 ─────── Read on Mac up to here ───────
   (newer turns and tool runs below)
 
 Mac is drafting (38 chars) · Continue here
-[ Steer Session…                          ]
+[ Message …                               ]
 ```
 
 Tap **Continue here** to move the text into the phone’s composer. If it already

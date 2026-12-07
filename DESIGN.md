@@ -18,18 +18,22 @@ A terminal with a memory. The terminal pane is the product; everything around it
 ## Typography & Shape
 
 - **Three voices:** Serif (`Old Standard TT`, ≥24 pt only, ligatures off, −3% tracking, max one per screen) for human titles; Sans (`Atkinson Hyperlegible Next`) for interface; Mono (`Spline Sans Mono`) only for terminal-pasteable values (commands, paths, IDs, SHAs, diffs, tabular numbers).
+- **Monotonic hierarchy:** `Heading > Content > Control/Metadata` on every surface (`15 pt` semibold pane title > `13 pt` body prose > `11–12 pt` controls and metadata on Mac).
+- **Density invariance:** **Compact** (default) and **Comfortable** adjust strip height, padding, row pitch, and control targets without changing type sizes, so Compact never inverts heading over prose.
 - **Minimum readable size:** ≥11 pt Desktop, ≥12 pt iPhone, ≥12 px Web.
-- **Shape scale:** control radius 4, row 8, pane 12, floating layer 16.
-- **Buttons:** 24 pt high, 13 pt text, neutral; at most one accent button per surface.
-- **Empty/failed states:** left-aligned serif title, one sentence, next-step buttons (no icon over centered title).
+- **App shape scale (Folio Instrument):** row `2`, control `3`, container `4`, pane `6`, floating layer `8` (website keeps its CSS tokens separately).
+- **Desk, stage, and spine:** The focused pane lifts from the darker `desk` onto the lit `stage` with a 1 pt hairline edge and no shadow (160 ms shift, instant under Reduce Motion). Selected rows, active tabs, and person requests carry a 2 pt neutral ink spine over a low-opacity fill; colored spines belong only to status (Checkpoint, failure).
+- **Links:** Underlined primary text ink in neutral themes (accent ink where clearly separated from failure ink, as in Terracotta) so links never read as errors.
+- **Buttons:** `24 pt` high in Compact (`28 pt` in Comfortable), `13 pt` text, neutral; at most one accent button per surface.
+- **Empty/failed states:** Left-aligned serif title, one sentence, next-step buttons (no icon over centered title). In a pane sitting beside a Brief, use the lede step instead of a second serif title.
 
 ## Visual Intent
 
 For a Swift UI change, record four choices in the plan before implementation.
 
-- **Chrome budget.** Allow at most one header bar per pane (≤36 pt). Keep the empty composer ≤72 pt at rest. Name the chrome the change folds or removes.
-- **Hierarchy.** Say what dominates in a one-second squint and what collapses or recedes by default.
-- **Surfaces and themes.** Name the reused `DesignSystem` primitives. Keep cards on a single level and healthy or idle states neutral across bundled themes.
+- **Chrome budget.** Allow at most one header bar per pane (`32 pt` Compact / `38 pt` Comfortable; ≤38 pt). Keep the resting 2-row composer in `72–76 pt` (target ~74 pt) and unmount it under TUI. Name the chrome the change folds or removes.
+- **Hierarchy.** Say what dominates in a one-second squint, verify monotonic `Heading > Content > Control/Metadata`, and say what collapses or recedes by default.
+- **Surfaces and themes.** Name the reused `DesignSystem` primitives. Keep cards on a single level, reserve green for ready-to-merge and completed states, and keep healthy or idle states neutral across bundled themes.
 - **Reference.** Identify a peer pattern or screenshot to compare with the rendered result.
 
 ## What we avoid

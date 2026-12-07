@@ -745,6 +745,7 @@ fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
     use loopflow_harness::HarnessKind;
     use loopflow_model::id::LfSessionId;
     use serde_json::json;
+    use sha2::{Digest, Sha256};
 
     let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
     let _env = EnvGuard::with_home(&[], Some(home.path()));
@@ -847,20 +848,22 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
     };
     let mac_id = mac.subscribe(&query, None).unwrap();
     let phone_id = phone.subscribe(&query, None).unwrap();
-    let lines = |client: &mut Connection, id: &str, expected: &Value| {
+    let reading = |client: &mut Connection, id: &str, expected: &Value| {
         let frame = client
             .reading(id)
             .unwrap_or_else(|error| panic!("expected {expected} from {id}: {error:#}"))
             .unwrap();
         assert!(frame["unavailable"].is_null(), "{frame}");
         assert_eq!(frame["body"]["session_id"], session.as_str());
-        frame["body"]["lines"].clone()
+        frame["body"].clone()
     };
     let mut both = |expected: Value| {
-        assert_eq!(lines(&mut mac, &mac_id, &expected), expected);
-        assert_eq!(lines(&mut phone, &phone_id, &expected), expected);
+        let reading_on_mac = reading(&mut mac, &mac_id, &expected);
+        assert_eq!(reading_on_mac["lines"], expected);
+        assert_eq!(reading(&mut phone, &phone_id, &expected), reading_on_mac);
+        reading_on_mac["transcript_anchor"].clone()
     };
-    both(Value::Null);
+    assert!(both(Value::Null).is_null());
     let unbound = Read::SessionLiveTail {
         session: LfSessionId::from("session_unknown_live_tail"),
         task: None,
@@ -876,20 +879,30 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         task: None,
         before: None,
     };
-    let mut last_message = || {
-        let page = one_shot.query(&transcript).unwrap().result;
-        page["conversation"]["content"]["turns"][0]["items"]
+    let mut canonical_client = connect();
+    let mut canonical = || {
+        let page = canonical_client.query(&transcript).unwrap().result;
+        let mut turn = page["conversation"]["content"]["turns"]
             .as_array()
             .unwrap()
             .last()
-            .unwrap()["content"]["body"]["text"]
-            .clone()
+            .unwrap()
+            .clone();
+        turn.sort_all_objects();
+        let anchor = format!("{:x}", Sha256::digest(serde_json::to_vec(&turn).unwrap()));
+        let text = turn["items"]
+            .as_array()
+            .and_then(|items| items.last())
+            .map(|item| item["content"]["body"]["text"].clone())
+            .unwrap_or(Value::Null);
+        (Value::String(anchor), text)
     };
 
     append(
         json!({"type":"user","userType":"external","uuid":"u","message":{"content":"show the timing"}}),
     );
-    both(json!([]));
+    let before = both(json!([]));
+    assert_eq!(before, canonical().0);
     let mut paint = |rows: &str| {
         writeln!(screen, r"Working (2s)\r\n{rows}\r\ncomposer\r\nfooter").unwrap();
     };
@@ -901,16 +914,20 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
 
     // Screen first. The published prose disappears at the canonical advance.
     paint("• The first block is here");
-    both(json!(["• The first block is here"]));
+    assert_eq!(both(json!(["• The first block is here"])), before);
     assert_eq!(
         connect().query(&query).unwrap().result["lines"],
         json!(["• The first block is here"])
     );
     flush("first", "The first block is here");
-    both(json!([]));
-    assert_eq!(last_message(), "The first block is here");
+    let after_first = both(json!([]));
+    assert_eq!(
+        canonical(),
+        (after_first.clone(), json!("The first block is here"))
+    );
+    assert_ne!(after_first, before);
     paint(r"• The first block is here\r\n• Running a tool");
-    both(json!(["• Running a tool"]));
+    assert_eq!(both(json!(["• Running a tool"])), after_first);
 
     // Disk first. The next screen brings the committed block in wrapped rows
     // together with fresh output, so taking the whole repaint as a baseline
@@ -919,15 +936,19 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
         "second",
         "This block is on disk before it reaches the screen",
     );
-    both(json!([]));
+    let after_second = both(json!([]));
+    assert_ne!(after_second, after_first);
     assert_eq!(
-        last_message(),
-        "This block is on disk before it reaches the screen"
+        canonical(),
+        (
+            after_second.clone(),
+            json!("This block is on disk before it reaches the screen")
+        )
     );
     paint(
         r"• The first block is here\r\n• This block is on disk\r\n  before it reaches the screen\r\n• A tool finished",
     );
-    both(json!(["• A tool finished"]));
+    assert_eq!(both(json!(["• A tool finished"])), after_second);
 
     ledger
         .execute(
@@ -965,7 +986,7 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
     }
     let mut rejoined = connect();
     let id = rejoined.subscribe(&query, None).unwrap();
-    assert_eq!(lines(&mut rejoined, &id, &json!([])), json!([]));
+    assert_eq!(reading(&mut rejoined, &id, &json!([]))["lines"], json!([]));
     let write_rows = |path: &Path, rows: &[Value]| {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut file = fs::File::create(path).unwrap();
@@ -1030,20 +1051,25 @@ while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
             "UPDATE agent_sessions SET provider=?1,provider_thread=?2,interactive=0 WHERE id=?3",
             [name, thread.as_str(), session.as_str()],
         ).unwrap();
-        assert_eq!(lines(&mut rejoined, &id, &Value::Null), Value::Null);
+        let idle = reading(&mut rejoined, &id, &Value::Null);
+        assert!(idle["lines"].is_null() && idle["transcript_anchor"].is_null());
         ledger
             .execute(
                 "UPDATE agent_sessions SET interactive=1 WHERE id=?1",
                 [session.as_str()],
             )
             .unwrap();
-        assert_eq!(lines(&mut rejoined, &id, &json!([])), json!([]), "{name}");
+        let running = reading(&mut rejoined, &id, &json!([]));
+        assert_eq!(running["lines"], json!([]), "{name}");
+        assert_eq!(running["transcript_anchor"], canonical().0, "{name}");
         let row = format!("• {name} output");
         paint(&row);
-        assert_eq!(lines(&mut rejoined, &id, &json!([row])), json!([row]));
+        let expected = json!([row]);
+        assert_eq!(reading(&mut rejoined, &id, &expected)["lines"], expected);
     }
     drop(screen);
-    assert_eq!(lines(&mut rejoined, &id, &Value::Null), Value::Null);
+    let ended = reading(&mut rejoined, &id, &Value::Null);
+    assert!(ended["lines"].is_null() && ended["transcript_anchor"].is_null());
 }
 
 #[test]

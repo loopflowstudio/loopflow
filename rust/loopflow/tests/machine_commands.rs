@@ -7271,7 +7271,7 @@ fn cross_machine_session_live_tail_reads_and_subscriptions_follow_the_task() {
         task,
     };
     let routed = query(Some(task.to_string()));
-    let expected = json!({"session_id":session,"lines":null});
+    let expected = json!({"session_id":session,"lines":null,"transcript_anchor":null});
     assert_eq!(laptop.query(&routed).unwrap().result, expected);
     assert_eq!(
         laptop

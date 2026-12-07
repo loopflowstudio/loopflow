@@ -8012,7 +8012,8 @@
               "• Checking the build",
               "  └ Still running"
             ],
-            "session_id": "session_00000000000000000000000000000001"
+            "session_id": "session_00000000000000000000000000000001",
+            "transcript_anchor": "73bb6ded694061d074f85d742f6a1d56c7e3412c2224290bb0a7eeb65c0402da"
           }
         },
         {
@@ -14508,11 +14509,19 @@
         },
         "session_id": {
           "$ref": "#/$defs/LfSessionId"
+        },
+        "transcript_anchor": {
+          "description": "Digest of the bounded canonical running turn these lines follow.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "session_id",
-        "lines"
+        "lines",
+        "transcript_anchor"
       ],
       "type": "object"
     },

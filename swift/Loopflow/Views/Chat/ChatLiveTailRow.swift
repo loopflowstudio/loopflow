@@ -1,0 +1,44 @@
+import SwiftUI
+
+struct ChatLiveTailRow: View {
+    let lines: [String]
+
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var target = ""
+    @State private var shown: String?
+
+    var body: some View {
+        let text = lines.joined(separator: "\n")
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            Text("Live tail").font(Typography.meta)
+            let visible = reduceMotion || !text.hasPrefix(target) ? text : shown ?? text
+            Text(verbatim: text)
+                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(.clear)
+                .overlay(alignment: .topLeading) {
+                    Text(verbatim: visible).accessibilityHidden(true)
+                }
+                .font(Typography.mono)
+        }
+        .foregroundStyle(palette.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: text) {
+            let previous = target
+            target = text
+            // The full text reserves its space. Only a growing suffix is
+            // revealed across frames, without changing the scroll geometry.
+            guard !reduceMotion, !previous.isEmpty, text.hasPrefix(previous),
+                  text.count > previous.count else {
+                shown = text
+                return
+            }
+            let start = shown?.count ?? previous.count
+            let growth = text.count - start
+            for frame in 1...4 {
+                do { try await Task.sleep(for: .milliseconds(15)) } catch { return }
+                shown = String(text.prefix(start + growth * frame / 4))
+            }
+        }
+    }
+}

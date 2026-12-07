@@ -72,6 +72,16 @@ public struct ChatHeaderControls: View {
                     Text(verbatim: density.rawValue).tag(density)
                 }
             }
+            #if os(macOS)
+            .labelsHidden()
+            #endif
+            if model.session?.interactive == true {
+                Toggle("Live tail", isOn: $model.liveTailEnabled)
+                #if os(macOS)
+                .toggleStyle(.checkbox)
+                .font(Typography.meta)
+                #endif
+            }
             if let destination = model.handoffDestination {
                 Button("Continue on \(destination)") {
                     Task { await model.handoffReading() }
@@ -161,7 +171,8 @@ public struct SessionChatView: View {
         .allowsHitTesting(!model.commandListOpen)
         .overlay(alignment: .top) {
             if model.commandListOpen {
-                ChatCommandList(commands: model.platformReadingCommands + actions.commands(), close: model.closeCommandList)
+                ChatCommandList(commands: model.platformReadingCommands + actions.commands() + liveTailCommands,
+                                close: model.closeCommandList)
                     .padding(Spacing.md)
             }
         }
@@ -247,6 +258,13 @@ public struct SessionChatView: View {
         }
     }
 
+    private var liveTailCommands: [SessionChatCommand] {
+        guard model.session?.interactive == true else { return [] }
+        return [SessionChatCommand(id: "live-tail", title: "Toggle live tail", keys: "") {
+            model.liveTailEnabled.toggle()
+        }]
+    }
+
     private func emptySentence(source: ChatSource) -> String? {
         if session?.isHeadless == true {
             guard session?.isEnded != true else { return nil }
@@ -267,6 +285,12 @@ public struct SessionChatView: View {
                                         }, model: model, hover: turnHover,
                                         workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
+                }
+                if link == .connected, model.reading.current?.turns.last?.state == .running,
+                   let lines = model.liveTail {
+                    ChatLiveTailRow(lines: lines)
+                        .padding(.top, Spacing.md)
+                        .id(ChatTimelineProjection.Row.ID.liveTail)
                 }
             }
             .scrollTargetLayout()

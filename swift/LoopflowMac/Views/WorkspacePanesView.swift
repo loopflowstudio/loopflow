@@ -608,7 +608,7 @@ struct SessionPaneView: View {
                 let mode = headlessSession == nil ? transcripts.mode(for: key) : .chat
                 if mode == .chat, !(isFocused && peeking == key), let transcript = transcripts.store(for: key) {
                     ChatHeaderControls(model: transcript.model)
-                        .pickerStyle(.menu).labelsHidden().controlSize(.small)
+                        .pickerStyle(.menu).controlSize(.small)
                         .buttonStyle(LoopflowButtonStyle())
                         .fixedSize()
                 }
@@ -958,7 +958,7 @@ struct SessionPaneView: View {
                     .disabled(!showsChat)
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
-                    .onChange(of: mode == .chat ? windowVisible : nil, initial: true) { _, visible in
+                    .onChange(of: mode == .chat ? windowVisible && showsChat : nil, initial: true) { _, visible in
                         if let visible { transcript.activate(chatHost, visible: visible) }
                         else { transcript.deactivate(chatHost) }
                     }

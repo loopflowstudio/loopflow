@@ -6,6 +6,48 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStreamTests {
+    @Test(arguments: [false, true])
+    func sessionLiveTailHandsOffInEitherOrderAndOnlyCachesCommittedRows(previewFirst: Bool) async throws {
+        let peer = TranscriptPeer(liveTail: true)
+        let fixture = try Fixture(peers: [peer])
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let stream = chats.stream(for: sessionID, task: taskID)
+        defer { chats.show(deck: nil, sheet: nil); peer.close(); fixture.remove() }
+        let before = try page(items: [item(1, "Ready")])
+        let after = try page(items: [item(1, "Ready"), item(2, "Committed block")])
+        chats.setForeground(true)
+        chats.show(deck: stream, sheet: nil, previewSessionID: sessionID)
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(before)
+        try await peer.waitForMessages("subscribe", kind: "session.live_tail")
+        try await peer.preview(["Committed block"], after: before)
+        try await eventually("preview before flush", timeout: .seconds(2)) {
+            stream.model.liveTail == ["Committed block"]
+        }
+        if previewFirst {
+            try await peer.preview([], after: after)
+            try await peer.preview(["Next block"], after: after)
+            try await peer.reading(after)
+        } else {
+            try await peer.reading(after)
+            try await eventually("canonical page replaces preview", timeout: .seconds(2)) {
+                rows(stream).last == "Committed block"
+            }
+            #expect(stream.model.liveTail == nil)
+            try await peer.preview(["Committed block"], after: before)
+            try await peer.preview(["Next block"], after: after)
+        }
+        try await eventually("preview follows canonical page", timeout: .seconds(2)) {
+            rows(stream).last == "Committed block" && stream.model.liveTail == ["Next block"]
+        }
+        #expect(fixture.cache.loadTail(sessionID)?.page == after)
+        let id = try #require(await peer.liveTailSubscription)
+        chats.show(deck: stream, sheet: nil)
+        #expect(stream.model.liveTail == nil)
+        try await peer.waitForMessages("cancel", id: .string(id))
+        #expect(stream.isLive)
+    }
+
     @Test(arguments: [false, true], [false, true])
     func phoneCatchesUpFromTheLastReceivedTailAndClaimsWithoutTerminal(relaunch: Bool, interactive: Bool) async throws {
         let peer = TranscriptPeer(continuity: true)
@@ -677,17 +719,20 @@ private actor TranscriptPeer: ServerCarrier {
     private nonisolated let replies: AsyncStream<Data>.Continuation
     private let deliveryRegistration: AsyncStream<Void>?
     private let continuity: Bool
+    private let liveTail: Bool
     private var subscriptions: [String: String] = [:]
     private var continuitySubscription: String?
+    private(set) var liveTailSubscription: String?
     private(set) var messages: [JSONValue] = []
     private var byCursor: [String: SessionTranscriptPage] = [:]
     private var steerReply = SteerReply.saved
     private var absent = false
     private var frames = 0
 
-    init(deliveryRegistration: AsyncStream<Void>? = nil, continuity: Bool = false) {
+    init(deliveryRegistration: AsyncStream<Void>? = nil, continuity: Bool = false, liveTail: Bool = false) {
         self.deliveryRegistration = deliveryRegistration
         self.continuity = continuity
+        self.liveTail = liveTail
         (responses, replies) = AsyncStream.makeStream()
     }
     nonisolated func close() { replies.finish() }
@@ -717,6 +762,11 @@ private actor TranscriptPeer: ServerCarrier {
         guard case .string(let id) = msg["id"] else { throw RegistryQueryError("Missing request ID") }
         let op = msg["operation"]
         switch (msg["type"], op["kind"]) {
+        case (.string("subscribe"), .string("session.live_tail")):
+            #expect(op["task"] == .string(taskID) && op["session"] == .string(sessionID))
+            guard liveTail else { try refusal(id, "invalid", "Older Machine"); return }
+            liveTailSubscription = id
+            try response(id, NSNull())
         case (.string("subscribe"), .string("session.continuity")):
             #expect(op["task"] == .string(taskID))
             guard continuity else { try refusal(id, "invalid", "Older Machine"); return }
@@ -787,6 +837,12 @@ private actor TranscriptPeer: ServerCarrier {
     func reading(_ page: SessionTranscriptPage?, unavailable: String? = nil, answers: Int? = nil) throws {
         let result = try page.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
         try reading(id: #require(subscriptions[page?.sessionId ?? sessionID]), body: result, unavailable: unavailable, answers: answers)
+    }
+
+    func preview(_ lines: [String], after page: SessionTranscriptPage) throws {
+        try reading(id: #require(liveTailSubscription), body: [
+            "session_id": sessionID, "lines": lines, "transcript_anchor": #require(page.liveTailAnchor),
+        ])
     }
 
     func handoffFromMac(_ cursor: ChatItemKey, after receipt: Date) throws {

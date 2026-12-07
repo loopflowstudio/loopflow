@@ -21,7 +21,7 @@ fn session_live_tail_requires_nullable_lines() {
         let value = &wire[name];
         let tail = from_value::<SessionLiveTail>(value.clone()).unwrap();
         assert_eq!(to_value(tail).unwrap(), *value);
-        for field in ["session_id", "lines"] {
+        for field in ["session_id", "lines", "transcript_anchor"] {
             let mut missing = value.clone();
             missing.as_object_mut().unwrap().remove(field);
             assert!(from_value::<SessionLiveTail>(missing).is_err());

@@ -134,7 +134,7 @@ canonical transcript last advanced.
 ```
 
 ```json
-{"session_id":"session_…","lines":["test transport::registry::tests::passive_live_tail ... ok","test result: ok. 14 passed; 0 failed"]}
+{"session_id":"session_…","lines":["test transport::registry::tests::passive_live_tail ... ok","test result: ok. 14 passed; 0 failed"],"transcript_anchor":"d9dd7b5a…"}
 ```
 
 - **Routing & errors.** Pass `task` to route to the Task’s owning Machine; a
@@ -149,6 +149,10 @@ canonical transcript last advanced.
   baseline. Other observers of the same Session share its current reading.
   A transcript advance resets that baseline. New screen rows that repeat
   text from the bounded canonical turn are skipped if the display repaints late.
+- **Handoff.** `transcript_anchor` is the SHA-256 digest of the bounded running
+  turn encoded as sorted, compact JSON. It is `null` when `lines` is `null`.
+  Chat uses the anchor to match preview lines to the canonical page when the
+  two subscriptions arrive in either order.
 - **Passive observation & lifecycle.** The owning Machine keeps one shared
   observer per watched Session (leading-edge immediate snapshot, 60 ms trailing
   coalesce, zero work when unwatched) and tears it down as soon as the last

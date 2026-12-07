@@ -11,6 +11,7 @@ use loopflow_execution::transport::registry::{ObservedScreen, Registry, ScreenWa
 use loopflow_model::contract::{SessionLiveTail, TranscriptItemContent, TranscriptTurn};
 use loopflow_model::id::LfSessionId;
 use regex::Regex;
+use sha2::{Digest, Sha256};
 use tokio::sync::{watch, Notify};
 
 use super::service::{lock, unavailable};
@@ -79,17 +80,23 @@ impl LiveTailStore {
         if let Some(current) = current {
             return current;
         }
-        let lines = match (read_turn(&session)?, terminals) {
-            (Some(_), Some(registry)) => tokio::runtime::Handle::current()
-                .block_on(registry.observe_session(&session))
-                .map_err(unavailable)?
-                .snapshot()
-                .map(|_| Vec::new()),
+        let transcript_anchor = match (read_turn(&session)?, terminals) {
+            (Some(turn), Some(registry)) => {
+                let screen = tokio::runtime::Handle::current()
+                    .block_on(registry.observe_session(&session))
+                    .map_err(unavailable)?
+                    .snapshot();
+                screen
+                    .map(|_| transcript_anchor(&turn))
+                    .transpose()
+                    .map_err(unavailable)?
+            }
             _ => None,
         };
         Ok(SessionLiveTail {
             session_id: session,
-            lines,
+            lines: transcript_anchor.as_ref().map(|_| Vec::new()),
+            transcript_anchor,
         })
     }
 }
@@ -126,14 +133,14 @@ async fn observe(
         })
         .await?;
         match turn {
-            Ok(turn) => preview.set_turn(turn),
+            Ok(turn) => preview.set_turn(turn)?,
             Err(error) if sender.borrow().is_none() || error.code == ErrorCode::NotFound => {
                 sender.send_replace(Some(Err(error)));
                 return Ok(());
             }
             Err(error) => {
                 tracing::warn!(%session, code = %error.code, "Could not refresh live tail turn");
-                preview.set_turn(None);
+                preview.set_turn(None)?;
             }
         }
         loop {
@@ -142,13 +149,15 @@ async fn observe(
                 break;
             }
             let lines = preview.lines(screen.as_mut().and_then(ScreenWatch::snapshot));
+            let anchor = lines.as_ref().and(preview.anchor.as_ref());
             sender.send_if_modified(|previous| {
-                if matches!(previous, Some(Ok(tail)) if tail.lines == lines) {
+                if matches!(previous, Some(Ok(tail)) if tail.lines == lines && tail.transcript_anchor.as_ref() == anchor) {
                     return false;
                 }
                 *previous = Some(Ok(SessionLiveTail {
                     session_id: session.clone(),
                     lines,
+                    transcript_anchor: anchor.cloned(),
                 }));
                 true
             });
@@ -186,15 +195,17 @@ fn read_turn(session: &LfSessionId) -> Result<Option<TranscriptTurn>, Error> {
 #[derive(Default)]
 struct Preview {
     turn: Option<TranscriptTurn>,
+    anchor: Option<String>,
     baseline: Option<Arc<ObservedScreen>>,
     committed: Vec<String>,
 }
 
 impl Preview {
-    fn set_turn(&mut self, turn: Option<TranscriptTurn>) {
+    fn set_turn(&mut self, turn: Option<TranscriptTurn>) -> anyhow::Result<()> {
         if self.turn == turn {
-            return;
+            return Ok(());
         }
+        self.anchor = turn.as_ref().map(transcript_anchor).transpose()?;
         self.baseline = None;
         self.committed = turn
             .iter()
@@ -211,6 +222,7 @@ impl Preview {
             })
             .collect();
         self.turn = turn;
+        Ok(())
     }
 
     fn lines(&mut self, screen: Option<Arc<ObservedScreen>>) -> Option<Vec<String>> {
@@ -226,6 +238,17 @@ impl Preview {
         };
         Some(new_screen_lines(baseline, &screen, &self.committed))
     }
+}
+
+// Match the client's sorted JSON encoding of the canonical wire turn. Hash
+// the content as well as the item keys: a running tool can update in place.
+fn transcript_anchor(turn: &TranscriptTurn) -> serde_json::Result<String> {
+    let mut sorted = serde_json::to_value(turn)?;
+    sorted.sort_all_objects();
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&sorted)?)
+    ))
 }
 
 fn normalize_whitespace(text: &str) -> String {
@@ -340,6 +363,26 @@ mod tests {
     #[derive(Deserialize)]
     struct CapturedScreen {
         rows: Vec<String>,
+    }
+
+    #[test]
+    fn live_tail_anchor_matches_the_shared_canonical_turn_fixture() {
+        let pages: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/session_transcript.json"
+        ))
+        .unwrap();
+        let wire: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/session_live_tail.json"
+        ))
+        .unwrap();
+        let turn = serde_json::from_value(
+            pages["pages"][1]["conversation"]["content"]["turns"][0].clone(),
+        )
+        .unwrap();
+        assert_eq!(
+            transcript_anchor(&turn).unwrap(),
+            wire["active"]["transcript_anchor"].as_str().unwrap()
+        );
     }
 
     #[test]

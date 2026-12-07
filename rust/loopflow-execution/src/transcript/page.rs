@@ -42,9 +42,8 @@ pub fn session_running_turn(store: &SqliteStore, id: &str) -> Result<Option<Tran
         return Ok(None);
     };
     session.apply_recorded_end(&conversation, &mut turn, page.window.trailing_partial)?;
-    if let Some(key) = &mut turn.key {
-        key.source_gen = conversation.source_gen(&page.window.source_gen, epoch);
-    }
+    let generation = conversation.source_gen(&page.window.source_gen, epoch);
+    conversation.canonicalize_turn(&mut turn, &generation, epoch);
     Ok((turn.state == TranscriptTurnState::Running).then_some(turn))
 }
 
@@ -249,25 +248,7 @@ impl<'a> Session<'a> {
                 conversation.wrap(&mut window.older, epoch);
                 window.older = window.older.or(previous);
                 for turn in &mut turns {
-                    if let Some(key) = &mut turn.key {
-                        key.source_gen.clone_from(&window.source_gen);
-                    }
-                    for item in &mut turn.items {
-                        item.key.source_gen.clone_from(&window.source_gen);
-                        match &mut item.content {
-                            TranscriptItemContent::Request { body, .. }
-                            | TranscriptItemContent::Message { body, .. }
-                            | TranscriptItemContent::Thought { body } => {
-                                conversation.wrap(&mut body.more, epoch);
-                            }
-                            TranscriptItemContent::Tool { input, output, .. } => {
-                                for body in input.iter_mut().chain(output.iter_mut()) {
-                                    conversation.wrap(&mut body.more, epoch);
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
+                    conversation.canonicalize_turn(turn, &window.source_gen, epoch);
                 }
                 if let Some(turn) = turns.last_mut() {
                     self.apply_recorded_end(conversation, turn, window.trailing_partial)?;
@@ -353,6 +334,26 @@ struct Conversation {
 }
 
 impl Conversation {
+    fn canonicalize_turn(&self, turn: &mut TranscriptTurn, generation: &str, epoch: u64) {
+        if let Some(key) = &mut turn.key {
+            generation.clone_into(&mut key.source_gen);
+        }
+        for item in &mut turn.items {
+            generation.clone_into(&mut item.key.source_gen);
+            match &mut item.content {
+                TranscriptItemContent::Request { body, .. }
+                | TranscriptItemContent::Message { body, .. }
+                | TranscriptItemContent::Thought { body } => self.wrap(&mut body.more, epoch),
+                TranscriptItemContent::Tool { input, output, .. } => {
+                    for body in input.iter_mut().chain(output.iter_mut()) {
+                        self.wrap(&mut body.more, epoch);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn source_gen(&self, generation: &str, epoch: u64) -> String {
         format!("gen_{:016x}", digest((self.key, generation, epoch)))
     }

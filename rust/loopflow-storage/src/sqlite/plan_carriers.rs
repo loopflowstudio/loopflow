@@ -3938,21 +3938,31 @@ mod tests {
         let (hub, laptop) = (machine(&dir, "hub"), machine(&dir, "laptop"));
         let (wave, _) = task(&hub, "Shared work");
         let owner = WorkId::parse(wave.as_str()).unwrap();
-        let link = |id: &str, external: &str| PlanRecord {
+        let link = |id: &str, provider: &str, kind: &str, external: &str| PlanRecord {
             kind: PlanRecordKind::WorkLink,
             id: id.into(),
             fields: vec![
                 PlanField::LinkOwner(owner.clone()),
                 PlanField::Binding(LinkBinding {
                     domain: "tracker".into(),
-                    provider: "linear".into(),
-                    external_kind: "project".into(),
+                    provider: provider.into(),
+                    external_kind: kind.into(),
                     external_id: external.into(),
                 }),
             ],
         };
-        let first = link("link_11111111-1111-4111-8111-111111111111", "first-project");
-        let next = link("link_22222222-2222-4222-8222-222222222222", "next-project");
+        let first = link(
+            "link_11111111-1111-4111-8111-111111111111",
+            "linear",
+            "project",
+            "first-project",
+        );
+        let next = link(
+            "link_22222222-2222-4222-8222-222222222222",
+            "asana",
+            "task",
+            "next-task",
+        );
         assert!(crate::test_fixture::upload(&hub, REPO, vec![first.clone()])
             .unwrap()
             .is_empty());

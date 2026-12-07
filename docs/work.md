@@ -379,11 +379,10 @@ cleanly and do not block.
 In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
-Completing, abandoning, or deleting a Task ends its live Graph Run and clears
-its Machine-local `open` view so it leaves `lf machine state` and
-`lf machine ready` once no local checkout or running Session remains
-([Execution reads and writes](server.md#execution-reads-and-writes)).
-`lf work abandon` deletes the checkout and retires the Workspace immediately.
+Completing, abandoning, or deleting a Task ends its live primary Run, clears
+its local `open` view, and removes its waiting checkpoints from `lf machine ready`.
+A Workspace or Session can still keep the Task in `lf machine state`.
+See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` works on both done and abandoned Tasks. It restores the Task
 to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
@@ -920,14 +919,9 @@ direct open children up to the nearest open ancestor (or top level) or
 Graph, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf work reopen` works on both done and abandoned
-Tasks, restoring started Tasks to `started` (or `unstarted` if never started),
-restoring a Run that was parked when the Task finished (with its waiting
-checkpoint) if no newer Run exists, and turning auto off; closed PRs and
-deleted branches are not restored. `lf work abandon` cancels the Task, closes
-its PRs, deletes its branches and checkout, and retires its Workspace
-immediately so the Task leaves `machine.state`, leaving any open children
-linked and open.
+when none or when `rehomed`). `lf work abandon` cancels the Task and attempts
+to close its PRs and remove its branches and checkout. Open children stay
+linked to it. See [Finish](#finish) for reopening.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

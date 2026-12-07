@@ -407,6 +407,18 @@ fn git(repo: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+fn stub_gh(home: &Path, script: &str) -> crate::test_ambient::EnvGuard {
+    let bin = home.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let gh = bin.join("gh");
+    std::fs::write(&gh, script).unwrap();
+    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let guard = crate::test_ambient::EnvGuard::clear(&["PATH"]);
+    std::env::set_var("PATH", path);
+    guard
+}
+
 impl Workspace {
     async fn new() -> Self {
         Self::with_store(None).await
@@ -800,13 +812,10 @@ fn retirement_sweep_preserves_deleted_tasks_open_delivery() {
             .unwrap();
         std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
 
-        let bin = ledger.home().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        let gh = bin.join("gh");
         let repo = crate::repository::RepoId::discover(fixture.repo.path()).unwrap();
-        std::fs::write(
-            &gh,
-            format!(
+        let _gh = stub_gh(
+            ledger.home(),
+            &format!(
                 r#"#!/bin/sh
 case "$1 $2" in
     'pr list') printf '%s\n' '[{{"number":1,"state":"OPEN","headRepository":{{"nameWithOwner":"{repo}"}}}}]' ;;
@@ -815,12 +824,7 @@ case "$1 $2" in
 esac
 "#
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-        let _environment = crate::test_ambient::EnvGuard::clear(&["PATH"]);
-        std::env::set_var("PATH", path);
+        );
 
         fixture.store.sqlite.delete_task(&fixture.task.id).unwrap();
         fixture.due();
@@ -1007,18 +1011,10 @@ fn conversation_cleanup_owns_grace_membership_and_work() {
 #[test]
 fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
     let ledger = crate::journal::TestLedgerGuard::new();
-    let bin = ledger.home().join("bin");
-    std::fs::create_dir(&bin).unwrap();
-    let gh = bin.join("gh");
-    std::fs::write(
-        &gh,
+    let _gh = stub_gh(
+        ledger.home(),
         "#!/bin/sh\n[ \"$1 $2\" = 'pr list' ] || exit 1\nprintf '[]\\n'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
-    let _environment = crate::test_ambient::EnvGuard::clear(&["PATH"]);
-    std::env::set_var("PATH", path);
+    );
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let fixture = Workspace::new().await;
         fixture
@@ -1090,10 +1086,6 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
                 "UPDATE agent_sessions SET completed_at=unixepoch() WHERE id='headless'",
                 [],
             )
-            .unwrap();
-        fixture
-            .sql()
-            .execute("UPDATE task_retirements SET retry_at=0", [])
             .unwrap();
         // Explicit abandonment records the receipt in the same operation.
         super::super::lifecycle::finish_abandon(&fixture.store, &task, false)

@@ -152,12 +152,11 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   completed Task's worktree. Once the Task is done and no Conversation pane is
   open, Loopflow deletes the merged worktree (and any uncommitted files in it)
   after ~15 minutes (`lf task retire` runs every minute on installed Machines).
-  Deleted Tasks follow the same grace period. Retirement keeps unmerged
-  worktrees and branches and leaves open PRs alone. `lf work abandon` deletes the
-  checkout and retires its Workspace right away. Finished Work stays in
-  `lf machine state` only while its directory is still on disk (or a Session is
-  still running); if a finished Task's directory is already gone, the next
-  `lf task retire` pass records retirement and removes it from `machine.state`.
+  Deleted Tasks follow the same grace period. Their unmerged branches,
+  checkouts, and open PRs stay in place.
+  When `lf work abandon` removes a checkout, its Workspace retires immediately.
+  If a finished Task's checkout is already missing, the next retirement pass
+  releases its Workspace even during the grace period.
   Task and conversation history always remain.
 
 Next: [Surfaces](surfaces.md) · [Connect clients](server.md).

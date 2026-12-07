@@ -806,22 +806,13 @@ mod tests {
     fn finished_work_refuses_late_carrier_arrival_and_distinguishes_supersession() {
         use rusqlite::config::DbConfig::SQLITE_DBCONFIG_TRIGGER_EQP;
 
-        let home = tempfile::tempdir().unwrap();
-        let store = test_fixture::open(&home.path().join("store.db")).unwrap();
-        let repo = test_fixture::repository(&store, "/repo");
-        let task = TaskId::new();
+        let (_home, store, task) = test_fixture::unowned_task();
         let run = RunId::new();
         let carrier = LfProcessId::new();
         {
             let conn = store.conn.lock().unwrap();
             conn.set_db_config(SQLITE_DBCONFIG_TRIGGER_EQP, true)
                 .unwrap();
-            conn.execute(
-                "INSERT INTO tasks(id,repository_id,created_at,updated_at,issue_identifier,issue_title)
-                 VALUES(?1,?2,1,1,'LATE-1','Late carrier')",
-                params![task.as_str(), repo.as_str()],
-            )
-            .unwrap();
             conn.execute(
                 "INSERT INTO runs(run_id,task_id,graph,step,updated_at,run_start,lf_process_id,
                                   run_pid,run_os_started_at)

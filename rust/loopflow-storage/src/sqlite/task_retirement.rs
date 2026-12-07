@@ -53,13 +53,6 @@ pub struct TaskRetirement {
     pub abandoned: bool,
 }
 
-fn task_finished_sql(t: &str) -> String {
-    format!(
-        "(NOT {} OR {t}.planning_deleted_at IS NOT NULL)",
-        super::durable::task_open_sql(t)
-    )
-}
-
 impl SqliteStore {
     /// Completion and each newly launched held terminal receive the same
     /// viewing grace.
@@ -180,15 +173,14 @@ impl SqliteStore {
                      CROSS JOIN agent_sessions s ON s.held_terminal_id=t.id
                      WHERE t.ended_at IS NULL AND s.completed_at IS NULL AND s.interactive=1)
              SELECT task_id FROM task_retirements WHERE phase!='retired'
-             UNION SELECT a.id FROM workspaces c INDEXED BY workspaces_live
-               CROSS JOIN tasks a ON a.id=c.work_id AND a.repository_id=c.repo_id
-               WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL AND {finished}
-               AND NOT EXISTS(SELECT 1 FROM task_retirements WHERE task_id=a.id)
+             UNION SELECT f.id FROM workspaces c INDEXED BY workspaces_live
+               CROSS JOIN finished_tasks f ON f.id=c.work_id AND f.repository_id=c.repo_id
+               WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL
+               AND NOT EXISTS(SELECT 1 FROM task_retirements WHERE task_id=f.id)
              UNION SELECT tw.id FROM hosted h CROSS JOIN tasks tw ON {members}
                WHERE tw.planning_state='completed' OR tw.abandoned_at IS NOT NULL
              ORDER BY 1",
             members = super::task_work::session_in_task("h", "tw.id"),
-            finished = task_finished_sql("a"),
         ))?;
         let tasks = query
             .query_map([], |r| Ok(TaskId::from_raw(r.get::<_, String>(0)?)))?
@@ -216,11 +208,7 @@ impl SqliteStore {
         let tx = conn.transaction()?;
         let Some(abandoned) = tx
             .query_row(
-                &format!(
-                    "SELECT t.abandoned_at IS NOT NULL
-                     FROM tasks t WHERE t.id=?1 AND {}",
-                    task_finished_sql("t"),
-                ),
+                "SELECT abandoned_at IS NOT NULL FROM finished_tasks WHERE id=?1",
                 [task.as_str()],
                 |r| r.get::<_, bool>(0),
             )

@@ -115,7 +115,7 @@ writes:
 
 | Operation | What it returns or changes |
 |---|---|
-| `machine.state` | One Machine's `MachineState` (`lf machine state --json`, `--subscribe` for a new reading whenever it changes): a `WorkState` for every Work this Machine still carries — a live primary Run, a live Workspace, a running Session, or an `open` view here (`open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces` with their PR, landing and CI incident, and `sessions`) — plus unbound Workspaces and Sessions. Closed Sessions are history and stay off it. |
+| `machine.state` | One Machine's `MachineState` (`lf machine state --json`, `--subscribe` for a new reading whenever it changes): a `WorkState` for every Work this Machine still carries — a live primary Run, a live Workspace, a Session whose state is anything except `closed`, or an `open` view here (`open`, `primary_run`, waiting `checkpoints` with derived `addressee`, `workspaces` with their PR, landing and CI incident, and `sessions`) — plus unbound Workspaces and Sessions. |
 | `ready.list` | Strictly Flow-driven `ReadyList` (`lf machine ready --json`, `--subscribe` like `machine.state`): unanswered `checkpoint` stops addressed to you, `landing_blocked` PR landings, and exhausted `quota_limit` recoveries. Never includes Session turn completions (those stay on `SessionStatus`) or `external_wait` stops. |
 | `run.get`, `session.get`, `steer.get` | Full `Run` (named or frozen ephemeral Flow + steps), `Session` (presence, bind-once `work_id`, viewers, and `Usage`; routing and fallback are `null` until recorded), or `Steer` (cross-Machine `origin_id`, `retractable`, and per-Session deliveries). |
 | `steer.preview` | Who would read a steer sent now to a `target` Work or Session, with the same per-Session sentences as a saved steer's receipt: the resolver delivery uses runs on a steer that is rolled back, so nothing is saved. A Task's preview is read on the Machine that runs it; an unreachable Machine is an error, never an empty list. `null` when the target is not here. |
@@ -127,13 +127,10 @@ writes:
 read again on every `planning`, `sessions`, `graphs`, or `processes` store
 revision, without polling.
 
-When Work finishes (completed, abandoned, or deleted), its live primary Run
-ends and its local `open` view clears, so its waiting checkpoints leave
-`ready.list` and the Work leaves `machine.state` once nothing local remains.
-Finished Work stays listed while it has a Workspace or a running Session.
-The next `lf task retire` pass releases Workspaces whose directories are
-already gone. An on-disk checkout stays listed until retirement can remove it.
-When `lf work abandon` removes a checkout, it retires its Workspace immediately:
+Completing, abandoning, or deleting Work ends its live primary Run and clears
+its local `open` view. Its waiting checkpoints leave `ready.list` immediately.
+A Workspace or Session can still keep it in `machine.state`. When
+`lf work abandon` removes the checkout, it retires the Workspace at once.
 
 ```text
 $ lf machine state
@@ -150,10 +147,9 @@ feature ended.
   2. ship-review (Waiting)
 ```
 
-Inspecting a Run that ended with its Work via `lf machine run <run_id>` (or
-`run.get`) reads `<graph> ended.` (once a newer Run supersedes it, it reads
-`A later Run replaced <graph>.`). Named Work whose tracker status completed on
-its own and Tasks canceled only in an upstream tracker stay open here.
+`run.get` and `lf machine run <run_id>` report `A later Run replaced <graph>.`
+once a newer primary Run supersedes it. Named Projects completed only by their
+tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access
 

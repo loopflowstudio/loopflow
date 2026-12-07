@@ -211,11 +211,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
     }
     if intent.abandoned {
         let repo = super::repository_for_task(store, task)?;
-        let cleanup =
-            super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await;
-        let released = retire_missing_checkout(&store.sqlite, &intent);
-        cleanup?;
-        if released? {
+        if super::lifecycle::cleanup_abandoned(&repo, store, task, Some(&intent), false).await? {
             return Ok(());
         }
         return Err(task_error("Retained checkout without unmerged delivery"));

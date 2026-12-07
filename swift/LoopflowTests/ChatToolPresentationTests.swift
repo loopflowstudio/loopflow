@@ -43,4 +43,24 @@ struct ChatToolPresentationTests {
         #expect(unknown.title == "exec")
         #expect(unknown.detail == "Running")
     }
+
+    @Test(arguments: [
+        (TranscriptToolStatus.running, "Fetching"),
+        (.completed, "Fetched"),
+        (.failed, "Couldn’t fetch")
+    ])
+    func summarizesFetchedURLs(status: TranscriptToolStatus, title: String) {
+        let url = "https://example.com/retry?line=1#result"
+        let tool = ChatToolPresentation(name: "opaque", effect: .reads, status: status,
+                                        subject: .init(kind: .url, text: url), duration: nil)
+        #expect(tool.title == title)
+        #expect(tool.reference(trackerPrefixes: [])?.absoluteString == url)
+    }
+
+    @Test(arguments: ["file:///tmp/a", "javascript:alert(1)", "https:opaque", "/relative", "https://"])
+    func onlyLinksWebURLs(text: String) {
+        let tool = ChatToolPresentation(name: "opaque", effect: .reads, status: .completed,
+                                        subject: .init(kind: .url, text: text), duration: nil)
+        #expect(tool.reference(trackerPrefixes: []) == nil)
+    }
 }

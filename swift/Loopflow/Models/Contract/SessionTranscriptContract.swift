@@ -436,7 +436,7 @@ public enum TranscriptToolEffect: String, Codable, Sendable { case reads, runs, 
 public enum TranscriptToolStatus: String, Codable, Sendable { case pending, running, completed, failed, interrupted }
 
 public struct TranscriptToolSubject: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case file, command, query }
+    public enum Kind: String, Codable, Sendable { case file, command, query, url }
 
     public let kind: Kind
     public let text: String

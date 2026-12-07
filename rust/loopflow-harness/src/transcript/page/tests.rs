@@ -711,7 +711,7 @@ fn tool_facts(
 #[test]
 fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
     use TranscriptToolEffect::*;
-    use TranscriptToolSubject::{Command, File, Query};
+    use TranscriptToolSubject::{Command, File, Query, Url};
     let claude = |name: &str, input: Value, result: Option<&str>| {
         let mut rows = vec![
             json!({"type":"user","userType":"external","uuid":"u","timestamp":"2026-12-06T10:00:00.000Z","message":{"content":"go"}}),
@@ -722,6 +722,20 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
         }
         tool_facts(HarnessKind::Claude, rows)
     };
+    assert_eq!(
+        claude(
+            "WebFetch",
+            json!({"url":"https://example.com/retry","prompt":"summarize the page"}),
+            None
+        ),
+        (
+            Reads,
+            None,
+            Some(Url {
+                text: "https://example.com/retry".into()
+            })
+        )
+    );
     assert_eq!(
         claude(
             "Read",
@@ -826,24 +840,32 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
     );
 
     // Antigravity stamps inference start and records no per-tool duration.
-    let agy = tool_facts(
-        HarnessKind::Antigravity,
-        [
-            json!({"type":"USER_INPUT","step_index":1,"content":"go","created_at":"2026-12-06T10:00:00Z"}),
-            json!({"type":"PLANNER_RESPONSE","step_index":2,"created_at":"2026-12-06T10:00:00Z","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"/repo/main.rs"}}]}),
-            json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"x","created_at":"2026-12-06T10:00:06Z"}),
-        ],
-    );
-    assert_eq!(
-        agy,
+    for (name, args, subject) in [
         (
-            Reads,
-            None,
-            Some(File {
-                text: "/repo/main.rs".into()
-            })
-        )
-    );
+            "view_file",
+            json!({"AbsolutePath":"/repo/main.rs"}),
+            File {
+                text: "/repo/main.rs".into(),
+            },
+        ),
+        (
+            "read_url_content",
+            json!({"Url":"https://example.com/retry"}),
+            Url {
+                text: "https://example.com/retry".into(),
+            },
+        ),
+    ] {
+        let agy = tool_facts(
+            HarnessKind::Antigravity,
+            [
+                json!({"type":"USER_INPUT","step_index":1,"content":"go","created_at":"2026-12-06T10:00:00Z"}),
+                json!({"type":"PLANNER_RESPONSE","step_index":2,"created_at":"2026-12-06T10:00:00Z","tool_calls":[{"name":name,"args":args}]}),
+                json!({"type":"GENERIC","step_index":3,"status":"DONE","content":"x","created_at":"2026-12-06T10:00:06Z"}),
+            ],
+        );
+        assert_eq!(agy, (Reads, None, Some(subject)));
+    }
 
     let pi = |result: Value| {
         tool_facts(
@@ -892,18 +914,19 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
     opencode_message(&db, 0, "user", json!({"text":"go","time":{"created":1000}}));
     let tool = |name: &str, id: &str, time: Value, state_time: Value, padding: usize| {
         json!({"type":"tool","id":id,"name":name,"time":time,
-               "state":{"status":"completed","input":{"filePath":"src/main.rs","pattern":(name == "grep").then_some("TODO"),"command":"cargo test","padding":"x".repeat(padding)},"output":"ok","time":state_time}})
+               "state":{"status":"completed","input":{"filePath":"src/main.rs","pattern":(name == "grep").then_some("TODO"),"url":(name == "webfetch").then_some("https://example.com/retry"),"command":"cargo test","padding":"x".repeat(padding)},"output":"ok","time":state_time}})
     };
     let content = |padding| {
         json!({"time":{"created":1000},"finish":"stop","content":[
             tool("read", "a", json!({"created":10_000,"ran":10_100,"completed":10_420}), json!({}), padding),
             tool("grep", "b", json!({}), json!({"start":5,"end":50}), padding),
             tool("bash", "c", json!({"created":9,"completed":3}), json!({}), padding),
+            tool("webfetch", "d", json!({}), json!({}), padding),
         ]})
     };
     for (seq, padding) in [(1, 0), (2, 600 * 1024)] {
         opencode_message(&db, seq, "assistant", content(padding));
-        let page = page(HarnessKind::OpenCode, &source, 3 * seq as usize, None);
+        let page = page(HarnessKind::OpenCode, &source, 4 * seq as usize, None);
         let all: Vec<_> = items(&page)
             .filter_map(|item| match &item.content {
                 TranscriptItemContent::Tool {
@@ -911,20 +934,41 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
                     duration_ms,
                     subject,
                     ..
-                } => Some((
-                    *effect,
-                    *duration_ms,
-                    subject.as_ref().map(TranscriptToolSubject::as_str),
-                )),
+                } => Some((*effect, *duration_ms, subject.as_ref())),
                 _ => None,
             })
             .collect();
         assert_eq!(
-            all[all.len() - 3..],
+            all[all.len() - 4..],
             [
-                (TranscriptToolEffect::Reads, Some(320), Some("src/main.rs")),
-                (TranscriptToolEffect::Reads, Some(45), Some("TODO")),
-                (TranscriptToolEffect::Runs, None, Some("cargo test")),
+                (
+                    TranscriptToolEffect::Reads,
+                    Some(320),
+                    Some(&TranscriptToolSubject::File {
+                        text: "src/main.rs".into()
+                    })
+                ),
+                (
+                    TranscriptToolEffect::Reads,
+                    Some(45),
+                    Some(&TranscriptToolSubject::Query {
+                        text: "TODO".into()
+                    })
+                ),
+                (
+                    TranscriptToolEffect::Runs,
+                    None,
+                    Some(&TranscriptToolSubject::Command {
+                        text: "cargo test".into()
+                    })
+                ),
+                (
+                    TranscriptToolEffect::Reads,
+                    None,
+                    Some(&TranscriptToolSubject::Url {
+                        text: "https://example.com/retry".into()
+                    })
+                ),
             ],
             "{padding} bytes of padding"
         );

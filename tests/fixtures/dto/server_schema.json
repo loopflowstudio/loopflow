@@ -7796,6 +7796,32 @@
                           "source_gen": "gen_a91c"
                         },
                         "native_id": null
+                      },
+                      {
+                        "at": null,
+                        "content": {
+                          "duration_ms": null,
+                          "effect": "reads",
+                          "input": {
+                            "more": null,
+                            "text": "{\"url\":\"https://example.com/retry\"}",
+                            "total_bytes": 35
+                          },
+                          "kind": "tool",
+                          "name": "WebFetch",
+                          "output": null,
+                          "status": "completed",
+                          "subject": {
+                            "kind": "url",
+                            "text": "https://example.com/retry"
+                          }
+                        },
+                        "key": {
+                          "part_ordinal": 0,
+                          "record_locator": "150100:300",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": null
                       }
                     ],
                     "key": {
@@ -20646,6 +20672,23 @@
           "properties": {
             "kind": {
               "const": "query",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "url",
               "type": "string"
             },
             "text": {

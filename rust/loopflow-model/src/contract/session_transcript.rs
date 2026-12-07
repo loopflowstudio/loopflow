@@ -215,12 +215,16 @@ pub enum TranscriptToolSubject {
     File { text: String },
     Command { text: String },
     Query { text: String },
+    Url { text: String },
 }
 
 impl TranscriptToolSubject {
     pub fn as_str(&self) -> &str {
         match self {
-            Self::File { text } | Self::Command { text } | Self::Query { text } => text,
+            Self::File { text }
+            | Self::Command { text }
+            | Self::Query { text }
+            | Self::Url { text } => text,
         }
     }
 }

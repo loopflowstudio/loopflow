@@ -8,11 +8,15 @@ struct ChatToolPresentation {
     let duration: Duration?
 
     var title: String {
-        guard subject != nil else { return displayName }
+        guard let subject else { return displayName }
         let verb: (ongoing: String, completed: String, infinitive: String)
         switch effect {
         case .reads:
-            verb = subject?.kind == .file ? ("Reading", "Read", "read") : ("Searching", "Searched", "search")
+            verb = switch subject.kind {
+            case .file: ("Reading", "Read", "read")
+            case .query, .command: ("Searching", "Searched", "search")
+            case .url: ("Fetching", "Fetched", "fetch")
+            }
         case .runs: verb = ("Running", "Ran", "run")
         case .edits: verb = ("Editing", "Edited", "edit")
         case .other: return displayName
@@ -48,6 +52,11 @@ struct ChatToolPresentation {
         switch subject.kind {
         case .file: return MarkdownReference.file(path: subject.text, line: nil).url
         case .command: return nil
+        case .url:
+            guard let url = URL(string: subject.text, encodingInvalidCharacters: false),
+                  let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+                  let host = url.host, !host.isEmpty else { return nil }
+            return url
         case .query:
             let linked = MarkdownReference.linking(AttributedString(subject.text), trackerPrefixes: trackerPrefixes)
             guard linked.runs.count == 1, let url = linked.runs.first?.link,

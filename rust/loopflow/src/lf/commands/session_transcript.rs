@@ -259,11 +259,13 @@ mod tests {
             "/../loopflow-execution/tests/fixtures/dto/server/session_transcript_answer.json"
         )))
         .unwrap();
-        let page = serde_json::from_value(answer["result"].clone()).unwrap();
+        let page: SessionTranscriptPage = serde_json::from_value(answer["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&page).unwrap(), answer["result"]);
         let mut bytes = Vec::new();
         render(&mut bytes, &page, None).unwrap();
         let text = String::from_utf8(bytes).unwrap();
         assert!(text
             .contains("Tool shell cargo test · completed\nInput: {\"command\":\"cargo test\"}\n"));
+        assert!(text.contains("Tool WebFetch https://example.com/retry · completed\n"));
     }
 }

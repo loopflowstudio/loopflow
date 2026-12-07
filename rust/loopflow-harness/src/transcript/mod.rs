@@ -773,20 +773,14 @@ const FILE_SUBJECT_KEYS: &[&str] = &[
     "NotebookPath",
     "notebook_path",
 ];
-const QUERY_SUBJECT_KEYS: &[&str] = &[
-    "query",
-    "Query",
-    "SearchQuery",
-    "pattern",
-    "Pattern",
-    "url",
-    "Url",
-];
+const QUERY_SUBJECT_KEYS: &[&str] = &["query", "Query", "SearchQuery", "pattern", "Pattern"];
+const URL_SUBJECT_KEYS: &[&str] = &["url", "Url"];
 const COMMAND_SUBJECT_KEYS: &[&str] = &["command", "cmd", "CommandLine"];
 const ENTITY_SUBJECT_KEYS: &[&str] = &["task_id", "issue_id"];
 const SUBJECT_KEYS: &[&[&str]] = &[
     FILE_SUBJECT_KEYS,
     QUERY_SUBJECT_KEYS,
+    URL_SUBJECT_KEYS,
     COMMAND_SUBJECT_KEYS,
     ENTITY_SUBJECT_KEYS,
 ];
@@ -800,7 +794,7 @@ fn tool_subject(
     effect: TranscriptToolEffect,
     input: &Value,
 ) -> Option<TranscriptToolSubject> {
-    use TranscriptToolSubject::{Command, File, Query};
+    use TranscriptToolSubject::{Command, File, Query, Url};
 
     let parsed;
     let input = match input {
@@ -823,12 +817,14 @@ fn tool_subject(
     };
     let file = || field(FILE_SUBJECT_KEYS).map(|text| File { text });
     let query = || field(QUERY_SUBJECT_KEYS).map(|text| Query { text });
+    let url = || field(URL_SUBJECT_KEYS).map(|text| Url { text });
     match effect {
         TranscriptToolEffect::Runs => field(COMMAND_SUBJECT_KEYS).map(|text| Command { text }),
-        TranscriptToolEffect::Reads => query().or_else(file),
+        TranscriptToolEffect::Reads => query().or_else(url).or_else(file),
         TranscriptToolEffect::Edits => file(),
         _ if name.starts_with("mcp__") => file()
             .or_else(query)
+            .or_else(url)
             .or_else(|| field(ENTITY_SUBJECT_KEYS).map(|text| Query { text })),
         _ => None,
     }

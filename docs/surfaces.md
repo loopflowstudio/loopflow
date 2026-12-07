@@ -241,9 +241,10 @@ keystrokes or resizes.
   `effect`, `status`, `subject`, and `duration_ms`
   ([Live bounded transcripts](telemetry.md#live-bounded-transcripts))—for
   example, `Reading src/parser.rs` → `Read src/parser.rs · 18ms`, or
-  `Running cargo test` → `Ran cargo test · 1.8s`—with file subjects as clickable
-  chips and the raw tool name, input, and output preserved on expand. Unknown
-  and MCP tools stay `other` (with `mcp__<server>__<verb>` split for display)
+  `Running cargo test` → `Ran cargo test · 1.8s`. File paths and fetched web
+  URLs appear as clickable chips. Expand a row to see the raw tool name, input,
+  and output. Unknown and MCP tools stay `other` (with
+  `mcp__<server>__<verb>` split for display)
   and are never folded as reads, and Codex `exec` calls invoking
   `tools.apply_patch` appear as edits in **Zen** while shell commands stay
   individual rows in **Compact**.

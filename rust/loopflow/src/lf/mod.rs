@@ -2257,7 +2257,7 @@ enum RunCommand {
         json: bool,
     },
     /// Continue the Work's standing Run (same as `lf run WORK`)
-    Resume(TaskRunArgs),
+    Resume(Box<TaskRunArgs>),
     /// Answer a waiting checkpoint by its exact step and generation
     Answer(CheckpointAnswerArgs),
     /// Run a named Flow in this checkout without advancing its primary Run
@@ -2282,7 +2282,7 @@ impl RunArgs {
     fn into_command(self) -> Commands {
         let cmd = match self.command {
             None => TaskCommand::Run(self.start),
-            Some(RunCommand::Resume(args)) => TaskCommand::Run(args),
+            Some(RunCommand::Resume(args)) => TaskCommand::Run(*args),
             Some(RunCommand::Answer(args)) => TaskCommand::Reply(args),
             Some(RunCommand::Pause { issue, stop, json }) => {
                 if stop {
@@ -4395,6 +4395,22 @@ mod tests {
             vec!["lf", "repo", "people"],
         ] {
             assert_eq!(Cli::try_parse_from(args).unwrap_err().exit_code(), 2);
+        }
+    }
+
+    #[test]
+    fn run_resume_accepts_the_same_work_and_flags_as_run() {
+        for verb in [vec!["lf", "run"], vec!["lf", "run", "resume"]] {
+            let cli = Cli::try_parse_from(verb.into_iter().chain(["LOO-42", "--json"]))
+                .unwrap()
+                .checked()
+                .unwrap();
+            assert!(matches!(
+                cli.command,
+                Some(Commands::Task {
+                    cmd: TaskCommand::Run(TaskRunArgs { issue: Some(issue), json: true, .. })
+                }) if issue == "LOO-42"
+            ));
         }
     }
 

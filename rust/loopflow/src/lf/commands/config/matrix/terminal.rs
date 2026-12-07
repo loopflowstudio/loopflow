@@ -6,7 +6,7 @@ use loopflow_execution::output::truncate;
 
 fn size() -> (usize, usize) {
     let mut dimensions = std::mem::MaybeUninit::<libc::winsize>::zeroed();
-    // TIOCGWINSZ writes a winsize to the provided pointer.
+    // SAFETY: TIOCGWINSZ receives an aligned, writable winsize buffer.
     if unsafe {
         libc::ioctl(
             libc::STDOUT_FILENO,
@@ -15,6 +15,7 @@ fn size() -> (usize, usize) {
         )
     } == 0
     {
+        // SAFETY: A successful TIOCGWINSZ initializes the winsize.
         let dimensions = unsafe { dimensions.assume_init() };
         (dimensions.ws_col.into(), dimensions.ws_row.into())
     } else {
@@ -55,11 +56,13 @@ impl Terminal {
         let input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
         let fd = input.as_raw_fd();
         let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
+        // SAFETY: input keeps fd open and tcgetattr initializes the buffer on success.
         let original = unsafe {
             check(libc::tcgetattr(fd, original.as_mut_ptr()))?;
             original.assume_init()
         };
         let mut raw = original;
+        // SAFETY: raw is initialized and input keeps fd open for tcsetattr.
         unsafe {
             libc::cfmakeraw(&mut raw);
             check(libc::tcsetattr(fd, libc::TCSAFLUSH, &raw))?;
@@ -178,6 +181,7 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         let fd = self.input.as_raw_fd();
+        // SAFETY: input still owns fd and original was initialized by tcgetattr.
         unsafe { libc::tcsetattr(fd, libc::TCSANOW, &self.original) };
         let _ = self.output.write_all(b"\x1b[?25h\x1b[?1049l");
         let _ = self.output.flush();
@@ -198,6 +202,7 @@ fn ready(fd: RawFd) -> io::Result<bool> {
         events: libc::POLLIN,
         revents: 0,
     };
+    // SAFETY: poll receives one initialized, writable pollfd, matching the count.
     let result = unsafe { libc::poll(&mut poll, 1, 35) };
     if result < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
         return Ok(false);

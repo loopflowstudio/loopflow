@@ -8,7 +8,10 @@ UI behavior lives in `docs/surfaces.md`; design tokens live in `swift/Loopflow/D
 uv run python scripts/loopflow-dev.py ghostty-build
 xcodegen --spec swift/ios.yml
 uv run python scripts/test_ios.py
+uv run python scripts/loopflow-dev.py screenshots
 ```
+
+- Use `lf run <work> mobile` for UI changes. The Flow checks rendered screenshots against the plan before publishing. See [the Mobile QA guide](../../.lf/qa/mobile.md).
 
 ## Architecture & traps
 

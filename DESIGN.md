@@ -23,6 +23,15 @@ A terminal with a memory. The terminal pane is the product; everything around it
 - **Buttons:** 24 pt high, 13 pt text, neutral; at most one accent button per surface.
 - **Empty/failed states:** left-aligned serif title, one sentence, next-step buttons (no icon over centered title).
 
+## Visual Intent
+
+For a Swift UI change, record four choices in the plan before implementation.
+
+- **Chrome budget.** Allow at most one header bar per pane (≤36 pt). Keep the empty composer ≤72 pt at rest. Name the chrome the change folds or removes.
+- **Hierarchy.** Say what dominates in a one-second squint and what collapses or recedes by default.
+- **Surfaces and themes.** Name the reused `DesignSystem` primitives. Keep cards on a single level and healthy or idle states neutral across bundled themes.
+- **Reference.** Identify a peer pattern or screenshot to compare with the rendered result.
+
 ## What we avoid
 
 - Small tracked uppercase labels/kickers (only acronyms use caps).

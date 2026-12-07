@@ -496,13 +496,52 @@ mod tests {
         assert!(missing.unavailable.is_some());
     }
 
-    use std::collections::BTreeMap;
+    use std::{collections::BTreeMap, path::Path};
 
     use crate::graph::compile_graph;
     use crate::graph::compiled::{location, project_position, GraphNodeKind, PositionProjection};
     use crate::graph::load_graph;
     use crate::graph::runner::{ExecutionCursor, NestedCursor};
     use crate::graph::{ConcretePath, ConcreteSkill, ConcreteStep, ConcreteXor, Skill};
+
+    #[test]
+    fn repository_ui_flows_repeat_qa_before_publishing() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut flows = BTreeMap::new();
+        for name in crate::graph::repo_graph_names(&repo).unwrap() {
+            let entry = super::load_catalog_entry(&name, &repo).unwrap();
+            let compiled = entry
+                .compiled
+                .unwrap_or_else(|| panic!("{name} failed to compile: {:?}", entry.unavailable));
+            flows.insert(name, compiled);
+        }
+
+        for name in ["desktop", "mobile"] {
+            let steps = &flows[name].steps;
+            let build_end = steps
+                .windows(4)
+                .find(|steps| {
+                    steps.iter().map(|step| step.label.as_str()).eq([
+                        "compress",
+                        "qa",
+                        "concept-review",
+                        "review-and-publish",
+                    ])
+                })
+                .unwrap_or_else(|| {
+                    panic!("{name} must run QA after compress and before review and publish")
+                });
+            let review = &build_end[2];
+            assert!(
+                steps.iter().any(|step| {
+                    step.kind == GraphNodeKind::Op
+                        && step.label == "sync"
+                        && review.returns_to == Some(step.key)
+                }),
+                "{name} must repeat from sync when concept review iterates"
+            );
+        }
+    }
 
     /// The projection of the step `cursor` selects, as its Graph process records it.
     fn project(steps: &[ConcreteStep], cursor: &ExecutionCursor) -> PositionProjection {

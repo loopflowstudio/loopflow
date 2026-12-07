@@ -14,7 +14,7 @@ Prefer runnable scripts over command lists in prose.
 | `scripts/new_migration.py` | Creates or prints this branch's migration file |
 | `scripts/due_removals.py` | Lists leaving schema members due for contract drop (`install` uses LaunchAgent for Keychain) |
 | `scripts/build_cache.py` | Installs Machine-local `sccache` config in `~/.cargo/config.toml` |
-| `scripts/loopflow-dev.py` | Builds/runs `Loopflow Dev.app` and GhosttyKit artifacts |
+| `scripts/loopflow-dev.py` | Builds/runs `Loopflow Dev.app`, GhosttyKit artifacts, and hermetic offscreen UI `screenshots` |
 | `scripts/test_network.py` | Runs tests without external network (macOS Seatbelt cannot nest; Linux uses `unshare --net`) |
 
 ## Traps

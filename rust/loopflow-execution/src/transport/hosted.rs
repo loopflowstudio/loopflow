@@ -17,6 +17,7 @@ use loopflow_model::id::TerminalId;
 
 use super::held::Source;
 use super::input::{self, PendingInput};
+use super::live_tail::{ScreenObserver, ScreenSender};
 use super::registry::{CycleReadiness, ProviderReceipt, StoreWork};
 use super::wire::{CloseReason, Event, Incoming, Reply, Request, Tag};
 use super::{
@@ -53,6 +54,7 @@ pub(super) struct Hosted {
     size: (u16, u16),
     pending_input: PendingInput,
     output: output::Output,
+    screen: Option<ScreenObserver>,
     exit: Option<(u8, Instant)>,
     client: Option<native::NativeClient>,
     announced: bool,
@@ -125,6 +127,7 @@ impl Hosted {
             size: (24, 80),
             pending_input: PendingInput::default(),
             output: output::Output::new(true)?,
+            screen: None,
             exit: None,
             client: None,
             announced: false,
@@ -181,6 +184,27 @@ impl Hosted {
     /// The rows and columns the execution is drawn at.
     pub fn size(&self) -> (u16, u16) {
         self.size
+    }
+
+    pub fn observe_screen(&mut self, sender: ScreenSender, child: &Source) {
+        self.screen = Some(ScreenObserver::new(sender));
+        self.publish_screen(child);
+    }
+
+    pub fn stop_observing_screen(&mut self) {
+        if let Some(mut screen) = self.screen.take() {
+            screen.clear();
+        }
+    }
+
+    fn publish_screen(&mut self, child: &Source) {
+        if let Some(screen) = &mut self.screen {
+            if self.exit.is_some() || child.drained() {
+                screen.clear();
+            } else if child.position() >= self.replayed_through {
+                screen.publish(&self.id, self.size, &self.output, Instant::now());
+            }
+        }
     }
 
     /// A connection that may become a viewer or carry the execution's requests.
@@ -392,6 +416,9 @@ impl Hosted {
             self.size = (rows, cols);
             child.resize(rows, cols);
             self.output.resize(rows, cols)?;
+            if let Some(screen) = &mut self.screen {
+                screen.dirty();
+            }
         }
         for viewer in self.viewers.iter_mut().filter(|viewer| viewer.attached) {
             // Fresh streams and ownership changes share the same appearance.
@@ -635,6 +662,7 @@ impl Hosted {
             self.leave_on_worker(worker);
             child.retire();
         }
+        self.publish_screen(child);
         Ok(Pass::Continue)
     }
 
@@ -672,6 +700,11 @@ impl Hosted {
             answering,
             span,
         );
+        if stream == 1 && !bytes.is_empty() {
+            if let Some(screen) = &mut self.screen {
+                screen.dirty();
+            }
+        }
     }
 
     /// Bring views that continued from a position to the live stream with
@@ -757,6 +790,11 @@ impl Hosted {
             .chain(Some(Instant::now() + Duration::from_secs(10)))
             .chain(child.retry_at())
             .chain(self.settling.as_ref().and_then(Settling::deadline))
+            .chain(
+                self.screen
+                    .as_ref()
+                    .and_then(|screen| screen.deadline(&self.output)),
+            )
             .min()
     }
 

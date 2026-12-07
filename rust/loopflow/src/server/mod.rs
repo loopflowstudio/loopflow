@@ -3,6 +3,7 @@ mod answers;
 pub(crate) mod boundary;
 pub mod connect;
 pub(crate) mod continuity;
+pub mod live_tail;
 mod loopback;
 pub(crate) mod machines;
 mod maintenance;

@@ -162,9 +162,8 @@ struct TaskWorkspaceView: View {
     }
 
     private func panelHeader(_ panel: MobilePanelDeck.Panel, reading: (Reading, RoadmapTask, TaskActions)?) -> some View {
-        let chat = panel == .chat ? sessionStream : nil
         let raw = panel == .chat ? rawChatTerminal : nil
-        let headlessTitle = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle : nil
+        let chat = panel == .chat ? sessionStream : nil
         return VStack(spacing: 0) {
             HStack(spacing: Spacing.xs) {
                 Button {
@@ -176,7 +175,7 @@ struct TaskWorkspaceView: View {
                 if panel == .chat {
                     Button(action: openOverview) {
                         HStack(spacing: Spacing.xs) {
-                            title(headlessTitle ?? task.title)
+                            title((chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title)
                             Image(systemName: "square.grid.2x2").font(Typography.meta)
                                 .accessibilityHidden(true)
                         }
@@ -201,8 +200,9 @@ struct TaskWorkspaceView: View {
                         .labelStyle(.iconOnly)
                         .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
-                if reading != nil || (chat != nil && raw == nil) {
-                    metadata(reading, chat: raw == nil ? chat : nil)
+                let menuChat = raw == nil ? chat : nil
+                if reading != nil || menuChat != nil {
+                    metadata(reading, chat: menuChat)
                 }
             }
             .padding(.horizontal, Spacing.xs)
@@ -382,27 +382,36 @@ struct TaskWorkspaceView: View {
     private func taskMetadata(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
         let (issue, directory) = (row.task.identifier, row.task.repo)
         let pending = feed.pendingChanges.controlRequest(for: issue) != nil
-        func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
-            feed.change(command, issue: issue, verb: verb, write: write)
-        }
         if feed.pendingChanges.acceptsChanges {
             if row.isCompleted {
-                Button("Reopen Task") { change(.reopen(task: issue), "reopened", .taskReopen(directory: directory, issue: issue)) }
+                Button("Reopen Task") {
+                    feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
+                                write: .taskReopen(directory: directory, issue: issue))
+                }
             } else {
                 if !actions.steps.isEmpty {
                     TaskStartFromMenu(steps: actions.steps) { run(row, from: $0) }
                         .disabled(!actions.canStartFrom || pending)
                 }
                 if actions.control?.action == .pause {
-                    Button("Interrupt step") { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) }
+                    Button("Interrupt step") {
+                        feed.change(.interrupt(task: issue), issue: issue, verb: "interrupted",
+                                    write: .taskInterrupt(directory: directory, issue: issue))
+                    }
                         .disabled(pending)
                 } else if actions.canPause {
                     Button("Pause") { pause(row) }.disabled(pending)
                 }
                 if row.isUnassigned {
-                    Button("Claim Task") { change(.claim(task: issue, owner: nil), "claimed", .taskClaim(directory: directory, issue: issue)) }
+                    Button("Claim Task") {
+                        feed.change(.claim(task: issue, owner: nil), issue: issue, verb: "claimed",
+                                    write: .taskClaim(directory: directory, issue: issue))
+                    }
                 } else {
-                    Button("Unassign Task") { change(.unassign(task: issue), "unassigned", .taskUnassign(directory: directory, issue: issue)) }
+                    Button("Unassign Task") {
+                        feed.change(.unassign(task: issue), issue: issue, verb: "unassigned",
+                                    write: .taskUnassign(directory: directory, issue: issue))
+                    }
                 }
                 Button("Abandon…", role: .destructive) { confirmingAbandon = true }
             }
@@ -512,7 +521,7 @@ struct TaskWorkspaceView: View {
     }
 
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
-        SessionChatContainerView(task: task, notices: feed.notices, stream: stream, session: seed,
+        SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
             checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
             pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
             link: link, openFile: { path in

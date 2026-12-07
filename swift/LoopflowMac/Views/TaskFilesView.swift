@@ -21,6 +21,7 @@ struct TaskFilesView: View {
     @Bindable var store: TaskFilesStore
     /// The recorded base moves with a store commit, not a file.
     let checkoutBase: String?
+    let docked: Bool
     var task: RoadmapTask? = nil
     /// Where the Task stands, for the Brief's lead.
     var graph: TaskGraph? = nil
@@ -33,8 +34,6 @@ struct TaskFilesView: View {
     @FocusState private var treeFocused: Bool
     @State private var treePosition = ScrollPosition()
 
-    @State private var paneWidth: CGFloat = 0
-    private var docked: Bool { paneWidth >= TaskFileChrome.dockedWidth }
     private var railVisible: Bool { store.browser.showsRail ?? docked }
     private var drawerVisible: Bool { !docked && railVisible }
 
@@ -62,7 +61,6 @@ struct TaskFilesView: View {
             notice
         }
         .background(palette.background)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { paneWidth = $0 }
         .overlay {
             if let picker = store.filePicker {
                 TaskFilePickerView(store: store, picker: picker, isFocused: isFocused).id(ObjectIdentifier(picker))
@@ -194,7 +192,7 @@ struct TaskFilesView: View {
         }
         .frame(width: ChangedFilesSidebar.width).background(palette.surfaceMuted)
         .accessibilityIdentifier("files-tree")
-        .onChange(of: store.selection) { if !docked { dismissDrawer() } }
+        .onChange(of: store.selection) { dismissDrawer() }
         .task { await store.tree.openRoot() }
         .onAppear { treePosition.scrollTo(point: store.tree.offset) }
         .onExitCommand { dismissDrawer() }
@@ -432,7 +430,11 @@ struct FileDocumentControls: View {
                 Button("Find File…") { store.chooseFile() }
                 Button("Search Checkout…") { store.chooseFile(.grep) }
                 Button("File Outline") { store.jumps.search(.outline, line: store.jumps.readingLine, in: store) }
-                Picker("View", selection: $store.mode) { modeChoices }
+                Picker("View", selection: $store.mode) {
+                    Text("Read").tag(TaskFilesStore.Mode.read)
+                    Text("Edit").tag(TaskFilesStore.Mode.edit).disabled(store.selectedDocument?.canEdit != true)
+                    Text("Diff").tag(TaskFilesStore.Mode.diff).disabled(store.workingTree.error != nil)
+                }
                 if let document = store.selectedDocument { saveButton(document) }
                 Divider()
                 Text(store.machineName ?? "This Mac")
@@ -499,12 +501,6 @@ struct FileDocumentControls: View {
         .help(document.saving ? "Saving…" : "Save")
         .disabled(!document.canSave)
         .keyboardShortcut("s")
-    }
-
-    @ViewBuilder private var modeChoices: some View {
-        Text("Read").tag(TaskFilesStore.Mode.read)
-        Text("Edit").tag(TaskFilesStore.Mode.edit).disabled(store.selectedDocument?.canEdit != true)
-        Text("Diff").tag(TaskFilesStore.Mode.diff).disabled(store.workingTree.error != nil)
     }
 }
 

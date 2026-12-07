@@ -12,8 +12,8 @@ struct ChatComposerControls: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        ChatComposerCard(model: model, title: model.submitLabel(), enabled: canSend && model.canSubmit, focused: focused,
-                         submit: submit,
+        ChatComposerCard(restoreStash: model.restoreStash, title: model.submitLabel(), enabled: canSend && model.canSubmit,
+                         focused: focused, submit: submit,
                          shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil) {
             TextField("Message", text: $model.draft,
                       prompt: Text("Steer session").foregroundStyle(palette.textSecondary), axis: .vertical)

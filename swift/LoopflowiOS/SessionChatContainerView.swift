@@ -5,7 +5,6 @@ import SwiftUI
 /// Chat uses the paired Machine's control connection. The raw terminal is
 /// created by the workspace only after the phone confirms a grid takeover.
 struct SessionChatContainerView: View {
-    let task: MobileTask
     let notices: NoticeCenter
     let stream: SessionTranscriptStream
     let session: TranscriptSession?

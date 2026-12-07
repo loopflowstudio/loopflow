@@ -142,8 +142,7 @@ struct ChatTimelineRowView: View {
             }
             .padding(.top, Spacing.lg)
         case .work(let burst):
-            workBurst(burst)
-                .padding(.top, row.followsWork ? 0 : Spacing.sm)
+            workBurst(burst).padding(.top, itemSpacing)
         case .handoffRule(let handoff):
             ChatContinuityRule("Read on \(handoff.from.device) up to here")
         case .catchUpDigest(let digest):
@@ -213,9 +212,10 @@ struct ChatTimelineRowView: View {
                     #endif
                 }
         case .thought(let body):
-            let expanded = inBurst || model.density == .all || model.isExpanded(item.key)
+            let showsBody = inBurst || model.density == .all
+            let expanded = showsBody || model.isExpanded(item.key)
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                if inBurst || model.density == .all {
+                if showsBody {
                     Text("Thought")
                         .font(Typography.meta)
                         .padding(.top, Spacing.xs)
@@ -257,11 +257,9 @@ struct ChatTimelineRowView: View {
                 if hasDetails && !failed {
                     disclosure(expanded, fillsRow: reference == nil, toggle: { model.toggleExpanded(key) }) {
                         toolTitle(presentation, includesSubject: reference == nil)
-                        if reference == nil { toolDetail(presentation) }
                     }
                 } else {
                     toolTitle(presentation, includesSubject: reference == nil)
-                    if reference == nil { toolDetail(presentation) }
                 }
                 if let reference, let subject = presentation.subject {
                     Link(destination: reference) {
@@ -301,8 +299,11 @@ struct ChatTimelineRowView: View {
     @ViewBuilder
     private func toolTitle(_ presentation: ChatToolPresentation, includesSubject: Bool) -> some View {
         Text(verbatim: presentation.title).lineLimit(1).layoutPriority(1)
-        if includesSubject, let subject = presentation.subject {
-            Text(verbatim: subject.text).font(Typography.mono).lineLimit(1)
+        if includesSubject {
+            if let subject = presentation.subject {
+                Text(verbatim: subject.text).font(Typography.mono).lineLimit(1)
+            }
+            toolDetail(presentation)
         }
     }
 

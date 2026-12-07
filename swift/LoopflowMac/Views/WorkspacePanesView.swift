@@ -1170,7 +1170,7 @@ struct SessionPaneView: View {
                             Button("Retry") { Task { await files.retry() } }
                         }
                     case .success(let files):
-                        TaskFilesView(store: files, checkoutBase: task?.reference.workspace?.baseCommit, task: task,
+                        TaskFilesView(store: files, checkoutBase: task?.reference.workspace?.baseCommit, docked: filesDocked, task: task,
                             graph: task.flatMap { context.graph($0.id) }, isFocused: isFocused, addToConversation: conversationInput())
                             .background(PaneFocusTarget(isFocused: isFocused, searching: files.filePicker != nil || files.find != nil))
                             .task(id: pane.content.selectedBrowserTab?.id) {

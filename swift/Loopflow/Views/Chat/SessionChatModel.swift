@@ -338,6 +338,11 @@ public final class SessionChatModel {
 
     public var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
 
+    var restoreStash: (() -> Void)? {
+        guard stash != nil else { return nil }
+        return { self.toggleStash() }
+    }
+
     public func toggleStash() {
         let previous = stash
         stash = composerDraft.isEmpty ? nil : composerDraft

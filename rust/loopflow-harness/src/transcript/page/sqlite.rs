@@ -366,7 +366,10 @@ const HEADER: &str = "
 // completed OpenCode tool normally stores an array of text blocks, not an
 // output string. Join in array order, including newlines between empty blocks.
 const FIELDS: &str = "
-    WITH message AS MATERIALIZED (
+    WITH whitespace(chars) AS (
+        VALUES(char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,
+                    8199,8200,8201,8202,8232,8233,8239,8287,12288))
+    ), message AS MATERIALIZED (
         SELECT type, jsonb(data) AS data FROM session_message
         WHERE session_id=?1 AND seq=?2
     ), user_text AS (
@@ -431,8 +434,7 @@ const FIELDS: &str = "
                CASE WHEN ?7=0 AND data->>'$.type'='tool'
                               AND json_type(data,'$.state.input')='object' THEN (
                    SELECT json_group_object(key, CASE WHEN command THEN
-                       substr(ltrim(value, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,
-                                                8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)), 1, ?9)
+                       substr(ltrim(value, (SELECT chars FROM whitespace)), 1, ?9)
                        ELSE value END) FROM (
                        SELECT k.key AS key, k.value AS command, data->>('$.state.input.' || k.key) AS value
                        FROM json_each(?8) AS k
@@ -449,9 +451,7 @@ const FIELDS: &str = "
     ), bytes AS (
         SELECT ordinal, injected, substr(kind, 1, 512) AS kind, id, name,
                substr(status, 1, 512) AS status,
-               CASE WHEN trim(CAST(body AS TEXT),
-                    char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,
-                         8199,8200,8201,8202,8232,8233,8239,8287,12288))<>''
+               CASE WHEN trim(CAST(body AS TEXT), (SELECT chars FROM whitespace))<>''
                     THEN CAST(body AS BLOB) END AS body,
                CAST(input AS BLOB) AS input, CAST(output AS BLOB) AS output, timing, subject_input
         FROM field

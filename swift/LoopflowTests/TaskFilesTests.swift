@@ -651,7 +651,7 @@ struct TaskFilesTests {
         if let hit = picker.selection?.hit {
             #expect(hit.revision == revision)
             await store.loadFile()
-            let reader = try TaskFilesView(store: store, checkoutBase: nil).inspect().find(TaskCodeReader.self).actualView()
+            let reader = try TaskFilesView(store: store, checkoutBase: nil, docked: false).inspect().find(TaskCodeReader.self).actualView()
             #expect(reader.location?.hit == hit && reader.revision == hit.revision)
         }
         #expect(store.filePicker == nil)
@@ -829,7 +829,7 @@ struct TaskFilesTests {
         store.selectFile("main.swift", mode: .edit)
         let page = "scratch/report.html"
         store.browser.noteWrites([page], present: [page])
-        let view = TaskFilesView(store: store, checkoutBase: nil)
+        let view = TaskFilesView(store: store, checkoutBase: nil, docked: false)
         _ = try view.inspect().find(text: "Updated " + page)
         try view.inspect().find(viewWithAccessibilityIdentifier: "files-dismiss-notice").button().tap()
         #expect(store.browser.notice == nil && store.browser.updated == [page])
@@ -862,7 +862,7 @@ struct TaskFilesTests {
         store.selectFile(path)
         let document = store.document(path)
         await document.reconcile(snapshot("old", path: path))
-        let reader = try TaskFilesView(store: store, checkoutBase: nil).inspect().find(TaskFileReadingView.self)
+        let reader = try TaskFilesView(store: store, checkoutBase: nil, docked: false).inspect().find(TaskFileReadingView.self)
         try reader.callOnAppear()
         store.invalidate([path])
         try await eventually { document.text == "new" }
@@ -903,7 +903,7 @@ struct TaskFilesTests {
         let path = "scratch/plan.md"
         let hit = TaskGrepHit(path: path, line: 1, start: 2, end: 6, revision: "# Plan", excerptStart: 0, excerpt: "# Plan")
         store.openMatch(hit)
-        let files = TaskFilesView(store: store, checkoutBase: nil)
+        let files = TaskFilesView(store: store, checkoutBase: nil, docked: false)
         #expect(try files.inspect().find(TaskCodeReader.self).actualView().location?.hit == hit)
         store.selectFileFromInput(path)
         #expect(try files.inspect().find(MarkdownBlocks.self).actualView().source == "# Plan")
@@ -929,7 +929,7 @@ struct TaskFilesTests {
         #expect(store.mode == .read)
         #expect(document.retainedEditor == nil)
         #expect(document.saveMessage == "Updated from disk")
-        let view = TaskFilesView(store: store, checkoutBase: nil)
+        let view = TaskFilesView(store: store, checkoutBase: nil, docked: false)
         let reader = try view.inspect().find(TaskCodeReader.self).actualView()
         let index = CodeLineIndex(reader.text)
         let source = reader.text as NSString
@@ -990,7 +990,7 @@ struct TaskFilesTests {
         let binding = try #require(DesktopAction.binding(characters: "f", modifiers: .command, context: context(pane)))
         try binding.0.perform(context(pane))
         let find = try #require(files.find)
-        let view = TaskFilesView(store: files, checkoutBase: nil)
+        let view = TaskFilesView(store: files, checkoutBase: nil, docked: false)
         let field = try view.inspect().find(PaletteSearchField.self).actualView()
         field.text = "read"
         let reader = try view.inspect().find(TaskCodeReader.self).actualView()
@@ -1422,7 +1422,7 @@ struct TaskFilesTests {
     @Test func treeKeysMoveOpenAndCloseDirectories() async throws {
         let checkout = CheckoutFixture(Self.checkout)
         let store = TaskFilesStore(issue: "TEST-1", cwd: "/task", query: RegistryQuery { args, cwd in try checkout.read(args, cwd: cwd) })
-        let view = TaskFilesView(store: store, checkoutBase: nil)
+        let view = TaskFilesView(store: store, checkoutBase: nil, docked: false)
         await store.tree.openRoot()
         await view.moveTree(.down)
         #expect(store.tree.selection == "src")
@@ -1564,7 +1564,7 @@ struct TaskFilesTests {
         let store = TaskFilesStore(issue: task.task.identifier, cwd: "/fixture", query: RegistryQuery { _, _ in "{}" })
         store.selection = "draft.txt"
         store.page = .brief
-        let view = TaskFilesView(store: store, checkoutBase: nil, task: task)
+        let view = TaskFilesView(store: store, checkoutBase: nil, docked: false, task: task)
         _ = try view.inspect().find(viewWithAccessibilityIdentifier: "browser-task-overview")
         store.page = .changes
         _ = try view.inspect().find(viewWithAccessibilityIdentifier: "browser-changes")
@@ -2645,7 +2645,7 @@ struct TaskFilesTests {
 
         // Mount, hide and reopen the actual browser; its documents belong to the checkout.
         for _ in 0..<2 {
-            let browser = NSHostingView(rootView: TaskFilesView(store: store, checkoutBase: nil))
+            let browser = NSHostingView(rootView: TaskFilesView(store: store, checkoutBase: nil, docked: true))
             browser.frame = CGRect(x: 400, y: 0, width: 700, height: 500)
             root.addSubview(browser)
             browser.layoutSubtreeIfNeeded()

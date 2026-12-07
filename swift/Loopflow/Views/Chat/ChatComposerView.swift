@@ -160,7 +160,7 @@ private struct ChatDraftStrip: View {
 }
 
 struct ChatComposerCard<Input: View, Feedback: View>: View {
-    let model: SessionChatModel
+    let restoreStash: (() -> Void)?
     let title: String
     let enabled: Bool
     let focused: Bool
@@ -178,8 +178,8 @@ struct ChatComposerCard<Input: View, Feedback: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Spacing.md)
             HStack(spacing: Spacing.xs) {
-                if model.stash != nil {
-                    Button(action: model.toggleStash) {
+                if let restoreStash {
+                    Button(action: restoreStash) {
                         Label("Restore stash", systemImage: "archivebox")
                             .labelStyle(.iconOnly)
                             .font(Typography.text)

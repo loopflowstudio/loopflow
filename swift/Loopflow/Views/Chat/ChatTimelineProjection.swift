@@ -17,6 +17,14 @@ struct ChatTimelineProjection {
             case handoffRule(SessionReadingHandoff)
             case catchUpDigest(ChatCatchUpDigest)
 
+            var itemKey: ChatItemKey? {
+                switch self {
+                case .item(let item): item.key
+                case .work(let burst): burst.id
+                case .seam, .handoffRule, .catchUpDigest: nil
+                }
+            }
+
             var isWork: Bool {
                 switch self {
                 case .item(let item):
@@ -35,13 +43,7 @@ struct ChatTimelineProjection {
         let turnAnchor: ChatItemKey?
         let followsWork: Bool
 
-        var itemKey: ChatItemKey? {
-            switch content {
-            case .seam, .handoffRule, .catchUpDigest: nil
-            case .item(let item): item.key
-            case .work(let burst): burst.id
-            }
-        }
+        var itemKey: ChatItemKey? { content.itemKey }
 
         var lastItemKey: ChatItemKey? {
             if case .work(let burst) = content { return burst.items.last?.key }
@@ -161,11 +163,7 @@ struct ChatTimelineProjection {
             var followsWork = false
             var turnAnchor: ChatItemKey?
             func append(_ content: Row.Content) {
-                switch content {
-                case .item(let item): turnAnchor = turnAnchor ?? item.key
-                case .work(let burst): turnAnchor = turnAnchor ?? burst.id
-                default: break
-                }
+                turnAnchor = turnAnchor ?? content.itemKey
                 let row = Row(content: content, turnIndex: index, turnAnchor: turnAnchor, followsWork: followsWork)
                 rows.append(row)
                 if row.itemKey != nil && turnAnchors.last?.turnIndex != index { turnAnchors.append(row) }

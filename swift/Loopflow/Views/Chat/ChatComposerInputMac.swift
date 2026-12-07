@@ -25,8 +25,9 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            ChatComposerCard(model: model, title: submitLabel, enabled: canSubmit, focused: selection.editor != nil,
-                             submit: { submit() }, symbol: model.isRunningShell ? "stop.fill" : "arrow.up") {
+            ChatComposerCard(restoreStash: model.restoreStash, title: submitLabel, enabled: canSubmit,
+                             focused: selection.editor != nil, submit: { submit() },
+                             symbol: model.isRunningShell ? "stop.fill" : "arrow.up") {
                 editor
             } feedback: {
                 feedback

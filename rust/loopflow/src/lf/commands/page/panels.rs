@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{bail, Result};
 
-use super::html::{line_at, Tag};
+use super::html::Tag;
 
 #[derive(Clone, Copy)]
 pub(super) struct Site<'a> {
@@ -25,12 +25,8 @@ pub(super) struct Bindings<'a> {
 }
 
 impl<'a> Bindings<'a> {
-    pub(super) fn read(&mut self, source: &str, tag: Tag<'a>) -> Result<()> {
+    pub(super) fn read(&mut self, tag: Tag<'a>, site: Site<'a>) -> Result<()> {
         let attrs = tag.attrs();
-        let site = Site {
-            tag: tag.name,
-            line: line_at(source, tag.start),
-        };
         if let Some(key) = attrs.get("data-panel") {
             if !valid_key(key) {
                 bail!("{site} data-panel must be one group:key, got {key:?}");

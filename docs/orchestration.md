@@ -477,7 +477,9 @@ expands:
   pressing `Enter`/`Space` on) any `data-show` element activates its target
   panels (multi-token values jump across groups, such as `data-show="view:map
   node:work"`). Non-default selections sync to the URL hash (`#node:work`,
-  `#lens:ux&node:run`), so sibling pages can deep-link directly.
+  `#lens:ux&node:run`), so sibling pages can deep-link directly. Use
+  `data-panel-label` to set the note label for a panel. By default the runtime
+  uses its first heading.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
   optional `style.css`), overriding builtins. Substitutes HTML-escaped
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
@@ -537,6 +539,8 @@ stay at 860 px:
   `<head>` tag.
 - Malformed `group:key` syntax, duplicate `data-panel="group:key"`, a
   `data-show` targeting a missing panel, or an unreachable `data-panel`.
+  These checks include bindings from `<lf-component>` templates and point
+  to the invocation for template-provided bindings.
 - Invalid `<lf-map>` structure or topology in any lens: unknown attributes,
   duplicate or unknown node keys, a node missing from or repeated in a lens, an
   empty map or tier, a self-loop or duplicate edge, a `<lf-node>` without a

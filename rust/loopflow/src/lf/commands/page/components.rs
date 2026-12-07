@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 use loopflow_definitions::builtins::get_builtin_page_component;
 use regex::{Captures, Regex};
 
-use super::html::{escape_html, find_next_element, line_at};
+use super::html::{escape_html, find_next_element, line_at, Source};
 
 static PLACEHOLDER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}").expect("static regex"));
@@ -30,16 +30,15 @@ pub(super) fn expand(
     repo_root: &Path,
     input: &str,
     component_styles: &mut BTreeMap<String, String>,
-) -> Result<String> {
-    let mut current = input.to_owned();
+) -> Result<Source> {
+    let mut current = Source::authored(input);
     for _ in 0..4 {
-        let mut changed = false;
-        let mut out = String::with_capacity(current.len());
+        let mut out = Source::default();
         let mut cursor = 0;
-        while let Some(tag) = find_next_element(&current, cursor, "lf-component")? {
-            changed = true;
-            out.push_str(&current[cursor..tag.start]);
-            let line = line_at(&current, tag.start);
+        while let Some(tag) = find_next_element(&current.text, cursor, "lf-component")? {
+            out.append(&current, cursor..tag.start);
+            let offset = current.source_offset(tag.start);
+            let line = line_at(input, offset);
             let name = tag.attrs.get("name").cloned().ok_or_else(|| {
                 anyhow::anyhow!("line {line}: <lf-component> requires a `name` attribute")
             })?;
@@ -47,14 +46,16 @@ pub(super) fn expand(
             if let Some(style) = style {
                 component_styles.entry(name).or_insert(style);
             }
-            out.push_str(&render_component(&template, &tag.attrs, &tag.inner)?);
+            let mut inner = Source::default();
+            inner.append(&current, tag.inner_start..tag.inner_start + tag.inner.len());
+            out.whole(&render_component(&template, &tag.attrs, &inner, offset)?);
             cursor = tag.end;
         }
-        out.push_str(&current[cursor..]);
-        current = out;
-        if !changed {
+        if cursor == 0 {
             break;
         }
+        out.append(&current, cursor..current.text.len());
+        current = out;
     }
     Ok(current)
 }
@@ -86,8 +87,9 @@ fn load_component(repo_root: &Path, name: &str, line: usize) -> Result<(String, 
 fn render_component(
     template: &str,
     attrs: &BTreeMap<String, String>,
-    inner: &str,
-) -> Result<String> {
+    inner: &Source,
+    offset: usize,
+) -> Result<Source> {
     let (named_slots, default_slot) = extract_slots(inner)?;
 
     let with_attrs = PLACEHOLDER_RE.replace_all(template, |caps: &Captures<'_>| {
@@ -96,40 +98,61 @@ fn render_component(
             .map(|val| escape_html(val))
             .unwrap_or_default()
     });
-    let with_named = NAMED_SLOT_RE.replace_all(&with_attrs, |caps: &Captures<'_>| {
+    let with_attrs = Source::component(&with_attrs, offset);
+    let with_named = fill_slots(&with_attrs, &NAMED_SLOT_RE, |caps| {
         let name = caps
             .get(1)
             .or_else(|| caps.get(2))
             .map(|m| m.as_str())
             .unwrap_or("");
-        named_slots.get(name).cloned().unwrap_or_default()
+        named_slots.get(name)
     });
-    let rendered =
-        DEFAULT_SLOT_RE.replace_all(&with_named, |_caps: &Captures<'_>| default_slot.clone());
-    Ok(rendered.into_owned())
+    Ok(fill_slots(&with_named, &DEFAULT_SLOT_RE, |_| {
+        Some(&default_slot)
+    }))
 }
 
-fn extract_slots(inner: &str) -> Result<(BTreeMap<String, String>, String)> {
-    let mut named: BTreeMap<String, String> = BTreeMap::new();
+fn fill_slots<'a>(
+    template: &Source,
+    pattern: &Regex,
+    value: impl Fn(&Captures<'_>) -> Option<&'a Source>,
+) -> Source {
+    let mut out = Source::default();
+    let mut cursor = 0;
+    for caps in pattern.captures_iter(&template.text) {
+        let slot = caps.get(0).expect("matched slot");
+        out.append(template, cursor..slot.start());
+        if let Some(value) = value(&caps) {
+            out.whole(value);
+        }
+        cursor = slot.end();
+    }
+    out.append(template, cursor..template.text.len());
+    out
+}
+
+fn extract_slots(inner: &Source) -> Result<(BTreeMap<String, Source>, Source)> {
+    let mut named: BTreeMap<String, Source> = BTreeMap::new();
     let mut cursor = 0;
 
     // First handle `<slot name="X">...</slot>` elements inside component children.
-    let mut remaining = String::new();
-    while let Some(el) = find_next_element(inner, cursor, "slot")? {
-        remaining.push_str(&inner[cursor..el.start]);
+    let mut remaining = Source::default();
+    while let Some(el) = find_next_element(&inner.text, cursor, "slot")? {
+        remaining.append(inner, cursor..el.start);
+        let range = el.inner_start..el.inner_start + el.inner.len();
         if let Some(name) = el.attrs.get("name") {
-            named.entry(name.clone()).or_default().push_str(&el.inner);
+            named.entry(name.clone()).or_default().append(inner, range);
         } else {
-            remaining.push_str(&el.inner);
+            remaining.append(inner, range);
         }
         cursor = el.end;
     }
-    remaining.push_str(&inner[cursor..]);
+    remaining.append(inner, cursor..inner.text.len());
 
     // Also support `<div slot="before">...</div>` or `<template slot="before">...`.
-    let mut default_parts = String::new();
+    let mut default_parts = Source::default();
     let mut pos = 0;
-    while let Some(caps) = SLOT_ATTR_RE.captures(&remaining[pos..]) {
+    while let Some(caps) = SLOT_ATTR_RE.captures(&remaining.text[pos..]) {
         let full = caps.get(0).expect("full match");
         let start = pos + full.start();
         let tag_name = &caps[1];
@@ -139,22 +162,25 @@ fn extract_slots(inner: &str) -> Result<(BTreeMap<String, String>, String)> {
             .map(|m| m.as_str())
             .unwrap_or("")
             .to_owned();
-        if let Some(el) = find_next_element(&remaining, start, tag_name)? {
-            default_parts.push_str(&remaining[pos..el.start]);
-            named.entry(slot_name).or_default().push_str(&el.inner);
+        if let Some(el) = find_next_element(&remaining.text, start, tag_name)? {
+            default_parts.append(&remaining, pos..el.start);
+            named
+                .entry(slot_name)
+                .or_default()
+                .append(&remaining, el.inner_start..el.inner_start + el.inner.len());
             pos = el.end;
         } else {
-            default_parts.push_str(&remaining[pos..start + full.len()]);
+            default_parts.append(&remaining, pos..start + full.len());
             pos = start + full.len();
         }
     }
-    default_parts.push_str(&remaining[pos..]);
+    default_parts.append(&remaining, pos..remaining.text.len());
     Ok((named, default_parts))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::render_component;
+    use super::{render_component, Source};
     use std::collections::BTreeMap;
 
     #[test]
@@ -162,9 +188,9 @@ mod tests {
         let tmpl = "<div data-t=\"{{title}}\"><slot name=\"before\"></slot>|<slot name=\"after\"></slot>|<slot></slot></div>";
         let attrs = BTreeMap::from([("title".into(), "A < B & \"C\"".into())]);
         let inner = "<div slot=\"before\">old</div><div slot=\"after\">new</div><p>body</p>";
-        let rendered = render_component(tmpl, &attrs, inner).unwrap();
+        let rendered = render_component(tmpl, &attrs, &Source::authored(inner), 0).unwrap();
         assert_eq!(
-            rendered,
+            rendered.text,
             "<div data-t=\"A &lt; B &amp; &quot;C&quot;\">old|new|<p>body</p></div>"
         );
     }

@@ -1,6 +1,7 @@
 //! Minimal HTML tag/attribute scanning, escaping, and path utilities for `lf page build`.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Component, Path};
 use std::sync::LazyLock;
 
@@ -15,8 +16,95 @@ static HTML_TAG_RE: LazyLock<Regex> =
 pub(super) struct ElementMatch {
     pub(super) start: usize,
     pub(super) end: usize,
+    pub(super) inner_start: usize,
     pub(super) attrs: BTreeMap<String, String>,
     pub(super) inner: String,
+}
+
+/// HTML after template expansion, with byte offsets back to the page source.
+/// Copied slots keep their offsets. Template text points to its invocation.
+#[derive(Default)]
+pub(super) struct Source {
+    pub(super) text: String,
+    spans: Vec<(usize, Origin)>,
+}
+
+#[derive(Clone, Copy)]
+enum Origin {
+    Copied(usize),
+    Component(usize),
+}
+
+impl Origin {
+    fn advance(self, distance: usize) -> Self {
+        match self {
+            Self::Copied(offset) => Self::Copied(offset + distance),
+            Self::Component(_) => self,
+        }
+    }
+
+    fn offset(self) -> usize {
+        match self {
+            Self::Copied(offset) | Self::Component(offset) => offset,
+        }
+    }
+}
+
+impl Source {
+    pub(super) fn authored(text: &str) -> Self {
+        let mut source = Self::default();
+        source.push(text, Origin::Copied(0));
+        source
+    }
+
+    pub(super) fn component(text: &str, offset: usize) -> Self {
+        let mut source = Self::default();
+        source.push(text, Origin::Component(offset));
+        source
+    }
+
+    pub(super) fn source_offset(&self, offset: usize) -> usize {
+        match self.spans.partition_point(|(start, _)| *start <= offset) {
+            0 => 0,
+            index => {
+                let (start, origin) = self.spans[index - 1];
+                origin.advance(offset - start).offset()
+            }
+        }
+    }
+
+    pub(super) fn append(&mut self, source: &Self, range: Range<usize>) {
+        let index = source
+            .spans
+            .partition_point(|(start, _)| *start <= range.start);
+        for (i, &(start, origin)) in source
+            .spans
+            .iter()
+            .enumerate()
+            .skip(index.saturating_sub(1))
+        {
+            if start >= range.end {
+                break;
+            }
+            let from = start.max(range.start);
+            let to = source
+                .spans
+                .get(i + 1)
+                .map_or(range.end, |(next, _)| range.end.min(*next));
+            self.push(&source.text[from..to], origin.advance(from - start));
+        }
+    }
+
+    pub(super) fn whole(&mut self, source: &Self) {
+        self.append(source, 0..source.text.len());
+    }
+
+    fn push(&mut self, text: &str, origin: Origin) {
+        if !text.is_empty() {
+            self.spans.push((self.text.len(), origin));
+            self.text.push_str(text);
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -181,6 +269,7 @@ pub(super) fn find_next_element(
         return Ok(Some(ElementMatch {
             start,
             end: open_end,
+            inner_start: open_end,
             attrs,
             inner: String::new(),
         }));
@@ -211,6 +300,7 @@ pub(super) fn find_next_element(
                     return Ok(Some(ElementMatch {
                         start,
                         end: c + close_needle.len(),
+                        inner_start: open_end,
                         attrs,
                         inner: input[open_end..c].to_owned(),
                     }));

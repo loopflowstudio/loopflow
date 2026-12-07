@@ -58,7 +58,16 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     }
 
     check_forbidden_tags(&source_text)?;
-    let body = map::expand(&source_text)?;
+    let mut component_styles = BTreeMap::new();
+    let expanded = components::expand(&repo_root, &source_text, &mut component_styles)?;
+    let line_breaks: Vec<_> = source_text
+        .match_indices('\n')
+        .map(|(offset, _)| offset)
+        .collect();
+    let body = map::expand(&expanded.text, |offset| {
+        let source_offset = expanded.source_offset(offset);
+        line_breaks.partition_point(|line| *line < source_offset) + 1
+    })?;
 
     let base = resolve_diff_base(&repo_root, base_override)?;
     let head = git_head_short(&repo_root);
@@ -67,8 +76,6 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let mut component_styles = BTreeMap::new();
-    let body = components::expand(&repo_root, &body, &mut component_styles)?;
     let body = operations::expand(&repo_root, &body)?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;

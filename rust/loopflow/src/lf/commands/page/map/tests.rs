@@ -2,7 +2,11 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::expand;
+use super::super::html::line_at;
+
+fn expand(source: &str) -> anyhow::Result<String> {
+    super::expand(source, |offset| line_at(source, offset))
+}
 
 fn source(nodes: &[&str], lenses: &[(&str, &[&str])], edges: &[(&str, &str)]) -> String {
     let mut source = "<h1>Architecture</h1>\n<lf-map>\n".to_owned();

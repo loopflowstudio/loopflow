@@ -114,6 +114,22 @@ fn missing(id: &str) -> Error {
 }
 
 fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>) -> Result<()> {
+    if !page.session.interactive {
+        let session = &page.session;
+        if let Some(skill) = session
+            .skill
+            .as_deref()
+            .filter(|skill| *skill != session.title)
+        {
+            write!(out, "{skill} · ")?;
+        }
+        let ended = if session.ended_at.is_some() {
+            " · Ended"
+        } else {
+            ""
+        };
+        writeln!(out, "{} · Headless{ended}", session.title)?;
+    }
     let Some(conversation) = &page.conversation else {
         writeln!(out, "No provider conversation yet.")?;
         return Ok(());

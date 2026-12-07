@@ -506,6 +506,64 @@ struct WorkModelStreamTests {
         #expect(!model.showsSavedPlanning)
     }
 
+    @Test func headlessTaskSessionsOpenFromDetailAndActions() async throws {
+        let fixture = try WorkTestFixture.load()
+        let feed = WorkFeed()
+        let query = RegistryQuery(subscribeWork: { await feed.open() }) { args, _ in
+            Issue.record("Opening headless Chat ran lf \(args.joined(separator: " "))")
+            throw CancellationError()
+        }
+        let model = WorkModel(query: query, repoPath: "/src/loopflow")
+        let registry = SessionsWorkspaceRegistry(localMachineId: "mac")
+        model.bindWorkspaces(registry, repository: "repo")
+        let keeping = Task { await model.keepWorkCurrent() }
+        defer { keeping.cancel() }
+        try await feed.opened(1)
+        let initial = try await feed.request(1)
+        await feed.send(try fixture.planningFrame(sequence: 1, answers: initial.id))
+        try await eventually { model.task(id: "issue-now") != nil }
+        let task = try #require(model.task(id: "issue-now")?.task)
+        model.select(.task(id: task.id))
+        model.syncWorkScope()
+        let scoped = try await feed.request(2)
+        let scope = WorkScope(repo: "/src/loopflow", headless: false, task: task.task.identifier,
+                              activity: nil, taskListWave: nil)
+        let ended = (1...6).map { index in
+            #"{"id":"ended-\#(index)","title":"Review \#(index)","interactive":false,"completed_at":\#(index),"graph_lf_process_id":null}"#
+        }
+        let active = #"{"id":"running","title":"Implement","interactive":false,"completed_at":null,"graph_lf_process_id":null}"#
+        let sessions = ([active] + ended.reversed()).joined(separator: ",")
+        await feed.send(try fixture.frame("task", sequence: 2, answers: scoped.id, scope: scope, body: """
+            {"overview":{"sessions":[\(sessions)],"graph":null,"graph_processes":[]},"graph_processes":[],
+             "comments":{"identifier":"\(task.task.identifier)","comments":[],"conflicts":{},"pending_sync":[],"refresh_error":null},
+             "execution":null}
+            """))
+        try await eventually { model.taskWork[task.id].value?.sessions.count == 7 }
+
+        let view = HeadlessTaskSessions(model: model, task: task)
+        try view.inspect().find(button: "Review 1 · Ended").tap()
+        let key = try #require(registry.selectedWork)
+        let workspace = try #require(registry.retained(key))
+        #expect(workspace.multiplexer.focusedPane.sessionId == "ended-1")
+        #expect(workspace.presentation.content == .terminals)
+
+        let actions = TaskActionItems(model: model, task: task, wave: nil, work: model.taskWork[task.id].value)
+        let menu = try actions.inspect()
+        #expect(throws: (any Error).self) { try menu.find(button: "Review 1 · Ended") }
+        _ = try menu.find(button: "Review 2 · Ended")
+        try menu.find(button: "Implement").tap()
+        let pane = workspace.multiplexer.focusedPane
+        #expect(pane.sessionId == "running")
+        #expect(model.navigation.selectedSessionId == "running")
+        let context = DesktopActionContext(model: model, workspaces: registry, workspace: workspace, pane: pane)
+        let toggle = try DesktopAction.named("toggle-chat")
+        #expect(!toggle.available(context))
+        #expect(DesktopAction.binding(characters: "G", modifiers: [.command, .shift], context: context) == nil)
+        #expect(throws: DesktopTargetError.self) { try toggle.perform(context) }
+        #expect(throws: DesktopTargetError.self) { try DesktopAction.named("refresh-session").perform(context) }
+        #expect(registry.preparationCount == 0)
+    }
+
     @Test("Task Workflow survives a planning failure, which the Notice reports, and its reader's disconnect")
     func workflowSurvivesPlanningFailure() async throws {
         let fixture = try WorkTestFixture.load()

@@ -164,6 +164,7 @@ struct WorkSurfaceView: View {
                 }
                 TaskHistoryView(model: model, task: task)
                     .id(task.id)
+                HeadlessTaskSessions(model: model, task: task)
                 // Raw records, for when the Workflow and the Graph process log disagree with them.
                 TaskDiagnosticsView(model: model, task: task)
                     .id(task.id)
@@ -244,6 +245,28 @@ struct WorkSurfaceView: View {
             Button("Read the plan again") { model.rescanWork() }
                 .buttonStyle(LoopflowButtonStyle(.accent))
                 .accessibilityIdentifier("loopflow-work-reread")
+        }
+    }
+}
+
+/// Both Task detail presentations show the whole inventory. The menus stay short.
+struct HeadlessTaskSessions: View {
+    let model: WorkModel
+    let task: RoadmapTask
+
+    var body: some View {
+        let headless = model.taskSessionInventory(task.id)?.headlessSessions() ?? []
+        if !headless.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                WorkSectionHeading("Headless Sessions", count: headless.count)
+                LazyVStack(alignment: .leading, spacing: Spacing.xs) {
+                    ForEach(headless) { session in
+                        Button(session.headlessMenuTitle) { model.openHeadlessSession(session.id, task: task) }
+                            .buttonStyle(WorkPlainButtonStyle())
+                            .accessibilityIdentifier("task-headless-\(session.id)")
+                    }
+                }
+            }
         }
     }
 }

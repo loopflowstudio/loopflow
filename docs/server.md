@@ -115,6 +115,7 @@ $ lf run answer step_00000000000000000000000000000009 --generation 1 continue --
 
 | Operation | What it returns or changes |
 |---|---|
+| `work.list` | Planning tree rooted at `My Work`. Supports live `--subscribe` via `Watch::Planning`. |
 | `machines.state` | `lf machine state --json` returns an array of `Remote<MachineState>`. |
 | `machines.ready` | `lf machine ready --json` returns an array of `Remote<ReadyList>`. |
 | `machine.state` | This Machine's unbound Workspaces and Sessions, plus a `WorkState` for each Work with a live primary Run, live Workspace, open view, or Session that has yet to close. Each Work includes its waiting checkpoints and their addressees, Workspaces with PR, landing and CI status, and Sessions. |
@@ -277,8 +278,10 @@ lf server mobile --status   # show the saved approval and current readiness
 lf server mobile --off      # close phone connections
 ```
 
-A phone signed into the same Tailscale account can open **Session**, **Files**
-(the whole tree), **Changes** and **Shell** for each Task.
+A phone signed into the same Tailscale account can open **Ready** (waiting Flow
+checkpoints across registered Machines, answered directly as person-only
+`session: null` replies), **Session**, **Files** (the whole tree), **Changes**,
+and **Shell** for each Task.
 The paired server routes them to the Machine running the Task. **Session**
 streams a reflowed transcript for interactive and headless Sessions and saves
 steers while they are active. Reading on the phone preserves a held terminal’s

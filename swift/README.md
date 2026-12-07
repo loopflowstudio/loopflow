@@ -17,25 +17,20 @@ uv run python scripts/check_desktop_launch.py
 - Keep `Package.swift`, `project.yml`, and `ios.yml` target/file/GhosttyKit lists aligned.
 - Use `LOOPFLOW_NATIVE_TESTS=1` for native process tests; beware `--skip-build` running stale binaries.
 
-## Atlas surface (fixture mode)
+## Atlas primary surface
 
-The next Desktop surface (`swift/LoopflowMac/Atlas/`) builds directly on the frozen wire contracts in `swift/Loopflow/Models/Contract/` behind `AtlasTransport` (`swift/Loopflow/Services/AtlasTransport.swift`). It has no menu entry in the shipped app until a live server transport replaces the fixture transport; user-facing Desktop docs in `docs/surfaces.md` stay on the current surface until that cutover.
+The primary Desktop window (`swift/LoopflowMac/Atlas/`) builds directly on the frozen wire contracts in `swift/Loopflow/Models/Contract/` behind `AtlasTransport` (`swift/Loopflow/Services/AtlasTransport.swift`). Production and `.live` launches mount `AtlasLiveView` over `LiveAtlasTransport` (`ServerClient`), subscribing to `work.list`, `machines.state`, and `machines.ready`. User-facing Desktop behavior lives in `docs/surfaces.md`.
 
 ```bash
-# Visual launch against tests/fixtures/dto/contract_*.json and a 2-Machine scenario
-LOOPFLOW_UI_TEST_MODE=atlas swift run --package-path swift LoopflowMac
-
-# Headless store, ViewInspector, wire-contract, and design-discipline suites
-swift test --package-path swift --filter 'AtlasStoreTests|AtlasDesktopTests|ContractFixtureTests|DesignDisciplineTests'
+# Headless live-server, store, ViewInspector, protocol, contract, design, and offscreen snapshot suites
+swift test --package-path swift \
+  --filter 'LiveAtlasTransportTests|AtlasStoreTests|AtlasDesktopTests|ServerProtocolTests|ContractFixtureTests|DesignDisciplineTests|OffscreenSnapshotHarnessTests'
 ```
 
-- **What opens:** the compact Pages sidebar separates Open Work from the All Work outliner. Use Search (⌘K) to focus the title, ID, or Area filter. Page visits don't change the working set. Open adds a Work, and the sidebar's hover × closes it or hands it back to its open parent. A Page shows only its available facets. Use Bind on a live unbound Workspace or Session to attach it to a Work.
-- **Readiness & freshness:** `Ready` lists only Flow Checkpoints, blocked landings, and folded quota limits. When a Work is open, its Checkpoints appear on its Open row instead of in Ready. An open parent doesn't hide a closed child's Checkpoints from Ready. Session turn completions never add rows. Cached snapshots paint as `as of HH:mm` before any transport call. Unreachable Machines read `unreachable`, and missing spend reads `—`. The Outliner's `Not started` scope needs Work history. Missing Machine reports do not establish it.
-- **Page and Terminal:** a Page with live Sessions can show its detail, its split terminal deck, or both. The pane strip reads terminal sizing and viewer count from the holder. `Open in…` records an attach request in fixture mode instead of launching another app.
-- **Shared input:** the line below the Page targets the current Flow Checkpoint by default. `Steer instead` previews live Sessions in the selected Work's subtree and names Machines it cannot confirm. An answer draft stays on its original Checkpoint generation if another answer wins. The receipt names the winning answer or shows Session deliveries and `Take it back` while available.
-- **Routing and spend:** open any Work Page and use **Settings & Routing** to choose a scope, from My Work to an individual Task. Edit a Skill to see the winning Agent and the precedence chain. A personal declaration can be set or cleared with **Inherit**. The Git-owned `.lf/config.yaml` layer is read-only. The fixture has an aggregate spend report at My Work, Studio, and Delivery. Unpriced usage shows `—`, and the average includes only priced Tasks.
-- **Workspace actions:** Sync and Publish use the selected live checkout. Land names the PR head it will watch, and Move names a live destination. In the fixture, publish the Laptop's unbound **experiment** Workspace, or move the Studio Mac's unbound **experiment** Workspace to the Laptop. These actions change fixture reports only. They never touch a checkout, a real PR, or an attached Session.
-- **Local persistence:** `desktop-preferences.json` (Open Work and selection) and `atlas-snapshot.json` live under `<LF_HOME>/desktop-cache/atlas-fixture/` in fixture mode. The snapshot holds contract bodies without live status, and each launch starts a fresh fixture transport. Neither file writes to `.lf/config.yaml` or `loopflow.db`.
+- **Live transport & optimistic writes:** `AtlasStore` decodes JSON and builds `AtlasTreeProjection` off `@MainActor` with a latest-wins generation guard. Open Work derives from `MachineState.works[*].open` patched by a `pendingOpen` table keyed by `request_id` (no `DesktopPreferences.openWork`). Open/Close (`⌘W` / Hand back), Checkpoint replies (`checkpoint.reply`), and Steers (`task.steer` / `session.steer` + `steer.get` + `steer.retract`) apply optimistically in memory and roll back with `NoticeCenter` on refusal; `outcome_unknown` never auto-retries.
+- **Freshness & snapshot cache:** `atlas-snapshot.json` lives under `<LF_HOME>/desktop-cache/` (8 MiB cap) and stores bare `AtlasMachine` bodies without live status for zero-transport first paint (`as of HH:mm`). An `unreachable` fleet row changes reachability only and keeps the held body visible; absent Machines are pruned from memory and disk.
+- **Pooled terminal deck:** `AtlasTerminalDeckStore` owns one shared `GhosttySurfacePool` and per-`AtlasSelection` `SessionsWorkspace` cache so Work switches reuse warm PTY surfaces without spawning subprocesses, and quit detaches cleanly. `AtlasSidebarView` and `AtlasOutlinerView` stay isolated from terminal/viewer state.
+- **Fixtures & legacy modes:** `LOOPFLOW_UI_TEST_MODE=atlas` and `AtlasFixtureView` are retired. `AtlasFixtureTransport` stays for headless unit, ViewInspector, and offscreen snapshot tests (`desktop-atlas` at `900×720` and `1440×900` across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`). `AppTestMode.mockWaves` and `emptyWorkspaces` remain routed to legacy `RepoView` until the Step 6 legacy delete sweep.
 
 ## macOS & Swift traps
 

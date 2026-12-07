@@ -124,57 +124,81 @@ or run `lf help page`.
 
 ## Loopflow Desktop
 
-The native macOS app reads the same local store as `lf`; it keeps no copy of its own:
+The native macOS app connects to your local `lf` server over its private Unix
+socket (`work.list`, `machines.state`, and `machines.ready`); it keeps no
+separate source of truth. Launching Desktop paints immediately from its local
+snapshot cache (`as of HH:mm`) before any transport call, then upgrades each
+Machine independently as live reports arrive.
 
-- **Sidebar (⌘1–9):** your [Working Tasks](#working-tasks-in-the-sidebar) in
-  shared order (dragging reorders them for Wave views and CLI lists too).
-- **Paused Tasks:** opening a paused Task on Mac or iPhone opens its conversation.
-  Tap ▶ to resume the interrupted step. At review, at a landing stop with Auto off,
-  or at the end, ▶ lifts the hold and keeps the Task there. At **Waiting: land**,
-  turn on Auto to land or choose a step from **Start from**.
-  The chip beside ▶ shows **Pausing…** or **Unpausing…** while the Machine answers.
-  `lf run` resumes from the saved position.
-  The Auto switch can be turned off during a hold.
-- **Task workspace:** three resizable panes: `session` (conversation — **TUI**
-  by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
-  on **⌘⇧G**), `shell`
-  (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
-  log, local dev URLs). Use **⌘⌃←** / **⌘⌃→** to cycle visible Browser tabs
-  without moving typing focus. **⌘⌥L** switches between the Session and the
-  Browser, or the Shell if the Browser is hidden. Background
-  **Browser** and HTML review panes never steal typing focus when they load or
-  reload; click one to focus it. **Files** opens files read-only by default with one-key
-  **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
-  in-file find, **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
-  history, line and review-page comments shared with **Diff** (⌘↩), and quiet
-  update notices for writes in the scratch directory.
-- The Sidebar and Browser slide in and out while the conversation takes its
-  new width in one step. In narrow Files panes, the file browser slides over
-  the document. macOS Reduce Motion skips the slides.
-- **Dashboards:** saved side-by-side grids of Tasks selected by query. Each
-  tile is headed by the Task's sidebar row, with the sentence saying where its
-  workflow stands.
-- **One row for a Task:** the sidebar, a Dashboard tile, the title bar, the
-  Task's own page and the Portfolio show the same status word for a Task, and
-  the same line when it needs someone. The Portfolio's Now list holds the
-  Tasks that need someone; one that waits only to be started is in the
-  backlog. Click the row anywhere and the Task opens.
-- **Wave and repository views:** the scope's conversation beside its
-  [backlog](#the-backlog) and Task tiles below; a Task with auto on carries an
-  Auto badge on its tile.
-  Every pane zooms and hides on hover; the header's `Show…` menu restores
-  hidden parts.
-- **Memory:** Open **Memory** in a repository window's toolbar or the Portfolio's
-  Wave detail. The panel follows the selected repository, Wave, or Task. Search
-  local and inherited [work memory](work.md#memory) by text, and use a
-  note's **Actions** menu to edit it, promote it to its owner's parent, or retire
-  it. The panel shows pending sync, and the composer shows where the note
-  travels.
-- **⌘K:** jump to a repository, Wave, Task, or Graph. Session actions apply to
-  the focused Session. **Graph processes** appears for a started Task on screen,
-  and **Sort by status** appears for a visible Working Tasks sidebar.
-- **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
-  Machines, and scoped configuration files.
+```text
+┌─────────────────────┬───────────────────────────────────────────────────────┐
+│ Search          ⌘K  │ mini · as of 14:22 · unreachable: Connection refused  │
+│ All Work         M  ├───────────────────────────────────────────────────────┤
+│ Ready            2  │ All Work / Delivery                      [Hand back]  │
+│ ─────────────────── │ Page + Terminal  │  Terminal  │  Page                 │
+│ Open                │                                                       │
+│   Wire server       │ Wire server transport      │ Session · Laptop (120×40)│
+│   Checkpoint ship…  │ Brief, Run, Workspace,     │ $ cargo test ...         │
+│   Delivery          │ Sessions, Settings & Spend │ (warm Ghostty terminal)  │
+│   delivery · LOO-9  ├────────────────────────────┴──────────────────────────┤
+│                     │ Checkpoint · Ship this PR?             Steer instead  │
+│                     │ [ 1 Continue ]  [ 2 Iterate ]             [ Answer ]  │
+└─────────────────────┴───────────────────────────────────────────────────────┘
+```
+
+- **Pages sidebar:** **Search** (**⌘K**) jumps to **All Work** and focuses the
+  filter; **All Work** (`M`) shows the unified Work tree; **Ready** shows the
+  count of waiting Flow items across Machines. **Open** lists your working set
+  from `MachineState.works[*].open` across Machines, with waiting Checkpoints
+  surfaced right on the row. Visiting a Page does not add it to **Open**; click
+  **Open** to add it, or hover `×` / press **⌘W** to close it (or **Hand back**
+  to an open parent).
+- **All Work & Ready:** **All Work** filters the Work tree (**Whole tree**,
+  **Active only**, **Not started**) by title, ID, or Area, plus unbound
+  Workspaces and Sessions that can be bound to Work. **Not started** requires
+  Work history; missing Machine reports never establish it. **Ready** shows only
+  Flow Checkpoints addressed to you, blocked landings, and folded quota limits —
+  never Session turn completions. Open Work shows its Checkpoints on its **Open**
+  row instead of duplicating them in **Ready** (an open parent does not hide a
+  closed child's Checkpoints).
+- **Work Pages & pooled terminal deck:** Every Work, unbound Workspace, or
+  unbound Session opens a Page showing only the facets it actually has: Brief,
+  Run & Checkpoints, Workspaces (**Sync**, **Publish**, **Land…**, **Move…**),
+  Sessions, **Settings & Routing** (live Skill-to-Agent precedence and spend,
+  with unpriced spend shown as `—`), Children, and planning metadata. When a
+  Page has live attachable Sessions, switch between **Page + Terminal**,
+  **Terminal**, and **Page**. Terminal surfaces live in a shared Ghostty pool so
+  switching between Work Pages reuses warm PTYs without respawning or
+  reattaching, and quitting Desktop detaches cleanly without stopping held
+  Sessions. **Open in…** opens a Session in Ghostty, Herdr, or Rex.
+- **Shared input line:** Below each Page, the input line targets a waiting Flow
+  Checkpoint by default — press `1` / `2` for discrete choices, or click
+  **Steer instead** to target live Sessions in the Work's subtree (previewing
+  which Sessions will receive it and naming any Machines that cannot be
+  confirmed). Press `Enter` to send immediately or `⌘Enter` for after-turn
+  delivery. Receipts stream live (`sending → saved → delivered`, or
+  `sending → accepted` / `already answered`), with **Take it back** while a
+  steer is still retractable. If another answer wins a Checkpoint, your draft
+  stays pinned to its original generation instead of silently retargeting.
+- **Freshness & offline recovery:** When every Machine is live, the freshness
+  strip stays hidden. Cached or unreachable Machines appear in a single compact
+  strip (`as of HH:mm` or `as of HH:mm · unreachable: <reason>`). An unreachable
+  Machine keeps its last held report visible rather than emptying the sidebar,
+  and Open, Close, and reply controls for its Work disable until it returns.
+  Removing a Machine (unregistered or ended rental) removes it from memory and
+  the snapshot cache.
+- **Deep links & Settings:** Opening a `loopflow://` Work link opens that Work's
+  Page in Desktop. Press **⌘,** to open [Settings](#settings) for appearance,
+  shortcuts, phone access, Machines, and scoped configuration files.
+
+| Key | Does |
+|---|---|
+| **⌘K** | Focus the **All Work** filter by title, ID, or Area |
+| `M` | Switch to **All Work** |
+| **⌘W** | Close the current open Work (or **Hand back** to its open parent) |
+| `1` / `2` | Choose a discrete Flow Checkpoint option in the input line |
+| `Enter` / **⌘Enter** | Send a Steer immediately (`Enter`) or after the current turn (**⌘Enter**) |
+| **⌘,** | Open [Settings](#settings) |
 
 ### A Task on another Machine
 
@@ -413,11 +437,18 @@ pages open in the browser.
 
 ### Changes show at once
 
-Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
-update the UI on the click, including for remote Machines and the phone. If the
-Machine refuses, the row returns and a single bottom Notice explains why
-(auto-dismissing after 6 seconds; **Complete** posts a Notice with **Undo**,
-which reopens the Task).
+Open and Close (**⌘W** / **Hand back**), Flow Checkpoint replies, Steers, and
+Task actions (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
+update the UI immediately, including for remote Machines and the phone. Each
+write carries a client `request_id` so a brief local link drop can resend safely
+without duplicating it. If the Machine refuses, the optimistic change rolls back
+(restoring any draft) and a single bottom Notice explains why (auto-dismissing
+after 6 seconds; **Complete** posts a Notice with **Undo**, which reopens the
+Task).
+
+If the server answers `outcome_unknown`, Desktop never auto-retries and never
+silently pretends nothing happened — it posts a Notice while live subscriptions
+reconcile the actual state.
 
 Completing a parent with open children asks before writing. In Desktop,
 **Complete Task…** opens a dialog naming the open children: when any open
@@ -430,9 +461,9 @@ tapping **Complete** keeps the row in place and asks between **Move Children
 Up** and **Abandon Children**. **Reopen Task** works on both done and abandoned
 Tasks.
 
-If the Machine pauses briefly, edits still show immediately and flush once it
-reconnects. After ~10 seconds offline, mutation controls disable until the
-connection returns. See [Connect clients](server.md) for connection recovery.
+When a Machine is unreachable, Open, Close, and reply controls for its Work
+disable while its last held report remains visible. See
+[Connect clients](server.md) for connection recovery.
 
 ### Working Tasks in the sidebar
 
@@ -747,11 +778,14 @@ connection errors from ended rentals.
 
 ## Loopflow for iPhone
 
-Loopflow for iPhone opens on **Working**. Switch to **Ready for you** to filter
-the Task list. That filter is separate from the Flow-driven checkpoint inbox.
-For checkpoints addressed to you across registered Machines, use
-`lf machine ready`. The Atlas Work tree and native checkpoint inbox are still
-planned for iPhone.
+Loopflow for iPhone opens on **Working**. Switch to **Ready** for the
+Flow-driven checkpoint inbox across registered Machines (`machines.ready`),
+showing waiting Checkpoints, blocked landings, folded quota limits, and each
+Machine's freshness (`live`, `as of HH:mm`, or `unreachable`). Answer a
+Checkpoint inline (`sending → accepted` / `already answered`, with rollback and
+a Notice on refusal) or tap a row to open its reflowed **Chat** transcript.
+The **Ready for you** Task-list filter remains available beside **Working**; the
+full Work tree outliner is still planned for iPhone.
 
 Open a Task on your iPhone or iPad over Tailscale. A Task with a conversation
 opens in **Chat**. Until it has one, it opens in **Changes**. Reading, steering,

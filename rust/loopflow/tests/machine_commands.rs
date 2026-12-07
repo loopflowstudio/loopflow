@@ -7098,6 +7098,124 @@ echo %local-tab
 }
 
 #[test]
+fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+    use loopflow_model::id::LfSessionId;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let session = LfSessionId::from("session_00000000000040008000000000000000");
+    plan.remote.test_session(
+        session.as_str(),
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    rusqlite::Connection::open(plan.remote.path().unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET task_id=?1, interactive=0 WHERE id=?2",
+            [task.as_str(), session.as_str()],
+        )
+        .unwrap();
+    assert!(plan.local.session(session.as_str()).unwrap().is_none());
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let mini_server = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut laptop = Connection::open_at(Path::new(&socket)).unwrap();
+    let mini_socket =
+        loopflow_execution::machine::socket_path_at(&fixture.root.path().join("remote/store"))
+            .unwrap();
+    let mut mini = Connection::open_at(&mini_socket).unwrap();
+    for connection in [&laptop, &mini] {
+        connection
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+    }
+    let query = |task| Read::SessionContinuity {
+        session: session.clone(),
+        task,
+    };
+    let routed = || query(Some(task.to_string()));
+    let local = mini.subscribe(query(None), None).unwrap();
+    let followed = laptop.subscribe(routed(), None).unwrap();
+    let reading =
+        |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
+    assert_eq!(reading(&mut laptop, &followed), reading(&mut mini, &local));
+    assert_eq!(
+        laptop
+            .query(query(None))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap()
+            .code,
+        ErrorCode::NotFound
+    );
+
+    let mac = ContinuitySeat {
+        id: "mac".into(),
+        device: "Mac".into(),
+    };
+    let saved = laptop
+        .request(ServerOperation::SessionDraftSet {
+            session: session.clone(),
+            task: Some(task.to_string()),
+            seat: mac.clone(),
+            text: DraftText("Keep this on the owning Machine".into()),
+        })
+        .unwrap()
+        .result;
+    assert_eq!(reading(&mut mini, &local), saved);
+    assert_eq!(reading(&mut laptop, &followed), saved);
+    assert_eq!(laptop.query(routed()).unwrap().result, saved);
+
+    let handoff = laptop
+        .request(ServerOperation::SessionReadingHandoff {
+            session: session.clone(),
+            task: Some(task.to_string()),
+            seat: mac,
+            last_read_key: TranscriptItemKey {
+                source_gen: "remote".into(),
+                record_locator: "line:1".into(),
+                part_ordinal: 0,
+            },
+        })
+        .unwrap()
+        .result;
+    assert_eq!(reading(&mut mini, &local), handoff);
+    assert_eq!(reading(&mut laptop, &followed), handoff);
+    let claimed = laptop
+        .request(ServerOperation::SessionDraftClaim {
+            session,
+            task: Some(task.to_string()),
+            seat: ContinuitySeat {
+                id: "phone".into(),
+                device: "iPhone".into(),
+            },
+        })
+        .unwrap()
+        .result;
+    assert_eq!(claimed["text"], "Keep this on the owning Machine");
+    assert_eq!(reading(&mut mini, &local), claimed["continuity"]);
+    assert_eq!(reading(&mut laptop, &followed), claimed["continuity"]);
+    fs::write(flags.join("down"), "").unwrap();
+    drop(mini);
+    drop(mini_server);
+    let unavailable = laptop.reading(&followed).unwrap().unwrap();
+    assert!(
+        unavailable["unavailable"]
+            .as_str()
+            .unwrap()
+            .contains("mini"),
+        "{unavailable}"
+    );
+    assert!(unavailable["body"].is_null(), "{unavailable}");
+}
+
+#[test]
 fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::{ClientMessage, Operation};

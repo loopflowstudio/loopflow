@@ -30,7 +30,16 @@ impl Operation {
     }
 
     pub(super) fn is_write(&self) -> bool {
-        self.write().is_some() || matches!(self, Self::Server(ServerOperation::RentalRent { .. }))
+        self.write().is_some()
+            || matches!(
+                self,
+                Self::Server(
+                    ServerOperation::RentalRent { .. }
+                        | ServerOperation::SessionDraftSet { .. }
+                        | ServerOperation::SessionDraftClaim { .. }
+                        | ServerOperation::SessionReadingHandoff { .. }
+                )
+            )
     }
 }
 
@@ -69,11 +78,26 @@ mod tests {
             include_str!(
                 "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
             ),
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff.json"),
         ] {
             let mut request: Value = from_str(fixture).unwrap();
             request["operation"].as_object_mut().unwrap().remove("task");
             assert!(from_value::<ClientMessage>(request).is_err());
         }
+    }
+
+    #[test]
+    fn session_continuity_draft_save_keeps_text_out_of_debug_output() {
+        let raw = include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"
+        );
+        let frame: ClientMessage = serde_json::from_str(raw).unwrap();
+        let wire = serde_json::to_value(&frame).unwrap();
+        let text = wire["operation"]["text"].as_str().unwrap();
+        assert!(!format!("{frame:?}").contains(text));
     }
 
     #[test]

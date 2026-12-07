@@ -6,6 +6,10 @@
 use super::schema::Untyped;
 use crate::engine::{Error, ErrorCode};
 use crate::read_stream::SubscriptionFrame;
+use loopflow_model::contract::{
+    ContinuitySeat, DraftText, SessionContinuity, SessionDraftClaim, TranscriptItemKey,
+};
+use loopflow_model::id::LfSessionId;
 use loopflow_model::plan::{
     NotTakenRecord, PlanApplyRequest, PlanApplyResponse, PlanChangesRequest, PlanChangesResponse,
 };
@@ -307,6 +311,35 @@ pub enum ServerOperation {
     #[serde(rename = "session.boundary")]
     #[schemars(extend("x-result" = generator.subschema_for::<SessionBoundaryAnswer>()))]
     SessionBoundary(SessionBoundary),
+    /// Save or clear the draft held by this install. No text in the answer.
+    #[serde(rename = "session.draft.set")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
+    SessionDraftSet {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+        seat: ContinuitySeat,
+        text: DraftText,
+    },
+    /// Transfer the draft and return its text to the claiming install.
+    #[serde(rename = "session.draft.claim")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionDraftClaim>()))]
+    SessionDraftClaim {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+        seat: ContinuitySeat,
+    },
+    /// Save the source install's bottom-most visible transcript item.
+    #[serde(rename = "session.reading.handoff")]
+    #[schemars(extend("x-result" = generator.subschema_for::<SessionContinuity>()))]
+    SessionReadingHandoff {
+        session: LfSessionId,
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
+        seat: ContinuitySeat,
+        last_read_key: TranscriptItemKey,
+    },
     /// One saved steer: its owner, its cross-Machine origin, whether it can
     /// still be retracted, and each Session's receipt. Null when the
     /// Machine that answers never saved it.

@@ -4,6 +4,43 @@ const WAVE_DETAIL: &str = include_str!("../../../tests/fixtures/dto/wave_detail.
 const ROADMAP: &str = include_str!("../../../tests/fixtures/dto/roadmap_snapshot.json");
 
 #[test]
+fn session_continuity_keeps_nullable_metadata_and_private_claim_text_distinct() {
+    use loopflow_model::contract::{SessionContinuity, SessionDraftClaim};
+    use serde_json::{from_str, from_value, to_value, Value};
+
+    let wire: Value = from_str(include_str!(
+        "../../../tests/fixtures/dto/session_continuity.json"
+    ))
+    .unwrap();
+    let response: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_continuity_answer.json"
+    ))
+    .unwrap();
+    assert_eq!(response["result"], wire);
+    assert_eq!(
+        to_value(from_value::<SessionContinuity>(wire.clone()).unwrap()).unwrap(),
+        wire
+    );
+    for field in ["draft", "handoff"] {
+        let mut missing = wire.clone();
+        missing[field] = Value::Null;
+        assert!(from_value::<SessionContinuity>(missing.clone()).is_ok());
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(from_value::<SessionContinuity>(missing).is_err());
+    }
+    let answer: Value = from_str(include_str!(
+        "../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json"
+    ))
+    .unwrap();
+    let claim: SessionDraftClaim = from_value(answer["result"].clone()).unwrap();
+    assert!(!format!("{claim:?}").contains(&claim.text.0));
+    assert_eq!(to_value(claim).unwrap(), answer["result"]);
+    let mut leaked = wire;
+    leaked["text"] = answer["result"]["text"].clone();
+    assert!(from_value::<SessionContinuity>(leaked).is_err());
+}
+
+#[test]
 fn steer_receipt_requires_its_delivery_and_nullable_machine() {
     use loopflow_execution::engine::steer::SteerReceipt;
     let task = include_str!("../../../tests/fixtures/dto/task_steer_receipt.json");

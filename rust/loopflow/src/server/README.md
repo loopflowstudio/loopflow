@@ -87,7 +87,8 @@ subscription names it in an `unavailable` frame.
 `session.draft.set`, `session.draft.claim`, and `session.reading.handoff`
 (additive `ServerOperation` requests on protocol revision 19) hold one
 ephemeral draft and one reading-position handoff per Session strictly in server
-memory, touching zero SQLite tables.
+memory. The server checks the existing Session record but writes neither
+continuity data nor request receipts to SQLite.
 
 ```json
 // Subscribe to continuity metadata (never includes raw draft text)
@@ -102,8 +103,8 @@ memory, touching zero SQLite tables.
   "text": "Check the retry budget before landing.",
   "continuity": {
     "session_id": "session_21fe…",
-    "draft": {"holder": {"id": "seat_iphone_1", "device": "iPhone"}, "char_count": 38, "updated_at": 1796507012},
-    "handoff": {"from": {"id": "seat_mac_1", "device": "Mac"}, "last_read_key": {"source_gen": "gen_1", "record_locator": "line:18", "part_ordinal": 0}, "handed_off_at": 1796507004}
+    "draft": {"holder": {"id": "seat_iphone_1", "device": "iPhone"}, "char_count": 38, "updated_at": 1796507012000},
+    "handoff": {"from": {"id": "seat_mac_1", "device": "Mac"}, "last_read_key": {"source_gen": "gen_1", "record_locator": "line:18", "part_ordinal": 0}, "handed_off_at": 1796507004000}
   }
 }
 ```
@@ -116,8 +117,9 @@ memory, touching zero SQLite tables.
   subscribers so the previous holder clears its composer, and is idempotent for
   the current holder (enabling lost-reply recovery); it returns `not_found` when
   no draft exists. `session.reading.handoff` records `{ from, last_read_key,
-  handed_off_at }` without carrying draft text (clients flush any pending
-  `session.draft.set` first on the same ordered connection).
+  handed_off_at }` without carrying draft text. Await any pending
+  `session.draft.set` before sending the handoff. Both timestamps are Unix
+  milliseconds.
 - **Privacy and lifecycle.** Draft text stays only in server RAM (never written
   to SQLite, `.lf/journal`, or logs; debug formatting redacts it) and never
   appears on `session.continuity` broadcasts. All four operations return
@@ -126,11 +128,13 @@ memory, touching zero SQLite tables.
   continuity cleanly while clients retain their local drafts.
 - **Peer routing and bounds.** Passing `task` forwards all four operations to
   the Task's owning Machine (`session.continuity` subscriptions follow Task
-  moves and emit `unavailable` when that Machine is offline). Drafts are capped
+  moves and emit `unavailable` when that Machine is offline). The old Machine's
+  in-memory draft and handoff do not migrate. Drafts are capped
   at `64 KiB` UTF-8 (`seat.id` 1–128 bytes, `seat.device` 1–64 bytes,
   `TranscriptItemKey` string fields ≤ 512 bytes; invalid inputs return
   `invalid`). The store tracks up to `1,024` Sessions and prunes entries idle
-  over 24 hours (`SystemTime`).
+  over 24 hours on writes. At capacity, it evicts the oldest entry without an
+  active watch or answers `busy` if all entries are watched.
 
 ## Client contract invariants
 

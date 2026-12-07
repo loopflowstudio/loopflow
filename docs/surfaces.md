@@ -708,9 +708,9 @@ terminal, shifts terminal focus, or resizes the held PTY.
 
 - **One held draft per Session.** Drafting in Chat syncs to the owning Machine
   after a short pause (no per-keystroke mirroring) and clears immediately when
-  the composer is emptied or sent. Draft text lives only in the Machine server's
-  memory (up to 24 hours idle—never written to SQLite, journals, or logs), and
-  other devices receive only the holding device and character count until one
+  the composer is emptied or sent. The Machine keeps draft text only in memory
+  and prunes drafts left idle for 24 hours on later continuity writes. Other
+  devices receive only the holding device and character count until one
   explicitly taps **Continue here**. Local drafts survive disconnects and server
   restarts untouched, and older servers that do not support continuity stay
   quiet while Chat and steers keep working.
@@ -738,8 +738,9 @@ terminal, shifts terminal focus, or resizes the held PTY.
   of inventing counts. Switching away from Desktop on a Mac keeps reading live
   and never adds a catch-up rule. When both a handoff rule and a catch-up rule
   are present, Chat scrolls to the handoff rule.
-- **Tasks on another Machine.** Drafts, handoffs, and continuity subscriptions
-  route to the Task's owning Machine and follow Task moves automatically.
+- **Tasks on another Machine.** Draft requests, handoff requests, and
+  continuity subscriptions follow the Task to its owning Machine. Drafts
+  and handoffs held in the old Machine's memory do not migrate.
 
 ## Script Desktop
 

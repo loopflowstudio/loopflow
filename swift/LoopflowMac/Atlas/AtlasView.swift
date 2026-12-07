@@ -5,6 +5,7 @@ struct AtlasView: View {
     let store: AtlasStore
     @Environment(\.palette) private var palette
     @FocusState private var filterFocused: Bool
+    @State private var deck = AtlasTerminalDeckStore()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -19,7 +20,7 @@ struct AtlasView: View {
                 case .ready:
                     AtlasOutlinerView(store: store, ready: true, filterFocused: $filterFocused)
                 case .page(let selection):
-                    AtlasPage(store: store, selection: selection)
+                    AtlasPage(store: store, selection: selection, deck: deck)
                         .id(selection)
                 }
             }
@@ -29,7 +30,9 @@ struct AtlasView: View {
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
+        .overlay(alignment: .bottom) { NoticeView(center: store.notices) }
         .task { await store.observe() }
+        .onChange(of: store.projection.retainedSessions) { _, sessions in deck.retain(sessions) }
     }
 
     private func search() {
@@ -69,41 +72,28 @@ struct AtlasFreshnessStrip: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        let reports = store.machines.filter { !$0.value.stateReach.isLive || !$0.value.readyReach.isLive }
+        if !reports.isEmpty || store.workListError != nil || store.fleetError != nil {
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.lg) {
-                    ForEach(store.machines.keys.sorted(), id: \.self) { id in
-                        if let machine = store.machines[id] {
-                            Text("\(atlasMachineName(machine)) · \(status(id))")
+                    ForEach(reports.keys.sorted(), id: \.self) { id in
+                        if let machine = reports[id] {
+                            let state = machine.stateReach.freshness(observedAt: machine.state?.observedAt)
+                            let ready = machine.readyReach.freshness(observedAt: machine.ready?.observedAt)
+                            let status = state == ready ? state : "State \(state) · Ready \(ready)"
+                            Text("\(store.machineName(id)) · \(status)")
                         }
                     }
+                    if let error = store.workListError { Text("Work list unavailable · \(error)") }
+                    if let error = store.fleetError { Text("Machine reports unavailable · \(error)") }
                 }
             }
             .scrollIndicators(.hidden)
-            if let error = store.workListError { Text("Work list unavailable · \(error)") }
-            if let error = store.fleetError { Text("Machine reports unavailable · \(error)") }
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, Spacing.xxl)
+            .padding(.vertical, Spacing.sm)
         }
-        .font(Typography.meta)
-        .foregroundStyle(palette.textSecondary)
-        .padding(.horizontal, Spacing.xxl)
-        .padding(.vertical, Spacing.sm)
-    }
-
-    private func status(_ id: String) -> String {
-        let state = atlasFreshness(store.machineStates[id])
-        let ready = atlasFreshness(store.readyLists[id])
-        return state == ready ? state : "State \(state) · Ready \(ready)"
-    }
-
-}
-
-func atlasFreshness<Value>(_ reading: Remote<Value>?) -> String {
-    switch reading {
-    case .live: "live"
-    case .cached(let at, _): atlasAsOf(at)
-    case .unreachable(_, let at, let reason):
-        ["unreachable", at.map(atlasAsOf), reason].compactMap { $0 }.joined(separator: " · ")
-    case nil: "awaiting report"
     }
 }
 
@@ -115,7 +105,7 @@ func atlasAsOf(_ at: Int64) -> String {
     "as of " + Date(timeIntervalSince1970: TimeInterval(at)).formatted(.dateTime.hour().minute())
 }
 
-func atlasEvidence<Value>(_ report: AtlasTreeProjection.Report<Value>) -> String {
+func atlasEvidence<Value: Sendable>(_ report: AtlasTreeProjection.Report<Value>) -> String {
     [atlasMachineName(report.machine), report.cachedAt.map(atlasAsOf)].compactMap { $0 }.joined(separator: " · ")
 }
 

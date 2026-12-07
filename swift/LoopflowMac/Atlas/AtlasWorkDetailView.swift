@@ -32,11 +32,13 @@ struct AtlasWorkDetailView: View {
                 }
                 Spacer()
                 if let work {
-                    if store.preferences.openWork.contains(work.id) {
-                        let parent = store.projection.openAncestor(of: work.id, in: store.preferences.openWork)
+                    if store.openWork.contains(work.id) {
+                        let parent = store.projection.openAncestor(of: work.id, in: store.openWork)
                         Button(parent == nil ? "Close" : "Hand back") { store.close(work.id) }
+                            .disabled(!store.canSetOpen(work.id))
                     } else {
                         Button("Open") { store.open(work.id) }
+                            .disabled(!store.canSetOpen(work.id))
                     }
                 }
             }
@@ -244,7 +246,7 @@ struct AtlasChildrenView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let isOpen = store.preferences.openWork.contains(work)
+        let isOpen = store.openWork.contains(work)
         AtlasFacet("Children") {
             if isOpen {
                 Picker("Children scope", selection: $showingAll) {
@@ -255,7 +257,7 @@ struct AtlasChildrenView: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
             }
-            let visible = isOpen && !showingAll ? store.projection.reporting(to: work, open: store.preferences.openWork) : children
+            let visible = isOpen && !showingAll ? store.projection.reporting(to: work, open: store.openWork) : children
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {

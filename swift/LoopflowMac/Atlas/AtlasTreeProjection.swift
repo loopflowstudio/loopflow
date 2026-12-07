@@ -4,15 +4,15 @@ enum AtlasFilter {
     case all, ready, running, active, notStarted
 }
 
-struct AtlasTreeProjection {
+struct AtlasTreeProjection: Sendable {
     /// A payload remains attributable to the reporting Machine even when its
     /// Work appears on another Machine too. nil cachedAt means a live report.
-    struct Report<Value> {
+    struct Report<Value: Sendable>: Sendable {
         let machine: MachineRef
         let cachedAt: Int64?
         let value: Value
 
-        func withValue<Other>(_ value: Other) -> Report<Other> {
+        func withValue<Other: Sendable>(_ value: Other) -> Report<Other> {
             Report<Other>(machine: machine, cachedAt: cachedAt, value: value)
         }
     }
@@ -28,8 +28,8 @@ struct AtlasTreeProjection {
         var id: WorkId { work.id }
     }
 
-    struct ReadyLine: Identifiable {
-        enum ID: Hashable {
+    struct ReadyLine: Identifiable, Sendable {
+        enum ID: Hashable, Sendable {
             case quota(String)
             case item(machine: String, key: String)
         }
@@ -43,8 +43,10 @@ struct AtlasTreeProjection {
         let unconfirmedMachines: [MachineRef]
     }
 
-    private let machines: [String: MachineRef]
-    private let machineStates: [String: Remote<MachineState>]
+    private let machines: [String: AtlasMachine]
+    private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
+    var retainedSessions: Set<SessionAddress> { Set(sessionStatuses.keys) }
+    private var sessionWork: [SessionAddress: WorkId] = [:]
     private let works: [WorkId: Work]
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
@@ -55,11 +57,8 @@ struct AtlasTreeProjection {
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
-    init(works: [Work], machines: [String: MachineRef],
-         states machineStates: [String: Remote<MachineState>],
-         ready readyLists: [String: Remote<ReadyList>]) {
+    init(works: [Work], machines: [String: AtlasMachine]) {
         self.machines = machines
-        self.machineStates = machineStates
         self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
@@ -75,9 +74,21 @@ struct AtlasTreeProjection {
 
         var quotaLines: [String: Int] = [:]
         for id in machines.keys.sorted() {
-            if let state = Self.report(machineStates[id], machine: machines[id]) {
+            guard let machine = machines[id], let reference = machine.machine else { continue }
+            if let body = machine.state {
+                let state = Report(machine: reference, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
+                                   value: body)
+                for session in body.unboundSessions where Self.isAttachable(session) {
+                    let address = SessionAddress(machine: id, id: session.id)
+                    sessionStatuses[address] = state.withValue(session)
+                }
                 for work in state.value.works {
                     states[work.workId, default: []].append(state.withValue(work))
+                    for session in work.sessions where Self.isAttachable(session) {
+                        let address = SessionAddress(machine: id, id: session.id)
+                        sessionStatuses[address] = state.withValue(session)
+                        sessionWork[address] = work.workId
+                    }
                     for workspace in work.workspaces {
                         workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
                     }
@@ -89,8 +100,10 @@ struct AtlasTreeProjection {
                 }
                 unboundSessions += state.value.unboundSessions.map(state.withValue)
             }
-            guard let list = Self.report(readyLists[id], machine: machines[id]) else { continue }
-            for item in list.value.items {
+            guard let body = machine.ready else { continue }
+            let list = Report(machine: reference, cachedAt: machine.readyReach.cachedAt(observedAt: body.observedAt),
+                              value: body)
+            for item in body.items {
                 let report = list.withValue(item)
                 switch item.kind {
                 case .checkpoint, .landingBlocked:
@@ -232,8 +245,8 @@ struct AtlasTreeProjection {
     func steerReach(for id: WorkId) -> SteerReach {
         let sessions = subtree(id).flatMap(workSessions).filter(Self.liveSession)
         let unconfirmed = machines.keys.sorted().compactMap { id -> MachineRef? in
-            if case .live = machineStates[id] { return nil }
-            return machines[id]
+            guard let machine = machines[id], !machine.stateReach.isLive else { return nil }
+            return machine.machine
         }
         return SteerReach(sessions: sessions, unconfirmedMachines: unconfirmed)
     }
@@ -258,13 +271,17 @@ struct AtlasTreeProjection {
         }
     }
 
+    func liveSession(at address: SessionAddress) -> SessionStatus? {
+        guard let report = sessionStatuses[address], Self.liveSession(report) else { return nil }
+        return report.value
+    }
+
     func hasLiveSession(_ address: SessionAddress) -> Bool {
-        guard case .live(let state) = machineStates[address.machine] else { return false }
-        func matches(_ session: SessionStatus) -> Bool {
-            session.id == address.id && Self.isAttachable(session)
-        }
-        return state.unboundSessions.contains(where: matches)
-            || state.works.contains { $0.sessions.contains(where: matches) }
+        liveSession(at: address) != nil
+    }
+
+    func work(for address: SessionAddress) -> WorkId? {
+        sessionWork[address]
     }
 
     func checkpoint(for work: WorkId) -> Report<Checkpoint>? {
@@ -309,16 +326,7 @@ struct AtlasTreeProjection {
         return result
     }
 
-    private static func report<Value: Codable>(
-        _ reading: Remote<Value>?, machine: MachineRef?
-    ) -> Report<Value>? {
-        guard let machine else { return nil }
-        switch reading {
-        case .live(let value): return Report(machine: machine, cachedAt: nil, value: value)
-        case .cached(let at, let value): return Report(machine: machine, cachedAt: at, value: value)
-        case .unreachable, nil: return nil
-        }
-    }
+
 }
 
 private extension ReadyItem {

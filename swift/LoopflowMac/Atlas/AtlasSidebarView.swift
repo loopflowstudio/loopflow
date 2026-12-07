@@ -26,7 +26,7 @@ struct AtlasSidebarView: View {
                 .padding(.bottom, Spacing.xs)
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    ForEach(store.projection.openEntries(store.preferences.openWork)) { entry in
+                    ForEach(store.projection.openEntries(store.openWork)) { entry in
                         AtlasOpenRow(store: store, entry: entry)
                     }
                 }
@@ -68,12 +68,12 @@ private struct AtlasOpenRow: View {
     @State private var hovering = false
 
     private var parent: Work? {
-        store.projection.openAncestor(of: entry.id, in: store.preferences.openWork)
+        store.projection.openAncestor(of: entry.id, in: store.openWork)
     }
 
     private var location: String {
         let chain = store.projection.ancestors(of: entry.id)
-            .prefix { !store.preferences.openWork.contains($0.id) }
+            .prefix { !store.openWork.contains($0.id) }
             .filter { $0.parentId != nil }
             .reversed()
         return ([entry.work.shortName ?? entry.id.rawValue] + chain.map(\.title)).joined(separator: " · ")
@@ -106,6 +106,7 @@ private struct AtlasOpenRow: View {
                     .opacity(hovering ? 1 : 0)
             }
             .buttonStyle(.plain)
+            .disabled(!store.canSetOpen(entry.id))
             .accessibilityLabel(parent == nil ? "Close \(entry.work.title)" : "Hand back \(entry.work.title)")
             .help(parent == nil ? "Close" : "Hand back to \(parent?.title ?? "")")
         }

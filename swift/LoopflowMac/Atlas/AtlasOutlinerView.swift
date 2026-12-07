@@ -43,7 +43,7 @@ struct AtlasOutlinerView: View {
                 message("Work history is unavailable. Missing Machine reports don’t show whether Work has started.")
             } else {
                 let entries = store.projection.entries(ready ? .ready : filter,
-                                                       open: store.preferences.openWork, search: ready ? "" : search)
+                                                       open: store.openWork, search: ready ? "" : search)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         if !entries.isEmpty {
@@ -182,7 +182,7 @@ struct AtlasWorkRow: View {
     @Environment(\.palette) private var palette
 
     private var reports: [AtlasTreeProjection.Report<WorkState>] { store.projection.states[entry.id] ?? [] }
-    private var isOpen: Bool { store.preferences.openWork.contains(entry.id) }
+    private var isOpen: Bool { store.openWork.contains(entry.id) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -232,7 +232,7 @@ struct AtlasWorkRow: View {
                 .foregroundStyle(palette.textSecondary)
             } checkpoints: {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    let items = ready ? store.projection.readyReports(for: entry.id, open: store.preferences.openWork)
+                    let items = ready ? store.projection.readyReports(for: entry.id, open: store.openWork)
                         : store.projection.ready[entry.id] ?? []
                     if items.isEmpty { Text("—") }
                     ForEach(items.indices, id: \.self) { index in
@@ -247,6 +247,7 @@ struct AtlasWorkRow: View {
                     Button(isOpen ? "Close" : "Open") {
                         if isOpen { store.close(entry.id) } else { store.open(entry.id) }
                     }
+                    .disabled(!store.canSetOpen(entry.id))
                 }
                 .buttonStyle(.borderless)
                 .font(Typography.meta)

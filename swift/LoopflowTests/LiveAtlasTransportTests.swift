@@ -32,8 +32,7 @@ struct LiveAtlasTransportTests {
                 defer { group.cancelAll() }
                 try await awaitAtlasChange {
                     store.projection.work(work) != nil && store.machines.keys.contains {
-                        if case .live = store.readyLists[$0] { return store.isLive($0) }
-                        return false
+                        store.machines[$0]?.readyReach.isLive == true && store.isLive($0)
                     }
                 }
                 #expect(store.projection.entries(.all).count < 250)
@@ -43,12 +42,16 @@ struct LiveAtlasTransportTests {
                 let created = WorkId(try #require((new["task"] as? [String: Any])?["id"] as? String))
                 try await awaitAtlasChange { store.projection.work(created)?.title == "Created while observing" }
 
-                let requestID = UUID().uuidString
-                let opened = try #require(try await transport.setWorkOpen(work, open: true, requestID: requestID))
-                #expect(try await transport.setWorkOpen(work, open: true, requestID: requestID) == opened)
+                let opening = try #require(store.open(work))
+                #expect(store.openWork.contains(work))
+                await opening.value
                 try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.open } == true }
-                #expect(try await transport.setWorkOpen(work, open: false, requestID: UUID().uuidString) == nil)
+                let closing = try #require(store.close(work))
+                #expect(!store.openWork.contains(work))
+                await closing.value
                 try await awaitAtlasChange { store.projection.states[work]?.contains { $0.value.open } != true }
+                _ = try await transport.setWorkOpen(work, open: true, requestID: UUID().uuidString)
+                try await awaitAtlasChange { store.openWork.contains(work) }
 
                 let usage = try #require(try await store.usage(for: work))
                 #expect(usage.totalCostUsd == nil)

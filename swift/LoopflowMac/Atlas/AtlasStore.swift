@@ -15,9 +15,26 @@ final class AtlasStore {
     private let logger = Logger(subsystem: "studio.loopflow", category: "atlas")
 
     private var workList: WorkList?
-    private(set) var machines: [String: MachineRef] = [:]
-    private(set) var machineStates: [String: Remote<MachineState>] = [:]
-    private(set) var readyLists: [String: Remote<ReadyList>] = [:]
+    private(set) var machines: [String: AtlasMachine] = [:]
+    @ObservationIgnored private var fleet: [String: AtlasMachine] = [:]
+    private var stateRoster: Set<String>?
+    private var confirmedOpen: [WorkId: Set<String>] = [:]
+    private var pendingOpen: [WorkId: OpenChange] = [:]
+    private var projectionGeneration = 0
+    private var navigationGeneration = 0
+    let notices = NoticeCenter()
+
+    private struct OpenChange {
+        let requestID = UUID().uuidString
+        let owners: Set<String>
+        var open: Bool
+        var phase = Phase.sending
+
+        enum Phase {
+            case sending, observed, answered
+        }
+    }
+
     private(set) var projection: AtlasTreeProjection
     private(set) var workListError: String?
     private var stateError: String?
@@ -41,18 +58,12 @@ final class AtlasStore {
         canvas = savedPreferences.selection.map(AtlasCanvas.page) ?? .allWork
 
         let snapshot = cache.load()
-        let states = (snapshot?.machines ?? [:]).compactMapValues { entry in
-            entry.state.map { Remote.cached(at: $0.observedAt, value: $0) }
-        }
-        let ready = (snapshot?.machines ?? [:]).compactMapValues { entry in
-            entry.ready.map { Remote.cached(at: $0.observedAt, value: $0) }
-        }
-        let refs = (snapshot?.machines ?? [:]).compactMapValues(\.machine)
+        let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
-        machines = refs
-        machineStates = states
-        readyLists = ready
-        projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: refs, states: states, ready: ready)
+        machines = cachedMachines
+        fleet = cachedMachines
+        confirmedOpen = Self.openReports(cachedMachines)
+        projection = AtlasTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
     }
 
     /// The view owns this task. Cache publication has already happened in init.
@@ -81,28 +92,94 @@ final class AtlasStore {
     }
 
     func show(_ canvas: AtlasCanvas) {
+        navigationGeneration += 1
         self.canvas = canvas
         if case .page(let selection) = canvas { preferences.selection = selection }
     }
 
-    func open(_ id: WorkId) {
-        preferences.openWork.insert(id)
-        show(.page(.work(id)))
+    var openWork: Set<WorkId> {
+        pendingOpen.reduce(into: Set(confirmedOpen.keys)) { open, entry in
+            if entry.value.open { open.insert(entry.key) }
+            else { open.remove(entry.key) }
+        }
     }
 
-    func close(_ id: WorkId) {
-        let parent = projection.openAncestor(of: id, in: preferences.openWork)
-        preferences.openWork.remove(id)
-        guard canvas == .page(.work(id)) else { return }
-        if let parent { show(.page(.work(parent.id))) }
-        else {
-            preferences.selection = nil
-            show(.allWork)
+    func canSetOpen(_ work: WorkId) -> Bool {
+        let change = pendingOpen[work]
+        if change?.phase == .sending || change?.phase == .observed { return false }
+        if let owners = confirmedOpen[work] ?? change?.owners, !owners.isEmpty {
+            return owners.allSatisfy(isLive)
+        }
+        let reports = projection.states[work] ?? []
+        if reports.isEmpty { return machines.values.contains { $0.stateReach.isLive } }
+        return reports.contains { $0.cachedAt == nil }
+    }
+
+    @discardableResult func open(_ id: WorkId) -> Task<Void, Never>? {
+        changeOpen(id, to: true)
+    }
+
+    @discardableResult func close(_ id: WorkId) -> Task<Void, Never>? {
+        changeOpen(id, to: false)
+    }
+
+    private func changeOpen(_ id: WorkId, to open: Bool) -> Task<Void, Never>? {
+        if let change = pendingOpen[id], change.phase != .answered { return nil }
+        guard openWork.contains(id) != open else {
+            if open { show(.page(.work(id))) }
+            return nil
+        }
+        let previousCanvas = canvas
+        let previousSelection = preferences.selection
+        let previousChange = pendingOpen[id]
+        let parent = projection.openAncestor(of: id, in: openWork)
+        let change = OpenChange(owners: confirmedOpen[id] ?? previousChange?.owners ?? [], open: open)
+        pendingOpen[id] = change
+        if open {
+            show(.page(.work(id)))
+        } else if canvas == .page(.work(id)) {
+            if let parent { show(.page(.work(parent.id))) }
+            else {
+                preferences.selection = nil
+                show(.allWork)
+            }
+        }
+        let navigation = navigationGeneration
+        return Task {
+            do {
+                let openedAt = try await transport.setWorkOpen(id, open: open, requestID: change.requestID)
+                finishOpen(id, requestID: change.requestID, open: openedAt != nil)
+            } catch {
+                guard let pending = pendingOpen[id], pending.requestID == change.requestID else { return }
+                if (error as? ServerError)?.mayHaveHappened == true {
+                    if pending.owners.isEmpty { pendingOpen[id] = nil }
+                    else { finishOpen(id, requestID: change.requestID, open: open) }
+                } else {
+                    pendingOpen[id] = pending.phase == .observed ? nil : previousChange
+                    if navigationGeneration == navigation && canvas != previousCanvas {
+                        show(previousCanvas)
+                        preferences.selection = previousSelection
+                    }
+                }
+                let action = open ? "Open" : "Close"
+                notices.post(Notice("\(action) · \(error.localizedDescription)"))
+            }
+        }
+    }
+
+    private func finishOpen(_ id: WorkId, requestID: String, open: Bool) {
+        guard var change = pendingOpen[id], change.requestID == requestID else { return }
+        if change.phase == .observed {
+            pendingOpen[id] = nil
+        } else {
+            change.open = open
+            change.phase = .answered
+            pendingOpen[id] = change
         }
     }
 
     var readyCount: Int {
-        projection.readyCount(open: preferences.openWork)
+        projection.readyCount(open: openWork)
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
@@ -159,22 +236,22 @@ final class AtlasStore {
     }
 
     func isLive(_ id: String) -> Bool {
-        if case .live = machineStates[id] { return true }
-        return false
+        machines[id]?.stateReach.isLive == true
     }
 
-    func reply(_ request: CheckpointReplyRequest, work: WorkId) async throws -> CheckpointReplyResult {
+    func reply(_ request: CheckpointReplyRequest, work: WorkId, requestID: String = UUID().uuidString) async throws -> CheckpointReplyResult {
         // Send the exact previewed generation, even if another answer is
         // already visible. The holder decides the CAS and names the winner.
-        return try await transport.reply(request, work: work, requestID: UUID().uuidString)
+        return try await transport.reply(request, work: work, requestID: requestID)
     }
 
     func machineName(_ id: String) -> String {
-        machines[id].map(atlasMachineName) ?? id
+        machines[id]?.machine.map(atlasMachineName) ?? id
     }
 
     func machineFreshness(_ id: String) -> String {
-        atlasFreshness(machineStates[id])
+        guard let machine = machines[id] else { return "awaiting report" }
+        return machine.stateReach.freshness(observedAt: machine.state?.observedAt)
     }
 
     func canSteer(_ target: SteerTarget, on machine: String?) -> Bool {
@@ -186,17 +263,25 @@ final class AtlasStore {
         }
     }
 
-    func sendSteer(_ body: String, to target: SteerTarget, on machine: String?) async throws -> SteerReceipt {
-        let task: WorkId?
-        if case .session(let id) = target, let machine {
-            task = projection.states.first { _, reports in
-                reports.contains { $0.machine.id == machine && $0.value.sessions.contains { $0.id == id } }
-            }?.key
-        } else {
-            task = nil
+    func previewSteer(_ target: SteerTarget) async throws -> SteerReaders? {
+        try await transport.previewSteer(target)
+    }
+
+    func steerTask(_ target: SteerTarget, on machine: String?) -> WorkId? {
+        switch target {
+        case .work(let work): return work
+        case .session(let id):
+            guard let machine else { return nil }
+            return projection.work(for: .init(machine: machine, id: id))
         }
-        return try await transport.sendSteer(body, to: target, task: task,
-                                             delivery: .immediate, requestID: UUID().uuidString)
+    }
+
+    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?,
+                   delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
+        let route: WorkId?
+        if case .session = target { route = task }
+        else { route = nil }
+        return try await transport.sendSteer(body, to: target, task: route, delivery: delivery, requestID: requestID)
     }
 
     func observeSteer(_ id: String, task: String?) async -> AsyncThrowingStream<Steer, any Error> {
@@ -228,7 +313,7 @@ final class AtlasStore {
                 workListError = reading.failure
                 if let list = reading.current, list != workList {
                     workList = list
-                    rebuildProjection()
+                    await rebuildProjection()
                     await persist { try await self.cache.saveWork(list) }
                 }
             }
@@ -240,59 +325,110 @@ final class AtlasStore {
     private func observeFleet() async {
         for await update in await transport.observeFleet() {
             guard !Task.isCancelled else { break }
+            var latest = fleet
             switch update {
             case .state(let reading):
                 stateError = reading.failure
                 if let rows = reading.current {
-                    machineStates = indexed(rows, machine: \.machine)
-                    machines = machineStates.mapValues { machine($0, body: \.machine) }
-                    rebuildProjection()
-                    await persist { try await self.cache.saveStates(self.machineStates) }
+                    let roster = apply(rows, to: &latest, body: \.state, reach: \.stateReach, reference: \.machine)
+                    stateRoster = roster
+                    latest = latest.filter { roster.contains($0.key) }
                 } else {
-                    machineStates = cached(machineStates, observedAt: \.observedAt)
-                    rebuildProjection()
+                    markCached(&latest, reach: \.stateReach)
                 }
             case .ready(let reading):
                 readyError = reading.failure
                 if let rows = reading.current {
-                    readyLists = indexed(rows, machine: \.machine)
-                    rebuildProjection()
-                    await persist { try await self.cache.saveReadyLists(self.readyLists) }
+                    let seen = apply(rows, to: &latest, body: \.ready, reach: \.readyReach, reference: \.machine)
+                    for id in latest.keys where !seen.contains(id) {
+                        let at = latest[id]?.ready?.observedAt
+                        latest[id]?.readyReach = .cached(at: at)
+                    }
+                    if let stateRoster { latest = latest.filter { stateRoster.contains($0.key) } }
                 } else {
-                    readyLists = cached(readyLists, observedAt: \.observedAt)
-                    rebuildProjection()
+                    markCached(&latest, reach: \.readyReach)
                 }
             }
+            guard latest != fleet else { continue }
+            fleet = latest
+            await rebuildProjection()
+            await persist { try await self.cache.saveMachines(latest) }
         }
-        machineStates = cached(machineStates, observedAt: \.observedAt)
-        readyLists = cached(readyLists, observedAt: \.observedAt)
-        rebuildProjection()
+        var cached = fleet
+        markCached(&cached, reach: \.stateReach)
+        markCached(&cached, reach: \.readyReach)
+        fleet = cached
+        await rebuildProjection()
     }
 
-    private func indexed<Value>(_ rows: [Remote<Value>], machine body: KeyPath<Value, MachineRef>) -> [String: Remote<Value>] {
-        rows.reduce(into: [:]) { result, row in
-            if let id = machine(row, body: body).id { result[id] = row }
+    private func apply<Value>(_ rows: [Remote<Value>], to machines: inout [String: AtlasMachine],
+                              body: WritableKeyPath<AtlasMachine, Value?>,
+                              reach: WritableKeyPath<AtlasMachine, AtlasMachine.Reach>,
+                              reference: KeyPath<Value, MachineRef>) -> Set<String> {
+        var roster: Set<String> = []
+        for row in rows {
+            let machine = AtlasMachine.reference(in: row, body: reference)
+            guard let id = machine.id else { continue }
+            roster.insert(id)
+            machines[id, default: AtlasMachine()].apply(row, to: body, reach: reach, reference: machine)
+        }
+        return roster
+    }
+
+    private func markCached(_ machines: inout [String: AtlasMachine],
+                            reach: WritableKeyPath<AtlasMachine, AtlasMachine.Reach>) {
+        for id in machines.keys where machines[id]?[keyPath: reach] == .live {
+            machines[id]?[keyPath: reach] = .cached(at: nil)
         }
     }
 
-    private func machine<Value>(_ row: Remote<Value>, body: KeyPath<Value, MachineRef>) -> MachineRef {
-        switch row {
-        case .live(let value), .cached(_, let value): value[keyPath: body]
-        case .unreachable(let machine, _, _): machine
+    private static func openReports(_ machines: [String: AtlasMachine]) -> [WorkId: Set<String>] {
+        var open: [WorkId: Set<String>] = [:]
+        for (id, machine) in machines {
+            for row in machine.state?.works ?? [] where row.open {
+                open[row.workId, default: []].insert(id)
+            }
+        }
+        return open
+    }
+
+    private func reconcileOpen(with latest: [String: AtlasMachine]) {
+        let open = Self.openReports(latest)
+        defer { confirmedOpen = open }
+        guard !pendingOpen.isEmpty else { return }
+        // A fleet frame can repeat held peer bodies. Before an answer only a
+        // transition of this Work is evidence. Once answered, a new live
+        // report from its known owner replaces the answer regardless of value.
+        let fresh = Set(latest.compactMap { id, machine in
+            machine.stateReach.isLive && (!isLive(id) || machine.state != machines[id]?.state) ? id : nil
+        })
+        for (work, change) in pendingOpen {
+            let before = confirmedOpen[work] ?? []
+            let after = open[work] ?? []
+            let transitioned = !fresh.intersection(before.symmetricDifference(after)).isEmpty
+            let ownerReported = !fresh.isDisjoint(with: change.owners)
+            switch change.phase {
+            case .sending where transitioned:
+                pendingOpen[work]?.phase = .observed
+            case .answered where transitioned || ownerReported:
+                pendingOpen[work] = nil
+            default: break
+            }
         }
     }
 
-    private func cached<Value>(_ rows: [String: Remote<Value>],
-                               observedAt: KeyPath<Value, Int64>) -> [String: Remote<Value>] {
-        rows.mapValues { row in
-            if case .live(let value) = row { return .cached(at: value[keyPath: observedAt], value: value) }
-            return row
-        }
-    }
-
-    private func rebuildProjection() {
-        projection = AtlasTreeProjection(works: workList?.works ?? [], machines: machines,
-                                         states: machineStates, ready: readyLists)
+    private func rebuildProjection() async {
+        projectionGeneration += 1
+        let generation = projectionGeneration
+        let works = workList?.works ?? []
+        let machines = fleet
+        let next = await Task.detached(priority: .userInitiated) {
+            AtlasTreeProjection(works: works, machines: machines)
+        }.value
+        guard generation == projectionGeneration else { return }
+        reconcileOpen(with: machines)
+        self.machines = machines
+        projection = next
     }
 
     private func persist(_ write: () async throws -> Void) async {

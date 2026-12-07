@@ -6,14 +6,7 @@ import Loopflow
 actor AtlasSnapshotCache {
     struct Snapshot: Codable, Equatable {
         var work: WorkList?
-        var machines: [String: MachineSnapshot] = [:]
-    }
-
-    struct MachineSnapshot: Codable, Equatable {
-        var state: MachineState?
-        var ready: ReadyList?
-
-        var machine: MachineRef? { state?.machine ?? ready?.machine }
+        var machines: [String: AtlasMachine] = [:]
     }
 
     static let maxBytes = 8 * 1024 * 1024
@@ -40,19 +33,11 @@ actor AtlasSnapshotCache {
         try update { $0.work = work }
     }
 
-    func saveStates(_ states: [String: Remote<MachineState>]) throws {
+    func saveMachines(_ machines: [String: AtlasMachine]) throws {
         try update { snapshot in
-            snapshot.machines = snapshot.machines.filter { states[$0.key] != nil }
-            for (id, row) in states {
-                if case .live(let value) = row { snapshot.machines[id, default: .init()].state = value }
-            }
-        }
-    }
-
-    func saveReadyLists(_ lists: [String: Remote<ReadyList>]) throws {
-        try update { snapshot in
-            for (id, row) in lists {
-                if case .live(let value) = row { snapshot.machines[id, default: .init()].ready = value }
+            snapshot.machines = machines.compactMapValues { machine in
+                guard machine.state != nil || machine.ready != nil else { return nil }
+                return AtlasMachine(state: machine.state, ready: machine.ready)
             }
         }
     }
@@ -71,5 +56,66 @@ actor AtlasSnapshotCache {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         saved = snapshot
+    }
+}
+
+/// The fleet can lose contact with a Machine while we still hold its last reports.
+struct AtlasMachine: Codable, Equatable, Sendable {
+    enum Reach: Equatable, Sendable {
+        case live
+        case cached(at: Int64?)
+        case unreachable(lastSeenAt: Int64?, reason: String)
+
+        var isLive: Bool { self == .live }
+
+        func freshness(observedAt: Int64?) -> String {
+            switch self {
+            case .live: "live"
+            case .cached(let at): (at ?? observedAt).map(atlasAsOf) ?? "awaiting report"
+            case .unreachable(let lastSeenAt, let reason):
+                [(observedAt ?? lastSeenAt).map(atlasAsOf), "unreachable: \(reason)"]
+                    .compactMap { $0 }.joined(separator: " · ")
+            }
+        }
+
+        func cachedAt(observedAt: Int64) -> Int64? {
+            switch self {
+            case .live: nil
+            case .cached(let at): at ?? observedAt
+            case .unreachable: observedAt
+            }
+        }
+    }
+
+    var state: MachineState?
+    var ready: ReadyList?
+    var stateReach: Reach = .cached(at: nil)
+    var readyReach: Reach = .cached(at: nil)
+    var reference: MachineRef?
+    var machine: MachineRef? { reference ?? state?.machine ?? ready?.machine }
+
+    // Preserve the existing disk format and restore every reading as cached.
+    private enum CodingKeys: String, CodingKey { case state, ready }
+
+    static func reference<Value>(in row: Remote<Value>, body: KeyPath<Value, MachineRef>) -> MachineRef {
+        switch row {
+        case .live(let value), .cached(_, let value): value[keyPath: body]
+        case .unreachable(let machine, _, _): machine
+        }
+    }
+
+    mutating func apply<Value>(_ row: Remote<Value>, to body: WritableKeyPath<Self, Value?>,
+                              reach: WritableKeyPath<Self, Reach>, reference: MachineRef) {
+        self.reference = reference
+        switch row {
+        case .live(let value):
+            self[keyPath: body] = value
+            self[keyPath: reach] = .live
+        case .cached(let at, let value):
+            self[keyPath: body] = value
+            self[keyPath: reach] = .cached(at: at)
+        case .unreachable(_, let lastSeenAt, let reason):
+            self[keyPath: reach] = .unreachable(lastSeenAt: lastSeenAt, reason: reason)
+        }
     }
 }

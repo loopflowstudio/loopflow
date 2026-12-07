@@ -12,11 +12,12 @@ actor AtlasFixtureTransport: AtlasTransport {
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private var runs: [String: [RunId: Run]]
     private var sessions: [String: [String: Session]]
-    private var readings: [String: AtlasSnapshotCache.MachineSnapshot]
+    private var readings: [String: AtlasMachine]
     private var fleetFeeds: [UUID: AsyncStream<AtlasFleetUpdate>.Continuation] = [:]
     private var stateReadings: [String: Remote<MachineState>] = [:]
     private var readyReadings: [String: Remote<ReadyList>] = [:]
     private var offline: Set<String> = []
+    private var openWrite: (@Sendable (WorkId, Bool, String) async throws -> Int64?)?
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
@@ -174,11 +175,18 @@ actor AtlasFixtureTransport: AtlasTransport {
         }
     }
 
-    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) throws -> Int64? {
+    func handleOpenWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> Int64?) {
+        openWrite = write
+    }
+
+    func setWorkOpen(_ work: WorkId, open: Bool, requestID: String) async throws -> Int64? {
         callCount += 1
+        if let openWrite { return try await openWrite(work, open, requestID) }
         guard works[work] != nil else { throw FixtureError.missingWork }
-        guard let machine = readings.first(where: { $0.value.state?.works.contains { $0.workId == work } == true })?.key
-                ?? readings.keys.sorted().first,
+        let owners = readings.compactMap { id, reading in
+            reading.state?.works.first { $0.workId == work }.map { (id, $0.open) }
+        }.sorted { $0.0 < $1.0 }
+        guard let machine = owners.first(where: { $0.1 })?.0 ?? owners.first?.0 ?? readings.keys.sorted().first,
               !offline.contains(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
         var fields = try Self.fields(state)
         var rows = try state.works.map(Self.fields)
@@ -446,7 +454,7 @@ extension AtlasFixtureTransport {
     private func steerReaders(_ target: SteerTarget) -> [String] {
         let reachable = readings.compactMapValues { $0.state }.filter { !offline.contains($0.key) }
         let projection = AtlasTreeProjection(works: list.works,
-            machines: reachable.mapValues(\.machine), states: reachable.mapValues { .live(value: $0) }, ready: [:])
+            machines: reachable.mapValues { AtlasMachine(state: $0, stateReach: .live) })
         let ids: [String]
         switch target {
         case .work(let work):

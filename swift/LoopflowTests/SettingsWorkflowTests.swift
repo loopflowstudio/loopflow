@@ -40,12 +40,15 @@ struct SettingsWorkflowTests {
         _ = try window.inspect().find(ThemeChooser.self)
     }
 
-    @Test func appSearchFindsAutosaveAppearanceAndPairingWithoutWaitingForTheCatalog() throws {
+    @Test func appSearchFindsLocalPreferencesWithoutWaitingForTheCatalog() throws {
         var navigation = SettingsNavigation()
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
                                     checkout: nil, portfolio: PortfolioService())
-        for (query, result) in [("automatically", SettingsMatch.autosave), ("theme", .theme), ("QR", .mobileAccess)] {
+        let matches: [(String, SettingsMatch)] = [
+            ("automatically", .autosave), ("Queue", .chatBusySendMode), ("theme", .theme), ("QR", .mobileAccess),
+        ]
+        for (query, result) in matches {
             navigation.search = query
             let sidebar = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
             try sidebar.find(ViewType.TextField.self).callOnSubmit()

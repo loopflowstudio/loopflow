@@ -148,11 +148,12 @@ running headless `implement` step looks like this:
  }}
 ```
 
-Each `tool` item's `content` in `--json` carries server-classified `effect` and
-required-nullable `duration_ms`:
+Each `tool` item's `content` in `--json` carries server-classified `effect`,
+required-nullable `subject`, and required-nullable `duration_ms`:
 
 ```json
 {"kind": "tool", "name": "Read", "effect": "reads", "status": "completed",
+ "subject": {"kind": "file", "text": "rust/loopflow-harness/src/transcript/mod.rs"},
  "input": {"text": "rust/loopflow-harness/src/transcript/mod.rs", "total_bytes": 43, "more": null},
  "output": {"text": "…", "total_bytes": 6240, "more": "v1:chunk"},
  "duration_ms": 18}
@@ -168,23 +169,31 @@ required-nullable `duration_ms`:
 - **Earlier pages.** Pass `conversation.window.older` to `--before` until it is
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.
-- **Tool effect and duration.** `effect` is one of `reads`, `runs`, `edits`, or
-  `other`. Unrecognized and `mcp__*` tools stay `other` so views never fold
-  unknown calls as reads. On Codex, where most calls run through `exec`, scripts
-  calling `tools.apply_patch` are classified as `edits` while other `exec` calls
-  stay `runs`. `duration_ms` is always present: integer milliseconds when
-  measured (`0` is a measured 0 ms call, distinct from `null`), or `null` while
-  the tool is pending or running, when timestamps are missing or skewed, or when
-  the provider does not record per-tool timing (Antigravity records none and
-  emits `null`). Failed tools still report `duration_ms` when measured.
+- **Tool effect, subject, and duration.** `effect` is one of `reads`, `runs`,
+  `edits`, or `other`. Unrecognized and `mcp__*` tools stay `other` so views
+  never fold unknown calls as reads. On Codex, where most calls run through
+  `exec`, scripts calling `tools.apply_patch` are classified as `edits` while
+  other `exec` calls stay `runs`. `subject` is always present:
+  `{"kind": "file" | "command" | "query" | "url", "text": "…"}` (up to 256 UTF-8 bytes
+  extracted by the Machine from structured tool arguments) or `null` when
+  there is no usable subject. Long targets are omitted, not shortened. Without
+  `--json`, `lf session transcript` prints the subject after `Tool <name>` when
+  present. `duration_ms` is always present: integer milliseconds when measured
+  (`0` is a measured 0 ms call, distinct from `null`), or `null` while the tool
+  is pending or running, when timestamps are missing or skewed, or when the
+  provider does not record per-tool timing (Antigravity records none and emits
+  `null`). Failed tools still report `duration_ms` when measured.
 - **Long text.** A field previews up to 4 KiB. Pass its `more` token to
   `--more` for successive UTF-8 chunks of up to 64 KiB. Each chunk gives its
   byte offset, text, total bytes, and next token. A null token marks the end.
   Without `--json`, pages print paging hints and chunks print just their text.
 - **Live updates.** Subscribe to the tail with `--subscribe`. Each update
   replaces the previous page, including when a headless Session ends and
-  `session.ended_at` becomes non-null. An item's key (`source_gen`, `record_locator`,
-  `part_ordinal`) stays stable as its tool result and `duration_ms` arrive. Echo
+  `session.ended_at` becomes non-null. While `window.trailing_partial` is `true`,
+  the active turn stays `running` rather than switching to `ended`, so a
+  completed state never arrives ahead of a half-written final record. An item's
+  key (`source_gen`, `record_locator`, `part_ordinal`) stays stable as its tool
+  result and `duration_ms` arrive. Echo
   paging and text tokens verbatim. A stale token returns `cursor_expired`, for
   example after file replacement or a Pi fork. An OpenCode row update preserves
   the paging boundary and can expire a chunk token for the old text. When routed

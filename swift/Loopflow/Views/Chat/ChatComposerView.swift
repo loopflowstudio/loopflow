@@ -8,6 +8,7 @@ struct ChatComposerView: View {
     var canSend = true
 
     @Environment(\.palette) private var palette
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if !isReadOnly, let draft = model.remoteDraft {
@@ -28,9 +29,6 @@ struct ChatComposerView: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
             } else {
-                Text("Steer Session")
-                    .font(Typography.textStrong)
-                    .accessibilityAddTraits(.isHeader)
                 if model.stash != nil || !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
@@ -41,8 +39,10 @@ struct ChatComposerView: View {
                 #endif
             }
         }
-        .padding(Spacing.md)
-        .background(palette.surfaceMuted)
+        .padding(.horizontal, Spacing.md)
+        .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xxs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.background)
     }
 
     private var attachments: some View {
@@ -77,7 +77,7 @@ struct ChatComposerView: View {
                 .textSelection(.enabled)
             switch submission.state {
             case .submitting:
-                Text("Submitting")
+                Text(verbatim: submission.delivery.pendingLabel)
                     .foregroundStyle(palette.textSecondary)
             case .saved(let receipt):
                 Text(verbatim: receipt.steerID)
@@ -153,32 +153,32 @@ private struct ChatDraftStrip: View {
     }
 }
 
-extension View {
-    func chatComposerField(focused: Bool, palette: LoopflowPalette) -> some View {
-        background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-            .overlay {
-                RoundedRectangle(cornerRadius: CornerRadius.control)
-                    .strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
-                    .allowsHitTesting(false)
-            }
-    }
-}
-
-struct ChatComposerSubmitBar<Status: View>: View {
+struct ChatComposerField<Input: View>: View {
     let title: String
     let enabled: Bool
+    let focused: Bool
     let submit: () -> Void
     var shortcut: KeyboardShortcut?
-    @ViewBuilder let status: () -> Status
+    @ViewBuilder let input: () -> Input
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: Spacing.sm) {
-            status()
-            Spacer(minLength: 0)
+        let outline = RoundedRectangle(cornerRadius: CornerRadius.control)
+        HStack(alignment: .bottom, spacing: Spacing.xs) {
+            input()
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button(title, action: submit)
                 .buttonStyle(LoopflowButtonStyle(.accent))
+                .fixedSize(horizontal: true, vertical: false)
                 .keyboardShortcut(shortcut)
                 .disabled(!enabled)
+                .padding([.bottom, .trailing], Spacing.xs)
+        }
+        .frame(minHeight: HitTarget.touch)
+        .background(palette.surface, in: outline)
+        .overlay {
+            outline.strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
+                .allowsHitTesting(false)
         }
     }
 }

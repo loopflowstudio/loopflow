@@ -254,7 +254,8 @@ public final class SessionTranscriptStream {
             try await client.query.sessionTranscriptChunk(id: sessionID, task: task, more: request.token)
         } apply: { chunk in
             switch window.append(chunk, for: request) {
-            case .applied: applyWindow()
+            case .applied:
+                if let transcript = window.transcript { model.applyExpandedContent(.available(transcript)) }
             case .stale: break
             case .invalid: throw RegistryQueryError("The Machine did not return the next part of this item.")
             case .full:
@@ -293,7 +294,8 @@ public final class SessionTranscriptStream {
             if model.draft.isEmpty { model.draft = saved.text }
             draft = saved
             for pending in saved.pending {
-                model.restoreUnconfirmed(id: pending.id, body: pending.body, reason: "No receipt was saved on this phone.")
+                model.restoreUnconfirmed(id: pending.id, body: pending.body, reason: "No receipt was saved on this phone.",
+                                         delivery: pending.delivery ?? .immediate)
             }
             draftWarning = nil
         } catch {
@@ -323,7 +325,8 @@ public final class SessionTranscriptStream {
         }
     }
 
-    public func steer(body: String, requestID: String, directory: String?) async throws -> ChatSteerReceipt {
+    public func steer(body: String, requestID: String, delivery: SteerDeliveryMode = .immediate,
+                      directory: String?) async throws -> ChatSteerReceipt {
         guard isLive else {
             throw SessionChatModel.SteerRejected("Wait for a live transcript.")
         }
@@ -337,7 +340,7 @@ public final class SessionTranscriptStream {
             throw SessionChatModel.SteerRejected("The Task’s checkout isn’t known yet. Nothing was sent.")
         }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
-                                          sessionID: sessionID, task: task, directory: directory)
+                                          sessionID: sessionID, task: task, directory: directory, delivery: delivery)
         saved.text = model.draft
         saved.pending.append(pending)
         do {

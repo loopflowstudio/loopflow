@@ -1165,7 +1165,7 @@ struct WorkDestinationTests {
         #expect(model.selection == .wave(id: wave.wave.id))
     }
 
-    @Test func paletteBindingTargetsOnlyTheSelectedUnassignedSession() async throws {
+    @Test func paletteBindingTargetsOnlyTheShownUnassignedSession() async throws {
         let scopes: [WorkReference?] = [nil, .wave(id: "wave-product"), .task(id: "task-bound")]
         for work in scopes {
             let record = try renameFixtureRecord("binding-session", title: "Conversation", work: work)
@@ -1177,9 +1177,10 @@ struct WorkDestinationTests {
             await model.refreshSessions()
             #expect(model.searchDestinations("Bind").isEmpty)
             model.navigation.selectedSessionId = record.id
-            #expect(model.searchDestinations("Bind").map(\.id) == (work?.kind == .task ? [] : [.bind(record.id)]))
-            model.navigation.selectedSessionId = "missing-session"
+            #expect(model.searchDestinations("Bind", session: record).map(\.id) == (work?.kind == .task ? [] : [.bind(record.id)]))
             #expect(model.searchDestinations("Bind").isEmpty)
+            #expect(model.searchDestinations("Rename").isEmpty)
+            #expect(model.searchDestinations("Rename", session: record).map(\.id) == [.rename(record.id)])
         }
     }
 
@@ -1345,7 +1346,7 @@ struct WorkDestinationTests {
         #expect(model.searchDestinations("").first?.id == .task(task.id))
         #expect(model.visibleRoadmaps.flatMap { $0.tasks.items }.isEmpty)
         model.setRepoPath("/another-repository")
-        #expect(!model.paletteRows.contains { $0.id == .task(task.id) })
+        #expect(!model.paletteRows().contains { $0.id == .task(task.id) })
         model.setRepoPath(wave.wave.repo)
         #expect(model.searchDestinations("").first?.id == .task(task.id))
         await model.openPaletteTask(task.id)
@@ -1381,10 +1382,10 @@ struct WorkDestinationTests {
             #expect(model.navigation.selectedTaskEvidence == nil)
             #expect(model.showsTaskLink)
             if response == current {
-                #expect(!model.paletteRows.contains { $0.id == .task(task.id) })
+                #expect(!model.paletteRows().contains { $0.id == .task(task.id) })
             } else {
                 #expect(model.taskLinkReading.failure != nil)
-                #expect(model.paletteRows.contains { $0.id == .task(task.id) })
+                #expect(model.paletteRows().contains { $0.id == .task(task.id) })
                 await model.retryTaskLink()
                 #expect(model.selection == .wave(id: wave.wave.id))
                 #expect(model.taskLinkReading.failure != nil)
@@ -1406,19 +1407,26 @@ struct WorkDestinationTests {
         let tasks = model.visibleRoadmaps.flatMap { $0.tasks.items }
         let task = try #require(tasks.first)
         #expect(model.searchDestinations(task.task.identifier).first?.id == .task(task.id))
-        #expect(model.paletteRows.filter { if case .task = $0.id { true } else { false } }.count == tasks.count)
+        #expect(model.paletteRows().filter { if case .task = $0.id { true } else { false } }.count == tasks.count)
         #expect(model.searchDestinations(" session 1 ").isEmpty)
         model.remember(.task(task.id))
         #expect(model.searchDestinations("").first?.id == .task(task.id))
 
     }
 
-    @Test func historicalTaskWithoutPlanningHasNoDeadEndGraphAction() async throws {
+    @Test func graphProcessesNeedsAStartedTaskOnTheShownSurface() async throws {
         let exact = try oneTask(fixture(), taskId: "issue-available")
         let (model, _) = destinationModel(query: RegistryQuery { _, _ in exact })
         await model.openTaskLink(TaskLink(issue: "PRD-52", repo: nil))
         #expect(model.selection == .task(id: "issue-available"))
-        #expect(model.paletteRows.contains { $0.id == .graphLog("issue-available") })
+        let task = try #require(model.breadcrumb?.task?.task)
+        #expect(task.awaitsStart)
+        #expect(model.searchDestinations("Graph processes", task: task).isEmpty)
+
+        let snapshot = try JSONDecoder().decode(RoadmapSnapshot.self, from: Data(fixture().utf8))
+        let started = try #require(snapshot.tasks.items.first(where: { !$0.awaitsStart }))
+        #expect(model.searchDestinations("Graph processes").isEmpty)
+        #expect(model.searchDestinations("Graph processes", task: started).map(\.id) == [.graphLog(started.id)])
     }
 
     @Test func ambiguousAndUnavailableLinksPreserveTheWorkspace() async throws {

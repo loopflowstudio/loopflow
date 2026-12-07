@@ -6,6 +6,29 @@ import ViewInspector
 
 @MainActor
 struct SessionChatViewTests {
+    @Test(arguments: [false, true])
+    func savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff: Bool) async throws {
+        let model = SessionChatModel()
+        let rows = (1...45).map { item($0, .message(body: ChatText("Message \($0)"))) }
+        let place = rows[12].key, remotePlace = rows[26].key
+        model.restoreReadingPlace(place, savedAt: Date(timeIntervalSince1970: 100)) { _ in }
+        let handoff = try JSONDecoder().decode(SessionReadingHandoff.self, from: JSONSerialization.data(withJSONObject: [
+            "from": ["id": "phone", "device": "iPhone"],
+            "last_read_key": JSONSerialization.jsonObject(with: JSONEncoder().encode(remotePlace)),
+            "handed_off_at": newerHandoff ? 101_000 : 99_000,
+        ]))
+        model.applyReadingHandoff(handoff, follow: true)
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        let expected = newerHandoff ? remotePlace : place
+        try await settle(window, "saved reading place") {
+            model.continuityScrollTarget == nil && model.lastSeenKey == expected
+                && model.lastVisibleKey != rows.last?.key && model.lastVisibleKey != nil
+        }
+        #expect(!model.isFollowingLatest)
+    }
+
     @Test func loadingEmptyFactsAndReadFailureSayDifferentThings() throws {
         let model = SessionChatModel()
         var retries = 0
@@ -34,7 +57,7 @@ struct SessionChatViewTests {
         let model = SessionChatModel()
         let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Queued")
         let view = SessionChatView(
-            model: model, actions: actions(steer: { body, _ in
+            model: model, actions: actions(steer: { body, _, _ in
                 #expect(body == "Use the smaller diff")
                 return receipt
             }), session: TranscriptSession(interactive: false, title: "Step title", skill: nil, endedAt: nil),
@@ -50,7 +73,6 @@ struct SessionChatViewTests {
         _ = try live.find(text: "implement · Step title")
         _ = try live.find(text: "No conversation yet")
         _ = try live.find(text: "Waiting for this Session to start.")
-        _ = try live.find(text: "Steer Session")
         #expect(!(try live.find(button: "Steer").isDisabled()))
         #expect(throws: InspectionError.self) { try live.find(text: "Waiting in terminal") }
         #expect(throws: InspectionError.self) { try live.find(button: "Open TUI") }
@@ -300,12 +322,11 @@ struct SessionChatViewTests {
         let model = SessionChatModel()
         model.apply(.available(ChatTranscript(source: .read)))
         let view = SessionChatView(model: model, actions: actions())
-        _ = try view.inspect().find(text: "Steer Session")
         model.draft = "sleep awhile"
         let receipt = ChatSteerReceipt(
             steerID: "steer-1", sentence: "Saved to the Session. Delivery waits for the next tool call."
         )
-        await model.submit { _, _ in receipt }
+        await model.submit { _, _, _ in receipt }
         _ = try view.inspect().find(text: receipt.steerID)
         _ = try view.inspect().find(text: receipt.sentence)
         let delivered = "Delivered to the Session."
@@ -313,7 +334,7 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: delivered)
         #expect(throws: InspectionError.self) { try view.inspect().find(text: receipt.sentence) }
         model.draft = "check back"
-        await model.submit { _, _ in throw URLError(.networkConnectionLost) }
+        await model.submit { _, _, _ in throw URLError(.networkConnectionLost) }
         _ = try view.inspect().find(text: "Delivery unconfirmed")
         #expect(!(try view.inspect().find(button: "Resend").isDisabled()))
         model.apply(model.reading.failed("Offline"))
@@ -344,6 +365,267 @@ struct SessionChatViewTests {
         model.density = .zen
         _ = try view.inspect().find(text: "Error details")
         #expect(throws: InspectionError.self) { try view.inspect().find(button: "Read") }
+    }
+
+    @Test(arguments: [false, true])
+    func toolChipOpensItsTargetWithoutExpandingAndDisclosureKeepsRawDetails(web: Bool) async throws {
+        let model = SessionChatModel()
+        model.density = .all
+        let target = web ? "https://example.com/retry" : "src/parser.rs"
+        let title = web ? "Fetched" : "Read"
+        let name = web ? "WebFetch" : "read_file"
+        let input = web ? #"{"url":"https://example.com/retry"}"# : #"{"file_path":"src/parser.rs","offset":8}"#
+        let call = item(1, .tool(name: name, effect: .reads, status: .completed,
+                                 subject: .init(kind: web ? .url : .file, text: target),
+                                 input: ChatText(input), output: ChatText("contents"), duration: .milliseconds(18)))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([call])])))
+        var references: [MarkdownReference] = []
+        var externalURLs: [String] = []
+        let chat = SessionChatView(model: model, actions: actions(openReference: { references.append($0) }))
+        let window = host(chat.environment(\.openURL, OpenURLAction {
+            externalURLs.append($0.absoluteString)
+            return .handled
+        }))
+        defer { window.contentView = nil }
+        try await settle(window, "subject chip beside the tool disclosure") {
+            element(target, in: window) != nil && element(title, in: window) != nil
+        }
+        #expect(throws: InspectionError.self) { try chat.inspect().find(text: input) }
+        try press(target, in: window)
+        #expect(references == (web ? [] : [.file(path: target, line: nil)]))
+        #expect(externalURLs == (web ? [target] : []))
+        #expect(!model.isExpanded(call.key))
+        try press(title, in: window)
+        _ = try chat.inspect().find(text: name)
+        _ = try chat.inspect().find(text: input)
+        _ = try chat.inspect().find(text: "contents")
+    }
+
+    @Test func turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() async throws {
+        let model = SessionChatModel()
+        let earlier = (1...24).map { item($0, .message(body: ChatText("Earlier \($0)"))) }
+        let prompt = item(25, .request(from: .person, body: ChatText("A prompt")))
+        let reply = item(26, .message(body: ChatText("The reply")))
+        let stamp = "2024-01-05T20:22:00Z"
+        let active = ChatTurn(key: prompt.key, conversation: turn(earlier).conversation, state: .ended,
+                              items: [prompt, reply], startedAt: stamp)
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn(earlier), active])))
+        var copied: [String] = []
+        let window = host(SessionChatView(model: model, actions: actions())
+            .environment(\.copyText, { copied.append($0) }))
+        defer { window.contentView = nil }
+        let label = ChatTimestampFormatter.label(for: try #require(ChatTimestampFormatter.recordedDate(stamp)))
+
+        func field(_ text: String) -> NSTextField? {
+            descendants(window.contentView, NSTextField.self).first { $0.stringValue == text }
+        }
+        func region(at field: NSTextField) throws -> ChatTurnHoverRegion.TrackingView {
+            let center = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+            return try #require(descendants(window.contentView, ChatTurnHoverRegion.TrackingView.self)
+                .first { $0.bounds.contains($0.convert(center, from: nil)) })
+        }
+        func pointer(_ type: NSEvent.EventType, on view: NSView) throws -> NSEvent {
+            let location = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            if type == .mouseMoved {
+                return try #require(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: 0, pressure: 0))
+            }
+            return try #require(NSEvent.enterExitEvent(with: type, location: location, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                trackingNumber: 0, userData: nil))
+        }
+        try await settle(window, "both rows of the turn") {
+            field("A prompt") != nil && field("The reply") != nil && model.lastVisibleKey == reply.key
+        }
+        let promptText = try #require(field("A prompt"))
+        let replyText = try #require(field("The reply"))
+        let promptRegion = try region(at: promptText)
+        let replyRegion = try region(at: replyText)
+        #expect(promptRegion !== replyRegion)
+        #expect(element("Copy turn", in: window) == nil)
+        #expect(element(label, in: window) == nil)
+        let frame = promptText.convert(promptText.bounds, to: nil)
+        let scroll = try #require(descendants(window.contentView, NSScrollView.self)
+            .first { ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height })
+        let offset = scroll.documentVisibleRect.minY
+        replyRegion.mouseMoved(with: try pointer(.mouseMoved, on: replyRegion))
+        try await settle(window, "hovering the reply reveals one action slot beside the prompt") {
+            element("Copy turn", in: window) != nil
+        }
+        #expect(element("Cite turn", in: window) != nil)
+        #expect(element(label, in: window) != nil)
+        #expect(promptText.convert(promptText.bounds, to: nil) == frame)
+        #expect(scroll.documentVisibleRect.minY == offset)
+        replyRegion.mouseExited(with: try pointer(.mouseExited, on: replyRegion))
+        promptRegion.mouseEntered(with: try pointer(.mouseEntered, on: promptRegion))
+        try press("Copy turn", in: window)
+        #expect(copied == ["A prompt\n\nThe reply"])
+
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset - 24))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle(window, "scroll clears the hover controls and timestamp") {
+            scroll.documentVisibleRect.minY < offset
+                && element("Copy turn", in: window) == nil && element(label, in: window) == nil
+        }
+        promptRegion.mouseEntered(with: try pointer(.mouseEntered, on: promptRegion))
+        #expect(element("Copy turn", in: window) == nil)
+        promptRegion.mouseMoved(with: try pointer(.mouseMoved, on: promptRegion))
+        try await settle(window, "deliberate pointer motion reopens the slot") { element("Copy turn", in: window) != nil }
+        try press("Cite turn", in: window)
+        #expect(model.composerDraft.attachments == [.quote(text: "The reply", source: reply.key)])
+    }
+
+    enum Disclosure: String, CaseIterable {
+        case reads = "8 reads"
+        case thought = "Thought"
+        case tool = "Run"
+        case preview = "Load more"
+
+        var items: [ChatItem.Content] {
+            let detail = String(repeating: "A line of detail\n\n", count: 6)
+            switch self {
+            case .reads:
+                return (1...8).map {
+                    .tool(name: "Read file \($0)", effect: .reads, status: .completed,
+                          input: nil, output: nil, duration: nil)
+                }
+            case .thought:
+                return [.thought(body: ChatText(detail))]
+            case .tool:
+                return [.tool(name: "Run", effect: .runs, status: .completed,
+                              input: nil, output: ChatText(detail), duration: nil)]
+            case .preview:
+                return [.message(body: ChatText("Preview", totalBytes: 500, hasMore: true))]
+            }
+        }
+    }
+
+    @Test(arguments: Disclosure.allCases, [true, false])
+    func disclosureHoldsItsTopEdge(_ disclosure: Disclosure, following: Bool) async throws {
+        let model = SessionChatModel()
+        let preceding = (1...18).map { item($0, .message(body: ChatText("Earlier \($0)"))) }
+        let target = disclosure.items.enumerated().map { item(100 + $0.offset, $0.element) }
+        let followingRows = (1...(following ? 2 : 20)).map { item(200 + $0, .message(body: ChatText("Later \($0)"))) }
+        let lead = item(99, .message(body: ChatText("Before the disclosure")))
+        func reading(_ contents: [ChatItem]) -> Reading<ChatTranscript> {
+            .available(ChatTranscript(source: .read, turns: [turn(preceding), turn([lead] + contents), turn(followingRows)]))
+        }
+        model.apply(reading(target))
+        var requested: ChatItemKey?
+        let window = host(SessionChatView(model: model, actions: actions(loadMore: { requested = $0 })))
+        defer { window.contentView = nil }
+        let label = disclosure.rawValue
+        var transcript: NSScrollView?
+        try await settle(window, "the scrollable transcript at its tail") {
+            transcript = descendants(window.contentView, NSScrollView.self)
+                .first { ($0.documentView?.bounds.height ?? 0) > $0.contentSize.height }
+            guard let transcript, let document = transcript.documentView else { return false }
+            return model.lastVisibleKey == followingRows.last?.key
+                && abs(transcript.documentVisibleRect.maxY - document.bounds.maxY) < 1
+        }
+        let scroll = try #require(transcript)
+        if !following {
+            model.focusTurn(-1)
+            model.focusTurn(-1)
+            try await settle(window, "\(label) in the middle of the transcript") {
+                element(label, in: window) != nil
+                    && (scroll.documentView?.bounds.maxY ?? 0) - scroll.documentVisibleRect.maxY > 100
+            }
+        }
+
+        func anchorTop() throws -> CGFloat {
+            if disclosure == .preview {
+                // The button disappears when the last chunk loads. The text
+                // immediately before it must still be at its original Y.
+                let preview = try #require(descendants(window.contentView, NSTextField.self)
+                    .first { $0.stringValue == "Preview" })
+                return window.convertToScreen(preview.convert(preview.bounds, to: nil)).maxY
+            }
+            let button = try #require(element(label, in: window))
+            let frame = try #require(button.value(forKey: "accessibilityFrame") as? NSValue).rectValue
+            #expect(frame.height > 0)
+            return frame.maxY
+        }
+
+        let trigger = try #require(element(label, in: window))
+        let top = try anchorTop()
+        let viewport = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        #expect((viewport.minY...viewport.maxY).contains(top))
+        let collapsedHeight = try #require(scroll.documentView).bounds.height
+        let y = scroll.documentVisibleRect.minY
+        try press(trigger)
+        if disclosure == .preview {
+            #expect(requested == target[0].key)
+            try await settle(window, "the reader detaches before the chunk arrives") { element("Latest", in: window) != nil }
+            #expect(abs(try anchorTop() - top) < 0.5)
+            let extended = item(100, .message(body: ChatText("Preview\n\n" + String(repeating: "Continuation\n\n", count: 6))))
+            model.applyExpandedContent(reading([extended]))
+        }
+        try await settle(window, "expanded \(label) was laid out") {
+            (scroll.documentView?.bounds.height ?? 0) > collapsedHeight + 24
+        }
+        let expandedTop = try anchorTop()
+        #expect(abs(expandedTop - top) < 0.5, "Trigger moved \(expandedTop - top) pt; scroll offset \(y) → \(scroll.documentVisibleRect.minY)")
+        #expect(!model.isFollowingLatest)
+        if disclosure == .preview { return }
+
+        let expandedHeight = try #require(scroll.documentView).bounds.height
+        try press(label, in: window)
+        try await settle(window, "collapsed \(label) was laid out") {
+            (scroll.documentView?.bounds.height ?? 0) < expandedHeight - 24
+        }
+        let collapsedTop = try anchorTop()
+        #expect(abs(collapsedTop - top) < 0.5, "Trigger moved \(collapsedTop - top) pt; scroll offset \(y) → \(scroll.documentVisibleRect.minY)")
+        if following {
+            try await settle(window, "following resumes after collapse at the tail") { model.isFollowingLatest }
+        } else {
+            #expect(!model.isFollowingLatest)
+        }
+    }
+
+    @Test func toolPagingExtendsThePayloadBesideItsButton() throws {
+        let model = SessionChatModel()
+        func reading(input: ChatText) -> Reading<ChatTranscript> {
+            let call = item(1, .tool(name: "Run", effect: .runs, status: .completed, input: input,
+                                     output: ChatText("first output", totalBytes: 100, hasMore: true), duration: nil))
+            return .available(ChatTranscript(source: .read, turns: [turn([call])]))
+        }
+        model.apply(reading(input: ChatText("first input", totalBytes: 100, hasMore: true)))
+        model.toggleExpanded(try #require(model.latestKey))
+        var request: ChatItemKey?
+        let view = SessionChatView(model: model, actions: actions(loadMore: { request = $0 }))
+        func footer(_ label: String) throws -> InspectableView<ViewType.HStack> {
+            try view.inspect().find(ViewType.HStack.self, where: { (try? $0.text(0).string()) == label })
+        }
+        let output = try footer("88 bytes not loaded")
+        #expect(throws: InspectionError.self) { try output.find(button: "Load more") }
+        try footer("89 bytes not loaded").find(button: "Load more").tap()
+        #expect(request == model.latestKey)
+
+        model.applyExpandedContent(reading(input: ChatText("first input plus the rest")))
+        _ = try footer("88 bytes not loaded").find(button: "Load more")
+    }
+
+    @Test func turnEndAndFinalReplyAppearInTheSameFrame() async throws {
+        let model = SessionChatModel()
+        let prompt = item(1, .request(from: .person, body: ChatText("What did you find?")))
+        let reply = item(2, .message(body: ChatText("The final reply")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt], state: .running)])))
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        try await settle(window, "running turn") { element("Steer", in: window) != nil }
+
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([prompt, reply])])))
+        var finalVisible = false
+        var endedVisible = false
+        try await settle(window, "the first frame with the final reply or Send") {
+            finalVisible = descendants(window.contentView, NSTextField.self).contains { $0.stringValue == "The final reply" }
+            endedVisible = element("Send", in: window) != nil
+            return finalVisible || endedVisible
+        }
+        #expect(finalVisible)
+        #expect(endedVisible)
     }
 
     @Test func findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() async throws {
@@ -410,6 +692,44 @@ struct SessionChatViewTests {
         #expect(copied == ["cat README.md"])
     }
 
+    @Test func restingComposerFitsOneBandAndGrowsUpToFiveLines() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        var height: CGFloat = 0
+        let window = host(VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ChatComposerView(model: model, isReadOnly: false, actions: actions(), jumpToQuote: { _ in })
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 }
+        })
+        defer { window.contentView = nil }
+        try await settle(window, "empty composer and inline Send") {
+            height > 0 && element("Send", in: window) != nil
+        }
+        let resting = height
+        #expect((44...52).contains(resting), "Empty composer was \(resting) pt")
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        #expect(editor.accessibilityLabel() == "Message")
+        let scroll = try #require(editor.enclosingScrollView)
+        let layout = try #require(editor.layoutManager)
+        let font = try #require(editor.font)
+        let line = layout.defaultLineHeight(for: font)
+        let inset = editor.textContainerInset.height
+        #expect(scroll.frame.height == ceil(line + 2 * inset))
+
+        model.draft = Array(repeating: "line", count: 5).joined(separator: "\n")
+        try await settle(window, "five-line draft grows the composer") {
+            scroll.frame.height == ceil(5 * line + 2 * inset) && height > resting
+        }
+        let full = height
+        model.draft += "\nsixth line"
+        try await settle(window, "sixth line scrolls inside the composer") {
+            editor.string == model.draft && editor.frame.height > scroll.frame.height
+        }
+        #expect(height == full)
+        model.draft = ""
+        try await settle(window, "clearing the draft restores the resting height") { height == resting }
+    }
+
     @Test func nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() async throws {
         let model = SessionChatModel()
         let earlier = item(1, .request(from: .person, body: ChatText("An earlier prompt")))
@@ -417,7 +737,7 @@ struct SessionChatViewTests {
         var sent: [String] = []
         var completed: [String] = []
         let window = host(SessionChatView(model: model, actions: actions(
-            steer: { body, _ in
+            steer: { body, _, _ in
                 sent.append(body)
                 return ChatSteerReceipt(steerID: "test", sentence: "Saved")
             },
@@ -471,6 +791,47 @@ struct SessionChatViewTests {
         try press("@first.swift", in: window)
         #expect(model.draft == "@first.swift ")
         #expect(window.firstResponder === editor)
+    }
+
+    @Test(arguments: SteerDeliveryMode.allCases)
+    func busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(
+        preference: SteerDeliveryMode
+    ) async throws {
+        let suite = "busy-send-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        if preference == .afterTurn { defaults.set(preference.rawValue, forKey: UserDefaults.chatBusySendModeKey) }
+        let model = SessionChatModel()
+        let reply = item(1, .message(body: ChatText("Still running")))
+        model.apply(.available(ChatTranscript(source: .read, turns: [turn([reply], state: .running)])))
+        var deliveries: [SteerDeliveryMode] = []
+        let (receipts, acknowledge) = AsyncStream<ChatSteerReceipt>.makeStream()
+        defer { acknowledge.finish() }
+        let chat = SessionChatView(model: model, actions: actions(steer: { _, _, delivery in
+            deliveries.append(delivery)
+            for await receipt in receipts { return receipt }
+            throw CancellationError()
+        }))
+        let window = host(chat.defaultAppStorage(defaults))
+        defer { window.contentView = nil }
+        let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(editor))
+
+        for (index, mode) in [preference, preference.alternate].enumerated() {
+            editor.insertText("Keep the small diff", replacementRange: editor.selectedRange())
+            let modifiers: NSEvent.ModifierFlags = index == 0 ? [] : .option
+            editor.keyDown(with: try terminalKeyEvent("\r", 36, modifiers))
+            let feedback = mode == .immediate ? "Sending" : "Queueing"
+            try await settle(window, "native editor submitted the draft") { deliveries.count == index + 1 }
+            #expect(deliveries.last == mode)
+            #expect(model.submissions.last?.state == .submitting)
+            _ = try chat.inspect().find(text: feedback)
+            acknowledge.yield(ChatSteerReceipt(steerID: "saved-\(index)", sentence: "Saved"))
+            try await settle(window, "Machine acknowledged request") {
+                model.submissions.last?.state == .saved(ChatSteerReceipt(steerID: "saved-\(index)", sentence: "Saved"))
+            }
+        }
+        #expect(deliveries == [preference, preference.alternate])
     }
 
     @Test func nativePasteAttachesLargeTextUnlessRawWasRequested() throws {
@@ -535,7 +896,7 @@ struct SessionChatViewTests {
         #expect(model.composerDraft.attachments == [.quote(text: "this", source: reply.key)])
     }
 
-    private func host(_ view: SessionChatView) -> NSWindow {
+    private func host(_ view: some View) -> NSWindow {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
@@ -552,7 +913,10 @@ struct SessionChatViewTests {
     }
 
     private func press(_ label: String, in window: NSWindow) throws {
-        let button = try #require(element(label, in: window))
+        try press(try #require(element(label, in: window)))
+    }
+
+    private func press(_ button: NSObject) throws {
         let press = NSSelectorFromString("accessibilityPerformPress")
         try #require(button.responds(to: press))
         button.perform(press)
@@ -563,6 +927,8 @@ struct SessionChatViewTests {
             guard let object = root as? NSObject else { return nil }
             if object.responds(to: NSSelectorFromString("accessibilityLabel")),
                object.value(forKey: "accessibilityLabel") as? String == label { return object }
+            if object.responds(to: NSSelectorFromString("accessibilityValue")),
+               object.value(forKey: "accessibilityValue") as? String == label { return object }
             guard object.responds(to: NSSelectorFromString("accessibilityChildren")),
                   let children = object.value(forKey: "accessibilityChildren") as? [Any] else { return nil }
             return children.lazy.compactMap(find).first
@@ -597,7 +963,7 @@ struct SessionChatViewTests {
         retry: @escaping () -> Void = {},
         openTerminal: @escaping () -> Void = {},
         openReference: @escaping (MarkdownReference) -> Void = { _ in },
-        steer: @escaping SessionChatModel.Steer = { _, _ in
+        steer: @escaping SessionChatModel.Steer = { _, _, _ in
             Issue.record("Unexpected steer")
             throw CancellationError()
         },

@@ -246,7 +246,8 @@ impl<'a> Session<'a> {
                         }
                     }
                 }
-                if let Some(turn) = turns.last_mut() {
+                // A recorded end can beat the provider's last JSONL write.
+                if let Some(turn) = turns.last_mut().filter(|_| !window.trailing_partial) {
                     if let (TranscriptTurnState::Running, Some(id)) = (turn.state, &turn.id) {
                         if let Some((at, status)) = self.store.recorded_turn_end(
                             self.record.id.as_str(),

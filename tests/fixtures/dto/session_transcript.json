@@ -149,7 +149,8 @@
                     "kind": "tool",
                     "name": "shell",
                     "status": "completed",
-                    "input": null,
+                    "subject": {"kind": "command", "text": "cargo test"},
+                    "input": {"text": "{\"command\":\"cargo test\"}", "total_bytes": 24, "more": null},
                     "output": {
                       "text": "résumé",
                       "total_bytes": 20028,
@@ -157,6 +158,25 @@
                     },
                     "effect": "runs",
                     "duration_ms": 420
+                  }
+                },
+                {
+                  "key": {
+                    "source_gen": "gen_a91c",
+                    "record_locator": "150100:300",
+                    "part_ordinal": 0
+                  },
+                  "native_id": null,
+                  "at": null,
+                  "content": {
+                    "kind": "tool",
+                    "name": "WebFetch",
+                    "status": "completed",
+                    "subject": {"kind": "url", "text": "https://example.com/retry"},
+                    "input": {"text": "{\"url\":\"https://example.com/retry\"}", "total_bytes": 35, "more": null},
+                    "output": null,
+                    "effect": "reads",
+                    "duration_ms": null
                   }
                 }
               ]

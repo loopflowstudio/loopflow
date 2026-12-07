@@ -96,7 +96,6 @@ struct SessionPaneChatTests {
         let transcripts = SessionTranscriptRegistry.shared
         for pane in workspace.multiplexer.layout.allPanes {
             let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
-            #expect(transcripts.mode(for: key) == .tui) // Headless Chat does not depend on the toggle.
             let model = transcripts.open(key, in: sessions).model
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })
@@ -105,7 +104,11 @@ struct SessionPaneChatTests {
             #expect(chat.model === model)
             #expect(chat.actions.openTerminal == nil)
             let endedHere = key.sessionId == ended.id
-            _ = try chat.inspect().find(text: endedHere ? "Ended · read-only" : "Steer Session")
+            if endedHere {
+                _ = try chat.inspect().find(text: "Ended · read-only")
+            } else {
+                _ = try chat.inspect().find(ChatComposerControls.self)
+            }
             _ = try chat.inspect().find(text: endedHere ? "Review" : "Implement")
             for identifier in ["session-view-mode", "pane-refresh-session", "pane-reset-session"] {
                 #expect(throws: (any Error).self) { try inspected.find(viewWithAccessibilityIdentifier: identifier) }
@@ -288,6 +291,116 @@ struct SessionPaneChatTests {
     }
 
     #if canImport(GhosttyKit)
+    @Test func browserTabKeysAndReloadLeaveTheChatComposerTyping() async throws {
+        _ = NSApplication.shared
+        let (view, chat, workspace, workspaces, model) = try chatFixture(
+            query: RegistryQuery { _, _ in throw RegistryQueryError("Fixture only") })
+        let store = workspace.multiplexer
+        let firstURL = try #require(URL(string: "https://first.invalid"))
+        let secondURL = try #require(URL(string: "https://second.invalid"))
+        let first = try #require(BrowserTab.page(firstURL))
+        let second = try #require(BrowserTab.page(secondURL))
+        let html = "<title>Background</title><input autofocus>"
+        let local = try #require(URL(string: "data:text/html;base64," + Data(html.utf8).base64EncodedString()))
+        let firstPage = workspace.pages.view(for: first.id, url: local)
+        let secondPage = workspace.pages.view(for: second.id, url: local)
+        store.showBrowser(first, location: location, focus: false)
+        store.showBrowser(second, focus: false)
+        store.showBrowser(first, focus: false)
+
+        let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 880, height: 540),
+                               styleMask: .titled, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: WorkspacePanesView(workspace: workspace, isFocused: true,
+            sessions: view.sessions, context: view.context, onFocus: { pane, _ in store.setFocusedPane(pane) }))
+        defer { window.contentView = nil }
+        let monitor = DesktopActionMonitor(context: {
+            DesktopActionContext(model: model, workspaces: workspaces, workspace: workspace, pane: store.focusedPane)
+        }, failed: { Issue.record($0) }).makeCoordinator()
+        func press(_ characters: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags) throws -> Bool {
+            monitor.handle(try terminalKeyEvent(characters, code, modifiers), in: window)
+        }
+
+        try await window.settle {
+            window.descendants(ChatComposerInputMac.Editor.self).first != nil && firstPage.window === window
+        }
+        let composer = try #require(window.descendants(ChatComposerInputMac.Editor.self).first)
+        try #require(window.makeFirstResponder(composer))
+        #expect(try press("\u{F703}", 124, [.command, .control]))
+        try await window.settle { secondPage.window === window && secondPage.title == "Background" }
+        #expect(store.browserPane?.content.selectedTabID == second.id)
+        #expect(composer.window === window)
+        #expect(window.firstResponder === composer)
+        #expect(!secondPage.acceptsFirstResponder)
+        secondPage.reload()
+        try await window.settle { !secondPage.isLoading }
+        #expect(window.firstResponder === composer)
+        composer.keyDown(with: try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
+        #expect(chat.draft == "x")
+
+        #expect(try press("\u{F702}", 123, [.command, .control]))
+        try await window.settle { firstPage.window === window }
+        #expect(window.firstResponder === composer)
+        #expect(try press("\u{F702}", 123, [.command, .control]))
+        #expect(store.browserPane?.content.selectedBrowserTab == .files && workspace.browserPage == .files)
+        #expect(try press("\u{F702}", 123, [.command, .control]))
+        #expect(workspace.browserPage == .changes)
+        #expect(try press("\u{F703}", 124, [.command, .control]))
+        #expect(workspace.browserPage == .files)
+        #expect(try press("\u{F703}", 124, [.command, .control]))
+        try await window.settle { firstPage.window === window }
+        #expect(window.firstResponder === composer)
+        #expect(try press("l", 37, [.command, .option]))
+        try await window.settle { window.firstResponder === firstPage }
+        #expect(store.focusedPane.kind == .browser)
+        #expect(try press("l", 37, [.command, .option]))
+        try await window.settle { store.focusedPane.kind == .session && window.firstResponder !== firstPage }
+
+        let point = firstPage.convert(CGPoint(x: 25, y: 25), to: nil)
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        firstPage.mouseDown(with: click)
+        #expect(store.focusedPane.kind == .browser)
+        #expect(window.firstResponder === firstPage)
+    }
+
+    @Test(.requiresDisplay, .timeLimit(.minutes(1)))
+    func renderedTaskHTMLAutofocusAndReloadLeaveExistingEditorAlone() async throws {
+        _ = NSApplication.shared
+        let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 720, height: 430),
+                               styleMask: .titled, backing: .buffered, defer: false)
+        let root = try #require(window.contentView)
+        let editor = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+        root.addSubview(editor)
+        try #require(window.makeFirstResponder(editor))
+        let (loads, completed) = AsyncStream<Void>.makeStream()
+        var nextLoad = loads.makeAsyncIterator()
+        func page(_ title: String) -> TaskHTMLView {
+            TaskHTMLView(html: """
+                <title>\(title)</title><input autofocus><input id="scripted">
+                <script>window.focus(); document.querySelector("#scripted").focus();</script>
+                """,
+                         baseURL: nil, ready: { completed.yield(()) })
+        }
+        let host = NSHostingView(rootView: page("First"))
+        host.frame = CGRect(x: 350, y: 0, width: 365, height: 400)
+        root.addSubview(host)
+        defer {
+            completed.finish()
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+        window.orderFront(nil)
+        window.layoutIfNeeded()
+        try #require(await nextLoad.next() != nil)
+        #expect(window.firstResponder === editor)
+        host.rootView = page("Updated")
+        window.layoutIfNeeded()
+        try #require(await nextLoad.next() != nil)
+        #expect(window.firstResponder === editor)
+        editor.keyDown(with: try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
+        #expect(editor.string == "x")
+    }
+
     @Test func hostedChatKeysShareTheRegistryAndLeaveTextAndOtherPanesAlone() async throws {
         _ = NSApplication.shared
         NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
@@ -297,7 +410,12 @@ struct SessionPaneChatTests {
                              content: .message(body: ChatText("Read the keyboard fixture")))
         let turn = ChatTurn(key: reply.key, conversation: .init(harness: "codex", agentSessionID: "keys"),
                             state: .ended, items: [reply])
-        chat.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+        let older = (1...30).map { index in
+            let item = ChatItem(key: .init(sourceGen: "older-keys", recordLocator: String(index), partOrdinal: 0),
+                                content: .message(body: ChatText("Earlier reply \(index)")))
+            return ChatTurn(key: item.key, conversation: turn.conversation, state: .ended, items: [item])
+        }
+        chat.apply(.available(ChatTranscript(source: .read, turns: older + [turn])))
         let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
                                styleMask: .titled, backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: view)
@@ -308,25 +426,57 @@ struct SessionPaneChatTests {
         let monitor = DesktopActionMonitor(context: context, failed: { Issue.record($0) }).makeCoordinator()
         func press(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> Bool {
             let event = try terminalKeyEvent(text, code, flags, windowNumber: window.windowNumber)
-            if monitor.handle(event, firstResponder: window.firstResponder) { return true }
+            if monitor.handle(event, in: window) { return true }
             if let editor = window.firstResponder as? ChatComposerInputMac.Editor { editor.keyDown(with: event) }
             return false
         }
         func editor() -> ChatComposerInputMac.Editor? { window.descendants(ChatComposerInputMac.Editor.self).first }
         try await window.settle { editor() != nil }
         let composer = try #require(editor())
+        let stream = try #require(window.firstResponder)
         #expect(try press("?", 44, .shift))
         #expect(chat.commandListOpen)
+        _ = try press("j", 38)
+        #expect(chat.focusedTurn == nil)
         let available = DesktopAction.all.filter { $0.name.hasPrefix("chat-") && $0.available(context()) }
         #expect(available.count == 11)
-        let commands = try view.inspect().find(SessionChatView.self).actualView().actions.commands()
+        let chatView = try view.inspect().find(SessionChatView.self).actualView()
+        let commands = chatView.actions.commands()
         #expect(commands.map(\.id) == available.map(\.name))
         #expect(commands.map(\.keys) == available.map { $0.keys.map(\.display).joined(separator: " / ") })
         #expect(try !press("k", 40, .command))  // Navigate keeps ⌘K.
-        _ = window.makeFirstResponder(nil)
+        try await window.settle { window.firstResponder is NSTextView && window.firstResponder !== composer }
         #expect(try press("\u{1B}", 53))
+        try await window.settle { window.firstResponder === stream }
         #expect(!chat.commandListOpen)
+        func timeline(in host: NSWindow) -> NSScrollView? {
+            chat.transcriptScroll.scrollView(in: host)
+        }
+        // A Session reading can feed more than one host. Paging uses the event's window.
+        let other = KeyWindow(contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
+        other.contentView = NSHostingView(rootView: chatView)
+        defer { other.contentView = nil }
+        try await other.settle { timeline(in: other) != nil }
+        let otherScroll = try #require(timeline(in: other))
+        let otherOffset = otherScroll.contentView.bounds.origin.y
+        let scroll = try #require(timeline(in: window))
+        let latest = scroll.contentView.bounds.origin.y
+        #expect(try press("\u{F72C}", 116))
+        #expect(scroll.contentView.bounds.origin.y != latest)
+        #expect(otherScroll.contentView.bounds.origin.y == otherOffset)
+        #expect(!chat.isFollowingLatest)
+        #expect(try press("\u{F729}", 115))
+        let oldest = scroll.contentView.bounds.origin.y
+        #expect(oldest != latest)
+        #expect(try press("\u{F72D}", 121))
+        #expect(scroll.contentView.bounds.origin.y != oldest)
+        #expect(try press("\u{F72B}", 119))
+        #expect(chat.isFollowingLatest)
         #expect(try press("k", 40))
+        #expect(chat.focusedTurn == reply.key)
+        #expect(try press("k", 40))
+        #expect(chat.focusedTurn == older.last?.key)
+        #expect(try press("j", 38))
         #expect(chat.focusedTurn == reply.key)
         #expect(try press("c", 8))
         #expect(chat.composerDraft.attachments == [.quote(text: "Read the keyboard fixture", source: reply.key)])
@@ -344,10 +494,15 @@ struct SessionPaneChatTests {
         #expect(chat.draft == "v?" && chat.composerDraft.attachments.count == 1)
         #expect(try press("f", 3, .command))
         #expect(chat.find != nil)
-        try #require(window.makeFirstResponder(composer))
+        _ = try press("s", 1, .command)
+        #expect(chat.draft == "v?")
+        try await window.settle { window.firstResponder is NSTextView && window.firstResponder !== composer }
+        #expect(try press("s", 1, .command))
+        #expect(chat.draft == "v?")
         chat.citation = ChatCitationSelection(source: reply.key, text: "keyboard")
-        _ = try press("\u{1B}", 53)
-        #expect(chat.find == nil && chat.citation != nil && window.firstResponder === composer)
+        #expect(try press("\u{1B}", 53))
+        try await window.settle { window.firstResponder === composer }
+        #expect(chat.find == nil && chat.citation != nil)
         _ = try press("\u{1B}", 53)
         #expect(chat.citation == nil && window.firstResponder === composer)
         _ = try press("\u{1B}", 53)
@@ -355,6 +510,7 @@ struct SessionPaneChatTests {
         #expect(try press("\u{1B}", 53))
         #expect(chat.focusedTurn == nil)
 
+        chat.jumpToLatest()
         func replyField() -> NSTextField? {
             window.descendants(NSTextField.self).first { $0.stringValue == "Read the keyboard fixture" }
         }
@@ -371,7 +527,9 @@ struct SessionPaneChatTests {
         #expect(chat.citation == nil)
 
         let terminal = GhosttyMetalView(terminal: .session("other", machineId: location.machineId))
-        #expect(try !monitor.handle(terminalKeyEvent("v", 9), firstResponder: terminal))
+        other.contentView?.addSubview(terminal)
+        try #require(other.makeFirstResponder(terminal))
+        #expect(try !monitor.handle(terminalKeyEvent("v", 9), in: other))
         #expect(chat.density == .zen)
         try workspace.toggleShell()
         #expect(workspace.multiplexer.focusedPane.content.kind == .shell)
@@ -388,6 +546,56 @@ struct SessionPaneChatTests {
         #expect(try press("f", 3, .command))
         #expect(files.find != nil && chat.find == nil)
         #expect(try !press("s", 1, .command)) // Leave the file's local save shortcut alone.
+    }
+
+    @Test func paneEventsRequireTheKeyWindowWithoutASheet() throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 260)
+        let window = KeyWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+        let overlay = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+        let monitor = SessionPanePeekMonitor.TrackingView()
+        try #require(window.contentView).addSubview(monitor)
+        defer { monitor.removeFromSuperview() }
+        var handoffs = 0
+        monitor.onHandoff = { handoffs += 1; return true }
+        let handoff = try terminalKeyEvent("h", 4)
+
+        #expect(!overlay.acceptsPaneEvent(from: overlay))
+        #expect(!window.acceptsPaneEvent(from: nil))
+        #expect(monitor.handle(handoff, from: overlay) === handoff)
+        window.sheetCover = overlay
+        #expect(monitor.handle(handoff, from: window) === handoff)
+        #expect(handoffs == 0)
+        window.sheetCover = nil
+        #expect(monitor.handle(handoff, from: window) == nil)
+        #expect(handoffs == 1)
+    }
+
+    @Test(.requiresDisplay, arguments: [false, true])
+    func sheetDismissalKeepsTheReadingOrEditingResponder(editing: Bool) async throws {
+        _ = NSApplication.shared
+        let frame = CGRect(x: -1000, y: -1000, width: 400, height: 260)
+        let window = KeyWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+        let overlay = NSWindow(contentRect: frame, styleMask: .titled, backing: .buffered, defer: false)
+        final class ReadingResponder: NSView {
+            override var acceptsFirstResponder: Bool { true }
+        }
+        let stream = ReadingResponder()
+        let editor = NSTextView(frame: CGRect(origin: .zero, size: frame.size))
+        window.contentView?.addSubview(stream)
+        window.contentView?.addSubview(editor)
+        defer {
+            overlay.orderOut(nil)
+            window.orderOut(nil)
+        }
+        window.orderFront(nil)
+        try #require(window.makeFirstResponder(editing ? editor : stream))
+        let previous = try #require(window.firstResponder)
+        window.beginSheet(overlay, completionHandler: nil)
+        defer { if window.attachedSheet === overlay { window.endSheet(overlay) } }
+        try await window.settle { window.attachedSheet === overlay }
+        window.endSheet(overlay)
+        try await window.settle { window.attachedSheet == nil && window.firstResponder === previous }
     }
 
     @Test func handoffKeyOnlyWritesContinuityWhenChatHasReadingFocus() async throws {
@@ -423,14 +631,17 @@ struct SessionPaneChatTests {
         try await window.settle { chat.canHandoffReading }
         let monitor = try #require(window.descendants(SessionPanePeekMonitor.TrackingView.self).first)
         let editor = try #require(window.descendants(ChatComposerInputMac.Editor.self).first)
-        let h = try terminalKeyEvent("h", 4)
+        let h = try terminalKeyEvent("h", 4, windowNumber: window.windowNumber)
         try #require(window.makeFirstResponder(editor))
-        #expect(monitor.handle(h, in: window) === h)
+        #expect(monitor.handle(h, from: window) === h)
         #expect(operations.withLock { $0 }.isEmpty)
         try #require(window.makeFirstResponder(nil))
-        let modified = try terminalKeyEvent("h", 4, .command)
-        #expect(monitor.handle(modified, in: window) === modified)
-        try #require(monitor.handle(h, in: window) == nil)
+        let modified = try terminalKeyEvent("h", 4, .command, windowNumber: window.windowNumber)
+        #expect(monitor.handle(modified, from: window) === modified)
+        chat.openCommandList()
+        #expect(monitor.handle(h, from: window) === h)
+        chat.closeCommandList()
+        try #require(monitor.handle(h, from: window) == nil)
         try await window.settle { chat.continuityNotice != nil }
         #expect(chat.continuityNotice == "Reading position saved for iPhone. This Session keeps running here.")
         let pane = try #require(workspace.multiplexer.sessionPane)
@@ -564,19 +775,19 @@ struct SessionPaneChatTests {
         // AppKit runs local monitors for synthetic events but won't deliver
         // unconsumed typing to a window that hasn't been ordered onscreen.
         let backtick = try terminalKeyEvent("`", 0x32, windowNumber: window.windowNumber)
-        let typing = try #require(monitor.handle(backtick, in: window))
+        let typing = try #require(monitor.handle(backtick, from: window))
         editor.keyDown(with: typing)
         #expect(editor.string == "`")
         #expect(terminal.window == nil)
         editor.removeFromSuperview()
         try #require(window.makeFirstResponder(readingResponder))
         let modified = try terminalKeyEvent("~", 0x32, .shift, windowNumber: window.windowNumber)
-        #expect(monitor.handle(modified, in: window) === modified)
+        #expect(monitor.handle(modified, from: window) === modified)
 
         let repeatKey = try terminalKeyEvent("`", 0x32, repeating: true, windowNumber: window.windowNumber)
         let keyUp = try terminalKeyEvent("`", 0x32, type: .keyUp, windowNumber: window.windowNumber)
-        #expect(monitor.handle(repeatKey, in: window) == nil)
-        #expect(monitor.handle(keyUp, in: window) === keyUp)
+        #expect(monitor.handle(repeatKey, from: window) == nil)
+        #expect(monitor.handle(keyUp, from: window) === keyUp)
 
         scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
         let readingOffset = scroll.contentView.bounds.minY
@@ -588,7 +799,7 @@ struct SessionPaneChatTests {
         #expect(window.firstResponder === readingResponder)
         #expect(terminal.surface == surface)
         #expect(scroll.window === window)
-        #expect(monitor.handle(repeatKey, in: window) == nil)
+        #expect(monitor.handle(repeatKey, from: window) == nil)
         try window.backtick(.keyUp)
         try await window.settle { terminal.window == nil }
         #expect(scroll.contentView.bounds.minY == readingOffset)
@@ -650,6 +861,8 @@ struct SessionPaneChatTests {
     private final class KeyWindow: NSWindow {
         // Use the native responder chain and dispatch path without activating over another app.
         override var isKeyWindow: Bool { true }
+        override var attachedSheet: NSWindow? { sheetCover ?? super.attachedSheet }
+        var sheetCover: NSWindow?
         var terminalFocus: [TerminalIdentity] = []
 
         override func makeFirstResponder(_ responder: NSResponder?) -> Bool {

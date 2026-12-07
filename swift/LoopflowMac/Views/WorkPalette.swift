@@ -15,11 +15,11 @@ extension WorkModel {
             || visibleRoadmaps.contains { $0.tasks.unavailableReason != nil }
     }
 
-    var paletteRows: [WorkPaletteRow] {
+    func paletteRows(session: SessionRecord? = nil, task: RoadmapTask? = nil) -> [WorkPaletteRow] {
         var rows: [WorkPaletteRow] = []
         if let repoPath {
             let name = URL(fileURLWithPath: repoIdentity(repoPath)).lastPathComponent
-            if navigation.sidebarScope.isWorkingList {
+            if navigation.showsNavigator, navigation.sidebarScope.isWorkingList {
                 rows.append(.init(id: .sortWorkingTasks, title: "Sort by status",
                                   detail: navigation.sidebarSortByStatus ? "On · Restore saved order" : "Off · Group Working Tasks",
                                   key: "Sort by status"))
@@ -54,11 +54,12 @@ extension WorkModel {
             rows.append(.init(id: .graph(graph.name), title: graph.name,
                               detail: "Graph", key: graph.name))
         }
-        if let selection, selection.kind == .task, let found = task(id: selection.id) {
-            rows.append(.init(id: .graphLog(selection.id), title: "Graph processes of \(found.task.task.identifier)",
+        if let task, !task.awaitsStart {
+            rows.append(.init(id: .graphLog(task.id), title: "Graph processes of \(task.task.identifier)",
                               detail: "Action · Open the log", key: "Graph processes"))
         }
-        if let id = navigation.selectedSessionId, let session = sessions.value?.first(where: { $0.id == id }) {
+        if let session {
+            let id = session.id
             if session.titleSource != .unavailable {
                 rows.append(.init(id: .rename(id), title: "Rename \(session.title)", detail: "Action · Edit name", key: "Rename"))
             }
@@ -73,9 +74,10 @@ extension WorkModel {
         return rows
     }
 
-    func searchDestinations(_ text: String, sidebarOnly: Bool = false) -> [WorkPaletteRow] {
+    func searchDestinations(_ text: String, sidebarOnly: Bool = false,
+                            session: SessionRecord? = nil, task: RoadmapTask? = nil) -> [WorkPaletteRow] {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var rows = paletteRows
+        var rows = paletteRows(session: session, task: task)
         if sidebarOnly {
             let sidebar = Set(sidebarTaskIDs.map { WorkDestination.task($0) }
                 + sidebarWaves.map { WorkDestination.wave($0.wave.id) })
@@ -167,12 +169,16 @@ extension WorkModel {
 struct WorkPalette: View {
     @Bindable var model: WorkModel
     var sidebarOnly = false
+    var session: SessionRecord?
+    var task: RoadmapTask?
     let activate: (WorkDestination) -> Void
     @State private var search = ""
     @State private var highlighted: WorkDestination?
     @Environment(\.palette) private var palette
 
-    private var rows: [WorkPaletteRow] { model.searchDestinations(search, sidebarOnly: sidebarOnly) }
+    private var rows: [WorkPaletteRow] {
+        model.searchDestinations(search, sidebarOnly: sidebarOnly, session: session, task: task)
+    }
 
     private func group(_ row: WorkPaletteRow, working: Set<String>) -> String {
         switch row.id {
@@ -249,7 +255,7 @@ struct WorkPalette: View {
         .task {
             await model.loadGraphCatalog()
             if !model.paletteIsStale && !model.roadmap.isLoading && !model.sessions.isLoading {
-                let available = Set(model.paletteRows.map(\.id))
+                let available = Set(model.paletteRows().map(\.id))
                 model.navigation.recentDestinations.removeAll { !available.contains($0.id) }
             }
         }
@@ -317,7 +323,7 @@ struct WorkPaletteShortcut: NSViewRepresentable {
         context.coordinator.view = view
         context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak coordinator = context.coordinator] event in
             guard let coordinator, let window = coordinator.view?.window,
-                  event.window === window, window.isKeyWindow, window.attachedSheet == nil,
+                  window.acceptsPaneEvent(from: event.window),
                   (window.firstResponder as? NSTextInputClient)?.hasMarkedText() != true
             else { return event }
             if event.type == .flagsChanged {

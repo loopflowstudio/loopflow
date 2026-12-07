@@ -7772,7 +7772,11 @@
                         "content": {
                           "duration_ms": 420,
                           "effect": "runs",
-                          "input": null,
+                          "input": {
+                            "more": null,
+                            "text": "{\"command\":\"cargo test\"}",
+                            "total_bytes": 24
+                          },
                           "kind": "tool",
                           "name": "shell",
                           "output": {
@@ -7780,11 +7784,41 @@
                             "text": "résumé",
                             "total_bytes": 20028
                           },
-                          "status": "completed"
+                          "status": "completed",
+                          "subject": {
+                            "kind": "command",
+                            "text": "cargo test"
+                          }
                         },
                         "key": {
                           "part_ordinal": 0,
                           "record_locator": "149800:300",
+                          "source_gen": "gen_a91c"
+                        },
+                        "native_id": null
+                      },
+                      {
+                        "at": null,
+                        "content": {
+                          "duration_ms": null,
+                          "effect": "reads",
+                          "input": {
+                            "more": null,
+                            "text": "{\"url\":\"https://example.com/retry\"}",
+                            "total_bytes": 35
+                          },
+                          "kind": "tool",
+                          "name": "WebFetch",
+                          "output": null,
+                          "status": "completed",
+                          "subject": {
+                            "kind": "url",
+                            "text": "https://example.com/retry"
+                          }
+                        },
+                        "key": {
+                          "part_ordinal": 0,
+                          "record_locator": "150100:300",
                           "source_gen": "gen_a91c"
                         },
                         "native_id": null
@@ -20381,12 +20415,23 @@
             },
             "status": {
               "$ref": "#/$defs/ChatLifecycle"
+            },
+            "subject": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TranscriptToolSubject"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "kind",
             "name",
             "status",
+            "subject",
             "input",
             "output",
             "effect",
@@ -20582,6 +20627,32 @@
         "runs",
         "edits",
         "other"
+      ],
+      "type": "string"
+    },
+    "TranscriptToolSubject": {
+      "additionalProperties": false,
+      "description": "One entity from the tool's input, not a claim about its output.",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/TranscriptToolSubjectKind"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
+    "TranscriptToolSubjectKind": {
+      "enum": [
+        "file",
+        "command",
+        "query",
+        "url"
       ],
       "type": "string"
     },
@@ -25171,8 +25242,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 20,
-  "x-revision": 20,
+  "x-min-revision": 21,
+  "x-revision": 21,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

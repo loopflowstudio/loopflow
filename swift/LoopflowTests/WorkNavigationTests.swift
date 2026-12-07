@@ -385,6 +385,9 @@ struct WorkNavigationTests {
         #expect(model.sidebarTaskIDs == ["issue-now", "issue-later", "issue-review"])
         #expect(model.searchDestinations("Sort by status").isEmpty)
         #expect(throws: (any Error).self) { try sidebar.inspect().find(SidebarStatusToggle.self) }
+        model.select(.wave(id: "wave-1"))
+        model.navigation.showsNavigator = false
+        #expect(model.searchDestinations("Sort by status").isEmpty)
     }
 
     private func dropModel(machine: HeldMachine, feed: WorkFeed, side: DropSide) -> WorkModel {

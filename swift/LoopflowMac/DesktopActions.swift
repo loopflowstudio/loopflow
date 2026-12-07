@@ -8,6 +8,12 @@ import Loopflow
 import SwiftUI
 import WebKit
 
+extension NSWindow {
+    func acceptsPaneEvent(from eventWindow: NSWindow?) -> Bool {
+        isKeyWindow && eventWindow === self && attachedSheet == nil
+    }
+}
+
 /// A default key and the arguments pressing it supplies (⌘2 is `goto index=2`).
 struct DesktopKeyBinding: Equatable {
     enum Key: Equatable { case character(Character), `return`, tab, left, right, up, down }
@@ -473,6 +479,40 @@ struct DesktopAction {
             if let terminal = try? context.terminal { workspaces.surfaces.focus(terminal) }
             return nil
         },
+        DesktopAction("toggle-split-focus", "Toggle Split Focus", scope: .pane,
+            keys: [.init(.character("l"), [.command, .option])],
+            available: { splitPeer($0) != nil }) { context in
+            let (workspace, _) = try context.addressed
+            guard let peer = splitPeer(context) else {
+                throw DesktopTargetError("No other pane is visible across the split; nothing changed.")
+            }
+            workspace.multiplexer.setFocusedPane(peer.id)
+            return DesktopActionOutcome(pane: peer.id, tab: peer.content.selectedTabID)
+        },
+        DesktopAction("cycle-side-tab", "Cycle Browser Tab", scope: .pane,
+            arguments: [.init(name: "direction", kind: .direction, required: true)],
+            keys: [.init(.left, [.command, .control], args: ["direction": "left"]),
+                   .init(.right, [.command, .control], args: ["direction": "right"])],
+            available: { browserTabs($0).tabs.count > 1 }) { context in
+            let (workspace, _) = try context.addressed
+            let direction = try context.string("direction")
+            guard direction == "left" || direction == "right" else {
+                throw DesktopArgumentError("direction=\(direction) is not left or right; nothing changed.")
+            }
+            let (tabs, selected) = browserTabs(context)
+            guard tabs.count > 1 else {
+                throw DesktopTargetError("No other Browser tab is visible; nothing changed.")
+            }
+            let next: BrowserPaneTab
+            if let index = tabs.firstIndex(where: { $0.id == selected }) {
+                let offset = direction == "left" ? -1 : 1
+                next = tabs[(index + offset + tabs.count) % tabs.count]
+            } else {
+                next = direction == "left" ? tabs[tabs.count - 1] : tabs[0]
+            }
+            workspace.selectBrowserTab(next, focus: false)
+            return browserOutcome(workspace)
+        },
         DesktopAction("zoom", "Zoom Pane", scope: .pane, arguments: [.init(name: "on", kind: .boolean, required: false), part],
             keys: [.init(.return, [.command, .shift])]) { context in
             if let (view, part) = try viewPart(context) {
@@ -561,6 +601,19 @@ struct DesktopAction {
             return nil
         },
     ]
+
+    private static func splitPeer(_ context: DesktopActionContext) -> PaneState? {
+        guard let store = context.workspace?.multiplexer, let pane = context.pane,
+              store.isVisible(pane), let session = store.sessionPane, store.isVisible(session) else { return nil }
+        if pane.kind != .session { return session }
+        return [store.browserPane, store.shellPane].compactMap { $0 }.first(where: store.isVisible)
+    }
+
+    private static func browserTabs(_ context: DesktopActionContext) -> (tabs: [BrowserPaneTab], selected: String?) {
+        guard let workspace = context.workspace, let pane = workspace.multiplexer.browserPane,
+              workspace.multiplexer.isVisible(pane), case .browser(let taskId, _, _, _) = pane.content else { return ([], nil) }
+        return workspace.browserTabs(in: pane, task: context.model.task(id: taskId)?.task)
+    }
 
     private static let tools: [DesktopAction] = [
         // Scripts add a tab without moving focus; ⌘T focuses it.
@@ -830,32 +883,43 @@ struct DesktopActionMonitor: NSViewRepresentable {
             self.view = view
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let window = self.view?.window,
-                      event.window === window, window.isKeyWindow, window.attachedSheet == nil,
+                      window.acceptsPaneEvent(from: event.window),
                       (window.firstResponder as? NSTextInputClient)?.hasMarkedText() != true else {
                     self?.chordTarget = nil
                     return event
                 }
-                return self.handle(event, firstResponder: window.firstResponder) ? nil : event
+                return self.handle(event, in: window) ? nil : event
             }
         }
 
-        func handle(_ event: NSEvent, firstResponder: NSResponder?) -> Bool {
+        func handle(_ event: NSEvent, in window: NSWindow) -> Bool {
+            let firstResponder = window.firstResponder
             let modifiers = event.modifierFlags
             let key = event.charactersIgnoringModifiers
+            let flags = modifiers.intersection([.command, .shift, .option, .control])
+            lazy var current = context()
+            lazy var chat = current.chatModel
+            lazy var binding = DesktopAction.binding(characters: key, keyCode: event.keyCode,
+                specialKey: event.specialKey, modifiers: modifiers, context: current)
+            if let chat, chat.hasReadingOverlay {
+                chordTarget = nil
+                if flags.isEmpty, event.keyCode == 53 { return chat.dismissReadingLayer() }
+                // The in-pane overlay owns the keys before its field takes AppKit focus.
+                if SessionChatModel.isComposerResponder(firstResponder) { return true }
+                // Keep registry actions with menu equivalents off the background pane, too.
+                return !flags.subtracting(.shift).isEmpty && binding != nil
+            }
             if handleReadKey(key, modifiers: modifiers, firstResponder: firstResponder) { return true }
 
-            let flags = modifiers.intersection([.command, .shift, .option, .control])
             if flags.subtracting(.shift).isEmpty {
                 guard Self.isReading(firstResponder) else { return false }
-                if flags.isEmpty, event.keyCode == 53, context().chatModel?.dismissReadingLayer() == true {
-                    return true
+                if flags.isEmpty, let chat {
+                    if event.keyCode == 53, chat.dismissReadingLayer() { return true }
+                    if chat.scrollTranscript(for: event.specialKey, in: window) { return true }
                 }
             }
 
-            // Resolve the context only for keys that have a registry entry.
-            lazy var current = context()
-            guard let (action, args) = DesktopAction.binding(characters: key, keyCode: event.keyCode,
-                      specialKey: event.specialKey, modifiers: modifiers, context: current) else { return false }
+            guard let (action, args) = binding else { return false }
             do { try action.perform(current.with(args: args)) } catch { failed(error) }
             return true
         }

@@ -8,6 +8,73 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStoreTests {
+    @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: Self.task),
+                                          title: "Task", location: nil, localMachineId: "local")
+        let pane = PaneState(content: .session(id: Self.session, location: nil))
+        let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let first = SessionTranscriptRegistry(directory: directory)
+        #expect(first.mode(for: identity) == .tui)
+        first.toggle(identity)
+        let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        defer { frames.finish() }
+        let sessions = workspace.sessionStore(repoPath: "/checkout", query: registry(subscribe: { _ in
+            LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let store = first.open(identity, in: sessions)
+        let host = UUID()
+        store.activate(host)
+        frames.yield(try frame(page(items: [message(1, "Stop here"), message(2, "Later")])))
+        try await eventually { store.model.latestKey == key(2) }
+        store.model.lastVisibleKey = key(1)
+        store.model.setFollowingLatest(false)
+        store.deactivate(host)
+
+        let reopened = SessionTranscriptRegistry(directory: directory)
+        #expect(reopened.mode(for: identity) == .chat)
+        let model = reopened.open(identity, in: sessions).model
+        model.apply(store.model.reading.value.map { .available($0) } ?? .loading)
+        #expect(model.continuityScrollTarget == .item(key(1)))
+        model.followContinuity(to: .item(key(1)))
+        #expect(!model.isFollowingLatest)
+        #expect(model.lastSeenKey == key(1))
+        #expect(model.latestLabel == "Latest (1 new)")
+    }
+
+    @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "../task"),
+                                          title: "Task", location: nil, localMachineId: "local")
+        let pane = PaneState(content: .session(id: "../session", location: nil))
+        let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let state = SessionChatStateStore(directory: directory, key: identity)
+        state.setPlace(key(1))
+        state.flush()
+        let saved = SessionChatStateStore(directory: directory, key: identity)
+        #expect(saved.place == key(1))
+
+        let model = SessionChatModel()
+        model.restoreReadingPlace(saved.place, savedAt: saved.savedAt) { _ in }
+        let page = try JSONDecoder().decode(SessionTranscriptPage.self, from: page(items: [message(3, "Latest")]))
+        var window = SessionTranscriptWindow()
+        window.replaceTail(page)
+        model.apply(.available(try #require(window.transcript)))
+        #expect(model.continuityScrollTarget == nil)
+        #expect(model.latestLabel == "Latest")
+        #expect(model.unreadCount == nil)
+
+        let route = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let file = try #require(FileManager.default.contentsOfDirectory(at: route, includingPropertiesForKeys: nil).first)
+        try Data("not JSON".utf8).write(to: file)
+        let recovered = SessionChatStateStore(directory: directory, key: identity)
+        #expect(recovered.mode == .tui)
+        #expect(recovered.place == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test func onlyUnavailableChatCatchesUpAfterReconnectOrSleep() async throws {
         let (live, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (waking, afterWake) = AsyncThrowingStream<Data, any Error>.makeStream()
@@ -51,6 +118,51 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.latestKey == key(4) }
         #expect(store.model.catchUpDigest?.anchor == key(3))
         #expect(store.model.catchUpDigest?.activity == .outsideWindow)
+    }
+
+    @Test(arguments: [false, true])
+    func coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost: Bool) async throws {
+        let (wire, frames) = AsyncStream<Data>.makeStream()
+        let pulls = Mutex(0)
+        let subscriptions = Mutex(0)
+        let store = makeStore(registry(subscribe: { _ in
+            subscriptions.withLock { $0 += 1 }
+            let lines = AsyncThrowingStream<Data, any Error>(unfolding: {
+                pulls.withLock { $0 += 1 }
+                return await wire.first { _ in true }
+            })
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let primary = UUID(), second = UUID()
+        store.activate(primary)
+        store.activate(second, visible: false)
+        defer { store.deactivate(primary); store.deactivate(second); frames.finish() }
+
+        frames.yield(try frame(page(items: [message(1, "Visible despite the covered second host")])))
+        try await eventually { store.model.latestKey == key(1) }
+        store.model.setFollowingLatest(false)
+        store.activate(primary, visible: false)
+        frames.yield(try frame(page(items: [message(1, "Read"), message(2, "Intermediate")])))
+        frames.yield(try frame(page(items: [message(1, "Read"), message(3, "Newest")])))
+        if linkLost {
+            frames.yield(Data(#"{"answers":null,"unavailable":"Machine unreachable","body":null,"read_at":null}"#.utf8))
+        }
+        // The stream asks for another line only after applying or parking each
+        // preceding frame. No timing assumption about transcript decoding.
+        try await eventually { pulls.withLock { $0 } == (linkLost ? 5 : 4) }
+        #expect(store.model.latestKey == key(1))
+        #expect(store.model.lastSeenKey == key(1))
+
+        store.activate(second)
+        #expect(store.model.latestKey == key(3))
+        #expect(store.model.lastSeenKey == key(1))
+        #expect(store.model.reading.failure == (linkLost ? "Machine unreachable" : nil))
+        #expect(subscriptions.withLock { $0 } == 1)
+
+        frames.yield(try frame(page(items: [message(1, "Read"), message(4, "Live again")])))
+        try await eventually { store.model.latestKey == key(4) }
+        #expect(store.model.reading.current != nil)
+        #expect(subscriptions.withLock { $0 } == 1)
     }
 
     @Test func tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() async throws {
@@ -214,7 +326,7 @@ struct SessionTranscriptStoreTests {
             }, unreadable: { nil })
         }, change: { write, id in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the second case"))
+                                           message: "Check the second case", delivery: .afterTurn))
             let count = operations.withLock { operations in
                 operations.append(id)
                 return operations.count
@@ -240,7 +352,7 @@ struct SessionTranscriptStoreTests {
 
         store.model.draft = "Check the second case"
         let steer: SessionChatModel.Steer = store.steer
-        await store.model.submit(using: steer)
+        await store.model.submit(delivery: .afterTurn, using: steer)
         let submission = try #require(store.model.submissions.first)
         guard case .unconfirmed = submission.state else {
             Issue.record("An ambiguous write was not marked unconfirmed")
@@ -323,7 +435,7 @@ struct SessionTranscriptStoreTests {
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
         }, change: { write, _ in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
-                                           message: "Check the fixture"))
+                                           message: "Check the fixture", delivery: .immediate))
             return ServerAnswer(result: RawJSON(answer), revisions: nil)
         })
         let store = makeStore(query)
@@ -363,7 +475,7 @@ struct SessionTranscriptStoreTests {
         try await eventually { store.model.reading.current?.source == .noConversation }
 
         store.model.draft = "Please try this"
-        await store.model.submit { try await store.steer(body: $0, requestID: $1) }
+        await store.model.submit { try await store.steer(body: $0, requestID: $1, delivery: $2) }
         let submission = try #require(store.model.submissions.first)
         #expect(submission.state == .failed(reason: "The Machine is busy"))
         #expect(store.model.draft == "Please try this")
@@ -446,7 +558,7 @@ struct SessionTranscriptStoreTests {
 
     private func tool(_ status: String, at index: Int = 1) -> [String: Any] {
         ["key": wireKey(index, gen: "gen"), "native_id": NSNull(), "at": NSNull(),
-         "content": ["kind": "tool", "status": status, "name": "Read", "effect": "reads", "duration_ms": NSNull(), "input": NSNull(),
+         "content": ["kind": "tool", "subject": NSNull(), "status": status, "name": "Read", "effect": "reads", "duration_ms": NSNull(), "input": NSNull(),
                      "output": status == "completed" ? ["text": "contents", "total_bytes": 8, "more": NSNull()] as Any : NSNull()]]
     }
 }

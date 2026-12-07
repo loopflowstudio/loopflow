@@ -2,10 +2,21 @@
 import AppKit
 import SwiftUI
 
+extension UserDefaults {
+    public static let chatBusySendModeKey = "chatBusySendMode"
+}
+
+extension SessionChatModel {
+    public static func isComposerResponder(_ responder: NSResponder?) -> Bool {
+        responder is ChatComposerInputMac.Editor
+    }
+}
+
 struct ChatComposerControls: View {
     @Bindable var model: SessionChatModel
     let actions: SessionChatActions
     @Environment(\.palette) private var palette
+    @AppStorage(UserDefaults.chatBusySendModeKey) private var busySendMode: SteerDeliveryMode = .immediate
     @State private var selection = ChatComposerInputMac.Selection(nil)
     @State private var dismissedTrigger: ChatCompletionTrigger?
     @State private var completion: (request: CompletionRequest, result: ChatCompletions)?
@@ -14,16 +25,29 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            editor.chatComposerField(focused: selection.editor != nil, palette: palette)
-            ChatComposerSubmitBar(title: submitLabel, enabled: canSubmit, submit: submit) {
-                if !model.isRunningShell, model.shellCommand != nil {
-                    if actions.runShell == nil {
-                        Text(verbatim: actions.shellUnavailable)
-                            .font(Typography.meta).foregroundStyle(palette.textSecondary)
-                    } else if let error = model.shellError {
-                        Text(verbatim: error).font(Typography.meta).foregroundStyle(palette.failure)
-                    }
+            ChatComposerField(title: submitLabel, enabled: canSubmit, focused: selection.editor != nil,
+                              submit: { submit() }) {
+                editor
+            }
+            feedback
+                .font(Typography.meta)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var feedback: some View {
+        if !model.isRunningShell {
+            if model.shellCommand != nil {
+                if actions.runShell == nil {
+                    Text(verbatim: actions.shellUnavailable)
+                        .foregroundStyle(palette.textSecondary)
+                } else if let error = model.shellError {
+                    Text(verbatim: error).foregroundStyle(palette.failure)
                 }
+            } else if model.isBusy {
+                Text(verbatim: "↩ \(busySendMode.label) · ⌥↩ \(busySendMode.alternate.label)")
+                    .foregroundStyle(palette.textSecondary)
             }
         }
     }
@@ -33,7 +57,7 @@ struct ChatComposerControls: View {
                              handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
-                    Text("Message")
+                    Text("Steer session")
                         .font(Typography.text)
                         .foregroundStyle(palette.textSecondary)
                         .padding(Spacing.sm)
@@ -53,7 +77,7 @@ struct ChatComposerControls: View {
     private var submitLabel: String {
         if model.isRunningShell { return "Cancel" }
         if model.shellCommand != nil { return "Run" }
-        return model.submitLabel
+        return model.submitLabel(busyMode: busySendMode)
     }
 
     private var canSubmit: Bool {
@@ -62,7 +86,7 @@ struct ChatComposerControls: View {
         return model.canSubmit
     }
 
-    private func submit() {
+    private func submit(alternate: Bool = false) {
         guard canSubmit else { return }
         if model.isRunningShell {
             model.cancelShell()
@@ -72,7 +96,8 @@ struct ChatComposerControls: View {
             model.runShell(using: run)
             return
         }
-        Task { await model.submit(using: actions.steer) }
+        let delivery = alternate ? busySendMode.alternate : busySendMode
+        Task { await model.submit(delivery: delivery, using: actions.steer) }
     }
 
     private var trigger: ChatCompletionTrigger? {
@@ -163,12 +188,17 @@ struct ChatComposerControls: View {
                 editor.window?.makeFirstResponder(nil) ?? false
             })
         }
+        if key == .alternateEnter {
+            guard model.isBusy, model.shellCommand == nil, !model.isRunningShell else { return false }
+            submit(alternate: true)
+            return true
+        }
         if let trigger, let choices = currentResult?.candidates, !choices.isEmpty {
             switch key {
             case .up: selectedCandidate = (selectedCandidate + choices.count - 1) % choices.count
             case .down: selectedCandidate = (selectedCandidate + 1) % choices.count
             case .tab, .enter: accept(choices[selectedCandidate], for: trigger, in: editor)
-            case .escape: break
+            case .escape, .alternateEnter: break
             }
             return true
         }
@@ -179,7 +209,7 @@ struct ChatComposerControls: View {
 }
 
 struct ChatComposerInputMac: NSViewRepresentable {
-    enum Key { case enter, tab, up, down, escape }
+    enum Key { case enter, alternateEnter, tab, up, down, escape }
 
     struct Selection {
         weak var editor: Editor?
@@ -268,7 +298,7 @@ struct ChatComposerInputMac: NSViewRepresentable {
         layout.ensureLayout(for: container)
         let line = layout.defaultLineHeight(for: font)
         let bottom = max(layout.usedRect(for: container).maxY, layout.extraLineFragmentRect.maxY)
-        let height = min(max(bottom, line * 2), line * 5)
+        let height = min(max(bottom, line), line * 5)
         return CGSize(width: width, height: ceil(height + 2 * inset.height))
     }
 
@@ -327,6 +357,10 @@ struct ChatComposerInputMac: NSViewRepresentable {
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
             if modifiers == .shift && (event.keyCode == 36 || event.keyCode == 76) {
                 insertNewline(nil)
+                return
+            }
+            if modifiers == .option && (event.keyCode == 36 || event.keyCode == 76),
+               coordinator?.input.handleKey(.alternateEnter, self) == true {
                 return
             }
             if modifiers.isEmpty {

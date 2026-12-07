@@ -207,11 +207,16 @@ fn render_turn(out: &mut impl Write, turn: &TranscriptTurn) -> io::Result<()> {
             TranscriptItemContent::Tool {
                 name,
                 status,
+                subject,
                 input,
                 output,
                 ..
             } => {
-                writeln!(out, "Tool {name} · {}", status.name())?;
+                write!(out, "Tool {name}")?;
+                if let Some(subject) = subject {
+                    write!(out, " {}", subject.text)?;
+                }
+                writeln!(out, " · {}", status.name())?;
                 if let Some(input) = input {
                     render_text(out, "Input", input)?;
                 }
@@ -241,4 +246,26 @@ fn render_text(out: &mut impl Write, label: &str, text: &TranscriptText) -> io::
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_transcript_shows_the_tool_subject_and_unmodified_input() {
+        let answer: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../loopflow-execution/tests/fixtures/dto/server/session_transcript_answer.json"
+        )))
+        .unwrap();
+        let page: SessionTranscriptPage = serde_json::from_value(answer["result"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(&page).unwrap(), answer["result"]);
+        let mut bytes = Vec::new();
+        render(&mut bytes, &page, None).unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text
+            .contains("Tool shell cargo test · completed\nInput: {\"command\":\"cargo test\"}\n"));
+        assert!(text.contains("Tool WebFetch https://example.com/retry · completed\n"));
+    }
 }

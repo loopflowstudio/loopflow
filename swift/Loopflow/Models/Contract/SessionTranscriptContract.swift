@@ -357,12 +357,13 @@ public enum TranscriptItemContent: Codable, Equatable, Sendable {
     case request(from: TranscriptRequestSource, body: TranscriptText)
     case message(phase: String?, body: TranscriptText)
     case thought(body: TranscriptText)
-    case tool(name: String, effect: TranscriptToolEffect, status: TranscriptToolStatus, input: TranscriptText?,
+    case tool(name: String, effect: TranscriptToolEffect, status: TranscriptToolStatus,
+              subject: TranscriptToolSubject?, input: TranscriptText?,
               output: TranscriptText?, durationMs: UInt64?)
     case omittedRecord(reason: String, sourceBytes: UInt64)
 
     private enum CodingKeys: String, CodingKey {
-        case kind, from, body, phase, name, effect, status, input, output, reason, sourceBytes = "source_bytes"
+        case kind, from, body, phase, name, effect, status, subject, input, output, reason, sourceBytes = "source_bytes"
         case durationMs = "duration_ms"
     }
     private enum Kind: String, Codable {
@@ -384,10 +385,11 @@ public enum TranscriptItemContent: Codable, Equatable, Sendable {
             try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .body])
             self = .thought(body: try fields.decode(TranscriptText.self, forKey: .body))
         case .tool:
-            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .name, .effect, .status, .input, .output, .durationMs])
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.kind, .name, .effect, .status, .subject, .input, .output, .durationMs])
             self = .tool(name: try fields.decode(String.self, forKey: .name),
                          effect: try fields.decode(TranscriptToolEffect.self, forKey: .effect),
                          status: try fields.decode(TranscriptToolStatus.self, forKey: .status),
+                         subject: try fields.decode(TranscriptToolSubject?.self, forKey: .subject),
                          input: try fields.decode(TranscriptText?.self, forKey: .input),
                          output: try fields.decode(TranscriptText?.self, forKey: .output),
                          durationMs: try fields.decode(UInt64?.self, forKey: .durationMs))
@@ -412,11 +414,12 @@ public enum TranscriptItemContent: Codable, Equatable, Sendable {
         case .thought(let body):
             try fields.encode(Kind.thought, forKey: .kind)
             try fields.encode(body, forKey: .body)
-        case .tool(let name, let effect, let status, let input, let output, let durationMs):
+        case .tool(let name, let effect, let status, let subject, let input, let output, let durationMs):
             try fields.encode(Kind.tool, forKey: .kind)
             try fields.encode(name, forKey: .name)
             try fields.encode(effect, forKey: .effect)
             try fields.encode(status, forKey: .status)
+            try fields.encode(subject, forKey: .subject)
             try fields.encode(input, forKey: .input)
             try fields.encode(output, forKey: .output)
             try fields.encode(durationMs, forKey: .durationMs)
@@ -431,6 +434,26 @@ public enum TranscriptItemContent: Codable, Equatable, Sendable {
 public enum TranscriptRequestSource: String, Codable, Sendable { case person, injected }
 public enum TranscriptToolEffect: String, Codable, Sendable { case reads, runs, edits, other }
 public enum TranscriptToolStatus: String, Codable, Sendable { case pending, running, completed, failed, interrupted }
+
+public struct TranscriptToolSubject: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case file, command, query, url }
+
+    public let kind: Kind
+    public let text: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable { case kind, text }
+
+    public init(kind: Kind, text: String) {
+        self.kind = kind
+        self.text = text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        kind = try fields.decode(Kind.self, forKey: .kind)
+        text = try fields.decode(String.self, forKey: .text)
+    }
+}
 
 public struct TranscriptText: Codable, Equatable, Sendable {
     public let text: String

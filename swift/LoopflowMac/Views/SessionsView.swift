@@ -54,6 +54,8 @@ struct ConsoleCommands: Commands {
             Button("Focus Terminal") { actions?.focusTerminal?() }.disabled(actions?.focusTerminal == nil)
             action("zoom")
             Menu("Focus Pane") { action("focus") }.disabled(actions == nil)
+            action("toggle-split-focus")
+            action("cycle-side-tab")
             action("back")
             action("forward")
             action("next")
@@ -76,7 +78,10 @@ struct ConsoleCommands: Commands {
             let bindings: [DesktopKeyBinding?] = action.keys.isEmpty ? [nil] : action.keys
             ForEach(Array(bindings.enumerated()), id: \.offset) { _, binding in
                 let args = binding?.args ?? [:]
-                let title = args["index"].map { "Task \($0)" } ?? args["direction"]?.capitalized
+                let direction = args["direction"].map { $0.capitalized }
+                let title = args["index"].map { "Task \($0)" }
+                    ?? (action.name == "cycle-side-tab"
+                        ? direction.map { $0 == "Left" ? "Previous Browser Tab" : "Next Browser Tab" } : direction)
                     ?? args["page"]?.capitalized ?? action.title
                 let button = Button(title) {
                     guard let actions else { return }
@@ -111,6 +116,31 @@ extension PaneContent {
         case .session(let id?, let location): location.map { .session(id, machineId: $0.machineId) }
         case .session(nil, _), .browser: nil
         }
+    }
+}
+
+/// The Browser strip includes the pages of Files as peers of retained tabs.
+enum BrowserPaneTab: Equatable, Identifiable {
+    case detail(TaskFilesStore.Page)
+    case retained(BrowserTab)
+
+    var id: String {
+        switch self {
+        case .detail(let page): page.rawValue
+        case .retained(let tab): tab.id
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .detail(let page): page.rawValue
+        case .retained(let tab): tab.title
+        }
+    }
+
+    var accessibilityID: String {
+        if case .detail(let page) = self { return "page-\(page.rawValue.lowercased())" }
+        return id
     }
 }
 
@@ -325,6 +355,25 @@ final class SessionsWorkspace {
 
     func selectFilesPage() {
         taskFiles?.page = .files
+    }
+
+    func browserTabs(in pane: PaneState, task: RoadmapTask?) -> (tabs: [BrowserPaneTab], selected: String?) {
+        guard case .browser(_, let tabs, let selected, _) = pane.content else { return ([], nil) }
+        guard let files = try? files(for: pane.content, task: task, query: retainedStore?.query ?? RegistryQueryLocal.shared,
+                                     follow: false) else { return (tabs.map(BrowserPaneTab.retained), selected) }
+        let details: [TaskFilesStore.Page] = task == nil ? [.changes, .files] : TaskFilesStore.Page.allCases
+        return (details.map(BrowserPaneTab.detail) + tabs.filter { $0 != .files }.map(BrowserPaneTab.retained),
+                selected == BrowserTab.files.id ? files.shownPage(hasTask: task != nil).rawValue : selected)
+    }
+
+    func selectBrowserTab(_ tab: BrowserPaneTab, focus: Bool) {
+        switch tab {
+        case .detail(let page):
+            multiplexer.showBrowser(.files, focus: focus)
+            taskFiles?.page = page
+        case .retained(let tab):
+            multiplexer.showBrowser(tab, focus: focus)
+        }
     }
 
     /// The local server runs the shell wherever the Task runs.
@@ -1550,13 +1599,35 @@ struct SessionsView: View {
 /// Unified Work navigation around the existing retained native workspace.
 /// The sidebar's width, read here so a divider drag re-renders this column
 /// rather than the whole window.
-private struct SidebarColumn<Content: View>: View {
+struct SidebarColumn<Content: View>: View {
     let navigation: WorkNavigation
     let availableWidth: CGFloat
     @ViewBuilder let content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowVisible = true
 
     var body: some View {
-        content.frame(width: min(navigation.sidebarWidth, max(240, availableWidth - 360)))
+        let width = min(navigation.sidebarWidth, max(240, availableWidth - 360))
+        let visible = navigation.showsNavigator
+        // The slot commits its width while the column slides over it.
+        Color.clear
+            .frame(width: visible ? width + SidebarDivider.width : 0)
+            .overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    if visible {
+                        HStack(spacing: 0) {
+                            content.frame(width: width)
+                            SidebarDivider(navigation: navigation, availableWidth: availableWidth)
+                        }
+                        .transition(.panelSlide(from: .leading))
+                    }
+                }
+                .animation(DesignAnimation.panel(reduceMotion || !windowVisible), value: visible)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
+            }
+            .background { PaneWindowVisibility(visible: $windowVisible) }
+            .zIndex(1)
     }
 }
 
@@ -1639,7 +1710,7 @@ struct SessionsContentView: View {
 
     private var navigation: WorkNavigation { model.navigation }
     private var terminalsVisible: Bool {
-        !navigation.showsSelection && workspaces.selectedWork != nil
+        navigation.startingTask == nil && !navigation.showsSelection && workspaces.selectedWork != nil
             && (fileTask?.task.awaitsStart != true || hasHeadlessPane(workspace))
             && showsTerminals(currentKey, fileTask?.task, workspace)
     }
@@ -1686,14 +1757,11 @@ struct SessionsContentView: View {
     var body: some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
-                if navigation.showsNavigator {
-                    SidebarColumn(navigation: navigation, availableWidth: geometry.size.width) {
-                        WorkNavigator(model: model, onOpenSession: openSession, onNewTaskSession: { id in
-                            model.newTaskSession(id, open: newTaskSession)
-                        })
-                        .equatable()
-                    }
-                    SidebarDivider(navigation: navigation, availableWidth: geometry.size.width)
+                SidebarColumn(navigation: navigation, availableWidth: geometry.size.width) {
+                    WorkNavigator(model: model, onOpenSession: openSession, onNewTaskSession: { id in
+                        model.newTaskSession(id, open: newTaskSession)
+                    })
+                    .equatable()
                 }
                 VStack(spacing: 0) {
                     // The main pane alone: the sidebar stays put when a Task opens.
@@ -1730,10 +1798,8 @@ struct SessionsContentView: View {
             }
         }
         .overlay {
-            if navigation.palette == nil {
-                DesktopActionMonitor(context: { actionContext }, failed: { actionFailed($0) })
-                    .allowsHitTesting(false).frame(width: 0, height: 0)
-            }
+            DesktopActionMonitor(context: { actionContext }, failed: { actionFailed($0) })
+                .allowsHitTesting(false).frame(width: 0, height: 0)
         }
         .background {
             WorkPaletteShortcut(presented: navigation.palette != nil, restoreFocus: navigation.restorePaletteFocus,
@@ -1751,7 +1817,7 @@ struct SessionsContentView: View {
             case .graph(let name):
                 GraphCatalogInspector(entry: model.graphCatalog.value?.first { $0.name == name }, navigation: navigation, model: model)
             case .search:
-                WorkPalette(model: model, activate: navigate)
+                WorkPalette(model: model, session: paletteSession, task: paletteTask, activate: navigate)
             case .sidebarSearch:
                 WorkPalette(model: model, sidebarOnly: true, activate: navigate)
             case .newTask:
@@ -1923,9 +1989,21 @@ struct SessionsContentView: View {
         }
     }
 
+    private var paletteSession: SessionRecord? {
+        guard terminalsVisible else { return nil }
+        let sessions = focusedPaneSessions
+        return (sessions.first { $0.id == navigation.selectedSessionId } ?? sessions.first)?.record
+    }
+
+    private var paletteTask: RoadmapTask? {
+        guard navigation.startingTask == nil, !navigation.showsSelection, workspaces.selectedWork != nil else { return nil }
+        return fileTask?.task
+    }
+
     func navigate(_ destination: WorkDestination) {
+        let session = paletteSession
         // Refreshes can remove an action while the palette is open.
-        guard model.paletteRows.contains(where: { $0.id == destination }) else { return }
+        guard model.paletteRows(session: session, task: paletteTask).contains(where: { $0.id == destination }) else { return }
         navigation.restorePaletteFocus = false
         navigation.palette = nil
         switch destination {
@@ -1933,17 +2011,13 @@ struct SessionsContentView: View {
             model.jump(to: destination, source: "palette")
             return
         case .graph(let name): navigation.palette = .graph(name)
-        case .rename(let id):
-            guard let record = store.sessions.first(where: { $0.id == id })?.record else { return }
-            openSession(record)
-            model.beginSessionRename(record)
-        case .bind(let id):
-            guard let record = store.sessions.first(where: { $0.id == id })?.record else { return }
-            model.beginSessionBinding(record)
+        case .rename:
+            if let session { model.beginSessionRename(session) }
+        case .bind:
+            if let session { model.beginSessionBinding(session) }
         case .sortWorkingTasks:
             model.toggleSidebarSortByStatus()
-        case .graphLog(let id):
-            model.select(.task(id: id))
+        case .graphLog:
             navigation.content = .terminals
             workspace.showBrowser(.graphLog, from: multiplexer.focusedPane)
         }
@@ -2018,17 +2092,24 @@ struct SessionsContentView: View {
 }
 
 private struct SidebarDivider: View {
+    static let width: CGFloat = 5
     let navigation: WorkNavigation
     let availableWidth: CGFloat
     @Environment(\.palette) private var palette
     @State private var start: CGFloat?
+    @State private var hovering = false
 
     var body: some View {
         // A shadow's edge: dark against the sidebar, fading into the workspace.
         LinearGradient(colors: [palette.border, palette.border.opacity(0)], startPoint: .leading, endPoint: .trailing)
-            .frame(width: 5)
+            .frame(width: Self.width)
             .contentShape(Rectangle())
-            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .onHover { inside in
+                guard hovering != inside else { return }
+                hovering = inside
+                if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            }
+            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
             .gesture(DragGesture(minimumDistance: 0).onChanged { value in
                 if start == nil { start = navigation.sidebarWidth }
                 navigation.resizeSidebar((start ?? navigation.sidebarWidth) + value.translation.width,

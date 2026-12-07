@@ -1,5 +1,6 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use anyhow::{anyhow, Result};
 use loopflow_model::contract::{TranscriptText, TranscriptWindow};
@@ -11,8 +12,23 @@ use super::{
     PageRequest, RawTranscriptPage, Seal, SourceMissing, SourceStamp, TextLengths, CHUNK_BYTES,
     PREVIEW_BYTES,
 };
-use crate::transcript::{opencode, Calls, Position, Record, Row, Turns};
+use crate::transcript::{
+    opencode, Calls, Position, Record, Row, Turns, COMMAND_SUBJECT_KEYS, ENTITY_SUBJECT_KEYS,
+    FILE_SUBJECT_KEYS, QUERY_SUBJECT_KEYS, SUBJECT_BYTES, URL_SUBJECT_KEYS,
+};
 use crate::HarnessKind;
+
+static SUBJECT_KEYS_JSON: LazyLock<String> = LazyLock::new(|| {
+    let keys = [
+        FILE_SUBJECT_KEYS,
+        QUERY_SUBJECT_KEYS,
+        URL_SUBJECT_KEYS,
+        COMMAND_SUBJECT_KEYS,
+        ENTITY_SUBJECT_KEYS,
+    ]
+    .concat();
+    serde_json::to_string(&keys).expect("subject keys are strings")
+});
 
 const SMALL_ROW: u64 = 512 * 1024;
 const ROWS: usize = 256;
@@ -406,13 +422,21 @@ const FIELDS: &str = "
                                        'completed', CAST(data->>'$.time.completed' AS INTEGER)),
                    'state_time', json_object('start', CAST(data->>'$.state.time.start' AS INTEGER),
                                              'end', CAST(data->>'$.state.time.end' AS INTEGER))
-               ) AS timing
+               ) AS timing,
+               CASE WHEN ?7=0 AND data->>'$.type'='tool'
+                              AND json_type(data,'$.state.input')='object' THEN (
+                   SELECT json_group_object(key, value) FROM (
+                       SELECT k.value AS key, data->>('$.state.input.' || k.value) AS value
+                       FROM json_each(?8) AS k
+                       WHERE json_type(data, '$.state.input.' || k.value)='text'
+                   ) WHERE length(CAST(value AS BLOB))<=?9
+               ) END AS subject_input
         FROM part
         UNION ALL
         SELECT 0, injected, 'user', NULL, NULL, NULL,
                CASE WHEN injected OR instr(body, CAST('<lf:' AS BLOB))=0 THEN body
                     ELSE substr(body, 1, instr(body, CAST('<lf:' AS BLOB))-1) END,
-               NULL, NULL, NULL
+               NULL, NULL, NULL, NULL
         FROM launch WHERE ?3=0 AND ?4>0 AND ?7 IN (0,1)
     ), bytes AS (
         SELECT ordinal, injected, substr(kind, 1, 512) AS kind, id, name,
@@ -421,13 +445,13 @@ const FIELDS: &str = "
                     char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,
                          8199,8200,8201,8202,8232,8233,8239,8287,12288))<>''
                     THEN CAST(body AS BLOB) END AS body,
-               CAST(input AS BLOB) AS input, CAST(output AS BLOB) AS output, timing
+               CAST(input AS BLOB) AS input, CAST(output AS BLOB) AS output, timing, subject_input
         FROM field
     )
     SELECT injected, kind, id, name, status,
            substr(body, ?5, ?6), length(body),
            substr(input, ?5, ?6), length(input),
-           substr(output, ?5, ?6), length(output), timing
+           substr(output, ?5, ?6), length(output), timing, subject_input
     FROM bytes ORDER BY ordinal";
 
 struct Part {
@@ -440,6 +464,7 @@ struct Part {
     input: Option<(String, u64)>,
     output: Option<(String, u64)>,
     timing: Option<String>,
+    subject_input: Option<String>,
 }
 
 impl Store<'_> {
@@ -465,7 +490,9 @@ impl Store<'_> {
             parts.end,
             offset as i64 + 1,
             limit as i64,
-            selector
+            selector,
+            SUBJECT_KEYS_JSON.as_str(),
+            SUBJECT_BYTES as i64,
         ])?;
         let mut fields = Vec::new();
         while let Some(row) = rows.next()? {
@@ -498,6 +525,7 @@ impl Store<'_> {
                 input: fragment(7)?,
                 output: fragment(9)?,
                 timing: row.get(11)?,
+                subject_input: row.get(12)?,
             });
         }
         Ok(fields)
@@ -556,10 +584,16 @@ impl Store<'_> {
                 .timing
                 .and_then(|timing| serde_json::from_str(&timing).ok())
                 .unwrap_or_default();
+            let subject_input = part
+                .subject_input
+                .as_deref()
+                .map(serde_json::from_str::<Value>)
+                .transpose()?;
             parts.push(json!({
                 "id": part.id, "name": part.name, "type": part.kind, "text": body,
                 "time": timing["time"],
                 "state": {"status": part.status, "input": preview(part.input, Field::Input),
+                          "subject_input": subject_input,
                           "output": output, "error": error, "time": timing["state_time"]}
             }));
         }

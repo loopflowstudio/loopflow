@@ -315,7 +315,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case taskMove(directory: String, issue: String, wave: String?, machine: String?)
     case taskSave(directory: String, issue: String, path: String, revision: String, content: String)
     case sessionRename(directory: String, id: String, name: String)
-    case sessionSteer(directory: String, session: String?, wave: String?, task: String?, message: String)
+    case sessionSteer(directory: String, session: String?, wave: String?, task: String?, message: String, delivery: SteerDeliveryMode)
     /// One Program Status reading from the terminal showing a Session. `stream`
     /// names the observer and `sequence` counts its readings from 1.
     case sessionStatus(directory: String, id: String, terminal: String, agentProcess: String?, stream: String,
@@ -517,11 +517,9 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
                                        "revision": revision, "content": content])
         case .sessionRename(let directory, let id, let name):
             TaggedFields("session.rename", ["directory": directory, "id": id, "name": name])
-        case .sessionSteer(let directory, let session, let wave, let task, let message):
-            // Desktop steers reach a running turn at its next hook; only
-            // `lf steer --after-turn` holds one until the turn ends.
+        case .sessionSteer(let directory, let session, let wave, let task, let message, let delivery):
             TaggedFields("session.steer", ["directory": directory, "session": session, "wave": wave,
-                                           "task": task, "message": message, "delivery": "immediate"])
+                                           "task": task, "message": message, "delivery": delivery.rawValue])
         case .sessionStatus(let directory, let id, let terminal, let agentProcess, let stream, let sequence, let records):
             TaggedFields("session.status", ["directory": directory, "id": id, "terminal": terminal,
                                             "agent_process": agentProcess, "stream": stream, "sequence": sequence,
@@ -996,8 +994,10 @@ public struct RegistryQuery: Sendable {
         try await self.change(change, requestID).revisions
     }
 
-    public func steerSession(directory: String, session: String, task: String?, message: String, requestID: String) async throws -> SteerReceipt {
-        try await change(.sessionSteer(directory: directory, session: session, wave: nil, task: task, message: message), requestID)
+    public func steerSession(directory: String, session: String, task: String?, message: String,
+                             delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
+        try await change(.sessionSteer(directory: directory, session: session, wave: nil, task: task,
+                                       message: message, delivery: delivery), requestID)
             .result.decode()
     }
 

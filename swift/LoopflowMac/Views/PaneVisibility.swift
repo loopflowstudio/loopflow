@@ -1,5 +1,69 @@
+import AppKit
 import Loopflow
 import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var paneWindowVisible = true
+}
+
+/// Report the window's drawability once for the pane tree, without changing
+/// which panes are mounted or which native view has focus.
+struct PaneWindowVisibility: NSViewRepresentable {
+    @Binding var visible: Bool
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+
+    func updateNSView(_ view: Probe, context: Context) {
+        view.visible = $visible
+        view.refresh()
+    }
+
+    static func dismantleNSView(_ view: Probe, coordinator: ()) {
+        view.stop()
+    }
+
+    final class Probe: NSView {
+        var visible: Binding<Bool>?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self)
+            if let window {
+                for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                             NSWindow.didDeminiaturizeNotification] {
+                    center.addObserver(self, selector: #selector(refresh), name: name, object: window)
+                }
+                for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+                    center.addObserver(self, selector: #selector(refresh), name: name, object: NSApp)
+                }
+            }
+            refresh()
+        }
+
+        private var drawable: Bool {
+            guard let window else { return true }
+            return window.occlusionState.contains(.visible) && !window.isMiniaturized && !NSApp.isHidden
+        }
+
+        @objc func refresh() {
+            guard visible?.wrappedValue != drawable else { return }
+            // Mount and reparent happen during SwiftUI layout. Read the current
+            // window again on delivery so an old window can't cover a new one.
+            Task { @MainActor [weak self] in
+                guard let self, let visible, visible.wrappedValue != drawable else { return }
+                visible.wrappedValue = drawable
+            }
+        }
+
+        func stop() {
+            visible = nil
+            NotificationCenter.default.removeObserver(self)
+        }
+    }
+}
 
 /// A view header's way back to its hidden panes. Absent when nothing is hidden.
 struct ShowHiddenMenu: View {

@@ -69,10 +69,14 @@ struct ServerProtocolTests {
 
     @Test func sessionSteerAndDeliveryMatchTheWire() throws {
         let write = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product", task: nil,
-                                             message: "Ship the smallest slice first")
+                                             message: "Ship the smallest slice first", delivery: .immediate)
         #expect(write.argv == nil)
         #expect(try encoded(.request(id: "steer-2", operation: .command(write), select: nil, requestID: nil))
                 == value("session_steer"))
+        let queue = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product", task: nil,
+                                             message: "Ship the smallest slice first", delivery: .afterTurn)
+        let encodedQueue = try encoded(.request(id: "steer-2", operation: .command(queue), select: nil, requestID: nil))
+        #expect(encodedQueue["operation"]["delivery"] == .string("after_turn"))
         guard case .response(_, _, let result, _) = try message("session_steered") else {
             Issue.record("Missing Session steer response")
             return

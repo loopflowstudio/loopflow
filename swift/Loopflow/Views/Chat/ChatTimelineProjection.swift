@@ -31,6 +31,7 @@ struct ChatTimelineProjection {
 
         let content: Content
         let turnIndex: Int
+        let turnAnchor: ChatItemKey?
         let followsTool: Bool
 
         var itemKey: ChatItemKey? {
@@ -63,9 +64,6 @@ struct ChatTimelineProjection {
         let label: String
         let durationLabel: String?
 
-        private static let fractionalTimestamp = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        private static let wholeTimestamp = Date.ISO8601FormatStyle()
-
         init?(items: [ChatItem]) {
             guard let first = items.first else { return nil }
             id = first.key
@@ -79,10 +77,9 @@ struct ChatTimelineProjection {
         private static func coveredSeconds(in items: [ChatItem]) -> TimeInterval? {
             var spans: [(start: Date, length: TimeInterval)] = []
             for item in items {
-                guard case .tool(_, _, _, _, _, let duration?) = item.content,
+                guard case .tool(_, _, _, _, _, _, let duration?) = item.content,
                       let at = item.at,
-                      let start = at.wholeMatch(of: fractionalTimestamp)?.output
-                          ?? at.wholeMatch(of: wholeTimestamp)?.output else { return nil }
+                      let start = ChatTimestampFormatter.recordedDate(at) else { return nil }
                 spans.append((start, duration / .seconds(1)))
             }
 
@@ -112,6 +109,16 @@ struct ChatTimelineProjection {
         turnAnchors.first { $0.itemKey == key }
     }
 
+    func rowContaining(_ key: ChatItemKey) -> Row? {
+        if let index = indexByID[.item(key)] { return rows[index] }
+        if let clusterRow = rows.first(where: { row in
+            if case .reads(let cluster) = row.content { return cluster.items.contains { $0.key == key } }
+            return false
+        }) { return clusterRow }
+        guard let turn = turns.firstIndex(where: { $0.items.contains { $0.key == key } }) else { return nil }
+        return rows.last { $0.turnIndex <= turn && $0.itemKey != nil }
+    }
+
     init(
         turns: [ChatTurn] = [], density: ChatDensity = .compact,
         handoff: SessionReadingHandoff? = nil, digest: ChatCatchUpDigest? = nil
@@ -122,8 +129,14 @@ struct ChatTimelineProjection {
         var turnAnchors: [Row] = []
         for (index, turn) in turns.enumerated() {
             var followsTool = false
+            var turnAnchor: ChatItemKey?
             func append(_ content: Row.Content) {
-                let row = Row(content: content, turnIndex: index, followsTool: followsTool)
+                switch content {
+                case .item(let item): turnAnchor = turnAnchor ?? item.key
+                case .reads(let cluster): turnAnchor = turnAnchor ?? cluster.id
+                default: break
+                }
+                let row = Row(content: content, turnIndex: index, turnAnchor: turnAnchor, followsTool: followsTool)
                 rows.append(row)
                 if row.itemKey != nil && turnAnchors.last?.turnIndex != index { turnAnchors.append(row) }
                 followsTool = content.isTool
@@ -147,11 +160,11 @@ struct ChatTimelineProjection {
 
             for item in turn.items {
                 switch (density, item.content) {
-                case (.compact, .tool(_, .reads, let status, _, _, _)) where status != .failed:
+                case (.compact, .tool(_, .reads, let status, _, _, _, _)) where status != .failed:
                     reads.append(item)
                 case (.zen, .thought):
                     break
-                case (.zen, .tool(_, let effect, let status, _, _, _)) where effect != .edits && status != .failed:
+                case (.zen, .tool(_, let effect, let status, _, _, _, _)) where effect != .edits && status != .failed:
                     break
                 default:
                     flushReads()

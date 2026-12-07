@@ -639,7 +639,8 @@ struct SessionPaneView: View {
                 .foregroundStyle(theme.palette.text)
                 .lineLimit(1)
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize(horizontal: false, vertical: true)
         .help([_title, pane.content.location?.worktree].compactMap { $0 }.joined(separator: "\n"))
@@ -1310,6 +1311,7 @@ struct SessionPaneView: View {
                 onFocus: focusPane,
                 onOpenLink: { await openTerminalLink($0, at: location) }
             )
+            .background(theme.terminal.background.color)
             .id(item.launchId)
         } else {
             EmptyState(title: "Session location unavailable")

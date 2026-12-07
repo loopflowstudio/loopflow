@@ -20631,77 +20631,30 @@
       "type": "string"
     },
     "TranscriptToolSubject": {
+      "additionalProperties": false,
       "description": "One entity from the tool's input, not a claim about its output.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "file",
-              "type": "string"
-            },
-            "text": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "text"
-          ],
-          "type": "object"
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/TranscriptToolSubjectKind"
         },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "command",
-              "type": "string"
-            },
-            "text": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "text"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "query",
-              "type": "string"
-            },
-            "text": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "text"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "const": "url",
-              "type": "string"
-            },
-            "text": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "text"
-          ],
-          "type": "object"
+        "text": {
+          "type": "string"
         }
-      ]
+      },
+      "required": [
+        "kind",
+        "text"
+      ],
+      "type": "object"
+    },
+    "TranscriptToolSubjectKind": {
+      "enum": [
+        "file",
+        "command",
+        "query",
+        "url"
+      ],
+      "type": "string"
     },
     "TranscriptTurn": {
       "additionalProperties": false,

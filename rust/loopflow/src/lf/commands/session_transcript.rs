@@ -214,7 +214,7 @@ fn render_turn(out: &mut impl Write, turn: &TranscriptTurn) -> io::Result<()> {
             } => {
                 write!(out, "Tool {name}")?;
                 if let Some(subject) = subject {
-                    write!(out, " {}", subject.as_str())?;
+                    write!(out, " {}", subject.text)?;
                 }
                 writeln!(out, " · {}", status.name())?;
                 if let Some(input) = input {

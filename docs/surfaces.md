@@ -171,8 +171,8 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   it. The panel shows pending sync, and the composer shows where the note
   travels.
 - **⌘K:** jump to a repository, Wave, Task, or Graph. Session actions apply to
-  the focused Session, Graph processes needs a started Task on screen, and
-  **Sort by status** needs a visible Working Tasks sidebar.
+  the focused Session. **Graph processes** appears for a started Task on screen,
+  and **Sort by status** appears for a visible Working Tasks sidebar.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
   Machines, and scoped configuration files.
 
@@ -336,10 +336,8 @@ Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) ap
 when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
 **⌘S**. Sheets, popovers, and **⌘K** capture keyboard input while open so keys
 never reach a background composer or terminal, and closing a sheet restores the
-previous focus. Across split panes, **⌘⌃←** / **⌘⌃→** cycles Browser tabs
-without moving focus and **⌘⌥L** toggles focus across the split. Chat actions
-other than the bare `h` shortcut also appear in **Settings → Shortcuts** and
-`lf desktop actions`.
+previous focus. Chat actions other than the bare `h` shortcut also appear in
+**Settings → Shortcuts** and `lf desktop actions`.
 
 #### Headless Sessions
 

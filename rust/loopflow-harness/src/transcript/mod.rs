@@ -777,13 +777,6 @@ const QUERY_SUBJECT_KEYS: &[&str] = &["query", "Query", "SearchQuery", "pattern"
 const URL_SUBJECT_KEYS: &[&str] = &["url", "Url"];
 const COMMAND_SUBJECT_KEYS: &[&str] = &["command", "cmd", "CommandLine"];
 const ENTITY_SUBJECT_KEYS: &[&str] = &["task_id", "issue_id"];
-const SUBJECT_KEYS: &[&[&str]] = &[
-    FILE_SUBJECT_KEYS,
-    QUERY_SUBJECT_KEYS,
-    URL_SUBJECT_KEYS,
-    COMMAND_SUBJECT_KEYS,
-    ENTITY_SUBJECT_KEYS,
-];
 const SUBJECT_BYTES: usize = 256;
 
 /// Recognize structured arguments without changing the saved input. In
@@ -794,7 +787,7 @@ fn tool_subject(
     effect: TranscriptToolEffect,
     input: &Value,
 ) -> Option<TranscriptToolSubject> {
-    use TranscriptToolSubject::{Command, File, Query, Url};
+    use loopflow_model::contract::TranscriptToolSubjectKind::{Command, File, Query, Url};
 
     let parsed;
     let input = match input {
@@ -805,27 +798,30 @@ fn tool_subject(
         }
         _ => return None,
     };
-    let field = |keys: &[&str]| {
+    let field = |kind, keys: &[&str]| {
         keys.iter().find_map(|key| {
             let text = input.get(key)?.as_str()?;
             // A shortened path or reference could identify the wrong entity.
             (text.len() <= SUBJECT_BYTES
                 && !text.trim().is_empty()
                 && !text.chars().any(char::is_control))
-            .then(|| text.to_owned())
+            .then(|| TranscriptToolSubject {
+                kind,
+                text: text.to_owned(),
+            })
         })
     };
-    let file = || field(FILE_SUBJECT_KEYS).map(|text| File { text });
-    let query = || field(QUERY_SUBJECT_KEYS).map(|text| Query { text });
-    let url = || field(URL_SUBJECT_KEYS).map(|text| Url { text });
+    let file = || field(File, FILE_SUBJECT_KEYS);
+    let query = || field(Query, QUERY_SUBJECT_KEYS);
+    let url = || field(Url, URL_SUBJECT_KEYS);
     match effect {
-        TranscriptToolEffect::Runs => field(COMMAND_SUBJECT_KEYS).map(|text| Command { text }),
+        TranscriptToolEffect::Runs => field(Command, COMMAND_SUBJECT_KEYS),
         TranscriptToolEffect::Reads => query().or_else(url).or_else(file),
         TranscriptToolEffect::Edits => file(),
         _ if name.starts_with("mcp__") => file()
             .or_else(query)
             .or_else(url)
-            .or_else(|| field(ENTITY_SUBJECT_KEYS).map(|text| Query { text })),
+            .or_else(|| field(Query, ENTITY_SUBJECT_KEYS)),
         _ => None,
     }
 }

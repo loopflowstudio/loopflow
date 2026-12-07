@@ -4,7 +4,9 @@ use std::io::Write;
 use std::path::Path;
 
 use loopflow_model::chat::types::Lifecycle;
-use loopflow_model::contract::{TranscriptToolEffect, TranscriptToolSubject};
+use loopflow_model::contract::{
+    TranscriptToolEffect, TranscriptToolSubject, TranscriptToolSubjectKind,
+};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
@@ -708,10 +710,17 @@ fn tool_facts(
     tool
 }
 
+fn subject(kind: TranscriptToolSubjectKind, text: &str) -> TranscriptToolSubject {
+    TranscriptToolSubject {
+        kind,
+        text: text.into(),
+    }
+}
+
 #[test]
 fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
     use TranscriptToolEffect::*;
-    use TranscriptToolSubject::{Command, File, Query, Url};
+    use TranscriptToolSubjectKind::{Command, File, Query, Url};
     let claude = |name: &str, input: Value, result: Option<&str>| {
         let mut rows = vec![
             json!({"type":"user","userType":"external","uuid":"u","timestamp":"2026-12-06T10:00:00.000Z","message":{"content":"go"}}),
@@ -728,13 +737,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
             json!({"url":"https://example.com/retry","prompt":"summarize the page"}),
             None
         ),
-        (
-            Reads,
-            None,
-            Some(Url {
-                text: "https://example.com/retry".into()
-            })
-        )
+        (Reads, None, Some(subject(Url, "https://example.com/retry")))
     );
     assert_eq!(
         claude(
@@ -742,13 +745,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
             json!({"file_path":"src/main.rs"}),
             Some("2026-12-06T10:00:01.420Z")
         ),
-        (
-            Reads,
-            Some(420),
-            Some(File {
-                text: "src/main.rs".into()
-            })
-        )
+        (Reads, Some(420), Some(subject(File, "src/main.rs")))
     );
     assert_eq!(
         claude(
@@ -756,13 +753,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
             json!({"command":"cargo test"}),
             Some("2026-12-06T10:00:01.000Z")
         ),
-        (
-            Runs,
-            Some(0),
-            Some(Command {
-                text: "cargo test".into()
-            })
-        )
+        (Runs, Some(0), Some(subject(Command, "cargo test")))
     );
     assert_eq!(
         claude("Edit", json!({"file_path":"界".repeat(86)}), None),
@@ -774,13 +765,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
             json!({"query":"LOO-12"}),
             Some("2026-12-06T10:00:02.000Z")
         ),
-        (
-            Other,
-            Some(1000),
-            Some(Query {
-                text: "LOO-12".into()
-            })
-        )
+        (Other, Some(1000), Some(subject(Query, "LOO-12")))
     );
     // A result stamped before its call is clock skew, not zero.
     assert_eq!(
@@ -789,13 +774,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
             json!({"pattern":"todo","path":"src"}),
             Some("2026-12-06T10:00:00.500Z")
         ),
-        (
-            Reads,
-            None,
-            Some(Query {
-                text: "todo".into()
-            })
-        )
+        (Reads, None, Some(subject(Query, "todo")))
     );
 
     let codex = |name: &str, kind: &str, input: &str| {
@@ -826,13 +805,7 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
             "function_call",
             r#"{"cmd":"cargo test","workdir":"/repo"}"#
         ),
-        (
-            Runs,
-            Some(5181),
-            Some(Command {
-                text: "cargo test".into()
-            })
-        )
+        (Runs, Some(5181), Some(subject(Command, "cargo test")))
     );
     assert_eq!(
         codex("exec_command", "function_call", r#"{"cmd":"bad\u001b"}"#).2,
@@ -844,16 +817,12 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
         (
             "view_file",
             json!({"AbsolutePath":"/repo/main.rs"}),
-            File {
-                text: "/repo/main.rs".into(),
-            },
+            subject(File, "/repo/main.rs"),
         ),
         (
             "read_url_content",
             json!({"Url":"https://example.com/retry"}),
-            Url {
-                text: "https://example.com/retry".into(),
-            },
+            subject(Url, "https://example.com/retry"),
         ),
     ] {
         let agy = tool_facts(
@@ -880,30 +849,21 @@ fn jsonl_harnesses_emit_tool_effect_subject_and_measured_duration() {
     let tool_result = json!({"role":"toolResult","toolCallId":"c","content":"ok"});
     assert_eq!(
         pi(tool_result.clone()),
-        (
-            Edits,
-            Some(3000),
-            Some(File {
-                text: "Cargo.toml".into()
-            })
-        )
+        (Edits, Some(3000), Some(subject(File, "Cargo.toml")))
     );
     let mut measured = tool_result;
     measured["durationMs"] = json!(7);
     assert_eq!(
         pi(measured),
-        (
-            Edits,
-            Some(7),
-            Some(File {
-                text: "Cargo.toml".into()
-            })
-        )
+        (Edits, Some(7), Some(subject(File, "Cargo.toml")))
     );
 }
 
 #[test]
 fn opencode_tool_subject_and_duration_survive_sliced_rows() {
+    use TranscriptToolEffect::{Reads, Runs};
+    use TranscriptToolSubjectKind::{Command, File, Query, Url};
+
     let dir = tempdir().unwrap();
     let store = dir.path().join("opencode.db");
     let db = opencode_store(&store);
@@ -941,33 +901,13 @@ fn opencode_tool_subject_and_duration_survive_sliced_rows() {
         assert_eq!(
             all[all.len() - 4..],
             [
+                (Reads, Some(320), Some(&subject(File, "src/main.rs"))),
+                (Reads, Some(45), Some(&subject(Query, "TODO"))),
+                (Runs, None, Some(&subject(Command, "cargo test"))),
                 (
-                    TranscriptToolEffect::Reads,
-                    Some(320),
-                    Some(&TranscriptToolSubject::File {
-                        text: "src/main.rs".into()
-                    })
-                ),
-                (
-                    TranscriptToolEffect::Reads,
-                    Some(45),
-                    Some(&TranscriptToolSubject::Query {
-                        text: "TODO".into()
-                    })
-                ),
-                (
-                    TranscriptToolEffect::Runs,
+                    Reads,
                     None,
-                    Some(&TranscriptToolSubject::Command {
-                        text: "cargo test".into()
-                    })
-                ),
-                (
-                    TranscriptToolEffect::Reads,
-                    None,
-                    Some(&TranscriptToolSubject::Url {
-                        text: "https://example.com/retry".into()
-                    })
+                    Some(&subject(Url, "https://example.com/retry"))
                 ),
             ],
             "{padding} bytes of padding"

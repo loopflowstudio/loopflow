@@ -968,7 +968,7 @@ struct SessionPaneView: View {
         }
         .onChange(of: mode == .chat ? key : nil, initial: true) { _, visibleKey in
             peeking = nil
-            if let visibleKey { transcripts.open(visibleKey, in: sessions, headless: headless != nil) }
+            if let visibleKey { transcripts.open(visibleKey, in: sessions) }
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { peeking = nil }

@@ -15,7 +15,7 @@ final class SessionChatStateStore {
     private struct Saved: Codable {
         var mode: Mode
         var place: TranscriptItemKey?
-        var savedAt: Date = .distantPast
+        var savedAt: Date
     }
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "chat-state")
@@ -26,13 +26,13 @@ final class SessionChatStateStore {
     @ObservationIgnored private(set) var place: TranscriptItemKey?
     @ObservationIgnored private(set) var savedAt: Date
 
-    init(directory: URL, key: SessionTranscriptKey, headless: Bool) {
+    init(directory: URL, key: SessionTranscriptKey) {
         let route = key.task.map { "task-" + Self.component($0) }
             ?? key.machineId.map { "machine-" + Self.component($0) } ?? "local"
         url = directory.appendingPathComponent(route, isDirectory: true)
             .appendingPathComponent(Self.component(key.sessionId) + ".json", isDirectory: false)
         let saved = Self.load(from: url)
-        mode = headless ? .chat : saved?.mode ?? .tui
+        mode = saved?.mode ?? .tui
         place = saved?.place
         savedAt = saved?.savedAt ?? .distantPast
     }

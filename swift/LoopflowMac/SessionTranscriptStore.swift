@@ -49,9 +49,9 @@ final class SessionTranscriptRegistry {
         setMode(mode(for: key) == .chat ? .tui : .chat, for: key)
     }
 
-    private func state(for key: SessionTranscriptKey, headless: Bool = false) -> SessionChatStateStore {
+    private func state(for key: SessionTranscriptKey) -> SessionChatStateStore {
         if let state = states[key] { return state }
-        let state = SessionChatStateStore(directory: directory, key: key, headless: headless)
+        let state = SessionChatStateStore(directory: directory, key: key)
         states[key] = state
         return state
     }
@@ -59,11 +59,11 @@ final class SessionTranscriptRegistry {
     func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { stores[key] }
 
     @discardableResult
-    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore, headless: Bool = false) -> SessionTranscriptStore {
+    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
         let store = SessionTranscriptStore(sessionID: key.sessionId, task: key.task,
                                            directory: sessions.repoPath, query: sessions.query,
-                                           state: state(for: key, headless: headless))
+                                           state: state(for: key))
         stores[key] = store
         return store
     }

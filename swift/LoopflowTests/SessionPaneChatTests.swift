@@ -96,7 +96,7 @@ struct SessionPaneChatTests {
         let transcripts = SessionTranscriptRegistry.shared
         for pane in workspace.multiplexer.layout.allPanes {
             let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
-            let model = transcripts.open(key, in: sessions, headless: true).model
+            let model = transcripts.open(key, in: sessions).model
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })
             let inspected = try view.inspect()

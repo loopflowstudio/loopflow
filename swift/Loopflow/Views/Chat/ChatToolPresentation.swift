@@ -31,13 +31,8 @@ struct ChatToolPresentation {
     }
 
     var detail: String? {
-        let statusLabel: String? = switch status {
-        case .pending: subject == nil || effect == .other ? "Pending" : nil
-        case .running: subject == nil || effect == .other ? "Running" : nil
-        case .completed: nil
-        case .failed: subject == nil || effect == .other ? "Failed" : nil
-        case .interrupted: subject == nil || effect == .other ? "Interrupted" : nil
-        }
+        let needsStatus = status != .completed && (subject == nil || effect == .other)
+        let statusLabel = needsStatus ? status.rawValue.capitalized : nil
         let time = duration.map {
             $0 < .seconds(1)
                 ? ($0 / .milliseconds(1)).formatted(.number.precision(.fractionLength(0))) + "ms"

@@ -1,5 +1,6 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use anyhow::{anyhow, Result};
 use loopflow_model::contract::{TranscriptText, TranscriptWindow};
@@ -12,9 +13,22 @@ use super::{
     PREVIEW_BYTES,
 };
 use crate::transcript::{
-    opencode, Calls, Position, Record, Row, Turns, SUBJECT_BYTES, SUBJECT_KEYS,
+    opencode, Calls, Position, Record, Row, Turns, COMMAND_SUBJECT_KEYS, ENTITY_SUBJECT_KEYS,
+    FILE_SUBJECT_KEYS, QUERY_SUBJECT_KEYS, SUBJECT_BYTES, URL_SUBJECT_KEYS,
 };
 use crate::HarnessKind;
+
+static SUBJECT_KEYS_JSON: LazyLock<String> = LazyLock::new(|| {
+    let keys = [
+        FILE_SUBJECT_KEYS,
+        QUERY_SUBJECT_KEYS,
+        URL_SUBJECT_KEYS,
+        COMMAND_SUBJECT_KEYS,
+        ENTITY_SUBJECT_KEYS,
+    ]
+    .concat();
+    serde_json::to_string(&keys).expect("subject keys are strings")
+});
 
 const SMALL_ROW: u64 = 512 * 1024;
 const ROWS: usize = 256;
@@ -469,7 +483,6 @@ impl Store<'_> {
             Some(Field::Input) => 2,
             Some(Field::Output) => 3,
         };
-        let subject_keys: Vec<_> = SUBJECT_KEYS.iter().flat_map(|keys| keys.iter()).collect();
         let mut rows = query.query(params![
             self.id,
             message.seq,
@@ -478,7 +491,7 @@ impl Store<'_> {
             offset as i64 + 1,
             limit as i64,
             selector,
-            json!(subject_keys).to_string(),
+            SUBJECT_KEYS_JSON.as_str(),
             SUBJECT_BYTES as i64,
         ])?;
         let mut fields = Vec::new();

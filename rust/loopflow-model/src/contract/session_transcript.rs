@@ -209,24 +209,20 @@ pub enum TranscriptToolEffect {
 
 /// One entity from the tool's input, not a claim about its output.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-#[non_exhaustive]
-pub enum TranscriptToolSubject {
-    File { text: String },
-    Command { text: String },
-    Query { text: String },
-    Url { text: String },
+#[serde(deny_unknown_fields)]
+pub struct TranscriptToolSubject {
+    pub kind: TranscriptToolSubjectKind,
+    pub text: String,
 }
 
-impl TranscriptToolSubject {
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::File { text }
-            | Self::Command { text }
-            | Self::Query { text }
-            | Self::Url { text } => text,
-        }
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TranscriptToolSubjectKind {
+    File,
+    Command,
+    Query,
+    Url,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -170,13 +170,16 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   `null`. At the start of a provider thread, the next page opens the preceding
   conversation.
 - **Tool effect, subject, and duration.** `effect` is one of `reads`, `runs`,
-  `edits`, or `other`. Unrecognized and `mcp__*` tools stay `other` so views
-  never fold unknown calls as reads. On Codex, where most calls run through
+  `edits`, or `other`. Unrecognized and `mcp__*` tools stay `other` rather than
+  being guessed as reads or edits. On Codex, where most calls run through
   `exec`, scripts calling `tools.apply_patch` are classified as `edits` while
   other `exec` calls stay `runs`. `subject` is always present:
   `{"kind": "file" | "command" | "query" | "url", "text": "…"}` (up to 256 UTF-8 bytes
   extracted by the Machine from structured tool arguments) or `null` when
-  there is no usable subject. Long targets are omitted, not shortened. Without
+  there is no usable subject. Multi-line or long `command` subjects take the
+  first non-empty line, cut on a UTF-8 character boundary at 256 bytes; long
+  `file`, `query`, and `url` targets are omitted rather than shortened so a path
+  or URL is never truncated into a different target. Without
   `--json`, `lf session transcript` prints the subject after `Tool <name>` when
   present. `duration_ms` is always present: integer milliseconds when measured
   (`0` is a measured 0 ms call, distinct from `null`), or `null` while the tool

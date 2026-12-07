@@ -217,7 +217,7 @@ keystrokes or resizes.
   Select **TUI** to resume using the terminal. If the pane has no live surface,
   use its **Open** button to connect.
 - **Load earlier** reads previous pages, including earlier provider threads.
-  Expanding or collapsing a read group, thought, tool row, or **Load more**
+  Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
   **Load more** continues the text from where its button sat. Switching between
@@ -229,25 +229,28 @@ keystrokes or resizes.
   detail, draft, attachments, stash, and steer receipts also survive pane zoom,
   hide, and Work switches. If every Desktop window showing a Chat is minimized
   or covered, Chat stays connected and draws the newest transcript when you return.
-- Switch transcript detail between **All**, **Compact**, and **Zen** (**⌘⇧D**,
-  or `v` while reading). **All**
-  shows expanded thoughts and every tool call as its own row. **Compact** (the
-  default) collapses thoughts and folds consecutive non-failing read tools into
-  one summary row with the time they covered, overlapping reads counted once, when every read has timing (for
-  example, `4 reads · 0.3s`, or `4 reads` while still running or on
-  Antigravity). **Zen** hides thoughts and non-failing non-edit tools while
-  keeping file edits and failed tool calls visible. Individual tool rows
-  summarize what the tool is doing or did from the Machine’s normalized
-  `effect`, `status`, `subject`, and `duration_ms`
+- Switch transcript detail between **All**, **Compact**, and **Zen** from the
+  pane strip’s detail menu (or **⌘⇧D**, or `v` while reading). **All**
+  shows expanded thoughts in dimmer secondary text and every tool call as its
+  own row. **Compact** (the default) collapses consecutive thoughts and settled
+  non-edit work—reads, commands, and `other` tools—into one inline summary line
+  with the covered time when every item has timing (for example,
+  `Thought · 4 commands · 2 reads`, or `4 reads · 0.3s` with overlapping spans
+  counted once; timing is omitted when unmeasured, such as on Antigravity). File
+  edits, failed or interrupted calls, and pending or running tools keep their
+  own rows, and a running tool joins the summary behind it once it settles.
+  **Zen** hides thoughts and settled non-edit tools while keeping file edits,
+  failed calls, and running tools visible. Individual tool rows summarize what
+  the tool is doing or did from the Machine’s normalized `effect`, `status`,
+  `subject`, and `duration_ms`
   ([Live bounded transcripts](telemetry.md#live-bounded-transcripts))—for
   example, `Reading src/parser.rs` → `Read src/parser.rs · 18ms`, or
-  `Running cargo test` → `Ran cargo test · 1.8s`. File paths and fetched web
-  URLs appear as clickable chips. Expand a row to see the raw tool name, input,
-  and output. Unknown and MCP tools stay `other` (with
-  `mcp__<server>__<verb>` split for display)
-  and are never folded as reads, and Codex `exec` calls invoking
-  `tools.apply_patch` appear as edits in **Zen** while shell commands stay
-  individual rows in **Compact**.
+  `Running cargo test` → `Ran cargo test · 1.8s` (multi-line commands show their
+  first non-empty line). File paths and fetched web URLs appear as clickable
+  chips. Expand a row to see the raw tool name, input, and output. Unknown and
+  MCP tools stay `other` (with `mcp__<server>__<verb>` and underscored names
+  split with spaces for display), and Codex `exec` calls invoking
+  `tools.apply_patch` appear as edits in every detail mode.
 - The composer’s top fade leaves the transcript’s scroll area unchanged.
   Hover a turn to reveal **Copy**, **Cite** when it has a reply, and its recorded
   start time (`HH:MM`, `Yesterday`, or date) beside the start of the turn.
@@ -256,14 +259,16 @@ keystrokes or resizes.
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
   and matching PR references open its diff or pull request.
-- Click **Continue on iPhone** in the Chat toolbar to save your reading position
+- Click **Continue on iPhone** in the pane strip to save your reading position
   and pending draft text without touching the running terminal. See
   [Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone).
 
 #### Compose, cite, and run local commands
 
-The **Steer session** field grows from one line to five as you type, with the
-submit button beside the draft.
+The floating **Steer session** composer grows from one line to five as you type
+(`Steer session · @ files, # work, $ skills, ! shell` on a local checkout),
+with an inline bottom row for **Restore stash** when stashed, active send
+status, and the submit or stop button.
 
 While a turn or headless Session is running, `Enter` submits using your
 configured busy-send mode: **Steer** by default (delivers after a tool call or
@@ -309,7 +314,7 @@ Each completed reference stays editable at the caret and travels as typed.
 #### Find and navigate by keyboard
 
 Press **⌘F** in a focused Chat pane to search the rows shown by the current
-detail mode—prose, thoughts, tool inputs and outputs, and folded read summaries.
+detail mode—prose, thoughts, tool inputs and outputs, and folded work summaries.
 Step through matches (`2 of 10`) with `Enter` and `Shift+Enter`. A collapsed
 disclosure opens only while it holds the active match and closes again when you
 move on or close Find, leaving manually opened disclosures unchanged. When
@@ -349,10 +354,10 @@ Split panes can show different transcripts side by side and restore them after
 a Desktop restart. Choose an interactive Session in the switcher to return to
 its terminal.
 
-The header shows the title, any distinct skill, and **Headless** (for example,
-**implement · Fix paging**). Use **Steer Session** to send direction and follow its
-delivery receipt. Saved receipts stay visible and dismissible after the Session
-ends.
+The pane strip shows the title and any distinct skill (for example,
+**implement · Fix paging**). Use the **Steer session** composer to send
+direction and follow its delivery receipt. Saved receipts stay visible and
+dismissible after the Session ends.
 
 #### Transcript states
 
@@ -360,7 +365,7 @@ ends.
 |---|---|
 | Provider blocked on a terminal prompt (interactive only) | **Waiting in terminal** banner with **Open TUI** |
 | Running headless Session before its first message | **No conversation yet** (`Waiting for this Session to start.`) |
-| Ended headless Session | **Ended** badge and **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
+| Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. **Steer Session** stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time, the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
@@ -761,7 +766,8 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   and status, with a Machine badge for remote Tasks. An open stream supplies a
   live snippet. A saved snippet shows its time today or its date on earlier days.
   Cards without either show the Graph step when available. Tap a card to open its Chat.
-- **Read a conversation.** Switch between **All**, **Compact**, and **Zen**. Scroll
+- **Read a conversation.** Switch between **All**, **Compact**, and **Zen** in
+  the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
   reply you’re reading. Tap **Latest** to resume following and see new output. Drag down to
   dismiss the keyboard. Tap a long reply or tool output to expand it.
@@ -808,7 +814,8 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   transcripts show the recorded turn count. **Transcript unreadable** offers
   **Retry**.
 - **Use the raw terminal.** For an interactive prompt or provider picker,
-  choose **Use terminal here** in Chat and confirm the grid takeover. For the
+  choose **Use terminal here** in the Chat `···` menu and confirm the grid
+  takeover. For the
   checkout’s shell, choose **Shell**. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening Overview, switching Tasks, or backgrounding the app closes
@@ -818,7 +825,7 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
   transcript follows it. If that Machine is unreachable, Chat keeps cached rows
   visible, names the Machine, and offers **Retry**. If the Machine answers that
   the conversation is missing, Chat shows **Session not found** with **Retry**
-  (and **Use terminal here** on interactive Sessions).
+  (and **Use terminal here** in the Chat `···` menu on interactive Sessions).
 - **iPad and hardware keyboards.** On iPad, Loopflow uses the same full-width
   three-panel deck as iPhone (and Continuity between Mac and iPad labels the
   device as `iPhone`). Shortcut hints stay hidden on touch-only devices; when a
@@ -837,17 +844,17 @@ and switching Tasks preserve the grid size of the terminal on your Machine.
 
 ### Pick up between Mac and iPhone
 
-Click **Continue on iPhone** in Mac Chat. In an interactive Session, you can
-also press `h` with the transcript focused. Chat saves pending draft text before
-recording the bottom-most visible item. The button becomes available once an
-item is visible. To hand off in the
-other direction, tap **Continue on Mac** on the phone. Both actions leave the
+Click **Continue on iPhone** in Mac’s Session pane strip. In an interactive
+Session, you can also press `h` with the transcript focused. Chat saves pending
+draft text before recording the bottom-most visible item. The button becomes
+available once an item is visible. To hand off in the other direction, choose
+**Continue on Mac** in the Chat `···` menu on the phone. Both actions leave the
 running terminal and its grid untouched.
 
 Open the same Session on iPhone. If the handoff is newer than the last
 transcript the phone received, Chat scrolls once to the marked item. An open
 Chat follows a new handoff as it arrives. The mark works inside a folded
-**Compact** read group or a hidden **Zen** item. It appears only while the
+**Compact** work summary or a hidden **Zen** item. It appears only while the
 item is in the loaded window.
 
 ```text

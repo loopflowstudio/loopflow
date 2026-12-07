@@ -259,6 +259,8 @@ private struct MarkdownCodeWell: View {
                     .help("Copy code")
                     #if os(macOS)
                     .opacity(hovered || focused ? 1 : 0)
+                    #else
+                    .opacity(1)
                     #endif
                 }
             }

@@ -89,8 +89,8 @@ lf session steers SESSION --json                      # deliveries and reasons f
 lf run pause --stop INF-123                           # stop its running Flow; stay in Working
 lf run pause INF-123                                  # hold the Run and keep its conversation open
 lf run INF-123                                        # continue from the saved position
-lf machine ready --json                               # list checkpoints waiting for an answer
-lf run answer STEP_ID --generation 1 continue --json  # answer a parked checkpoint atomically
+lf machine ready --json                               # list checkpoints waiting across Machines
+lf run answer STEP_ID --generation 1 continue --work INF-123 --json  # answer a parked checkpoint atomically
 ```
 
 Running Sessions read steers after a tool call or on their next turn. Idle
@@ -157,11 +157,11 @@ lf session history show SESSION --instructions --json # why each instruction/ski
 lf session usage --work INF-123 --json                # token and cost breakdown
 lf session usage --weekly --json                      # weekly context cost and turn latency
 lf run ls --json                                      # active and recent Runs
-lf machine ready --json                               # parked checkpoints waiting for an answer
+lf machine ready --json                               # parked checkpoints across registered Machines
 ```
 
 Add `--subscribe` to `lf work ls`, `lf work show`, `lf memory list`, `lf session ls`, `lf session history`,
-`lf session transcript`, or `lf repo tracker` for live NDJSON updates until stdin closes.
+`lf session transcript`, `lf machine state`, `lf machine ready`, or `lf repo tracker` for live NDJSON updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
 pane automation, and `lf --machine <id>` to run any command on a remote

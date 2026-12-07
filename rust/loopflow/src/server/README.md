@@ -67,14 +67,30 @@ turn reported it, and `completeness: "partial"` when only some did.
   Run admitted by an earlier receipt was later replaced, recovery reports
   `outcome_unknown` instead of replaying stale state.
 
-## Steer delivery read
+## All-Machines reads
 
-`steer.delivery` accepts one-shot reads and subscriptions. Its `SteerDelivery`
-answer uses the same finished sentence as the original `session.steer` receipt.
-A database commit that changes delivery sends an updated reading.
+`machines.state` and `machines.ready` accept one-shot reads and subscriptions
+from local clients, returning `Vec<Remote<MachineState>>` and
+`Vec<Remote<ReadyList>>` (this Machine first, then live registered peers sorted
+by `MachineId`, excluding ended rentals and blank routes). Each peer is asked
+only single-Machine `machine.state` / `ready.list`, and `machines.*` from a
+peer connection is refused with `invalid`.
+
+One-shot reads fan out concurrently with a 3-second per-peer deadline (returning
+`cached` when a live subscription already holds that peer's last reading, else
+`unreachable`). Subscriptions keep one shared peer stream per live peer,
+switching a disconnected peer that has answered to `cached` in memory and
+retrying every 5 seconds.
+
+## Steer read
+
+`steer.get` accepts one-shot reads and subscriptions on `Read` (retiring
+`steer.delivery`). Its `Steer` result carries `sentence` (matching the original
+steer receipt, or `Retracted <id>.` once retracted) and per-Session
+`deliveries`. A database commit that changes delivery sends an updated reading.
 
 ```json
-{"type":"subscribe","id":"sd-1","operation":{"kind":"steer.delivery","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
+{"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
 ```
 
 Send the original write’s `task` with the steer ID. A null Task reads locally.

@@ -25,7 +25,7 @@ lf work show <ID>                            # saved plan and local execution
 lf run status <RUN_ID>                       # per-step outcomes
 lf session history show <SESSION_ID> --final # agent's final output
 lf session ls                                # live conversations
-lf machine state --json                      # primary Runs and Workspaces here
+lf machine state --json                      # primary Runs and Workspaces across registered Machines
 ```
 
 ## 3. Common fixes

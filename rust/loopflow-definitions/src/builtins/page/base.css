@@ -209,6 +209,8 @@ main.lf-page:has(.lf-split, .lf-rail-layout) { max-width: 1280px; }
 .lf-kicker, .lf-map-tier-label { color: var(--lf-text-secondary); }
 .lf-delta { color: var(--lf-accent); }
 .lf-map { margin-bottom: 14px; }
+.lf-topic-links { list-style: none; margin: 14px 0 0; padding: 10px 0 0; border-top: 1px solid var(--lf-border); font-size: 13px; }
+.lf-topic-links li { margin: 2px 0; }
 .lf-map-caption { color: var(--lf-text-secondary); font-size: 13px; }
 
 .lf-map-stage {

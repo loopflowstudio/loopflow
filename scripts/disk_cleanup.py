@@ -37,6 +37,11 @@ RETENTIONS = {"keep_forever", "emergency_reducible", "mixed", "unclassified", "p
 CONTENT_TYPES = {"code/development", "media", "entertainment", "desktop apps", "system/other"}
 EVIDENCE_CATEGORIES = {"pytest", "coding-temp", "demo", "test-evidence"}
 TEMP_PREFIXES = ("ghostty-shaders-", "swift-test-")
+DOCKER_NOT_RUNNING = (
+    "Cannot connect to the Docker daemon",
+    "Is the docker daemon running",
+    "failed to connect to the docker API at unix://",
+)
 BUILDERS = re.compile(
     r"^(cargo|rustc|rustdoc|swift|xcodebuild|clang|gcc|cc$|c\+\+$|ld$|"
     r"ninja|make|cmake|node|npm|npx|yarn|pnpm|uv$|python|go$|java|gradle|bazel)",
@@ -510,7 +515,9 @@ class Cleaner:
     def _builds(self) -> list[Candidate]:
         candidates = []
         derived = self.home / "Library/Developer/Xcode/DerivedData"
-        pending = deque([(self.src, True, _owning_checkout(self.src)), (derived, False, None)])
+        roots = (self.src, self.lf_home / "workspaces")
+        pending = deque((root, True, _owning_checkout(root)) for root in roots)
+        pending.append((derived, False, None))
         started = time.time()
         deadline = started + DISCOVERY_SECONDS
         inspected = 0
@@ -542,7 +549,8 @@ class Cleaner:
                                 if field.startswith("worktree "):
                                     worktree = Path(field[9:])
                                     registered.add(worktree)
-                                    if _within(worktree, self.src):
+                                    # Bare repositories and stale registrations lack a checkout.
+                                    if (worktree / ".git").exists():
                                         pending.append((worktree, True, worktree))
                         ignored_by_checkout[checkout] = self._ignored_directories(checkout)
                         gate = checkout / ".lf/tmp/gate"
@@ -672,6 +680,27 @@ class Cleaner:
 
     def _usage(self) -> dict:
         roots = {path: "repository" for path in self.src.iterdir()} if self.src.exists() else {}
+        workspaces = self.lf_home / "workspaces"
+        if workspaces.is_symlink():
+            roots[workspaces] = "repository"
+        elif workspaces.is_dir():
+            for repo in workspaces.iterdir():
+                if repo.is_symlink() or not repo.is_dir() or (repo / ".git").exists():
+                    roots[repo] = "repository"
+                else:
+                    roots.update((slot, "repository") for slot in repo.iterdir())
+        roots.update(
+            (self.lf_home / relative, "tooling")
+            for relative in (
+                "accounts",
+                "backups",
+                "logs",
+                "runs",
+                "demos",
+                "loopflow.db",
+                "history.db",
+            )
+        )
         roots.update(
             (self.home / relative, "tooling")
             for relative in (
@@ -686,7 +715,6 @@ class Cleaner:
                 ".bun",
                 "Library/Developer",
                 "Library/Containers/com.docker.docker",
-                ".lf",
                 ".lf-machine",
                 ".local",
                 ".lf-machine/demos",
@@ -1014,6 +1042,11 @@ class Cleaner:
                 {"step": "docker", "status": "retained", "reason": "explicit reservation"}
             )
             return
+        engine_offline = {
+            "step": "docker",
+            "status": "retained",
+            "reason": "local engine not running",
+        }
         try:
             context = self._command(["docker", "context", "show"]).strip()
             host = json.loads(
@@ -1035,6 +1068,9 @@ class Cleaner:
                 return
             docker = ["docker", "--context", context]
             builder = self._command([*docker, "buildx", "inspect", context])
+            if any(message in builder for message in DOCKER_NOT_RUNNING):
+                self.maintenance.append(engine_offline)
+                return
             if re.search(r"^Driver:\s+docker$", builder, re.MULTILINE) and re.search(
                 r"^Endpoint:\s+" + re.escape(context) + r"$", builder, re.MULTILINE
             ):
@@ -1113,12 +1149,8 @@ class Cleaner:
                 entry = self._step("docker image", [*docker, "image", "rm", image_id])
                 entry.update(image=image_id, created=created, registry_backed=True)
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
-            if "Cannot connect to the Docker daemon" in str(
-                exc
-            ) or "Is the docker daemon running" in str(exc):
-                self.maintenance.append(
-                    {"step": "docker", "status": "retained", "reason": "local engine not running"}
-                )
+            if any(message in str(exc) for message in DOCKER_NOT_RUNNING):
+                self.maintenance.append(engine_offline)
             else:
                 self._failure(f"Docker maintenance: {exc}")
 

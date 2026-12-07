@@ -123,7 +123,7 @@ def test_idle_ignored_build_output_goes_and_recent_or_tracked_output_stays(
     assert repo.exists()
 
 
-def test_linked_worktree_loses_output_idle_for_four_hours(tmp_path: Path) -> None:
+def test_registered_worktree_outside_walked_roots_loses_idle_output(tmp_path: Path) -> None:
     src = tmp_path / "home/src"
     repo = src / "kata"
     repo.mkdir(parents=True)
@@ -132,7 +132,8 @@ def test_linked_worktree_loses_output_idle_for_four_hours(tmp_path: Path) -> Non
     (repo / ".gitignore").write_text("target/\n")
     subprocess.run([*git, "-C", str(repo), "add", "."], check=True)
     subprocess.run([*git, "-C", str(repo), "commit", "-qm", "init"], check=True)
-    idle, recent = src / "kata.idle", src / "kata.recent"
+    idle = tmp_path / "custom workspaces/kata/idle"
+    recent = src / "kata.recent"
     for wt in (idle, recent):
         subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
     _write(idle / "target/debug/kata", 0.25)
@@ -144,6 +145,8 @@ def test_linked_worktree_loses_output_idle_for_four_hours(tmp_path: Path) -> Non
 
     assert not (idle / "target").exists(), out
     assert (recent / "target").exists(), out
+    assert (idle / ".git").is_file()
+    assert (idle / ".gitignore").read_text() == "target/\n"
     assert "written in the last" in out
 
 
@@ -224,11 +227,11 @@ def _build_fixture(runner, age_minutes: int, size: int = 4096) -> Path:
 @pytest.mark.parametrize(
     "protection", [None, "recent", "open", "builder", "tracked", "not-ignored"]
 )
-def test_nested_worktree_discovery_uses_owning_checkout(cleaner, monkeypatch, protection) -> None:
+def test_managed_worktree_uses_owning_checkout(cleaner, monkeypatch, protection) -> None:
     repo = _build_fixture(cleaner, 300)
     _git(repo, "add", ".gitignore")
     _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
-    worktree = repo / "work/teams/tasks/nested/feature"
+    worktree = cleaner.lf_home / "workspaces/kata-slug/feature"
     _git(repo, "worktree", "add", "-qb", "feature", str(worktree))
     source = worktree / "unpublished.rs"
     source.write_text("unpublished work")
@@ -259,7 +262,60 @@ def test_nested_worktree_discovery_uses_owning_checkout(cleaner, monkeypatch, pr
     assert output.exists() == (protection is not None)
     assert source.read_text() == "unfinished changes"
     assert _git(worktree, "rev-parse", "HEAD") == head
-    assert (repo / "target").exists() == (protection == "builder")
+    assert not (repo / "target").exists()
+
+
+def test_ready_workspace_is_walked_even_with_a_bare_repo_outside_source(cleaner) -> None:
+    repo = cleaner.home / "outside-src"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / ".gitignore").write_text("target/\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    bare = repo.parent / "bare.git"
+    _git(repo, "clone", "-q", "--bare", str(repo), str(bare))
+    worktree = cleaner.lf_home / "workspaces/kata-slug/.ready"
+    _git(bare, "worktree", "add", "-q", "--detach", str(worktree))
+    output = worktree / "target/debug/output"
+    checkout_state = worktree / ".lf/target/state"
+    external = cleaner.home / "outside/target/data"
+    for path in (output, checkout_state, external):
+        _write(path, 3)
+        _age_tree(path.parent, 3)
+    _age(worktree / "target", 3)
+    (worktree / "linked").mkdir()
+    (worktree / "linked/target").symlink_to(external.parent, target_is_directory=True)
+
+    assert cleaner.run() == 0
+    assert not (worktree / "target").exists()
+    assert (worktree / ".git").is_file()
+    assert (worktree / ".gitignore").read_text() == "target/\n"
+    assert checkout_state.is_file()
+    assert external.is_file()
+    assert not {str(checkout_state.parent), str(worktree / "linked/target")} & {
+        entry["path"] for entry in cleaner.entries
+    }
+
+
+def test_symlinked_workspace_root_is_reported_without_following_it(cleaner) -> None:
+    outside = cleaner.home / "outside/kata-slug/feature"
+    outside.mkdir(parents=True)
+    _git(outside, "init", "-q")
+    (outside / ".gitignore").write_text("target/\n")
+    output = outside / "target/output"
+    _write(output, 3)
+    _age_tree(output.parent, 3)
+    workspaces = cleaner.lf_home / "workspaces"
+    workspaces.parent.mkdir()
+    workspaces.symlink_to(outside.parent.parent, target_is_directory=True)
+
+    assert cleaner.run() == 0
+    assert output.is_file()
+    receipt = json.loads(cleaner.log.with_suffix(".json").read_text())
+    assert not receipt["candidates"]
+    usage = {entry["path"]: entry for entry in receipt["usage"]["roots"]}
+    assert usage[str(workspaces)]["error"] == "symlink root or ancestor"
+    assert usage[str(workspaces)]["bytes"] is None
 
 
 @pytest.mark.parametrize("link_ancestor", [False, True])
@@ -1390,6 +1446,40 @@ def test_remote_docker_context_is_observation_only(cleaner, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize(
+    ("failure_at", "endpoint"),
+    [("buildx inspect", "unix://"), ("container ls", "unix://"), ("container ls", "tcp://")],
+)
+def test_docker_api_connection_error_retains_only_offline_unix_engines(
+    cleaner, monkeypatch, failure_at, endpoint
+):
+    error = f"failed to connect to the docker API at {endpoint}fixture; connection refused"
+
+    def command(args, **kwargs):
+        if args[1:3] == ["context", "show"]:
+            return "default"
+        if args[1:3] == ["context", "inspect"]:
+            return json.dumps("unix:///fixture/docker.sock")
+        action = " ".join(args[3:5])
+        if action == "buildx inspect":
+            return f"Error: {error}" if failure_at == action else "Driver: docker-container\n"
+        if action == failure_at == "container ls":
+            raise RuntimeError(f"docker exited 1: {error}")
+        raise AssertionError(f"Unexpected Docker operation: {args}")
+
+    monkeypatch.setattr(cleaner, "_command", command)
+    cleaner._prune_docker()
+    offline = {"step": "docker", "status": "retained", "reason": "local engine not running"}
+    if endpoint == "unix://":
+        assert not cleaner.failures
+        assert cleaner.maintenance[-1] == offline
+        if failure_at == "buildx inspect":
+            assert cleaner.maintenance == [offline]
+    else:
+        assert offline not in cleaner.maintenance
+        assert cleaner.failures == [f"Docker maintenance: docker exited 1: {error}"]
+
+
 @pytest.mark.parametrize("name", [".venv", "node_modules"])
 def test_in_use_dependencies_survive_even_after_a_day(cleaner, name):
     root = cleaner.src / "repo" / name
@@ -1422,6 +1512,43 @@ def test_usage_rotates_to_previously_unmeasured_repositories(cleaner, monkeypatc
     assert sample[str(late)]["bytes"] == 42 * 1024
     assert sample[str(early)]["bytes"] is None
     assert sample[str(early)]["error"] == "usage sampling budget exhausted"
+
+
+def test_usage_measures_workspace_slots_and_named_home_roots(cleaner, monkeypatch):
+    cleaner.lf_home = cleaner.home / "custom-lf-home"
+    workspaces = cleaner.lf_home / "workspaces"
+    repo = workspaces / "kata-slug"
+    slots = [repo / "feature", repo / ".ready"]
+    direct = workspaces / "direct-checkout"
+    direct_file = workspaces / "file"
+    alias = workspaces / "alias"
+    tooling = [
+        cleaner.lf_home / name
+        for name in ("accounts", "backups", "logs", "runs", "demos", "loopflow.db", "history.db")
+    ]
+    for path in (*slots, direct, *tooling[:-2]):
+        path.mkdir(parents=True)
+    _git(direct, "init", "-q")
+    for path in (direct_file, *tooling[-2:]):
+        path.touch()
+    alias.symlink_to(repo, target_is_directory=True)
+    measured = set()
+
+    def measure(args, **kwargs):
+        assert args[:2] == ["du", "-sk"]
+        measured.add(Path(args[-1]))
+        return "42 fixture"
+
+    monkeypatch.setattr(cleaner, "_command", measure)
+    usage = {Path(entry["path"]): entry for entry in cleaner._usage()["roots"]}
+    for paths, category in (([*slots, direct, direct_file], "repository"), (tooling, "tooling")):
+        for path in paths:
+            assert usage[path]["category"] == category
+            assert usage[path]["bytes"] == 42 * 1024
+            assert path in measured
+    assert usage[alias]["error"] == "symlink root or ancestor"
+    assert alias not in measured
+    assert not {cleaner.home / ".lf", cleaner.lf_home, workspaces, repo} & usage.keys()
 
 
 def test_growth_uses_last_known_measurement_across_unknown_samples(cleaner):

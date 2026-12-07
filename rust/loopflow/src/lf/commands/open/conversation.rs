@@ -65,8 +65,13 @@ pub(super) fn presentation(args: &OpenArgs) -> Result<OpenRoute> {
     )
 }
 
-pub(super) fn open(mut target: Resolved, args: &OpenArgs, focus_new: bool) -> OpenReceipt {
-    let result = present(&mut target, args, focus_new);
+pub(super) fn open(
+    mut target: Resolved,
+    args: &OpenArgs,
+    focus_new: bool,
+    json: bool,
+) -> OpenReceipt {
+    let result = present(&mut target, args, focus_new, json);
     loopflow_execution::transport::end_open(&result);
     match result {
         Ok(receipt) => receipt,
@@ -82,7 +87,12 @@ pub(super) fn open(mut target: Resolved, args: &OpenArgs, focus_new: bool) -> Op
     }
 }
 
-fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<OpenReceipt> {
+fn present(
+    target: &mut Resolved,
+    args: &OpenArgs,
+    focus_new: bool,
+    json: bool,
+) -> Result<OpenReceipt> {
     let mode = mode(args, loopflow_execution::journal::agent_caller().is_some())?;
     let host = if mode == Mode::Here {
         OpenHost::Terminal
@@ -178,6 +188,9 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
             .env_remove("LF_AGENT_CALLER")
             .env_remove(loopflow_execution::config::AGENT_OVERRIDE_ENV)
             .current_dir(target.cwd());
+        if json {
+            command.env_remove(loopflow_execution::transport::program_resume::TOKEN_ENV);
+        }
         let status = command.status()?;
         anyhow::ensure!(status.success(), "Conversation exited with {status}");
         return Ok(target.receipt(Some(host), None, OpenStatus::Usable, None));

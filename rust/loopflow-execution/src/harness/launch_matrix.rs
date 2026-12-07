@@ -535,7 +535,7 @@ fn every_harness_runs_all_four_launch_kinds() {
                         .count();
                     let thread = match mode {
                         Mode::Interactive => {
-                            let outcome = super::native_session::run(&launch, config.cwd.as_deref().unwrap(), None, Some(&capture))?;
+                            let outcome = super::native_session::run(&launch, config.cwd.as_deref().unwrap(), None, Some(&capture), false)?;
                             anyhow::ensure!(!outcome.failed(), "{row}: {:?}", outcome.status);
                             if harness == HarnessKind::OpenCode {
                                 let log = std::fs::read_to_string(
@@ -665,8 +665,9 @@ fn every_harness_runs_all_four_launch_kinds() {
                             "{row}: OpenCode run ownership"
                         );
                     }
-                    let in_pane = mode == Mode::Interactive;
-                    let expected = if in_pane { HOST_CONTEXT } else { &[] };
+                    let expected: Vec<_> = HOST_CONTEXT.iter().copied().filter(|name| {
+                        mode == Mode::Interactive && *name != crate::transport::program_resume::TOKEN_ENV
+                    }).collect();
                     for command in &commands {
                         anyhow::ensure!(
                             command["host"] == serde_json::json!(expected),
@@ -762,6 +763,7 @@ fn held_codex_with_a_saved_empty_thread_sends_its_first_prompt() {
                 config.cwd.as_deref().unwrap(),
                 None,
                 Some(&capture),
+                false,
             )?;
             anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
             let turns: serde_json::Value =
@@ -854,6 +856,7 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                 config.cwd.as_deref().unwrap(),
                 None,
                 Some(&capture),
+                false,
             )?;
             anyhow::ensure!(!outcome.failed(), "{:?}", outcome.status);
             let heard: serde_json::Value =

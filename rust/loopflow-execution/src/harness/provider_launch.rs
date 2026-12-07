@@ -34,6 +34,7 @@ impl LaunchContext {
         }
         env.insert("PWD".into(), cwd.to_string_lossy().into_owned());
         env.extend(launch.config.env.clone());
+        env.remove(crate::transport::program_resume::TOKEN_ENV);
         crate::provider_auth::configure_provider_env(
             launch.harness.kind(),
             &launch.recording.store,

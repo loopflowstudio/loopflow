@@ -16,7 +16,8 @@ use crate::harness::exit::{attachment_lost, finish_attachment, finish_capture, o
 use crate::harness::Recording;
 use crate::os_process::ProviderLaunch;
 use crate::process::LfProcessRuntime;
-use loopflow_model::id::AgentSessionId;
+use crate::transport::program_resume::Emitter;
+use loopflow_model::id::{AgentSessionId, LfSessionId};
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug)]
@@ -70,6 +71,7 @@ pub fn launch_session(
     context_file: Option<&Path>,
     capture: Option<&LfProcessRuntime>,
     launch_lock: Option<File>,
+    json: bool,
 ) -> Result<NativeOutcome> {
     let harness = super::launcher(config.agent.harness);
     let cwd = config
@@ -97,6 +99,7 @@ pub fn launch_session(
             &cwd,
             launch_lock,
             capture.or(created.as_ref()),
+            json,
         );
         if capture.is_none() {
             finish_admission(&recording, created, &result);
@@ -111,6 +114,7 @@ pub fn resume_session(
     thread: Option<&AgentSessionId>,
     launch_lock: Option<File>,
     kind: LaunchKind,
+    json: bool,
 ) -> Result<()> {
     let store = crate::store::open_sqlite(&crate::store::database_path_from_env()?)?;
     let session = store
@@ -139,6 +143,7 @@ pub fn resume_session(
         context_file.as_deref(),
         None,
         launch_lock,
+        json,
     )?
     .result(harness, thread.is_some(), kind)
 }
@@ -597,6 +602,7 @@ pub(super) fn run(
     cwd: &Path,
     launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
+    json: bool,
 ) -> Result<NativeOutcome> {
     let harness = launch.harness;
     let program = harness.kind().as_str();
@@ -619,6 +625,9 @@ pub(super) fn run(
     record_direct_placement(owner)?;
     let context = LaunchContext::current(cwd);
     let client = prepare_terminal_client(launch, &context)?;
+    let emitter = (launch.kind.mode() == super::Mode::Interactive)
+        .then(|| Emitter::for_stdout(json))
+        .flatten();
     let result = run_client(
         launch,
         client,
@@ -626,6 +635,7 @@ pub(super) fn run(
         launch_lock,
         capture,
         &mut progress,
+        emitter.as_ref(),
     );
     if let Ok(outcome) = &result {
         if let Some(moved) = &outcome.moved {
@@ -669,6 +679,7 @@ fn run_client(
     mut launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
     progress: &mut crate::startup::Startup,
+    emitter: Option<&Emitter>,
 ) -> Result<NativeOutcome> {
     let wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
         && launch.kind == LaunchKind::Chat
@@ -684,8 +695,16 @@ fn run_client(
         None
     };
     let Some(wake) = wake else {
-        return run_provider(launch, client, &context.home, launch_lock, progress, None)
-            .map(|(outcome, _)| outcome);
+        return run_provider(
+            launch,
+            client,
+            &context.home,
+            launch_lock,
+            progress,
+            None,
+            emitter,
+        )
+        .map(|(outcome, _)| outcome);
     };
     let mut initial = Some(client);
     let mut owner = launch.recording.clone();
@@ -709,7 +728,12 @@ fn run_client(
             Ok,
         ) {
             Ok(client) => client,
-            Err(error) => break Err(error),
+            Err(error) => {
+                if let Some(emitter) = emitter {
+                    emitter.clear();
+                }
+                break Err(error);
+            }
         };
         let answer = run_provider(
             &next,
@@ -718,6 +742,7 @@ fn run_client(
             launch_lock.take(),
             progress,
             Some((&wake, opening.as_ref())),
+            emitter,
         );
         let (status, request) = match answer {
             Ok((status, Some(request))) => (status, request),
@@ -729,6 +754,9 @@ fn run_client(
                 .store
                 .record_start_failure(&owner.session.as_str().into(), Some(&format!("{error:#}")));
             tracing::warn!(%error, session = %owner.session, "Antigravity chat could not reopen for its steer");
+            if let Some(emitter) = emitter {
+                emitter.clear();
+            }
             break Ok(status);
         }
         opening = Some(request);
@@ -783,6 +811,7 @@ fn run_provider(
     launch_lock: Option<File>,
     progress: &mut crate::startup::Startup,
     wake: Option<(&ChatWake, Option<&ChatWakeRequest>)>,
+    emitter: Option<&Emitter>,
 ) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
     let (wake, opening) = wake.map_or((None, None), |(wake, opening)| (Some(wake), opening));
     let environment = &launch.config.env;
@@ -830,11 +859,18 @@ fn run_provider(
     if foreground.is_none() && wake.is_some() {
         process.process_group(0);
     }
-    let spawned = match owned {
-        Some(owner) => {
-            owner.record_agent(launch.config)?;
-            crate::harness::agent_process::spawn_native(process, owner, launch.kind)
+    if let Some(owner) = owned {
+        owner.record_agent(launch.config)?;
+    }
+    let session = LfSessionId::from(attachment.session.as_str());
+    let report_resume = || {
+        if let Some(emitter) = emitter {
+            emitter.report(&session);
         }
+    };
+    report_resume();
+    let spawned = match owned {
+        Some(owner) => crate::harness::agent_process::spawn_native(process, owner, launch.kind),
         None => {
             let Recording {
                 store,
@@ -842,12 +878,16 @@ fn run_provider(
                 attachment: expected,
             } = attachment;
             store
-                .with_session_attachment(session, expected, move || Ok(process.spawn()))?
+                .with_session_attachment(session, expected, move || Ok(process.spawn()))
                 .map_err(Into::into)
+                .and_then(|spawned| spawned.map_err(Into::into))
         }
     };
     drop(client.lifeline);
     let mut child = spawned.map_err(|error| {
+        if let Some(emitter) = emitter {
+            emitter.clear();
+        }
         if error
             .downcast_ref::<std::io::Error>()
             .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
@@ -884,7 +924,7 @@ fn run_provider(
     let mut checked = std::time::Instant::now();
     let status = crate::os_process::wait_for_exit(&mut child, None, || {
         if let Some(foreground) = &foreground {
-            foreground.follow_stop(pid);
+            foreground.follow_stop(pid, report_resume);
         }
         if let Some(title) = &mut client.title {
             title.refresh();
@@ -913,8 +953,8 @@ fn run_provider(
     };
     // An armed wake sent SIGTERM itself. Other terminal signals still end the chat.
     let wake_signal = replacement.as_ref().map(|_| libc::SIGTERM);
-    let interrupted = (foreground.is_some() || wake_signal.is_some())
-        && crate::os_process::foreground::interrupted(&status, wake_signal);
+    let signaled = crate::os_process::foreground::interrupted(&status, wake_signal);
+    let interrupted = (foreground.is_some() || wake_signal.is_some()) && signaled;
     let outcome = observe_exit(Some(attachment), owned.is_none(), status, interrupted);
     if let (Some(path), Some(capture_dir)) = (&reported_thread, capture_dir.as_deref()) {
         if let Err(error) = record_reported_thread(path, capture_dir) {
@@ -922,6 +962,12 @@ fn run_provider(
         }
     }
     let replacement = replacement.filter(|_| !outcome.interrupted && !crate::agent::interrupted());
+    drop(foreground);
+    if !signaled && replacement.is_none() {
+        if let Some(emitter) = emitter {
+            emitter.clear();
+        }
+    }
     Ok((outcome, replacement))
 }
 
@@ -1121,6 +1167,7 @@ mod tests {
                 None,
                 capture.as_ref(),
                 &mut crate::startup::Startup::new("fixture"),
+                None,
             );
             super::finish_admission(&recording, capture, &result);
             result
@@ -1258,6 +1305,7 @@ mod tests {
                     Some(&session.agent_session),
                     None,
                     LaunchKind::Batch,
+                    false,
                 )
             };
             if index % 2 == 0 {
@@ -1468,6 +1516,7 @@ mod tests {
                 None,
                 None,
                 &mut crate::startup::Startup::new("fixture"),
+                None,
             );
             let alive = provider.try_wait()?.is_none();
             let unchanged = store.agent_process(&attached.agent_process_id)? == Some(before);
@@ -1478,6 +1527,7 @@ mod tests {
                 None,
                 None,
                 &mut crate::startup::Startup::new("fixture"),
+                None,
             );
             crate::harness::agent_process::stop_native(
                 &mut provider,
@@ -1554,6 +1604,7 @@ mod tests {
                 None,
                 None,
                 &mut crate::startup::Startup::new("fixture"),
+                None,
             )
             .unwrap_err();
             assert!(
@@ -1650,6 +1701,7 @@ mod tests {
             None,
             None,
             None,
+            false,
         )
         .unwrap();
 

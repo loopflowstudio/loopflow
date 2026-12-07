@@ -1263,7 +1263,13 @@ fn relay_with_preview(
     pass_open(&mut command);
     let error = command.exec();
     tracing::warn!(%error, "cannot exec the terminal relay; relaying here");
-    attach_with_terminal(id, session, terminal, &mut RelayInput::new(focused))
+    attach_with_terminal(
+        id,
+        session,
+        terminal,
+        &mut RelayInput::new(focused),
+        json_session.is_some(),
+    )
 }
 
 const RELAY_FOCUSED_ENV: &str = "LF_RELAY_FOCUSED";

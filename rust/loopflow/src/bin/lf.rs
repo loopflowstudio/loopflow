@@ -517,6 +517,7 @@ fn commit_skill_step(repo_root: &Path, skill: &str) {
 fn launch_conversation(
     launch: loopflow_execution::ops::session::ConversationLaunch,
     args: &[String],
+    json: bool,
 ) -> anyhow::Result<()> {
     use loopflow_execution::durable::WorkRef;
     let loopflow_execution::ops::session::ConversationLaunch {
@@ -533,6 +534,7 @@ fn launch_conversation(
     } = launch;
     let mut cli = Cli {
         interactive: true,
+        json,
         agent: Some(agent),
         prepared_capture,
         command: Some(match skill {
@@ -2963,8 +2965,9 @@ fn dispatch_here(
         return match loopflow::lf::commands::session::run(cmd, &cli)? {
             Some(launch) => {
                 let session = launch.session_id.clone();
-                launch_conversation(launch, args)?;
-                if loopflow::lf::commands::session::returns_record(cmd, &cli) {
+                let json = loopflow::lf::commands::session::returns_record(cmd, &cli);
+                launch_conversation(launch, args, json)?;
+                if json {
                     loopflow::lf::commands::session::print_returned(&session)?;
                 }
                 Ok(())

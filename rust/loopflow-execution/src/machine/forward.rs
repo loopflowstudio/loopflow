@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 
 use crate::machine::files::MovedFile;
 use crate::machine::ssh::sh_quote;
+use crate::transport::program_resume::TOKEN_ENV;
 
 /// The values a launch forwards, read on this Machine. Debug shows names only.
 pub struct Forwarded {
@@ -46,7 +47,7 @@ pub fn read(directory: &Path) -> Result<Forwarded> {
         .forward;
     let mut env = Vec::new();
     let mut lacks_claude_token = false;
-    for name in config.env {
+    for name in config.env.into_iter().filter(|name| name != TOKEN_ENV) {
         if !valid_name(&name) {
             bail!("forward.env entry {name:?} is not an environment variable name");
         }
@@ -210,7 +211,7 @@ fn transfer(
         script.push(format!("cat > {}", remote_path(&file)));
         serde_json::to_writer(&mut input, &forwarded.task_scratch)?;
     }
-    let mut child = Command::new("ssh")
+    let mut child = super::ssh::command()
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,
             false,
@@ -361,9 +362,15 @@ mod tests {
         );
 
         let _token = EnvVarGuard::set("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture");
-        std::fs::write(&config, "forward:\n  env: [CLAUDE_CODE_OAUTH_TOKEN]\n").unwrap();
+        let _pane = EnvVarGuard::set(super::TOKEN_ENV, "fixture-terminal-resume-token");
+        std::fs::write(
+            &config,
+            "forward:\n  env: [CLAUDE_CODE_OAUTH_TOKEN, OSC7577_TOKEN]\n",
+        )
+        .unwrap();
         let forwarded = read(home.path()).unwrap();
         assert!(forwarded.carries_env("CLAUDE_CODE_OAUTH_TOKEN"));
+        assert!(!forwarded.carries_env(super::TOKEN_ENV));
         assert!(!forwarded.lacks_claude_token());
     }
 }

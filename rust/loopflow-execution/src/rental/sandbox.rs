@@ -108,6 +108,7 @@ impl Sandboxes {
             Box::new(move |op, request| {
                 let mut child = Command::new("uv")
                     .envs(credentials.iter().map(|(name, value)| (*name, value.expose_secret())))
+                    .env_remove(crate::transport::program_resume::TOKEN_ENV)
                     .args(["run", "--quiet", "--no-project"])
                     .args(provider.sdk().map(|sdk| ["--with", sdk]).into_iter().flatten())
                     .args(["python", "-c", BRIDGE, provider.as_str(), op])

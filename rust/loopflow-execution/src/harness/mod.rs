@@ -57,6 +57,7 @@ pub(crate) fn configure_agent_env(
     crate::agent::remove_caller_session_env(command.as_std_mut());
     command
         .envs(&config.env)
+        .env_remove(crate::transport::program_resume::TOKEN_ENV)
         .env_remove("LOOPFLOW_DIRECTIVE_FILE");
     if mode == Mode::Headless {
         crate::terminal_host::remove_host_context(command.as_std_mut());

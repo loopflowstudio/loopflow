@@ -20,7 +20,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use loopflow::server::wire::{ServerMessage, ServerOperation};
+use loopflow_execution::transport::program_resume::TOKEN_ENV;
 use loopflow_model::id::LfSessionId;
+use loopflow_model::program_resume::{verify, Action, Verification};
 use loopflow_test_support::{MachineServer, TestRepo};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -110,6 +112,7 @@ impl Fixture {
             .env("HOME", self.home.path())
             .env("LF_HOME", self.home.path())
             .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
+            .env_remove(TOKEN_ENV)
             .env("TS_SOCKET", self.home.path().join("tailscaled.sock"))
             .env("RUST_LOG", "off")
             .stdin(Stdio::null());
@@ -1317,6 +1320,7 @@ struct Terminal {
     child: Child,
     keyboard: Option<std::fs::File>,
     screen: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
 }
 impl Terminal {
     /// A byte-stream relay, with neither an owner PTY nor a local terminal.
@@ -1330,7 +1334,7 @@ impl Terminal {
         drop(command);
         let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let written = screen.clone();
-        std::thread::spawn(move || {
+        let reader = std::thread::spawn(move || {
             let mut buffer = [0; 4096];
             while let Ok(read @ 1..) = reader.read(&mut buffer) {
                 written.lock().unwrap().extend_from_slice(&buffer[..read]);
@@ -1340,6 +1344,7 @@ impl Terminal {
             child,
             screen,
             keyboard: None,
+            reader: Some(reader),
         }
     }
 
@@ -1386,7 +1391,7 @@ impl Terminal {
         drop(command);
         let screen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let written = screen.clone();
-        std::thread::spawn(move || {
+        let reader = std::thread::spawn(move || {
             let mut buffer = [0u8; 4096];
             // Linux reports EIO once the last slave closes; keep what came.
             while let Ok(read @ 1..) = master.read(&mut buffer) {
@@ -1397,6 +1402,7 @@ impl Terminal {
             child,
             screen,
             keyboard,
+            reader: Some(reader),
         }
     }
     /// Panics with the screen when the viewer has left the conversation.
@@ -1439,12 +1445,178 @@ impl Terminal {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+
+    fn finished_screen(&mut self) -> Vec<u8> {
+        self.reader.take().unwrap().join().unwrap();
+        self.screen.lock().unwrap().clone()
+    }
 }
 
 impl Drop for Terminal {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+const PANE_TOKEN: &str = "fixture-terminal-resume-token";
+const RESUME_OSC: &str = "\x1b]7577;";
+
+fn resume_actions(screen: &[u8], pid: u32) -> Vec<Action> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    screen
+        .split_inclusive(|byte| *byte == b'\\')
+        .filter_map(|chunk| {
+            let start = chunk
+                .windows(RESUME_OSC.len())
+                .position(|window| window == RESUME_OSC.as_bytes())?;
+            let Verification::Accept(report) =
+                verify(&chunk[start..], PANE_TOKEN.as_bytes(), now, |_| None)
+            else {
+                panic!("invalid program resume report");
+            };
+            assert_eq!(report.pid, pid);
+            assert!(report.cwd.is_none());
+            Some(report.action)
+        })
+        .collect()
+}
+
+#[test]
+fn osc7577_replays_the_same_held_session_and_clears_on_detach_or_exit() {
+    let fixture = Fixture::new();
+    let path = fixture.provider(
+        r#"#!/bin/sh
+if [ "${OSC7577_TOKEN+x}" = x ]; then exit 91; fi
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
+echo provider-ready
+read -r answer < /dev/tty
+"#,
+    );
+    let _server = MachineServer::start_with_env(
+        env!("CARGO_BIN_EXE_lf"),
+        fixture.home.path(),
+        &path,
+        &[(TOKEN_ENV, PANE_TOKEN.as_ref())],
+    );
+    let mut command = fixture.command(&["-a", "claude", "resume"]);
+    command.env("PATH", &path).env(TOKEN_ENV, PANE_TOKEN);
+    let mut first = Terminal::spawn_with_placement(command, Some(true));
+    first.wait_text("provider-ready");
+    first.wait_text(RESUME_OSC);
+    let session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+    let mut argv = vec!["lf".to_owned(), "session".into(), "attach".into(), session];
+    let expected = Action::Resume(argv.clone());
+    for (index, signal) in [libc::SIGHUP, libc::SIGTERM].into_iter().enumerate() {
+        // The outer terminal keeps the record when it closes the view.
+        // SAFETY: the signal targets this test's own viewer.
+        assert_eq!(unsafe { libc::kill(first.child.id() as _, signal) }, 0);
+        first.wait_exit();
+        let actions = resume_actions(&first.finished_screen(), first.child.id());
+        assert_eq!(actions, [expected.clone()]);
+        let Action::Resume(next) = actions.into_iter().next().unwrap() else {
+            unreachable!();
+        };
+        argv = next;
+        let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
+        let mut command = fixture.command(&args);
+        command
+            .current_dir(fixture.home.path())
+            .env("PATH", &path)
+            .env(TOKEN_ENV, PANE_TOKEN);
+        first = if index == 0 {
+            // EOF on input also leaves the report alone.
+            let mut view = Terminal::spawn(command);
+            view.wait_text(RESUME_OSC);
+            drop(view.child.stdin.take());
+            view.wait_text("provider-ready");
+            view
+        } else {
+            Terminal::spawn_with_placement(command, Some(true))
+        };
+        first.wait_text(RESUME_OSC);
+    }
+    first.keyboard.as_mut().unwrap().write_all(b"\x1d").unwrap();
+    assert!(first.wait_exit().success());
+    assert_eq!(
+        resume_actions(&first.finished_screen(), first.child.id()),
+        [expected.clone(), Action::Clear]
+    );
+
+    let mut command = fixture.command(&["session", "attach", &argv[3]]);
+    command.env("PATH", &path).env(TOKEN_ENV, PANE_TOKEN);
+    let mut last = Terminal::spawn_with_placement(command, Some(true));
+    last.wait_text(RESUME_OSC);
+    last.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"done\n")
+        .unwrap();
+    assert!(last.wait_exit().success());
+    assert_eq!(
+        resume_actions(&last.finished_screen(), last.child.id()),
+        [expected, Action::Clear]
+    );
+    assert_eq!(fixture.launches(1).len(), 1);
+}
+
+#[test]
+fn osc7577_tracks_the_native_chat_and_leaves_standalone_to_its_provider() {
+    let fixture = Fixture::new();
+    let path = fixture.provider(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf 'token=%s\n' "${OSC7577_TOKEN+present}"
+if [ -n "$LF_CAPTURE_KEY" ]; then
+    printf '%s:%s:\n' "$$" "$LF_CAPTURE_KEY" >> "$HOME/launches"
+fi
+"#,
+    );
+    let mut session = String::new();
+    for (in_git, json) in [(true, false), (true, true), (false, false)] {
+        let mut command = if json {
+            fixture.command(&["session", "attach", &session, "--json"])
+        } else {
+            fixture.command(&["-i", "-a", "claude"])
+        };
+        command.env("PATH", &path).env(TOKEN_ENV, PANE_TOKEN);
+        if !in_git {
+            command.current_dir(fixture.home.path());
+        }
+        take_controlling_terminal(&mut command);
+        let mut pane = Terminal::spawn_with_placement(command, Some(true));
+        let status = pane.wait_exit();
+        let screen = pane.finished_screen();
+        let output = String::from_utf8_lossy(&screen);
+        assert!(status.success(), "{status}: {output}");
+        let expected = if in_git {
+            "token=\r\n"
+        } else {
+            "token=present"
+        };
+        assert!(output.contains(expected), "{output}");
+        let actions = resume_actions(&screen, pane.child.id());
+        if in_git && !json {
+            session = session_of(&fixture.sql(), &fixture.launches(1)[0]);
+            assert_eq!(
+                actions,
+                [
+                    Action::Resume(vec![
+                        "lf".into(),
+                        "session".into(),
+                        "attach".into(),
+                        session.clone()
+                    ]),
+                    Action::Clear,
+                ]
+            );
+        } else {
+            assert!(actions.is_empty(), "{output}");
+        }
     }
 }
 

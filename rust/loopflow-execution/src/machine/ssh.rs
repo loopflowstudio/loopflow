@@ -6,7 +6,17 @@ use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::transport::program_resume::TOKEN_ENV;
+
 pub const EXPECTED_MACHINE_ID_ENV: &str = "LF_EXPECTED_MACHINE_ID";
+
+/// A pane credential stays here even if the SSH config forwards its environment.
+pub fn command() -> Command {
+    let mut command = Command::new("ssh");
+    command.env_remove(TOKEN_ENV);
+    command
+}
+
 /// Shell that finds `lf` in standard tool directories before lf can repair its
 /// own `PATH`: non-interactive SSH skips shell profiles.
 pub fn lf_remote_path() -> String {
@@ -87,7 +97,7 @@ pub async fn request_at(
         .chain(args.iter().cloned())
         .collect::<Vec<_>>();
     let preamble = build_lf_preamble(&cmd, &[(EXPECTED_MACHINE_ID_ENV, machine.as_str())]);
-    let mut command = tokio::process::Command::new("ssh");
+    let mut command = tokio::process::Command::from(command());
     command
         .args(crate::machine_route::bounded_ssh_args(route, false)?)
         .arg(preamble)
@@ -141,7 +151,7 @@ impl Pipe {
     pub fn command(machine: &loopflow_model::durable::Machine) -> anyhow::Result<Command> {
         let args = ["lf", "server", "connect"].map(str::to_owned);
         let preamble = build_lf_preamble(&args, &[(EXPECTED_MACHINE_ID_ENV, machine.id.as_str())]);
-        let mut command = Command::new("ssh");
+        let mut command = command();
         command
             .args(crate::machine_route::bounded_ssh_args(
                 &machine.route,
@@ -301,7 +311,7 @@ pub fn run_ssh_io(
     if reads_input {
         io.input.read_to_end(&mut input)?;
     }
-    let mut child = Command::new(&args[0])
+    let mut child = command()
         .args(&args[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -358,7 +368,7 @@ pub fn run_ssh(dest: &str, forward_agent: bool, preamble: &str) -> anyhow::Resul
             }
         }
     }
-    let status = Command::new(&argv[0])
+    let status = command()
         .args(&argv[1..])
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())

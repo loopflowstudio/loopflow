@@ -762,7 +762,7 @@ async fn install_remote(target: &str) -> anyhow::Result<()> {
         "{}; if ! command -v lf >/dev/null 2>&1; then {INSTALL_COMMAND}; fi",
         remote_path()
     );
-    let status = tokio::process::Command::new("ssh")
+    let status = tokio::process::Command::from(loopflow_execution::machine::ssh::command())
         .args(loopflow_execution::machine_route::bounded_ssh_args(
             target, false,
         )?)

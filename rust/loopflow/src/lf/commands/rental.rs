@@ -563,7 +563,7 @@ const LINUX_LF_ENV: &str = "LF_RENT_LINUX_BIN";
 /// SSH that trusts a sandbox's fresh host key once; Machine routes then
 /// check it strictly like any other.
 fn first_contact(route: &str, script: &str) -> Command {
-    let mut ssh = Command::new("ssh");
+    let mut ssh = loopflow_execution::machine::ssh::command();
     ssh.args([
         "-o",
         "StrictHostKeyChecking=accept-new",
@@ -849,7 +849,7 @@ fn authorize(machine: &Machine, key: &str) -> anyhow::Result<()> {
         sh_quote(key),
     );
     let status = loopflow_execution::runtime::block_on(async {
-        let mut ssh = tokio::process::Command::new("ssh");
+        let mut ssh = tokio::process::Command::from(loopflow_execution::machine::ssh::command());
         ssh.args(machine_route::bounded_ssh_args(&machine.route, false)?)
             .arg(script)
             .stdin(Stdio::null())
@@ -1367,7 +1367,7 @@ fn prepare(
     for provider in sign_in_order(providers.chain(github)) {
         loopflow_execution::runtime::block_on(login::login(machine, provider, None, false, batch))?;
     }
-    let status = Command::new("ssh")
+    let status = loopflow_execution::machine::ssh::command()
         .args(loopflow_execution::machine_route::bounded_ssh_args(
             &machine.route,
             false,

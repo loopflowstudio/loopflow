@@ -244,6 +244,8 @@ lf session attach session_675c…   # emits a signed OSC 7577 resume record
 - **What stays silent:** bare `lf` outside Git (no Session exists;
   `OSC7577_TOKEN` passes through to the provider), Task shells, remote-Machine
   views, non-TTY or `--json` output, and Desktop panes.
+  An explicit `lf --machine <machine> session attach <session_id>` can move
+  the conversation, so Loopflow does not register it for automatic replay.
 - **Other hosts and held terminals:** terminals that do not set
   `OSC7577_TOKEN` (cmux, tmux, Ghostty) receive no OSC 7577 output.
   Loopflow's own held terminals do not set `OSC7577_TOKEN` or restore

@@ -830,6 +830,7 @@ fn run_prompt(
                 context_file.as_deref(),
                 Some(&runtime),
                 launch_lock,
+                cli.json,
             )
         })();
         if let Some(provider_session) =

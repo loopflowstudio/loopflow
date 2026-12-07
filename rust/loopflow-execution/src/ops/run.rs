@@ -1051,6 +1051,7 @@ mod tests {
                         Some(&history.agent_session),
                         None,
                         crate::harness::LaunchKind::Batch,
+                        false,
                     )
                 },
             );

@@ -12,6 +12,7 @@ use anyhow::{bail, Context, Result};
 use loopflow_model::id::{LfSessionId, TerminalId};
 
 use super::input::{self, Paste};
+use super::program_resume::{Emitter, TOKEN_ENV};
 use super::wire::{
     self, Close, CloseReason, Decoder, Event, Outgoing, Reply, Request, Scanner, Tag,
 };
@@ -19,7 +20,7 @@ use super::{
     answer_open, connection, focus_reports, initial_focus, pass_open, registry, relay_command,
     send, send_frame, size, stream, tty_name, wait_for_activity, ViewerTerminal, ATTACH_TIMEOUT,
     COMMAND_ATTACH_TIMEOUT, HEARTBEAT_INTERVAL, HEARTBEAT_TIMEOUT, RELAY_FOCUSED_ENV,
-    RELAY_PREVIEW_ENV, STREAM_ENV,
+    RELAY_JSON_FLAG, RELAY_PREVIEW_ENV, STREAM_ENV,
 };
 
 /// A `--json` relay whose stdout is no terminal keeps stdout for the Session
@@ -50,7 +51,7 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
     };
     let mut input = RelayInput::new(initial_focus(false));
     std::env::remove_var(RELAY_FOCUSED_ENV);
-    attach_with_terminal(id, session, terminal, &mut input)?;
+    attach_with_terminal(id, session, terminal, &mut input, json)?;
     // A Session can move while this view is attached. Desktop reopens by
     // Session through its own connection UI.
     let Some(session) = session.filter(|_| std::env::var_os("LF_SERVER_STATUS").is_none()) else {
@@ -66,6 +67,7 @@ pub fn relay(id: &TerminalId, session: Option<&LfSessionId>, json: bool) -> Resu
             Some(session),
             None,
             &mut RelayInput::new(input.focused),
+            json,
         ),
         None => Ok(()),
     }
@@ -241,6 +243,7 @@ pub(super) fn attach_with_terminal(
     session: Option<&LfSessionId>,
     terminal: Option<ViewerTerminal>,
     input: &mut RelayInput,
+    json: bool,
 ) -> Result<()> {
     let mut status = connection::Status::from_env();
     let mut recovering = false;
@@ -260,19 +263,32 @@ pub(super) fn attach_with_terminal(
                     id,
                     session,
                     input.focused,
+                    json,
                     &error.downcast::<registry::OtherRevision>()?,
                 )
             }
         }
     };
+    let emitter = session.and_then(|_| match &terminal {
+        Some(terminal) => {
+            let state = terminal
+                .state
+                .lock()
+                .expect("viewer terminal lock poisoned");
+            Emitter::for_output(&state.output.stdout, json)
+        }
+        None => Emitter::for_stdout(json),
+    });
     view(
         stream::Stream::socket(socket)?,
         Some(id),
-        Some(RelayRoute {
+        RelayRoute {
             session,
             status,
             recovering,
-        }),
+            emitter,
+            json,
+        },
         terminal,
         ATTACH_TIMEOUT,
         input,
@@ -293,11 +309,10 @@ pub fn relay_socket(socket: UnixStream, returns: Option<&ReturnCommand>) -> Resu
     view(
         stream::Stream::socket(socket)?,
         None,
-        Some(RelayRoute {
-            session: None,
+        RelayRoute {
             status: connection::Status::from_env(),
-            recovering: false,
-        }),
+            ..RelayRoute::default()
+        },
         None,
         COMMAND_ATTACH_TIMEOUT,
         &mut RelayInput::new(initial_focus(false)),
@@ -361,6 +376,7 @@ pub fn relay_over(argv: &[String], unfocused: bool) -> Result<()> {
         .context("Viewer transport command is missing")?;
     let mut child = Command::new(program)
         .args(args)
+        .env_remove(TOKEN_ENV)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -376,7 +392,7 @@ pub fn relay_over(argv: &[String], unfocused: bool) -> Result<()> {
         view(
             stream,
             None,
-            None,
+            RelayRoute::default(),
             None,
             COMMAND_ATTACH_TIMEOUT,
             &mut RelayInput::new(initial_focus(unfocused)),
@@ -396,11 +412,14 @@ pub fn relay_over(argv: &[String], unfocused: bool) -> Result<()> {
 /// How a viewer reports to Desktop and recovers. Only a known held terminal
 /// reconnects through the server; a redeemed ticket and a command pipe
 /// (including SSH) have no local route back.
+#[derive(Default)]
 struct RelayRoute<'a> {
     session: Option<&'a LfSessionId>,
     status: Option<connection::Status>,
     /// The first connection already failed once; attach as a recovery.
     recovering: bool,
+    emitter: Option<Emitter>,
+    json: bool,
 }
 
 /// The server attaches by Session; only Desktop's Session panes bridge through
@@ -430,17 +449,20 @@ fn record_viewer_placement(terminal: &TerminalId) {
 fn view(
     mut socket: stream::Stream,
     id: Option<&TerminalId>,
-    route: Option<RelayRoute<'_>>,
+    route: RelayRoute<'_>,
     mut terminal: Option<ViewerTerminal>,
     attach_timeout: Duration,
     input: &mut RelayInput,
     returns: Option<&ReturnCommand>,
 ) -> Result<()> {
     let server = id.is_some();
-    let (session, mut status, mut recovering) = match route {
-        Some(route) => (route.session, route.status, route.recovering),
-        None => (None, None, false),
-    };
+    let RelayRoute {
+        session,
+        mut status,
+        mut recovering,
+        emitter,
+        json,
+    } = route;
     let mut resume_input = true;
     let mut acknowledgement_deadline = Some(Instant::now() + attach_timeout);
     let (rows, cols) = size();
@@ -486,12 +508,15 @@ fn view(
                     .and_then(|error| error.downcast_ref::<registry::OtherRevision>())
                 {
                     drop(terminal.take());
-                    return replace_view(held, session, input.focused, skew);
+                    return replace_view(held, session, input.focused, json, skew);
                 }
                 // An agent that exited while no server ran ends the view as
                 // its exit would have.
                 if let Some((code, provider)) = next.as_ref().err().and_then(ended_exit) {
                     drop(terminal.take());
+                    if let Some(emitter) = &emitter {
+                        emitter.clear();
+                    }
                     if let (Some(provider), 1..) = (provider, code) {
                         eprintln!("\n{}", crate::harness::exit::exit_line(&provider, code));
                     }
@@ -577,6 +602,11 @@ fn view(
                 let pieces = match tag {
                     Tag::Close => {
                         let close: Close = serde_json::from_slice(&payload)?;
+                        if matches!(close.reason, CloseReason::Finished | CloseReason::Retired) {
+                            if let Some(emitter) = &emitter {
+                                emitter.clear();
+                            }
+                        }
                         let message = match close.reason {
                             CloseReason::Finished => None,
                             CloseReason::Replaced => {
@@ -653,6 +683,9 @@ fn view(
                                 if let Some(status) = &mut status {
                                     status.connected();
                                 }
+                                if let (Some(emitter), Some(session)) = (&emitter, session) {
+                                    emitter.report(session);
+                                }
                             }
                             Reply::Busy
                             | Reply::Controlled { .. }
@@ -712,6 +745,9 @@ fn view(
                         Event::Detached => {
                             // Detached on purpose: an SSH viewer must not read as lost.
                             let _ = send(&mut socket, Request::Leave);
+                            if let Some(emitter) = &emitter {
+                                emitter.clear();
+                            }
                             return Ok(());
                         }
                         Event::Return { detach } => {
@@ -797,6 +833,9 @@ fn view(
                 // Restore the terminal before saying how to return.
                 drop(terminal.take());
                 let _ = send(&mut socket, Request::Leave);
+                if let Some(emitter) = &emitter {
+                    emitter.clear();
+                }
                 if let Some(detach) = &returning {
                     // An inline client can leave the cursor mid-line.
                     eprintln!("\n{detach}");
@@ -919,6 +958,7 @@ fn replace_view(
     terminal: &TerminalId,
     session: Option<&LfSessionId>,
     focused: bool,
+    json: bool,
     skew: &registry::OtherRevision,
 ) -> Result<()> {
     let failure = if std::env::var_os(REPLACED_ENV).is_some() {
@@ -927,6 +967,9 @@ fn replace_view(
         match crate::os_process::resolve_lf_binary() {
             Ok(lf) => {
                 let mut command = relay_command(lf, terminal, session, focused);
+                if let Some(session) = session.filter(|_| json) {
+                    command.args([RELAY_JSON_FLAG, session.as_str()]);
+                }
                 command.env(REPLACED_ENV, "1");
                 crate::journal::carry_across_exec(&mut command)?;
                 pass_open(&mut command);

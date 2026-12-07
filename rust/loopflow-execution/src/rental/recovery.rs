@@ -11,7 +11,7 @@ use loopflow_storage::sqlite::SqliteStore;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufReader, Seek};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use time::OffsetDateTime;
 
 pub fn open_store() -> anyhow::Result<Store> {
@@ -316,7 +316,7 @@ fn copy_up(
     // A disconnected SSH may leave valid-looking JSON lines. Only import a
     // successful command; spool stdout so the rental's size does not set RAM.
     let mut spool = tempfile::tempfile()?;
-    let output = Command::new("ssh")
+    let output = crate::machine::ssh::command()
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,
             false,
@@ -502,7 +502,7 @@ done
 true"#;
 
 fn remote_holdings(machine: &Machine) -> anyhow::Result<Holdings> {
-    let output = Command::new("ssh")
+    let output = crate::machine::ssh::command()
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,
             false,

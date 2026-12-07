@@ -40,6 +40,7 @@ impl Machines {
             &root.path().join("bin/ssh"),
             &format!(
                 r#"#!/bin/sh
+[ "${{OSC7577_TOKEN+x}}" = x ] && exit 91
 [ -e "$0.offline" ] && exit 255
 for arg in "$@"; do remote_command="$arg"; done
 cd '{remote}' || exit 1
@@ -6570,10 +6571,10 @@ fn a_handed_back_tasks_conversation_resumes_here() {
     assert_eq!(resumed["workspace"]["machine_id"], laptop.as_str());
 }
 
-/// A Task with two conversations: resuming the one that is not its primary
-/// on mini moves the Task with that one, and mini resumes it.
+/// The OSC 7577 attach spelling with an explicit Machine has move semantics.
+/// A Task with two conversations moves with the exact one named.
 #[test]
-fn resuming_a_tasks_other_conversation_on_mini_carries_that_one() {
+fn osc7577_explicit_machine_attach_moves_the_named_conversation() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
@@ -6585,8 +6586,17 @@ fn resuming_a_tasks_other_conversation_on_mini_carries_that_one() {
     assert_ne!(first, other);
 
     let resumed = fixture
-        .command(&["--machine", "mini", "resume", &other, "--prepare", "--json"])
+        .command(&[
+            "--machine",
+            "mini",
+            "session",
+            "attach",
+            &other,
+            "--prepare",
+            "--json",
+        ])
         .current_dir(&worktree)
+        .env("OSC7577_TOKEN", "fixture-terminal-resume-token")
         .output()
         .unwrap();
     assert_success(&resumed);

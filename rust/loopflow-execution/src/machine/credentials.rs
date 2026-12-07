@@ -216,7 +216,7 @@ pub(crate) fn remote_command(
             .collect::<Vec<_>>()
             .join(" "),
     );
-    let mut child = Command::new("ssh")
+    let mut child = super::ssh::command()
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,
             false,

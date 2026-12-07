@@ -26,6 +26,7 @@ const TMUX_PANE: &str = "TMUX_PANE";
 const DESKTOP_ENV: &str = "LF_DESKTOP";
 /// Terminal-host context carried by a process running in the caller's pane.
 pub(crate) const HOST_CONTEXT: &[&str] = &[
+    crate::transport::program_resume::TOKEN_ENV,
     "REX_BIN_DIR",
     "REX_SERVER",
     "REX_SESSION",

@@ -67,7 +67,7 @@ impl Foreground {
     /// A provider suspended with Ctrl+Z suspends lf with it, so the shell gets
     /// its terminal back as for the provider alone; `fg` continues both.
     /// Polled while lf waits for `child`.
-    pub(crate) fn follow_stop(&self, child: u32) {
+    pub(crate) fn follow_stop(&self, child: u32, resumed: impl FnOnce()) {
         let Ok(group) = libc::pid_t::try_from(child) else {
             return;
         };
@@ -77,6 +77,7 @@ impl Foreground {
         give(self.terminal.as_raw_fd(), current_group());
         // SAFETY: stops only lf itself; the shell's `fg` continues it.
         unsafe { libc::raise(libc::SIGSTOP) };
+        resumed();
         give(self.terminal.as_raw_fd(), group);
         // SAFETY: continues only the provider's own process group.
         unsafe { libc::kill(-group, libc::SIGCONT) };

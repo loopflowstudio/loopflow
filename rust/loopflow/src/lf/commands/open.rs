@@ -1371,13 +1371,14 @@ pub fn run(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
             conversation::presentation(args)?,
         );
     }
-    let receipt = conversation::open(target(cli, &args.selection)?, args, !args.no_focus);
+    let json = args.selection.json || cli.json;
+    let receipt = conversation::open(target(cli, &args.selection)?, args, !args.no_focus, json);
     print_report(
         OpenReport {
             receipts: vec![receipt],
             unknown: Vec::new(),
         },
-        args.selection.json || cli.json,
+        json,
     )
 }
 
@@ -1453,7 +1454,7 @@ fn open_available(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
         .into_iter()
         .enumerate()
         .map(|(index, target)| {
-            conversation::open(target, &single, !args.no_focus && index + 1 == last)
+            conversation::open(target, &single, !args.no_focus && index + 1 == last, json)
         })
         .collect();
     print_report(OpenReport { receipts, unknown }, json)

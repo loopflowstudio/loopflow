@@ -1,5 +1,7 @@
 use std::fmt;
+use std::fs::File;
 use std::io::{self, IsTerminal, Write};
+use std::os::fd::AsFd;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use loopflow_model::id::LfSessionId;
@@ -13,6 +15,7 @@ const PORTABLE_SEQUENCE_BYTES: usize = 2048;
 /// Reports to the outer terminal. Dropping this value leaves its record intact.
 pub struct Emitter {
     token: String,
+    stdout: File,
 }
 
 impl fmt::Debug for Emitter {
@@ -23,8 +26,12 @@ impl fmt::Debug for Emitter {
 
 impl Emitter {
     pub fn for_stdout(json: bool) -> Option<Self> {
+        Self::for_output(&io::stdout(), json)
+    }
+
+    pub(super) fn for_output(stdout: &(impl IsTerminal + AsFd), json: bool) -> Option<Self> {
         if json
-            || !io::stdout().is_terminal()
+            || !stdout.is_terminal()
             || std::env::var_os(STREAM_ENV).is_some()
             || std::env::var_os("LF_SERVER_STATUS").is_some()
         {
@@ -38,7 +45,8 @@ impl Emitter {
         {
             return None;
         }
-        Some(Self { token })
+        let stdout = File::from(stdout.as_fd().try_clone_to_owned().ok()?);
+        Some(Self { token, stdout })
     }
 
     pub fn report(&self, session: &LfSessionId) {
@@ -46,7 +54,9 @@ impl Emitter {
     }
 
     pub fn clear(&self) {
-        self.emit(Action::Clear);
+        if !crate::agent::interrupted() {
+            self.emit(Action::Clear);
+        }
     }
 
     fn resume(session: &LfSessionId) -> Action {
@@ -62,10 +72,7 @@ impl Emitter {
             return;
         };
         if let Some(sequence) = self.sequence(action, std::process::id(), now.as_secs()) {
-            let mut out = io::stdout().lock();
-            let _ = out
-                .write_all(sequence.as_bytes())
-                .and_then(|()| out.flush());
+            let _ = (&self.stdout).write_all(sequence.as_bytes());
         }
     }
 
@@ -103,6 +110,7 @@ mod tests {
     fn fresh_report_and_clear_are_signed_for_the_same_process() {
         let emitter = Emitter {
             token: "dummy-token-replace-me".into(),
+            stdout: tempfile::tempfile().unwrap(),
         };
         let session = LfSessionId::from("session_675c");
         let sequence = emitter
@@ -144,6 +152,7 @@ mod tests {
     fn unreportable_command_clears_the_existing_record() {
         let emitter = Emitter {
             token: "dummy-token-replace-me".into(),
+            stdout: tempfile::tempfile().unwrap(),
         };
         for arg in ["a".repeat(2000), "control\ncharacter".into()] {
             let action = Action::Resume(vec!["lf".into(), arg]);

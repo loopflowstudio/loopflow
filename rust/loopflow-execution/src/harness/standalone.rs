@@ -144,7 +144,7 @@ pub fn run(config: &AgentConfig, mode: Mode) -> Result<()> {
     let pid = child.id();
     let (status, _) = crate::os_process::wait_for_exit(&mut child, None, || {
         if let Some(terminal) = &terminal {
-            terminal.follow_stop(pid);
+            terminal.follow_stop(pid, || {});
         }
     })?;
     group.disarm();

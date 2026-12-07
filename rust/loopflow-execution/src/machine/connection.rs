@@ -129,7 +129,7 @@ async fn probe_as(
         "{}; command -v lf >/dev/null 2>&1 || {{ echo lf-not-installed; exit 127; }}; lf --version && lf machine id",
         lf_remote_path()
     );
-    let mut child = tokio::process::Command::new("ssh");
+    let mut child = tokio::process::Command::from(super::ssh::command());
     child
         .env("LC_ALL", "C")
         .args(crate::machine_route::bounded_ssh_args(

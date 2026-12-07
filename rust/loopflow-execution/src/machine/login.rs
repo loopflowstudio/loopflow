@@ -848,7 +848,7 @@ fn command(machine: &Machine, argv: &[&str]) -> Result<Command> {
             .collect::<Vec<_>>()
             .join(" ")
     );
-    let mut command = Command::new("ssh");
+    let mut command = super::ssh::command();
     command
         .args(crate::machine_route::bounded_ssh_args(
             &machine.route,

@@ -1268,7 +1268,7 @@ pub async fn open(
         ));
     }
     Ok(
-        match open_waiting_locked(store, session, launch_lock, kind).await? {
+        match open_waiting_locked(store, session, launch_lock, kind, viewer.json).await? {
             Some(launch) => Opening::Launch(launch),
             None => Opening::Done(result),
         },
@@ -1400,7 +1400,7 @@ async fn open_prepared(
         crate::transport::open_held_session(&id.into(), None, viewer)?;
         Ok(None)
     } else {
-        open_waiting(store, id, crate::transport::session_kind(id)).await
+        open_waiting(store, id, crate::transport::session_kind(id), viewer.json).await
     }
 }
 
@@ -1532,6 +1532,7 @@ async fn open_waiting(
     store: &SharedStore,
     id: &str,
     kind: crate::harness::LaunchKind,
+    json: bool,
 ) -> Result<Option<ConversationLaunch>> {
     crate::agent_input_timing::record("launch_lock_begin", id);
     let lock_id = id.to_string();
@@ -1545,7 +1546,7 @@ async fn open_waiting(
         .await?
         .ok_or_else(|| session_not_found(id))?;
     let session = primary::admit_workspace(store, session).await?;
-    open_waiting_locked(store, session, launch_lock, kind).await
+    open_waiting_locked(store, session, launch_lock, kind, json).await
 }
 
 /// `open_waiting` for a Session admitted to its workspace under `launch_lock`.
@@ -1554,6 +1555,7 @@ async fn open_waiting_locked(
     session: LfSession,
     launch_lock: File,
     kind: crate::harness::LaunchKind,
+    json: bool,
 ) -> Result<Option<ConversationLaunch>> {
     match prepare_input(store, session, None, &resume_diagnostic).await? {
         SessionInput::Fresh(session) => {
@@ -1574,6 +1576,7 @@ async fn open_waiting_locked(
                 thread.as_ref(),
                 Some(launch_lock),
                 kind,
+                json,
             )?;
             Ok(None)
         }

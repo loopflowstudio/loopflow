@@ -507,31 +507,17 @@ mod tests {
     #[test]
     fn repository_ui_flows_repeat_qa_before_publishing() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let catalog = super::graph_catalog(&repo).unwrap();
-        let flows: Vec<_> = catalog
-            .iter()
-            .filter(|entry| {
-                entry
-                    .source
-                    .as_deref()
-                    .is_some_and(|source| Path::new(source).is_relative())
-            })
-            .collect();
-        for entry in &flows {
-            assert!(
-                entry.compiled.is_some(),
-                "{} failed to compile: {:?}",
-                entry.name,
-                entry.unavailable
-            );
+        let mut flows = BTreeMap::new();
+        for name in crate::graph::repo_graph_names(&repo).unwrap() {
+            let entry = super::load_catalog_entry(&name, &repo).unwrap();
+            let compiled = entry
+                .compiled
+                .unwrap_or_else(|| panic!("{name} failed to compile: {:?}", entry.unavailable));
+            flows.insert(name, compiled);
         }
 
         for name in ["desktop", "mobile"] {
-            let entry = flows
-                .iter()
-                .find(|entry| entry.name == name)
-                .unwrap_or_else(|| panic!("missing repository Flow {name}"));
-            let steps = &entry.compiled.as_ref().unwrap().steps;
+            let steps = &flows[name].steps;
             let build_end = steps
                 .windows(4)
                 .find(|steps| {

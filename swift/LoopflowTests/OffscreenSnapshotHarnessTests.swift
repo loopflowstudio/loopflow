@@ -5,54 +5,35 @@ import Testing
 @testable import Loopflow
 @testable import LoopflowMac
 
+private let snapshotOutputDirectory = ProcessInfo.processInfo.environment["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"]
+
 @MainActor
 @Suite("Offscreen UI snapshots")
 struct OffscreenSnapshotHarnessTests {
-    private enum Surface: String, CaseIterable {
-        case desktopNavigator = "desktop-navigator"
-        case desktopChat = "desktop-chat"
-        case mobileChat = "mobile-chat"
-        case mobileTaskRows = "mobile-task-rows"
-
-        var group: String {
-            switch self {
-            case .desktopNavigator, .desktopChat: "desktop"
-            case .mobileChat, .mobileTaskRows: "mobile"
-            }
-        }
-
-        var view: String {
-            switch self {
-            case .desktopNavigator: "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
-            case .desktopChat, .mobileChat: "Loopflow.SessionChatView"
-            case .mobileTaskRows: "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
-            }
-        }
-
-        var viewports: [Viewport] {
-            switch self {
-            case .desktopNavigator:
-                [Viewport("narrow", 900, 720), Viewport("wide", 1440, 900)]
-            case .desktopChat:
-                [Viewport("narrow", 520, 720), Viewport("wide", 960, 720)]
-            case .mobileChat, .mobileTaskRows:
-                [Viewport("compact", 390, 844)]
-            }
-        }
+    private enum Scene: String {
+        case navigator = "LoopflowMac.WorkNavigator + LoopflowMac.WorkSurfaceView"
+        case chat = "Loopflow.SessionChatView"
+        case taskRows = "Loopflow.TaskRow + Loopflow.TaskWorkflowControls + Loopflow.StateView"
     }
 
-    private struct Viewport {
+    private struct Surface {
+        let group: String
         let name: String
-        let width: Int
-        let height: Int
+        let scene: Scene
+        let viewports: [(name: String, width: Int, height: Int)]
 
-        init(_ name: String, _ width: Int, _ height: Int) {
-            self.name = name
-            self.width = width
-            self.height = height
-        }
+        var id: String { "\(group)-\(name)" }
 
-        var size: NSSize { NSSize(width: width, height: height) }
+        static let compact = [(name: "compact", width: 390, height: 844)]
+        static let mobileChat = Surface(group: "mobile", name: "chat", scene: .chat, viewports: compact)
+        static let all = [
+            Surface(group: "desktop", name: "navigator", scene: .navigator,
+                    viewports: [("narrow", 900, 720), ("wide", 1440, 900)]),
+            Surface(group: "desktop", name: "chat", scene: .chat,
+                    viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
+            mobileChat,
+            Surface(group: "mobile", name: "task-rows", scene: .taskRows, viewports: compact)
+        ]
     }
 
     private struct Snapshot: Codable {
@@ -66,13 +47,12 @@ struct OffscreenSnapshotHarnessTests {
         let height: Int
     }
 
-    private static let outputKey = "LOOPFLOW_SNAPSHOT_OUTPUT_DIR"
     private static let defaultThemes = "Loopflow Dark,Loopflow Light,Terracotta"
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"] != nil))
+    @Test(.enabled(if: snapshotOutputDirectory != nil))
     func captureRequestedSnapshots() throws {
         let environment = ProcessInfo.processInfo.environment
-        let output = try #require(environment[Self.outputKey])
+        let output = try #require(snapshotOutputDirectory)
         let themes = try resolveThemes(environment["LOOPFLOW_SNAPSHOT_THEMES"] ?? Self.defaultThemes)
         try capture(in: URL(fileURLWithPath: output, isDirectory: true), themes: themes)
     }
@@ -107,14 +87,12 @@ struct OffscreenSnapshotHarnessTests {
         let names = names.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         var seen = Set<String>()
         return try names.filter { seen.insert($0).inserted }.map { name in
-            guard let theme = available.first(where: { $0.name == name }) else {
-                throw SnapshotError(message: "Unknown bundled theme '\(name)'. Choose from \(available.map(\.name).joined(separator: ", ")).")
-            }
-            return theme
+            let theme = available.first { $0.name == name }
+            return try #require(theme, "Unknown bundled theme '\(name)'. Choose from \(available.map(\.name).joined(separator: ", ")).")
         }
     }
 
-    private func capture(in directory: URL, themes: [ThemeDefinition], surfaces: [Surface] = Surface.allCases) throws {
+    private func capture(in directory: URL, themes: [ThemeDefinition], surfaces: [Surface] = Surface.all) throws {
         bootstrapLoopflowApp()
         let fixtures = try Fixtures()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -123,12 +101,13 @@ struct OffscreenSnapshotHarnessTests {
             for viewport in surface.viewports {
                 for theme in themes {
                     let name = theme.name.lowercased().replacingOccurrences(of: " ", with: "-")
-                    let file = "\(surface.rawValue)-\(viewport.name)-\(name).png"
-                    let bitmap = try render(fixtures.view(for: surface), viewport: viewport, theme: theme)
+                    let file = "\(surface.id)-\(viewport.name)-\(name).png"
+                    let size = NSSize(width: viewport.width, height: viewport.height)
+                    let bitmap = try render(fixtures.view(for: surface.scene), size: size, theme: theme)
                     let png = try #require(bitmap.representation(using: .png, properties: [:]))
                     try png.write(to: directory.appendingPathComponent(file), options: .atomic)
-                    snapshots.append(Snapshot(file: file, surface: surface.rawValue, group: surface.group,
-                                              view: surface.view, host: "appkit", theme: theme.name,
+                    snapshots.append(Snapshot(file: file, surface: surface.id, group: surface.group,
+                                              view: surface.scene.rawValue, host: "appkit", theme: theme.name,
                                               width: bitmap.pixelsWide, height: bitmap.pixelsHigh))
                 }
             }
@@ -138,30 +117,25 @@ struct OffscreenSnapshotHarnessTests {
         try encoder.encode(snapshots).write(to: directory.appendingPathComponent("manifest.json"), options: .atomic)
     }
 
-    private func render<V: View>(_ view: V, viewport: Viewport, theme: ThemeDefinition) throws -> NSBitmapImageRep {
+    private func render<V: View>(_ view: V, size: NSSize, theme: ThemeDefinition) throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: view
-            .frame(width: viewport.size.width, height: viewport.size.height)
+            .frame(width: size.width, height: size.height)
             .background(theme.palette.background)
             .environment(\.theme, theme)
             .environment(\.palette, theme.palette)
             .environment(\.colorScheme, theme.colorScheme))
         host.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-        host.frame = NSRect(origin: .zero, size: viewport.size)
+        host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
 
         let bitmap = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: viewport.width * 2, pixelsHigh: viewport.height * 2,
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
             bytesPerRow: 0, bitsPerPixel: 0
         ))
-        bitmap.size = viewport.size
+        bitmap.size = size
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap
-    }
-
-    private struct SnapshotError: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
     }
 
     @MainActor
@@ -184,11 +158,11 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         @ViewBuilder
-        func view(for surface: Surface) -> some View {
-            switch surface {
-            case .desktopNavigator: desktopNavigator()
-            case .desktopChat, .mobileChat: chat()
-            case .mobileTaskRows: mobileTaskRows()
+        func view(for scene: Scene) -> some View {
+            switch scene {
+            case .navigator: desktopNavigator()
+            case .chat: chat()
+            case .taskRows: mobileTaskRows()
             }
         }
 

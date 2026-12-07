@@ -8,11 +8,10 @@ UI behavior lives in `docs/surfaces.md`; design tokens live in `swift/Loopflow/D
 uv run python scripts/loopflow-dev.py ghostty-build
 xcodegen --spec swift/ios.yml
 uv run python scripts/test_ios.py
-uv run python scripts/loopflow-dev.py screenshots   # shared Loopflow views at 390×844 + manifest.json in .lf/scratch/screenshots/
+uv run python scripts/loopflow-dev.py screenshots
 ```
 
-- `scripts/loopflow-dev.py screenshots` renders shared `Loopflow` views (`mobile-chat`, `mobile-task-rows`) on AppKit at compact iPhone width (`390×844`) across bundled themes without booting Simulator; verify `LoopflowiOS`-owned screens (`TaskListView`, `TaskWorkspaceView`, navigation, `ChatComposerInputIOS`) in a Simulator per `.lf/qa/iphone-simulator.md`.
-- Use `lf run <work> mobile` for Mobile UI Tasks so Visual Intent (`DESIGN.md`) and rendered screenshot QA run inside the build loop before publish.
+- Use `lf run <work> mobile` for UI changes. The Flow checks rendered screenshots against the plan before publishing. See [the Mobile QA guide](../../.lf/qa/mobile.md).
 
 ## Architecture & traps
 

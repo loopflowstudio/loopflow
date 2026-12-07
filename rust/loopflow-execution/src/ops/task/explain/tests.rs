@@ -255,7 +255,7 @@ fn run_takes_up_the_named_else_waves_else_repositorys_else_code_graph() {
             "an unknown Graph is an impediment",
             &graph("nonexistent"),
             false,
-            Err("graph \"nonexistent\" is unavailable"),
+            Err("Flow \"nonexistent\" was not found"),
         ),
     ];
     for (row, options, through, expected) in rows {

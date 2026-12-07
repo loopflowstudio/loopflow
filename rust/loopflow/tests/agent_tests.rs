@@ -244,6 +244,34 @@ text = 'Fable 5 is currently unavailable. Switch to another model.' if failed el
         } else {
             assert_eq!(result.exit_code, 0, "{}", result.stderr);
             assert_eq!(result.stdout, "finished on opus");
+            let database = loopflow_execution::store::database_path_from_env().unwrap();
+            let history = rusqlite::Connection::open_with_flags(
+                loopflow_storage::history::history_path(&database),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .unwrap();
+            let rows = history
+                .prepare("SELECT routed_agent,fallback_reason FROM turns ORDER BY id")
+                .unwrap()
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(
+                rows,
+                [
+                    (Some("claude:fable".into()), None),
+                    (
+                        Some("claude:opus".into()),
+                        Some("provider_model_unavailable".into())
+                    ),
+                ]
+            );
         }
     }
 }

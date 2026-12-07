@@ -196,7 +196,9 @@ def _executable(path: Path, body: str) -> None:
 
 
 def _cron_host(
-    tmp_path: Path, wave_machine: dict | None, system: str = "Linux"
+    tmp_path: Path,
+    wave_machine: str | None,
+    system: str = "Linux",
 ) -> tuple[Path, dict]:
     """A main checkout and HOME with an installed lf gate and fake host tools."""
     root = tmp_path.resolve()
@@ -207,15 +209,16 @@ def _cron_host(
     shutil.copy(ROOT / "scripts/bootstrap-cron-host.sh", repo / "scripts")
 
     home = root / "home"
-    status = {"wave": {"name": "infrastructure", "machine": wave_machine}}
-    (home / "wave-status.json").parent.mkdir(parents=True)
-    (home / "wave-status.json").write_text(json.dumps(status))
+    home.mkdir()
+    (home / "machine-tasks.json").write_text(json.dumps({"value": wave_machine}))
     _executable(
         home / ".lf-machine/install/gates/1/lf",
-        f"""case "$1 $2" in
-  "machine id") echo {LOCAL_MACHINE} ;;
-  "wave status") cat "$HOME/wave-status.json" ;;
-  "--wave infrastructure") echo "$@" >> "$HOME/ran" ;;
+        f"""case "$*" in
+  --version) echo lf fixture ;;
+  "machine self") echo {LOCAL_MACHINE} ;;
+  "--work infrastructure config explain machine.tasks --json") cat "$HOME/machine-tasks.json" ;;
+  "--work infrastructure -b run standalone telemetry-daily") echo "$@" >> "$HOME/ran" ;;
+  *) echo "unexpected lf arguments: $*" >&2; exit 2 ;;
 esac
 """,
     )
@@ -302,7 +305,7 @@ def test_cron_bootstrap_installs_jobs_for_a_wave_running_on_its_local_default(tm
     command = jobs["telemetry-daily"].split(" ", 5)[5][:999]
     assert command.startswith("/bin/sh ")
     subprocess.run(["/bin/sh", "-c", command], env={}, check=True)
-    assert (home / "ran").read_text() == "--wave infrastructure --batch graph telemetry-daily\n"
+    assert (home / "ran").read_text() == "--work infrastructure -b run standalone telemetry-daily\n"
 
 
 def test_cron_bootstrap_schedules_macos_jobs_in_the_login_session(tmp_path):
@@ -328,7 +331,7 @@ def test_cron_bootstrap_schedules_macos_jobs_in_the_login_session(tmp_path):
     assert f"bootstrap gui/{uid} " in calls
     # The bootstrap's telemetry run went through launchd, not the shell.
     assert f"kickstart -k gui/{uid}/loopflow.cron.infrastructure.telemetry-daily" in calls
-    assert (home / "ran").read_text() == "--wave infrastructure --batch graph telemetry-daily\n"
+    assert (home / "ran").read_text() == "--work infrastructure -b run standalone telemetry-daily\n"
 
 
 def test_cron_bootstrap_loads_no_macos_agent_until_the_wave_leaves_crontab(tmp_path):
@@ -378,7 +381,7 @@ def test_cron_bootstrap_refuses_a_line_cron_would_truncate(tmp_path):
 
 
 def test_cron_bootstrap_accepts_a_wave_placed_on_this_machine(tmp_path):
-    repo, env = _cron_host(tmp_path, wave_machine={"id": LOCAL_MACHINE, "route": "local"})
+    repo, env = _cron_host(tmp_path, wave_machine=LOCAL_MACHINE)
 
     result = _bootstrap(repo, env)
 
@@ -387,7 +390,7 @@ def test_cron_bootstrap_accepts_a_wave_placed_on_this_machine(tmp_path):
 
 
 def test_cron_bootstrap_leaves_the_crontab_alone_for_a_wave_placed_elsewhere(tmp_path):
-    repo, env = _cron_host(tmp_path, wave_machine={"id": "home_mini", "route": "mini"})
+    repo, env = _cron_host(tmp_path, wave_machine="home_mini")
     before = (Path(env["HOME"]) / "crontab").read_text()
 
     result = _bootstrap(repo, env)
@@ -395,6 +398,20 @@ def test_cron_bootstrap_leaves_the_crontab_alone_for_a_wave_placed_elsewhere(tmp
     assert result.returncode == 1
     assert "placed on Machine home_mini" in result.stderr
     assert (Path(env["HOME"]) / "crontab").read_text() == before
+
+
+def test_cron_bootstrap_does_not_treat_a_bad_config_read_as_unset(tmp_path):
+    repo, env = _cron_host(tmp_path, wave_machine=None)
+    home = Path(env["HOME"])
+    before = (home / "crontab").read_bytes()
+    (home / "machine-tasks.json").write_text("{}")
+
+    result = _bootstrap(repo, env)
+
+    assert result.returncode != 0
+    assert "expected a Machine ID or null" in result.stderr
+    assert (home / "crontab").read_bytes() == before
+    assert not (repo / ".lf/cron").exists()
 
 
 def test_loopflow_ui_gate_keeps_mac_test_runners_signed():

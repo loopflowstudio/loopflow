@@ -20,7 +20,7 @@
       "skill": "research",
       "turns": 2,
       "tokens": 1800,
-      "fallbacks": 1,
+      "fallbacks": null,
       "cost_usd": null,
       "cost_share": null
     }

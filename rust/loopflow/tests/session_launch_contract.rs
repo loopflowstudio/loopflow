@@ -231,14 +231,17 @@ elif os.path.basename(sys.argv[0]) == 'codex':
     fn workspace_id(&self, path: &Path) -> String {
         let output = self
             .command()
-            .args(["wt", "list", "--json"])
+            .args(["ws", "ls", "--json"])
             .output()
             .unwrap();
         success(&output);
-        let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-        rows.iter()
+        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+        reply["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
             .find(|row| row["path"] == path.to_str().unwrap())
-            .unwrap()["workspace_id"]
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned()

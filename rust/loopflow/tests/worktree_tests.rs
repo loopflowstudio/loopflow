@@ -5,7 +5,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use loopflow_execution::git::worktrees::{
-    list_worktrees, main_repo_root, prune_worktrees, schedule_upstream_sync,
+    list_porcelain, main_repo_root, prune_worktrees, schedule_upstream_sync,
     sibling_worktree_name_with_main, Worktree, WorktreeKeepReason, WorktreeOwnership,
     WorktreePruneReason, WorktreePruneReport, WorktreePruneTarget,
 };
@@ -52,30 +52,83 @@ fn cli_creates_managed_worktrees_despite_an_existing_layout() {
         repo.path(),
         &["worktree", "add", "--detach", ready.to_str().unwrap()],
     );
-    let listed: serde_json::Value = serde_json::from_str(&lf_stdout(
-        home.path(),
-        repo.path(),
-        &["wt", "list", "--json"],
-    ))
-    .unwrap();
-    assert!(listed
-        .as_array()
+    let listing = || -> loopflow_model::contract::WorkspaceList {
+        serde_json::from_str(&lf_stdout(
+            home.path(),
+            repo.path(),
+            &["ws", "ls", "--json"],
+        ))
         .unwrap()
-        .iter()
-        .all(|row| row["path"] != ready.to_str().unwrap()));
+    };
+    assert!(
+        listing().workspaces.is_empty(),
+        "raw Git worktrees are not managed"
+    );
+    assert!(!home.path().join("loopflow.db").exists());
 
     let result: serde_json::Value = serde_json::from_str(&lf_stdout(
         home.path(),
         repo.path(),
-        &["wt", "create", "next", "--json"],
+        &["ws", "place", "next", "--json"],
     ))
     .unwrap();
     let created = Path::new(result["path"].as_str().unwrap());
     assert!(created.starts_with(home.path().canonicalize().unwrap().join("workspaces")));
     assert!(created.ends_with("next"));
     assert!(created.join(".git").is_file());
-    let switched = lf_stdout(home.path(), repo.path(), &["wt", "switch", "next"]);
-    assert!(switched.contains(created.to_str().unwrap()));
+    let resolved = lf_stdout(home.path(), repo.path(), &["ws", "path", "next"]);
+    assert_eq!(resolved.trim_end(), created.display().to_string());
+
+    let listed = listing();
+    let [workspace] = listed.workspaces.as_slice() else {
+        panic!("expected the one managed Workspace: {listed:?}");
+    };
+    assert_eq!(workspace.path, created.display().to_string());
+    assert!(workspace.work_id.is_none());
+    lf_stdout(home.path(), repo.path(), &["ws", "rm", "next", "--force"]);
+    assert!(!created.exists());
+    assert!(listing().workspaces.is_empty());
+}
+
+#[test]
+fn workspace_commands_outside_git_give_the_checkout_and_chat_options() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    for args in [
+        &["ws", "ls", "--json"][..],
+        &["ws", "place", "--work", "W-123"],
+        &["ws", "place", "spike"],
+    ] {
+        let error = lf_error(home.path(), cwd.path(), args);
+        for hint in ["git init", "cd <repo>", "bare `lf`"] {
+            assert!(error.contains(hint), "{error}");
+        }
+    }
+    assert!(!home.path().join("loopflow.db").exists());
+    assert!(cwd.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn workspace_place_takes_up_existing_work_without_a_run() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = TestRepo::new();
+    let path = repo.path();
+    let created: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home.path(),
+        path,
+        &["work", "create", "Place only", "--json"],
+    ))
+    .unwrap();
+    let id = created["task"]["id"].as_str().unwrap();
+    lf_stdout(home.path(), path, &["ws", "place", "--work", id, "--json"]);
+    let reply: loopflow_model::contract::WorkspaceList =
+        serde_json::from_str(&lf_stdout(home.path(), path, &["ws", "ls", "--json"])).unwrap();
+    let [workspace] = reply.workspaces.as_slice() else {
+        panic!("expected one Workspace for {id}: {reply:?}");
+    };
+    assert_eq!(workspace.work_id.as_ref().unwrap().as_str(), id);
+    assert!(Path::new(&workspace.path).join(".git").is_file());
+    assert!(workspace.primary_run_id.is_none());
 }
 
 #[test]
@@ -247,7 +300,7 @@ fn workspace_guardrails_refuse_second_clone_without_registering_or_moving_it() {
             "second clone",
             selected.to_str().unwrap(),
             "lf repo path",
-            "lf wt create <name>",
+            "lf ws place <name>",
         ] {
             assert!(error.contains(hint), "{error}");
         }
@@ -339,10 +392,10 @@ fn worktree_remove_deletes_directory() {
 fn worktree_list_includes_created() {
     let repo = TestRepo::new();
     let result = new_worktree(repo.path(), "feature", None);
-    let worktrees = list_worktrees(repo.path()).expect("list");
+    let worktrees = list_porcelain(repo.path()).expect("list");
     assert!(worktrees
         .iter()
-        .any(|wt| wt.branch.as_deref() == Some(result.branch.as_str())));
+        .any(|(_, branch)| branch.as_deref() == Some(result.branch.as_str())));
 }
 
 #[test]
@@ -540,17 +593,17 @@ fn wt_switch_finds_worktree_by_sibling_name() {
     let repo = TestRepo::new();
     let result = new_worktree(repo.path(), "docs", None);
 
-    let worktrees = list_worktrees(repo.path()).expect("list");
+    let worktrees = list_porcelain(repo.path()).expect("list");
     let name = sibling_worktree_name_with_main(&result.path, repo.path()).expect("sibling name");
 
     let matches: Vec<_> = worktrees
         .iter()
-        .filter(|wt| {
-            sibling_worktree_name_with_main(&wt.path, repo.path()).as_deref() == Some(name.as_str())
+        .filter(|(path, _)| {
+            sibling_worktree_name_with_main(path, repo.path()).as_deref() == Some(name.as_str())
         })
         .collect();
     assert_eq!(matches.len(), 1);
-    assert_eq!(matches[0].path, result.path);
+    assert_eq!(matches[0].0, result.path);
 }
 
 #[test]
@@ -695,118 +748,15 @@ fn nested_worktree_not_recognized_as_wave() {
     );
 }
 
-#[test]
-fn branch_at_main_not_detected_as_squash_merged() {
-    let repo = TestRepo::new();
-    // Create a worktree whose branch points to the same commit as main.
-    let result = new_worktree(repo.path(), "fresh", None);
-    // Make the worktree dirty (simulates lf ingest writing to scratch/).
-    std::fs::write(result.path.join("scratch.txt"), "notes").expect("write");
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(
-        !wt.squash_merged,
-        "branch at same commit as main should not be squash-merged"
-    );
-    assert!(
-        wt.fresh,
-        "worktree with no commits beyond main should be fresh"
-    );
-}
-
-#[test]
-fn fresh_worktree_is_identified() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "newwave", None);
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(wt.fresh, "worktree with no commits should be fresh");
-    assert!(!wt.dirty, "clean worktree should not be dirty");
-}
-
-#[test]
-fn fresh_dirty_worktree_is_identified() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "wip", None);
-    std::fs::write(result.path.join("work.txt"), "in progress").expect("write");
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(wt.fresh, "no commits beyond main means fresh");
-    assert!(wt.dirty, "uncommitted changes means dirty");
-}
-
-#[test]
-fn worktree_with_commits_is_active_not_fresh() {
-    let repo = TestRepo::new();
-    let result = new_worktree(repo.path(), "active", None);
-    std::fs::write(result.path.join("feature.txt"), "work").expect("write");
-    git_stdout(&result.path, &["add", "."]);
-    git_stdout(&result.path, &["commit", "-m", "feature work"]);
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&result.branch))
-        .expect("should find worktree");
-
-    assert!(!wt.fresh, "worktree with commits beyond main is not fresh");
-    assert!(!wt.merged, "active worktree is not merged");
-}
-
-#[test]
-fn branch_from_squash_merged_parent_stays_fresh() {
-    let repo = TestRepo::new();
-
-    let landed = new_worktree(repo.path(), "rules-old", None);
-    std::fs::write(landed.path.join("rules.txt"), "rule").expect("write");
-    git_stdout(&landed.path, &["add", "."]);
-    git_stdout(&landed.path, &["commit", "-m", "add rule"]);
-
-    // Simulate a squash merge into main.
-    git_stdout(repo.path(), &["merge", "--squash", landed.branch.as_str()]);
-    git_stdout(repo.path(), &["commit", "-m", "land rules"]);
-    git_stdout(repo.path(), &["push", "origin", "main"]);
-
-    // Create the next branch from the landed branch tip (land rotation behavior).
-    let fresh = new_worktree(repo.path(), "rules-new", Some(landed.branch.as_str()));
-
-    let states = list_worktrees(repo.path()).expect("list");
-    let wt = states
-        .iter()
-        .find(|wt| wt.branch.as_deref() == Some(&fresh.branch))
-        .expect("should find fresh worktree");
-
-    assert!(
-        wt.squash_merged,
-        "branch should be tree-equal to main after squash merge"
-    );
-    assert!(wt.fresh, "rotated branch should still be treated as fresh");
-}
-
 // --- Inspection surface is side-effect free (W2-169, R5) ---------------------
 //
-// `lf wt list` used to call `sync_main`, which fetches origin and hard-resets
+// `lf ws ls` used to call `sync_main`, which fetches origin and hard-resets
 // (auto-stashing) whichever worktree has main checked out. An inspection command
 // must never rewrite the canonical checkout the Wave/Project control-plane turns
 // depend on being clean. These pin the boundary: reads leave main untouched, and
 // the fast-forward moves only under the explicit `--sync` opt-in.
 
-/// Read-only snapshot of the mutable git state `wt list` must never touch:
+/// Read-only snapshot of the mutable git state `ws ls` must never touch:
 /// HEAD, working tree/index, the stash, and every ref.
 fn repo_state(path: &std::path::Path) -> Vec<String> {
     vec![
@@ -817,8 +767,8 @@ fn repo_state(path: &std::path::Path) -> Vec<String> {
     ]
 }
 
-fn run_wt_list(repo: &TestRepo, extra: &[&str]) -> std::process::Output {
-    let mut args = vec!["wt", "list"];
+fn run_ws_ls(repo: &TestRepo, extra: &[&str]) -> std::process::Output {
+    let mut args = vec!["ws", "ls"];
     args.extend_from_slice(extra);
     let home = tempfile::tempdir().unwrap();
     lf_command(home.path())
@@ -826,7 +776,7 @@ fn run_wt_list(repo: &TestRepo, extra: &[&str]) -> std::process::Output {
         .current_dir(repo.path())
         .env("LOOPFLOW_DIRECTIVE_FILE", repo.path().join("directive.txt"))
         .output()
-        .expect("run lf wt list")
+        .expect("run lf ws ls")
 }
 
 /// Put origin/main one commit ahead of local main, so a stray `sync_main` would
@@ -842,7 +792,7 @@ fn advance_origin_ahead_of_local(repo: &TestRepo) -> String {
 }
 
 #[test]
-fn wt_list_leaves_canonical_main_byte_for_byte_unchanged() {
+fn ws_ls_leaves_canonical_main_byte_for_byte_unchanged() {
     let repo = TestRepo::new();
     // Something to enumerate.
     let _sibling = repo.create_named_worktree("feature");
@@ -853,27 +803,27 @@ fn wt_list_leaves_canonical_main_byte_for_byte_unchanged() {
     repo.create_file("local-edit.txt", "uncommitted work");
 
     let before = repo_state(repo.path());
-    let out = run_wt_list(&repo, &[]);
+    let out = run_ws_ls(&repo, &[]);
     assert!(
         out.status.success(),
-        "lf wt list should succeed: {}",
+        "lf ws ls should succeed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let after = repo_state(repo.path());
 
     assert_eq!(
         before, after,
-        "lf wt list must not fetch, reset, or stash canonical main"
+        "lf ws ls must not fetch, reset, or stash canonical main"
     );
     assert_ne!(
         repo.head_sha(),
         upstream,
-        "lf wt list must not advance main to origin/main"
+        "lf ws ls must not advance main to origin/main"
     );
 }
 
 #[test]
-fn wt_list_sync_flag_owns_the_fast_forward() {
+fn ws_ls_sync_flag_owns_the_fast_forward() {
     let repo = TestRepo::new();
     let _sibling = repo.create_named_worktree("feature");
     let upstream = advance_origin_ahead_of_local(&repo);
@@ -883,10 +833,10 @@ fn wt_list_sync_flag_owns_the_fast_forward() {
         "precondition: local main is behind origin"
     );
 
-    let out = run_wt_list(&repo, &["--sync"]);
+    let out = run_ws_ls(&repo, &["--sync"]);
     assert!(
         out.status.success(),
-        "lf wt list --sync should succeed: {}",
+        "lf ws ls --sync should succeed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
 
@@ -1215,7 +1165,7 @@ fn cli_reuses_dirty_worktree_when_origin_is_unavailable() {
         fs::read_to_string(created.path.join("unfinished.txt")).unwrap(),
         "keep my work"
     );
-    assert_eq!(list_worktrees(repo.path()).unwrap().len(), 2);
+    assert_eq!(list_porcelain(repo.path()).unwrap().len(), 2);
 }
 
 #[test]
@@ -1258,14 +1208,14 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert_eq!(repo.head_sha(), expected, "refresh must follow team/trunk");
-    let states = list_worktrees(repo.path()).unwrap();
-    let next = states
+    let states = list_porcelain(repo.path()).unwrap();
+    let (next, _) = states
         .iter()
-        .find(|wt| {
-            wt.branch
+        .find(|(_, branch)| {
+            branch
                 .as_deref()
                 .is_some_and(|branch| branch.ends_with("/next"))
         })
         .unwrap();
-    assert_eq!(git_stdout(&next.path, &["rev-parse", "HEAD"]), expected);
+    assert_eq!(git_stdout(next, &["rev-parse", "HEAD"]), expected);
 }

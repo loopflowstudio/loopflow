@@ -1,6 +1,6 @@
 //! File locations for domain operations that name a retained repository or Wave.
 use anyhow::Result;
-use loopflow_model::durable::DefaultScope;
+use loopflow_model::durable::{DefaultScope, MachineId};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,15 @@ pub(crate) fn expand_shorthand(value: &mut Value) -> Result<()> {
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MachineDeclaration {
-    pub id: loopflow_model::durable::MachineId,
+    pub id: MachineId,
+}
+
+pub(crate) fn machine_id(home: &Path, reference: &str) -> Result<MachineId> {
+    Ok(global_settings_at(home)?
+        .machines
+        .get(reference)
+        .map(|declaration| declaration.id.clone())
+        .unwrap_or_else(|| MachineId::from_raw(reference)))
 }
 
 pub(crate) fn location_at(

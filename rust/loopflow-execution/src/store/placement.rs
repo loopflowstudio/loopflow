@@ -172,14 +172,9 @@ pub(crate) fn owning_machine(
             .expect("resolved placement has a selection")
             .clone(),
     ));
-    let id = value.value.as_str().expect("typed Machine reference");
-    let aliases = crate::config::placement::global_settings_at(home)
-        .map(|config| config.machines)
-        .map_err(preference_error)?;
-    let machine = aliases
-        .get(id)
-        .map(|declaration| declaration.id.clone())
-        .unwrap_or_else(|| MachineId::from_raw(id));
+    let reference = value.value.as_str().expect("typed Machine reference");
+    let machine =
+        crate::config::placement::machine_id(home, reference).map_err(preference_error)?;
     Ok((machine, source))
 }
 

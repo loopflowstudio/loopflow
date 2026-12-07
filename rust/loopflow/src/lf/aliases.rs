@@ -28,8 +28,9 @@ const fn moved(
 }
 
 pub const MOVED: &[Moved] = &[
+    // LOO-1279 removes the pre-cutover Graph spellings.
+    moved(&["graph", "customize"], &[], &["flow", "customize"]),
     moved(&["ops"], &[], &[]),
-    moved(&["config", "show"], &[], &["config", "settings"]),
     moved(&["task", "edit"], &[], &["task", "update"]),
     moved(&["machine", "id"], &[], &["machine", "self"]),
     moved(&["session", "history"], &["usage"], &["session", "usage"]),
@@ -51,7 +52,7 @@ pub const MOVED: &[Moved] = &[
     moved(&["repository"], &[], &["repo"]),
     moved(&["repository"], &["planning"], &["repo", "tracker"]),
     moved(&["repository", "planning"], &[], &["repo", "tracker"]),
-    moved(&["desktop", "task"], &[], &["task", "show"]),
+    moved(&["desktop", "task"], &[], &["task", "pane"]),
     moved(&["desktop", "done"], &[], &["task", "list", "--closed"]),
     moved(
         &["task", "list"],
@@ -60,7 +61,6 @@ pub const MOVED: &[Moved] = &[
     ),
     moved(&["task", "diff"], &["--files"], &["task", "changes"]),
     moved(&["desktop", "sessions"], &[], &["session", "list"]),
-    moved(&["wave", "status"], &["--sync"], &["wave", "sync"]),
     moved(&["desktop", "plan"], &[], &["plan", "list"]),
     moved(&["planning"], &[], &["repo", "tracker"]),
     moved(&["planning"], &["list"], &["plan", "list"]),

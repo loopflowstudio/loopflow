@@ -707,7 +707,7 @@ impl TaskGraph {
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
                     Some(PauseStage::Held) => {
-                        format!("Paused at {step}. `lf task run` continues it.")
+                        format!("Paused at {step}. `lf run` continues it.")
                     }
                     None => breakpoint_sentence(&step, stop),
                 };
@@ -751,7 +751,7 @@ impl TaskGraph {
                         format!("Paused at {step}. Auto is off.")
                     }
                     Some(PauseStage::Held) => {
-                        format!("Paused at {step}. `lf task run` continues it.")
+                        format!("Paused at {step}. `lf run` continues it.")
                     }
                     None => sentence,
                 };
@@ -790,7 +790,7 @@ impl TaskGraph {
                     format!("Pausing at {label} ({at} is {verb}).")
                 } else if !run.running {
                     if pause.is_none() {
-                        format!("Stopped {}. `lf task run` starts it again.", location())
+                        format!("Stopped {}. `lf run` starts it again.", location())
                     } else if auto == Some(AutoState::Off)
                         && place
                             .as_ref()
@@ -798,7 +798,7 @@ impl TaskGraph {
                     {
                         format!("Paused {}. Auto is off.", location())
                     } else {
-                        format!("Paused {}. `lf task run` continues it.", location())
+                        format!("Paused {}. `lf run` continues it.", location())
                     }
                 } else {
                     let running = if label == at {
@@ -888,11 +888,9 @@ pub(crate) fn cached_merges(merges: fn(&[String]) -> bool) -> impl FnMut(&[Strin
 }
 
 /// Name the committed file a teammate's graph selection needs.
-pub fn missing_graph(name: &str) -> String {
-    format!(
-        "graph {name:?} is unavailable: add .lf/graphs/{name}.yaml \
-         (a teammate's graph arrives when its commit is merged or pulled)"
-    )
+pub fn missing_graph(name: &str, repo: &Path) -> String {
+    let directory = crate::graph::flow_directory(repo);
+    format!("Flow {name:?} was not found in {directory}/ or the builtins. See `lf flow list`.")
 }
 
 pub(crate) fn validate_graph_name(name: &str) -> Result<(), String> {
@@ -1070,7 +1068,7 @@ pub(crate) mod tests {
         let stopped = read("plan", Some(("implement", false)), None);
         assert_eq!(
             stopped.sentence,
-            "Stopped in build at implement. `lf task run` starts it again."
+            "Stopped in build at implement. `lf run` starts it again."
         );
         let merge_wait = read("land", None, None);
         assert_eq!(merge_wait.current_step, Some(4));
@@ -1195,7 +1193,7 @@ pub(crate) mod tests {
                 "implement",
                 PauseStage::Held,
                 false,
-                "Paused in build at implement. `lf task run` continues it.",
+                "Paused in build at implement. `lf run` continues it.",
                 Run,
                 "Run: build · implement",
             ),
@@ -1246,7 +1244,7 @@ pub(crate) mod tests {
                 test_merges,
             )
             .sentence,
-            "Paused at after-ship-review. `lf task run` continues it."
+            "Paused at after-ship-review. `lf run` continues it."
         );
     }
 
@@ -1280,13 +1278,13 @@ pub(crate) mod tests {
                 &land,
                 Some(AutoState::On),
                 Run,
-                "Paused in deliver at land. `lf task run` continues it.",
+                "Paused in deliver at land. `lf run` continues it.",
             ),
             (
                 &land,
                 None,
                 Run,
-                "Paused in deliver at land. `lf task run` continues it.",
+                "Paused in deliver at land. `lf run` continues it.",
             ),
             (
                 &land,
@@ -1298,7 +1296,7 @@ pub(crate) mod tests {
                 &implement,
                 Some(AutoState::Off),
                 Run,
-                "Paused in build at implement. `lf task run` continues it.",
+                "Paused in build at implement. `lf run` continues it.",
             ),
         ] {
             let reading = read(cursor, auto);
@@ -1331,7 +1329,7 @@ pub(crate) mod tests {
         assert_eq!(parked.control.label, "after-demo");
         assert_eq!(
             parked.sentence,
-            "Paused at after-demo. `lf task run` continues it."
+            "Paused at after-demo. `lf run` continues it."
         );
     }
 

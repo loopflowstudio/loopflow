@@ -23,6 +23,104 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{debug, info, instrument, trace};
 
+/// Build the same input for standalone launch and preview without Work settings
+/// or context capture. Skill bodies travel as text, so no capture is needed to
+/// install a provider-native skill.
+pub fn outside_git(cwd: &Path, name: Option<&str>, message: Option<&str>, cli: &Cli) -> Result<()> {
+    use loopflow_execution::prompt;
+
+    let mut message = message.map(str::to_owned);
+    let skill = match (name, &cli.skill_input) {
+        (Some(name), Some(path)) => {
+            let invocation = loopflow_execution::skills::invocation::SkillInvocation::read(
+                path,
+                cwd,
+                message.as_deref(),
+            )?;
+            anyhow::ensure!(
+                invocation.skill.name == name,
+                "captured skill does not match {name}"
+            );
+            message = Some(invocation.arguments);
+            Some(invocation.skill)
+        }
+        (Some(name), None) => Some(loopflow_execution::graph::load_skill(name, cwd)?),
+        (None, _) => None,
+    };
+    let mode = loopflow_execution::transport::LaunchInput {
+        batch: cli.batch,
+        interactive: cli.interactive,
+        has_prompt: skill.is_some() || message.is_some(),
+    }
+    .mode();
+    let settings = loopflow_execution::config::resolved_standalone(cwd, skill.as_ref())?;
+    let config = &settings.config;
+    let docs = config
+        .context
+        .docs
+        .iter()
+        .cloned()
+        .chain(
+            skill
+                .iter()
+                .flat_map(|skill| skill.docs.iter().flatten().cloned()),
+        )
+        .collect::<Vec<_>>();
+    let mut docs = prompt::gather_explicit_documents(cwd, &docs, &[])?;
+    prompt::exclude_documents(cwd, &config.context.exclude, [&mut docs])?;
+    let components = PromptComponents {
+        message,
+        skill,
+        docs,
+        clipboard: if config.context.paste {
+            if cli.clipboard {
+                Some(loopflow_execution::platform::clipboard::read()?)
+            } else {
+                loopflow_execution::platform::clipboard::read().ok()
+            }
+        } else {
+            None
+        },
+        ..Default::default()
+    };
+    let who = match mode {
+        Mode::Interactive => "Someone is in this conversation. Ask here if you need a decision.",
+        Mode::Headless => "Nobody is here to reply. Make safe, reversible choices. If required input is missing, say what is missing and stop.",
+    };
+    let system = [
+        loopflow_definitions::builtins::LOOPFLOW_OUTSIDE_GIT
+            .trim_end()
+            .to_owned(),
+        format!("The working directory is {cwd:?}. Use it as the starting directory for commands."),
+        prompt::render_user_context(config.user.name.as_deref()),
+        who.into(),
+    ];
+    let input = PromptPreview {
+        checkout: cwd.to_owned(),
+        system_prompt: system
+            .into_iter()
+            .filter(|section| !section.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        task_prompt: prompt::format_first_turn(&components),
+        skill_invocation: None,
+        references: Vec::new(),
+    };
+    if cli.context {
+        return input.print(cli.json);
+    }
+    let (agent, _) = config.resolve_agents()?;
+    let mut launch = AgentConfig::new(agent);
+    launch.cwd = Some(input.checkout);
+    launch.system_prompt = input.system_prompt;
+    launch.task_prompt = input.task_prompt;
+    launch.chrome = config.chrome;
+    launch.codex_service_tier = config.codex.service_tier;
+    launch.output_schema = cli.output_schema.clone();
+    launch.yolo = config.yolo;
+    loopflow_execution::harness::standalone::run(&launch, mode)
+}
+
 /// Unified entry point for running skills, inline prompts, or interactive chat.
 ///
 /// | skill    | message | behavior                              |

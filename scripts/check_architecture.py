@@ -51,7 +51,7 @@ CONFIG_GUARD = (
 LF_MOD = Path("rust/loopflow/src/lf/mod.rs")
 CRATE_MANIFEST = Path("rust/loopflow/Cargo.toml")
 PROVIDERS = Path("rust/loopflow-storage/src/provider.rs")
-GRAPHS = Path(".lf/graphs")
+FLOWS = Path(".lf/flows")
 
 CODE_TOKEN = re.compile(r"`([^`]+)`")
 MARKDOWN_LINK = re.compile(r"\[([^]]+)]\(([^)]+)\)")
@@ -152,12 +152,7 @@ LEAVING_REFERENCES = {
     ("task_checkouts", "rust/loopflow-storage/src/sqlite.rs"),
 }
 # Delete entries when producers import these DTOs.
-UNPRODUCED_CONTRACTS = {
-    "SkillUsage",
-    "TaskSpend",
-    "UsageReport",
-    "WorkspaceList",
-}
+UNPRODUCED_CONTRACTS: set[str] = set()
 
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}
 SCAN_ROOTS = (
@@ -319,7 +314,7 @@ def _discover_commands(root: Path) -> tuple[set[str], set[str]]:
 
 def _discover_internal_graph_commands(root: Path, internal: set[str]) -> Counter[str]:
     commands: set[str] = set()
-    graphs = root / GRAPHS
+    graphs = root / FLOWS
     if not graphs.is_dir():
         return Counter()
     for path in sorted((*graphs.glob("*.yaml"), *graphs.glob("*.yml"))):

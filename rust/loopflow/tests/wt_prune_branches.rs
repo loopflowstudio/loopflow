@@ -83,7 +83,6 @@ query = next(arg[6:] for arg in sys.argv if arg.startswith("query="))
 repository = {{}}
 for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
     repository["b" + index] = {{"nodes": pulls.get(branch, [])}}
-    repository["r" + index] = {{"id": "ref"}}
 print(json.dumps({{"data": {{"repository": repository}}}}))
 "#,
         pulls = serde_json::to_string(pulls).unwrap(),
@@ -265,7 +264,6 @@ else:
     repository = {{}}
     for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
         repository["b" + index] = {{"nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
-        repository["r" + index] = {{"id": "ref"}}
     print(json.dumps({{"data": {{"repository": repository}}}}))
 json.dump(pulls, open(state_path, "w"))
 "#,
@@ -500,6 +498,29 @@ fn worktree_prune_requires_terminal_evidence_at_the_current_head() {
 }
 
 #[test]
+fn worktree_prune_keeps_a_commit_made_while_github_answers() {
+    let repo = github_fixture();
+    let checkout = repo.create_named_worktree("moving");
+    let head = git(&checkout, &["rev-parse", "HEAD"]);
+    let mut gh = gh_stub(&HashMap::from([(
+        "moving",
+        serde_json::json!([pull(1, &head, "MERGED")]),
+    )]));
+    gh.push_str(&format!(
+        "import subprocess\nsubprocess.run(['git', '-C', {}, 'commit', '--allow-empty', '-qm', 'new work'], check=True)\n",
+        serde_json::to_string(&checkout).unwrap()
+    ));
+
+    let run = run_lf(&repo, &gh, &["ws", "prune"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(git(&checkout, &["log", "-1", "--format=%s"]), "new work");
+}
+
+#[test]
 fn worktree_prune_retains_work_when_remote_evidence_is_unavailable() {
     let repo = github_fixture();
     let path = repo.create_named_worktree("unpublished");
@@ -668,7 +689,7 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
         );
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
     };
-    let create = |name| json(&["wt", "create", name, "--json"]);
+    let create = |name| json(&["ws", "place", name, "--json"]);
     let created = create("demo");
     let path = std::path::PathBuf::from(created["path"].as_str().unwrap());
     assert!(path.starts_with(managed.canonicalize().unwrap()));
@@ -676,14 +697,14 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
     assert!(path.join(".git").is_file());
 
     let legacy = repo.create_named_worktree("legacy");
-    let listed = || json(&["wt", "list", "--json"]);
+    let listed = || json(&["ws", "ls", "--json"]);
     let id_at = |rows: serde_json::Value, path: &Path| {
-        rows.as_array()
+        rows["workspaces"]
+            .as_array()
             .unwrap()
             .iter()
             .find(|row| row["path"] == path.to_string_lossy().as_ref())
-            .unwrap()["workspace_id"]
-            .clone()
+            .map_or(serde_json::Value::Null, |row| row["id"].clone())
     };
     let legacy = legacy.canonicalize().unwrap();
     let id = id_at(listed(), &path);

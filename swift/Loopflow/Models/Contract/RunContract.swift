@@ -116,6 +116,45 @@ public struct Run: Codable, Equatable, Sendable {
     }
 }
 
+public struct RunList: Codable, Equatable, Sendable {
+    public let entries: [ListedRun]
+    public let next: RunId?
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case entries, next
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        entries = try fields.decode([ListedRun].self, forKey: .entries)
+        next = try fields.decode(RunId?.self, forKey: .next)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(entries, forKey: .entries)
+        try fields.encode(next, forKey: .next)
+    }
+}
+
+public struct ListedRun: Codable, Equatable, Sendable {
+    public let runId: RunId
+    public let state: RunState
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case runId = "run_id"
+        case state, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        runId = try fields.decode(RunId.self, forKey: .runId)
+        state = try fields.decode(RunState.self, forKey: .state)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
 public struct RunStatus: Codable, Equatable, Sendable {
     public let id: RunId
     public let state: RunState

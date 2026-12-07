@@ -1,27 +1,61 @@
 //! Work planning on the answering Machine, independent of Git and trackers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use loopflow_model::comment::TaskComment;
-use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
+use loopflow_model::contract::{RunState, SyncStatus, WorkDetail, WorkList, WorkSpend, WorkState};
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
+use loopflow_storage::execution::{TaskSection, TaskState};
 use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::children::WorkRetirement;
 use loopflow_storage::sqlite::repositories::RepositoryRegistration;
-use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::work_tree::{ListedWork, WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{Task, TaskUpdate};
 use loopflow_storage::StoreResult;
 
-pub fn detail(repo: Option<&Path>, address: &str) -> anyhow::Result<Option<WorkDetail>> {
+pub fn detail(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkDetail>> {
     let path = crate::store::database_path_from_env()?;
     Ok(loopflow_storage::sqlite::work_detail::work_detail(
         &path,
         &repo.map(Path::to_string_lossy).unwrap_or_default(),
+        checkout,
         address,
+    )?)
+}
+
+pub fn spend(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkSpend>> {
+    let path = crate::store::database_path_from_env()?;
+    Ok(loopflow_storage::sqlite::work_detail::work_spend(
+        &path,
+        &repo.map(Path::to_string_lossy).unwrap_or_default(),
+        checkout,
+        address,
+    )?)
+}
+
+pub fn usage_report(
+    scope: Option<&WorkId>,
+    from: time::Date,
+    before: time::Date,
+) -> anyhow::Result<loopflow_model::contract::UsageReport> {
+    let path = crate::store::database_path_from_env()?;
+    if !path.try_exists()? {
+        return Ok(loopflow_model::contract::UsageReport::empty());
+    }
+    Ok(loopflow_storage::sqlite::usage_rollups::usage_report(
+        &path, scope, from, before,
     )?)
 }
 
@@ -43,6 +77,99 @@ pub fn list() -> anyhow::Result<WorkList> {
             revisions: Default::default(),
         }),
     }
+}
+
+#[derive(Debug)]
+pub struct InventoryRow {
+    pub planning: ListedWork,
+    pub execution: Option<WorkState>,
+    pub lifecycle: Option<TaskState>,
+    pub section: TaskSection,
+    pub moving: Option<String>,
+}
+
+pub fn inventory(repo: &str, query: &WorkListQuery<'_>) -> anyhow::Result<Vec<InventoryRow>> {
+    let Some(store) = open_existing_validated()? else {
+        return Ok(Vec::new());
+    };
+    let _snapshot = store.read_snapshot()?;
+    inventory_in(&store, repo, query)
+}
+
+/// The repository plan and only this Machine's currently observed execution.
+/// The subscriber already holds the snapshot across the two reads.
+pub fn inventory_in(
+    store: &SqliteStore,
+    repo: &str,
+    query: &WorkListQuery<'_>,
+) -> anyhow::Result<Vec<InventoryRow>> {
+    let rows = store.work_list(repo, query)?;
+    let mut states = if query.closed || rows.is_empty() {
+        HashMap::new()
+    } else {
+        super::machine_state::machine_state(store)?
+            .works
+            .into_iter()
+            .map(|state| (state.work_id.clone(), state))
+            .collect()
+    };
+    let names = if rows.iter().any(|row| row.runs_on.is_some()) {
+        crate::store::ownership::machine_names(store)?
+    } else {
+        HashMap::new()
+    };
+    let mut inventory = Vec::with_capacity(rows.len());
+    for mut planning in rows {
+        let execution = states.remove(&planning.work.id);
+        let started = execution.as_ref().is_some_and(|state| {
+            !state.workspaces.is_empty()
+                || !state.sessions.is_empty()
+                || state.primary_run.is_some()
+        });
+        let run = execution
+            .as_ref()
+            .and_then(|state| state.primary_run.as_ref());
+        let local = match run.map(|run| run.state) {
+            _ if planning.held => TaskState::Idle,
+            Some(RunState::Running) => TaskState::Moving,
+            Some(RunState::Waiting) => TaskState::Active,
+            _ if started => TaskState::Idle,
+            _ => TaskState::Unstarted,
+        };
+        let remote = planning.runs_on.is_some();
+        let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
+        if query
+            .state
+            .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
+        {
+            continue;
+        }
+        let section = match TaskSection::of(
+            planning.closed.unwrap_or(local),
+            planning.owner.is_some(),
+            remote,
+            planning.held,
+        ) {
+            TaskSection::Backlog if planning.work.short_name.is_some() => TaskSection::Area,
+            section => section,
+        };
+        let moving = if let Some(runs_on) = &mut planning.runs_on {
+            if let Some(label) = runs_on.machine.id.as_ref().and_then(|id| names.get(id)) {
+                runs_on.machine.label = Some(label.clone());
+            }
+            super::task_ownership::move_line(store, &TaskId::from_raw(planning.work.id.as_str()))?
+        } else {
+            None
+        };
+        inventory.push(InventoryRow {
+            planning,
+            execution,
+            lifecycle,
+            section,
+            moving,
+        });
+    }
+    Ok(inventory)
 }
 
 pub fn sync_status() -> anyhow::Result<SyncStatus> {
@@ -79,7 +206,7 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<()> {
+pub fn set_open(store: &SqliteStore, id: &WorkId, open: bool) -> StoreResult<Option<i64>> {
     store.set_work_open(id, open)
 }
 

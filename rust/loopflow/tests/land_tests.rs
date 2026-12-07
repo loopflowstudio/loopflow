@@ -1983,7 +1983,11 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     };
     // The Graph run a bare run hands off, once it ends.
     let carrier_exit = || -> Option<i64> {
-        let graph = printed("running as Graph run ")?;
+        let log = printed("log:    ")?;
+        let graph = std::path::Path::new(&log)
+            .file_stem()?
+            .to_str()?
+            .strip_prefix("graph-")?;
         db.query_row(
             "SELECT exit_code FROM run_attempts WHERE lf_process_id=?1 AND ended_at IS NOT NULL",
             [graph],
@@ -2032,7 +2036,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             break code == 0;
         }
         if let Some(status) = waiter.0.try_wait().unwrap() {
-            if printed("running as Graph run ").is_none() {
+            if printed("running as Run ").is_none() {
                 break status.success();
             }
         }

@@ -13,9 +13,71 @@ use super::usage_rollups::subtree_spend;
 use crate::work::ancestry::{full_lineage, spend_subtree};
 use crate::{StoreError, StoreResult};
 
-/// This read must see a missing history file as missing, even when the shared
-/// connection pool has an older attachment or would create an empty history.
-pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option<WorkDetail>> {
+pub fn work_detail(
+    path: &Path,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+) -> StoreResult<Option<WorkDetail>> {
+    read_work(path, repo, checkout, address, |snapshot, id| {
+        let (lineage, brief) = work_lineage(snapshot, id)?;
+        let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
+        let mut memory = Vec::new();
+        let mut settings = Vec::new();
+        let mut owner_channel = super::plan_carriers::PERSONAL_CHANNEL.to_owned();
+        for owner in &lineage {
+            if owner.is_repository() {
+                owner_channel =
+                    super::plan_carriers::owner_repo(snapshot, "tasks", owner.id.as_str())?
+                        .ok_or(StoreError::NotFound)?;
+            }
+            memory.extend(memory_in(snapshot, &owner_channel, owner)?);
+            settings.extend(
+                super::work_records::settings_in(snapshot, owner.id.as_str())?
+                    .into_iter()
+                    .map(|(key, value)| Setting {
+                        work_id: owner.id.clone(),
+                        key,
+                        value: (!value.is_null()).then_some(value),
+                    }),
+            );
+        }
+        Ok(WorkDetail {
+            work,
+            lineage,
+            brief,
+            memory,
+            settings,
+            comments: comments_in(snapshot, id)?,
+            spend: WorkSpend {
+                machines: subtree_spend(snapshot, path, id)?,
+            },
+        })
+    })
+}
+
+pub fn work_spend(
+    path: &Path,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+) -> StoreResult<Option<WorkSpend>> {
+    read_work(path, repo, checkout, address, |snapshot, id| {
+        Ok(WorkSpend {
+            machines: subtree_spend(snapshot, path, id)?,
+        })
+    })
+}
+
+/// Never attach a placeholder or initialize history. A read must see a missing
+/// history file as missing, even when a pooled connection has an old attachment.
+fn read_work<T>(
+    path: &Path,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+    read: impl FnOnce(&Connection, &WorkId) -> StoreResult<T>,
+) -> StoreResult<Option<T>> {
     if !path
         .try_exists()
         .map_err(|err| StoreError::InvalidData(format!("cannot find the Work registry: {err}")))?
@@ -24,46 +86,14 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
     }
     let mut conn = super::open_unmigrated(path)?;
     let snapshot = conn.savepoint()?;
-    let id =
-        super::work_tree::select_anywhere(&snapshot, (!repo.is_empty()).then_some(repo), address)?;
-    let Some(id) = id else {
-        return Ok(None);
-    };
-    let (lineage, brief) = work_lineage(&snapshot, &id)?;
-    let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
-
-    let mut memory = Vec::new();
-    let mut settings = Vec::new();
-    let mut owner_channel = super::plan_carriers::PERSONAL_CHANNEL.to_owned();
-    for owner in &lineage {
-        if owner.is_repository() {
-            owner_channel =
-                super::plan_carriers::owner_repo(&snapshot, "tasks", owner.id.as_str())?
-                    .ok_or(StoreError::NotFound)?;
-        }
-        memory.extend(memory_in(&snapshot, &owner_channel, owner)?);
-        settings.extend(
-            super::work_records::settings_in(&snapshot, owner.id.as_str())?
-                .into_iter()
-                .map(|(key, value)| Setting {
-                    work_id: owner.id.clone(),
-                    key,
-                    value: (!value.is_null()).then_some(value),
-                }),
-        );
-    }
-    let comments = comments_in(&snapshot, &id)?;
-    let machines = subtree_spend(&snapshot, path, &id)?;
-    Ok(Some(WorkDetail {
-        work,
-        lineage,
-        brief,
-        memory,
-        settings,
-        comments,
-        spend: WorkSpend { machines },
-    }))
+    let repo = (!repo.is_empty()).then_some(repo);
+    let id = super::work_tree::select_anywhere(&snapshot, repo, checkout, address)?;
+    id.map(|id| read(&snapshot, &id)).transpose()
 }
+
+/// The stable planning fields in both the full tree and repository list.
+pub(super) const WORK_COLUMNS: &str =
+    "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.issue_identifier,w.id)";
 
 impl super::SqliteStore {
     /// The complete saved tree and its planning revision, read in one snapshot.
@@ -71,8 +101,7 @@ impl super::SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
         let mut query = snapshot.prepare_cached(&format!(
-            "{} SELECT w.id,w.parent_task_id,w.short_name,
-                COALESCE(w.issue_title,w.issue_identifier,w.id),
+            "{} SELECT {WORK_COLUMNS},
                 CASE WHEN w.id=s.repository THEN s.repository END,w.remote_url
              FROM subtree s CROSS JOIN tasks w ON w.id=s.id ORDER BY s.depth,w.id",
             spend_subtree("?1"),
@@ -104,8 +133,7 @@ fn work_row(row: &Row<'_>) -> rusqlite::Result<Work> {
 
 fn work_lineage(conn: &Connection, id: &WorkId) -> StoreResult<(Vec<Work>, String)> {
     let mut query = conn.prepare_cached(&format!(
-        "{} SELECT w.id,w.parent_task_id,w.short_name,
-              COALESCE(w.issue_title,w.issue_identifier,w.id),
+        "{} SELECT {WORK_COLUMNS},
               CASE WHEN w.id=l.repository THEN l.repository END,w.remote_url,
               CASE WHEN l.depth=0 THEN w.issue_description END
          FROM lineage l CROSS JOIN tasks w ON w.id=l.id ORDER BY l.depth DESC",
@@ -300,7 +328,9 @@ mod tests {
                 )
                 .unwrap();
         }
-        let detail = work_detail(&path, REPO, "area/leaf").unwrap().unwrap();
+        let detail = work_detail(&path, REPO, None, "area/leaf")
+            .unwrap()
+            .unwrap();
         assert_eq!(
             store.work_by_id(&leaf).unwrap().unwrap().identifier,
             "area/leaf"
@@ -371,7 +401,9 @@ mod tests {
         assert_eq!(measured.output_tokens, Some(5));
         assert_eq!(measured.cost_usd, Some(0.25));
         assert_eq!(measured.cost_usd, store.work_cost(&detail.work.id).unwrap());
-        let sibling = work_detail(&path, REPO, sibling.as_str()).unwrap().unwrap();
+        let sibling = work_detail(&path, REPO, None, sibling.as_str())
+            .unwrap()
+            .unwrap();
         assert_eq!(spend(&sibling).completeness, SpendCompleteness::Complete);
     }
 
@@ -388,7 +420,9 @@ mod tests {
         let held = history
             .transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)
             .unwrap();
-        let detail = work_detail(&path, REPO, root.as_str()).unwrap().unwrap();
+        let detail = work_detail(&path, REPO, None, root.as_str())
+            .unwrap()
+            .unwrap();
         assert_eq!(detail.work.id, root);
         assert_eq!(spend(&detail).completeness, SpendCompleteness::Unavailable);
         assert_eq!(spend(&detail).input_tokens, None);
@@ -437,7 +471,9 @@ mod tests {
             ),
             "{plan:?}"
         );
-        let detail = work_detail(&path, REPO, root.as_str()).unwrap().unwrap();
+        let detail = work_detail(&path, REPO, None, root.as_str())
+            .unwrap()
+            .unwrap();
         assert_eq!(spend(&detail).input_tokens, Some(12));
         assert_eq!(spend(&detail).cost_usd, None);
     }

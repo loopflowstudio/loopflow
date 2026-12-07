@@ -124,6 +124,14 @@ pub(super) fn live_workspaces_in(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+pub(super) fn all_live_workspaces_in(conn: &Connection) -> StoreResult<Vec<WorkspaceRecord>> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {COLUMNS} FROM workspaces WHERE ended_at IS NULL ORDER BY branch, path"
+    ))?;
+    let rows = query.query_map([], row)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 fn workspace_pr_in(conn: &Connection, id: &WorkspaceId) -> StoreResult<Option<CurrentPr>> {
     Ok(conn
         .prepare_cached(WORKSPACE_PR)?

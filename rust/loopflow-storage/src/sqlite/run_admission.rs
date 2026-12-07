@@ -278,7 +278,7 @@ impl SqliteStore {
                     task_work::set_step_in(&tx, task, step)?;
                 }
                 if step == END {
-                    super::children::request_completion_in(&tx, task, None)?;
+                    super::runs::complete_work_at_end(&tx, task)?;
                 }
             }
             InitialRun::Carried {
@@ -384,7 +384,7 @@ fn require_new_run_in(conn: &Connection, task: &TaskId) -> StoreResult<()> {
         .optional()?;
     if let Some(run) = run {
         return Err(StoreError::Stale(format!(
-            "Run {run} already stands on this Work. Use `lf work run {task}` to continue."
+            "Run {run} already stands on this Work. Use `lf run {task}` to continue."
         )));
     }
     Ok(())

@@ -18,7 +18,7 @@
   },
   "task": {
     "actions": {
-      "reason": "run the next work with `lf work run`; inspect earlier Graphs and independent Sessions first",
+      "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
       "recommended": "run"
     },
     "condition": {

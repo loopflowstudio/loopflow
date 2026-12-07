@@ -199,6 +199,7 @@ fn contract_workspace_round_trips_and_requires_keys() {
 fn contract_run_round_trips_and_requires_keys() {
     let fixture = fixture("run");
     assert_contract::<Vec<Run>>(&fixture["runs"]);
+    assert_contract::<RunList>(&fixture["page"]);
     assert_contract::<CheckpointReplyRequest>(&fixture["answer_request"]);
     assert_contract::<Vec<CheckpointReplyResult>>(&fixture["answer_responses"]);
 }
@@ -234,7 +235,9 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
     let wire = fixture("usage_report");
     assert_contract::<UsageReport>(&wire);
     let report: UsageReport = serde_json::from_value(wire).unwrap();
-    assert_eq!(report.skills[0].fallbacks, 2);
+    assert_eq!(report.skills[0].fallbacks, Some(2));
+    assert_eq!(report.skills[1].fallbacks, Some(0));
+    assert_eq!(report.skills[2].fallbacks, None);
     assert_eq!(report.skills[2].cost_usd, None);
     assert_eq!(report.skills[2].cost_share, None);
     assert_eq!(report.top_tasks[0].cost_usd, Some(8.0));

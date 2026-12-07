@@ -259,8 +259,8 @@ writes! {
         session: Option<loopflow_model::id::LfSessionId>,
     } => CheckpointReplyResult;
     { reply, session, .. } => launch::start_with(directory, &[
-        "task".into(),
-        "reply".into(),
+        "run".into(),
+        "answer".into(),
         "--json".into(),
         format!("--generation={}", reply.generation),
     ].into_iter().chain(session.iter().map(|session| format!("--session={session}"))).chain([
@@ -281,9 +281,7 @@ writes! {
     } => Option<i64>;
     { work, open, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        store.sqlite.set_work_open(work, *open)?;
-        let task = loopflow_model::durable::TaskId::from_raw(work.as_str().to_owned());
-        anyhow::Ok(store.sqlite.task_open_at(&task)?)
+        anyhow::Ok(loopflow_execution::ops::work::set_open(&store.sqlite, work, *open)?)
     })?,
 
     /// `lf [-b] [-a <agent>] task run <issue> [--from <step>] --json`, started
@@ -648,13 +646,10 @@ writes! {
         loopflow_execution::engine::wave::planning_reteam(directory, *apply, &loopflow_execution::engine::Diagnostics)?
     },
 
-    /// `lf graph customize <name>`: copies a builtin Graph into the repository,
-    /// recording nothing.
+    /// Desktop's compatibility RPC for `lf flow customize <name>`.
     #[serde(rename = "graph.customize")]
     GraphCustomize { directory: PathBuf, name: String } => super::graph::Customized;
-    { name, .. } => super::graph::Customized {
-        path: loopflow_execution::graph::customize(name, &loopflow_execution::repo::working_directory_in(directory)?)?,
-    },
+    { name, .. } => super::graph::customize(name, directory)?,
 
     /// `lf [-a <agent>] commit [-m <message>] [--no-push] [--no-add] [<path>…] --json`.
     #[serde(rename = "checkout.commit")]
@@ -717,7 +712,7 @@ writes! {
         },
     )?,
 
-    /// `lf wt create <name> [--plan] [--persistent] [--stack] --json`.
+    /// `lf ws place <name> [--plan] [--persistent] [--stack] --json`.
     #[serde(rename = "checkout.create")]
     CheckoutCreate {
         directory: PathBuf,

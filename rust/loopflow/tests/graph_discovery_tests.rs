@@ -186,6 +186,96 @@ fn graph_inventory_flags_do_not_select_task_launch_context() {
 }
 
 #[test]
+fn flow_definitions_read_one_directory_and_customize_only_after_migration() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    repo.create_file(
+        ".lf/flows/probe.yaml",
+        "- flow: flow-child-proof\n- checkpoint: approve\n",
+    );
+    repo.create_file(".lf/flows/flow-child-proof.yaml", "- implement\n");
+    repo.stage_all();
+    repo.commit("Commit canonical Flow definitions");
+    repo.create_file(".lf/graphs/probe.yaml", "- interactive: explore\n");
+
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lf"));
+        for (name, _) in std::env::vars_os() {
+            let key = name.to_string_lossy();
+            if key.starts_with("LF_") || key.starts_with("LOOPFLOW_") {
+                cmd.env_remove(name);
+            }
+        }
+        cmd.current_dir(repo.path())
+            .args(args)
+            .env("LF_HOME", home.path())
+            .output()
+            .unwrap()
+    };
+    let stdout = |args: &[&str]| {
+        let out = run(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let listed = stdout(&["flow", "list"]);
+    assert!(listed.starts_with("# reading .lf/graphs/\n"), "{listed}");
+    assert!(!listed.contains("flow-child-proof"), "{listed}");
+    assert_eq!(
+        stdout(&["flow", "probe"]),
+        "explore\ncheckpoint: after-explore\n"
+    );
+    let rejected = run(&["flow", "customize", "feature"]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("git mv .lf/graphs .lf/flows"));
+    assert!(!repo.path().join(".lf/flows/feature.yaml").exists());
+
+    std::fs::remove_dir_all(repo.path().join(".lf/graphs")).unwrap();
+    assert!(stdout(&["flow", "list"]).starts_with("# reading .lf/flows/\n"));
+    let show = stdout(&["flow", "show", "probe"]);
+    assert_eq!(show, "implement\ncheckpoint: approve\n");
+    assert_eq!(stdout(&["flow", "probe"]), show);
+    let entry: serde_json::Value =
+        serde_json::from_str(&stdout(&["flow", "show", "probe", "--json"])).unwrap();
+    assert_eq!(entry["source"], ".lf/flows/probe.yaml");
+    let missing = run(&["flow", "show", "unknown-flow-proof"]);
+    assert!(!missing.status.success());
+    let why = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        why.contains(".lf/flows/") && why.contains("builtins"),
+        "{why}"
+    );
+    assert!(stdout(&["flow", "customize", "feature"])
+        .trim_end()
+        .ends_with(".lf/flows/feature.yaml"));
+    assert!(!home.path().join("loopflow.db").exists());
+
+    repo.create_file(
+        ".lf/flows/probe.yaml",
+        "- flow: flow-child-proof\n- checkpoint: edited\n",
+    );
+    assert!(Command::new("git")
+        .current_dir(repo.path())
+        .args(["add", "-A"])
+        .status()
+        .unwrap()
+        .success());
+    let staged = Command::new("git")
+        .current_dir(repo.path())
+        .args(["diff", "--cached", "--name-status"])
+        .output()
+        .unwrap();
+    assert!(staged.status.success());
+    assert_eq!(
+        String::from_utf8(staged.stdout).unwrap(),
+        "A\t.lf/flows/feature.yaml\nM\t.lf/flows/probe.yaml\n"
+    );
+}
+
+#[test]
 fn graph_catalog_and_work_selection_read_the_same_graphs() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = tempfile::tempdir().unwrap();
@@ -202,9 +292,9 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
             .output()
             .unwrap()
     };
-    std::fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();
-    std::fs::write(repo.path().join(".lf/graphs/feature.yaml"), "- cmd: help\n").unwrap();
-    let graphs = run(&["graph", "list", "--json"]);
+    std::fs::create_dir_all(repo.path().join(".lf/flows")).unwrap();
+    std::fs::write(repo.path().join(".lf/flows/feature.yaml"), "- cmd: help\n").unwrap();
+    let graphs = run(&["flow", "list", "--json"]);
     assert!(graphs.status.success());
     let entry = |output: &std::process::Output| {
         serde_json::from_slice::<Vec<serde_json::Value>>(&output.stdout)
@@ -213,13 +303,13 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
             .find(|entry| entry["name"] == "feature")
             .unwrap()
     };
-    assert_eq!(entry(&graphs)["source"], ".lf/graphs/feature.yaml");
-    let shown = run(&["graph", "show", "feature", "--json"]);
+    assert_eq!(entry(&graphs)["source"], ".lf/flows/feature.yaml");
+    let shown = run(&["flow", "show", "feature", "--json"]);
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&shown.stdout).unwrap(),
         entry(&graphs)
     );
-    let customized = run(&["graph", "customize", "feature"]);
+    let customized = run(&["flow", "customize", "feature"]);
     assert!(customized.status.success());
     let default = |address: Option<&str>| {
         let mut args = Vec::new();
@@ -235,7 +325,7 @@ fn graph_catalog_and_work_selection_read_the_same_graphs() {
     assert_eq!(default(None), "code");
     let created = run(&["work", "create", "--name", "proof"]);
     assert!(created.status.success(), "{created:?}");
-    let definition = repo.path().join(".lf/graphs/feature.yaml");
+    let definition = repo.path().join(".lf/flows/feature.yaml");
     let selected = run(&["--work", "proof", "config", "set", "graph", "feature"]);
     assert!(selected.status.success(), "{selected:?}");
     assert_eq!(default(Some("proof")), "feature");

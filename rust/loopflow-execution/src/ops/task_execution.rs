@@ -183,7 +183,7 @@ fn unrun_execution(identifier: &str, unrun: Option<&UnrunGraph>) -> TaskExecutio
         }) => (
             TaskExecutionState::Blocked,
             format!(
-                "{}. Reopen the conversation or run `lf work run {identifier}` to retry.",
+                "{}. Reopen the conversation or run `lf run {identifier}` to retry.",
                 error.trim_end().trim_end_matches('.')
             ),
         ),
@@ -248,7 +248,7 @@ pub const STOPPED: &str = "; stopped: ";
 
 /// How a person answers the question that stopped Task `issue`'s step.
 pub fn question_advice(issue: &str) -> String {
-    format!("answer with `lf steer {issue} \"…\"`, then `lf work run {issue}`")
+    format!("answer with `lf steer {issue} \"…\"`, then `lf run {issue}`")
 }
 
 /// The limit that stopped a step and what would let it move, as one sentence.
@@ -292,13 +292,13 @@ fn apply_limit_recovery(
             snapshot.reason = if restarts_by_itself() {
                 format!("{label} ended while waiting for {provider} capacity; the run starts again at it by itself after {after}")
             } else {
-                format!("{label} ended while waiting for {provider} capacity until {after}; `lf work run {issue}` starts the run again at it")
+                format!("{label} ended while waiting for {provider} capacity until {after}; `lf run {issue}` starts the run again at it")
             };
         }
         (TaskExecutionState::Blocked, None) => {
             if let Some(stop) = limit_stop(recovery) {
                 snapshot.reason =
-                    format!("{label} stopped after a provider refusal: {stop}; `lf work run {issue}` starts the run again at it");
+                    format!("{label} stopped after a provider refusal: {stop}; `lf run {issue}` starts the run again at it");
             }
         }
         _ => {}
@@ -388,10 +388,10 @@ fn stopped_execution(
         let reason = match (step == ExecutionResult::Succeeded, held) {
             (true, true) => format!("{label} finished; the Task is paused before its next step"),
             (true, false) => {
-                format!("{label} finished and the Graph stopped. `lf work run` continues from the next step.")
+                format!("{label} finished and the Graph stopped. `lf run` continues from the next step.")
             }
             (false, true) => format!("{label} is stopped while the Task is paused"),
-            (false, false) => format!("{label} was stopped. `lf work run` continues from it."),
+            (false, false) => format!("{label} was stopped. `lf run` continues from it."),
         };
         return (TaskExecutionState::Idle, reason);
     }
@@ -595,7 +595,7 @@ mod tests {
         assert_eq!(stopped.state, TaskExecutionState::Blocked);
         assert_eq!(
             stopped.reason,
-            "implement stopped after a provider refusal: codex_error: You’ve hit your usage limit. no `agents` list is set; `lf work run LOO-1` starts the run again at it"
+            "implement stopped after a provider refusal: codex_error: You’ve hit your usage limit. no `agents` list is set; `lf run LOO-1` starts the run again at it"
         );
 
         let mut ended = snapshot(TaskExecutionState::Blocked);
@@ -615,7 +615,7 @@ mod tests {
         assert!(!unassigned.reason.contains("by itself"));
         assert!(unassigned
             .reason
-            .contains("`lf work run LOO-1` starts the run again at it"));
+            .contains("`lf run LOO-1` starts the run again at it"));
     }
 
     #[test]

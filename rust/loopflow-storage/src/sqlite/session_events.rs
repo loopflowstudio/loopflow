@@ -625,6 +625,7 @@ impl SqliteStore {
                     repository: row.get(4)?,
                     skill: row.get(5)?,
                     provider: row.get(6)?,
+                    route: None,
                     graph: row.get(7)?,
                     step: row.get(8)?,
                 })

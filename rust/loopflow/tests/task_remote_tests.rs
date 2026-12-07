@@ -74,7 +74,7 @@ fn missing_remote_branch_or_commit_is_named_without_creating_a_task() {
     );
     assert!(runtime.block_on(store.list_tasks(None)).unwrap().is_empty());
     assert_eq!(
-        loopflow_execution::git::worktrees::list_worktrees(repo.path())
+        loopflow_execution::git::worktrees::list_porcelain(repo.path())
             .unwrap()
             .len(),
         1

@@ -62,12 +62,23 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("iterate"));
     assert!(!help.contains("complete"));
     assert!(!help.contains("ready"));
-    assert!(help.contains("resume"));
+    for verb in ["attach", "ls", "switch"] {
+        assert!(
+            help.lines()
+                .any(|line| line.trim_start().starts_with(&format!("{verb} "))),
+            "{help}"
+        );
+    }
+    for alias in ["resume", "list", "move"] {
+        assert!(
+            !help
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("{alias} "))),
+            "{help}"
+        );
+    }
     assert!(help.contains("new"));
     assert!(!help.contains("connect"));
-    assert!(!help
-        .lines()
-        .any(|line| line.trim_start().starts_with("attach ")));
     assert!(!help.contains("accept"));
     assert!(!help.contains("decline"));
     assert!(!help.contains("send-back"));
@@ -92,8 +103,11 @@ fn session_cli_uses_one_truthful_resolution_contract() {
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
     }
-    // A relay that names no host is told the form it takes.
-    let output = run(home.path(), &["session", "attach", "missing-session"]);
+    // The explicit terminal marker still selects the legacy relay path.
+    let output = run(
+        home.path(),
+        &["session", "attach", "--terminal", "not-a-terminal-id"],
+    );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr)
         .contains("lf session attach names `--terminal TERMINAL_ID`"));
@@ -101,7 +115,7 @@ fn session_cli_uses_one_truthful_resolution_contract() {
         home.path(),
         &[
             "session",
-            "resume",
+            "attach",
             "missing-session",
             "--prepare",
             "--json",
@@ -112,6 +126,30 @@ fn session_cli_uses_one_truthful_resolution_contract() {
         String::from_utf8_lossy(&output.stderr).trim(),
         "Error: Session missing-session was not found"
     );
+}
+
+#[test]
+fn session_switch_targets_one_identity_without_touching_its_neighbor() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let (target, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Switch me");
+    let (other, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Leave me alone");
+
+    let invoke = |args: &[&str]| -> serde_json::Value {
+        let output = command(home.path(), args)
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let switched = invoke(&["session", "switch", &target, "-a", "codex", "--json"]);
+    assert_eq!(switched["moved"][0]["id"], target, "{switched}");
+    assert_eq!(switched["pending"], serde_json::json!([]));
+    assert_eq!(switched["skipped"], serde_json::json!([]));
+    let card = |id: &str| invoke(&["session", "card", id, "--json"]);
+    assert_eq!(card(&target)["session"]["provider"], "codex");
+    assert_eq!(card(&other)["session"]["provider"], "claude");
 }
 
 #[cfg(unix)]
@@ -156,7 +194,7 @@ fn development_session_handoff_keeps_its_binary_and_home() {
         command
     };
     let prepared = command(env!("CARGO_BIN_EXE_lf"))
-        .args(["session", "resume", &id, "--prepare", "--json"])
+        .args(["session", "attach", &id, "--prepare", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -671,11 +709,11 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     let cleared = json(lf(&["task", "status", &apart_name, "--json"], None));
     assert_eq!(cleared["parent"]["id"], cleared["task"]["parent_id"]);
 
-    // `lf task show` carries the same two keys as `lf task status`.
-    let shown = json(lf(&["task", "show", &parent_name, "--json"], None));
+    // The released Desktop pane and legacy status carry the same family keys.
+    let shown = json(lf(&["task", "pane", &parent_name, "--json"], None));
     assert_eq!(shown["parent"]["id"], shown["row"]["task"]["parent_id"]);
     assert_eq!(shown["children"][0]["identifier"], child_name);
-    let shown = json(lf(&["task", "show", &child_name, "--json"], None));
+    let shown = json(lf(&["task", "pane", &child_name, "--json"], None));
     assert_eq!(shown["parent"]["identifier"], parent_name);
     assert_eq!(shown["children"], serde_json::json!([]));
 
@@ -692,21 +730,19 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     assert_eq!(status["task"]["parent_id"], parent_id);
     assert_eq!(status["children"], serde_json::json!([]));
 
-    let shown = lf(&["task", "status", &parent_name], None);
+    let shown = lf(&["work", "ls", "--work", &parent_name], None);
+    let mut lines = shown.lines();
     assert!(
-        shown.lines().any(|line| line.split_whitespace().eq([
-            "child:",
-            child_name.as_str(),
-            "Retry",
-            "budget",
-            "per",
-            "host",
-            "unstarted",
-        ])),
+        lines
+            .next()
+            .is_some_and(|line| line.starts_with(&parent_name)),
         "{shown}"
     );
-    let shown = lf(&["task", "status", &child_name], None);
-    assert!(shown.contains(&format!("parent: {parent_name}")), "{shown}");
+    assert!(
+        lines.any(|line| line.starts_with(&format!("  {child_name}"))
+            && line.ends_with("Retry budget per host")),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -1744,9 +1780,7 @@ fn session_inventory_pages_are_explicit_bounded_and_complete() {
     let home = tempfile::tempdir().unwrap();
     let output = run(
         home.path(),
-        &[
-            "session", "list", "--page", "--json", "--all", "--limit", "1",
-        ],
+        &["session", "ls", "--page", "--json", "--all", "--limit", "1"],
     );
     assert!(
         output.status.success(),
@@ -1841,7 +1875,7 @@ fn session_subscription_headless_filter_excludes_completed_conversations() {
 #[test]
 fn resume_shorthand_help_and_empty_worktree() {
     let home = tempfile::tempdir().unwrap();
-    for args in [&["resume", "--help"][..], &["session", "resume", "--help"]] {
+    for args in [&["resume", "--help"][..], &["session", "attach", "--help"]] {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));

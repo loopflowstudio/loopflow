@@ -389,7 +389,7 @@ pub fn destinations(
                 .join(".lf/skills")
                 .join(format!("{}.md", definition.name)),
             DefinitionKind::Graph => home
-                .join(".lf/graphs")
+                .join(crate::graph::flow_directory(&home))
                 .join(format!("{}.yaml", definition.name)),
         };
         destinations.insert(path, (definition.kind, definition.values.clone()));

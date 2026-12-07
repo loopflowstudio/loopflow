@@ -47,8 +47,8 @@ With `--no-wait`, the last line identifies the armed head.
 PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-If a Task's run dies, the Machine server starts it again as `lf work run`
-within a minute, up to five times. Repeated failed repairs back off from 1
+If a Task's Run dies, the Machine server starts it again within a minute,
+up to five times. Repeated failed repairs back off from 1
 to 30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
 startup retries per repair. To stop repairs on one Task, use
 `lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
@@ -103,7 +103,7 @@ printf '# Plan\n' > .lf/scratch/plan.md
 lf commit -m "retry budget"              # push source changes and back up notes
 
 # From a fresh clone or after removing the local worktree
-lf work checkout LOO-12                  # restore notes into an empty .lf/scratch/
+lf ws place --work LOO-12                # restore notes into an empty .lf/scratch/
 ```
 
 Loopflow adds `/.lf/scratch/` to the clone's `info/exclude`. The rule applies
@@ -123,12 +123,12 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
   notes records an empty snapshot so a fresh checkout does not resurrect them.
 - **Restore and cleanup.** Any clone can restore notes from `origin` when
-  placing that branch with `lf work checkout` or `lf wt create`. Restore fills
-  an empty `.lf/scratch/` and leaves existing notes and tracked files untouched.
+  placing that branch with `lf ws place`. Restore fills an empty `.lf/scratch/`
+  and leaves existing notes and tracked files untouched.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
   Checkout retirement deletes the remote ref even if GitHub already removed the
-  branch head. This includes `lf wt delete` and checkout cleanup after Task
+  branch head. This includes `lf ws rm` and checkout cleanup after Task
   completion or abandonment. A merge keeps the backup while the checkout stays
   open. To clear a backup after manual branch and checkout removal, run
   `git push origin --delete refs/lf/scratch/<branch>`.
@@ -148,29 +148,37 @@ repository can fetch `refs/lf/scratch/<branch>`. See
 ## Checkouts and stacked PRs
 
 ```bash
-lf commit -m "retry budget"         # commit and push the branch
+lf commit -m "retry budget"         # commit and push the branch (`lf ws commit`)
 lf commit --no-push -m "draft"      # keep the commit local
 lf sync --plan                      # preview what sync would do without touching git
-lf sync                             # merge main (or stack parent) into this branch
+lf sync                             # merge main (or stack parent) into this branch (`lf ws sync`)
 lf sync LOO-12                      # stack this Task on LOO-12 and merge its branch
-lf wt create spike                  # create a managed worktree under ~/.lf/workspaces/
-lf wt create spike --stack          # branch from this checkout's branch; sync and PRs follow it
-lf wt list --json                   # inspect worktrees and their workspace_id
-lf wt prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
+lf ws place spike                   # create a managed Workspace under ~/.lf/workspaces/
+lf ws place spike --stack           # branch from this Workspace's branch; sync and PRs follow it
+lf ws place --work LOO-12           # place a Workspace for existing Work
+lf ws ls --json                     # inspect live managed Workspaces and their IDs
+lf ws path spike                    # print the Workspace's path on disk
+lf ws rm spike                      # remove a managed Workspace
+lf ws prune --branches --dry-run    # preview cleanup of merged PRs and finished Tasks
 ```
 
-With the default settings, `lf wt create spike` prints a path such as
+(`lf wt` remains a compatible alias for `lf ws`.)
+
+With the default settings, `lf ws place spike` prints a path such as
 `~/.lf/workspaces/app-30115cfb/spike`. To choose another directory on this
 Machine, set [`workspaces_dir`](config.md#workspaces-directory).
 
-Existing Task checkouts keep their path and `workspace_id`. For a linked worktree
-created outside Loopflow, `lf wt list --json` shows a null `workspace_id`
-until a command such as `lf wt switch` adopts it in place.
+Existing Workspaces keep their path and ID. `lf ws ls --json` returns a
+`workspaces` array for this Machine, including Work-owned and standalone
+Workspaces. The list shows registered placements, even if a checkout has
+gone missing from disk. Linked Git worktrees stay out of the list until
+Loopflow manages them. `lf ws path` looks up a Git checkout path without
+adopting it, fetching, or switching your shell.
 
 Creation and publication require a branch in a working checkout. For a
 detached HEAD, run `git switch -c <branch>`. For a bare repository, enter a
 working checkout or clone one. If Loopflow detects a second clone, the error
-names the selected checkout where you can run `lf wt create <name>`.
+names the selected checkout where you can run `lf ws place <name>`.
 
 The default branch and detached HEAD keep commits local. Pass paths after the
 message to commit only those files. On a clean checkout, `lf commit` pushes
@@ -189,8 +197,8 @@ Stack one Task on any other open Task that has a branch, before the parent
 lands or even opens a PR:
 
 ```bash
-lf work run LOO-13 --stack-on LOO-12   # new Task forked from LOO-12's branch
-lf sync LOO-12                         # stack an existing Task on LOO-12 from its worktree
+lf run LOO-13 --stack-on LOO-12        # new Task forked from LOO-12's branch
+lf sync LOO-12                         # stack an existing Task on LOO-12 from its Workspace
 lf sync main                           # detach LOO-13 and deliver it independently on main
 ```
 
@@ -217,7 +225,7 @@ Synced onto origin/jack/loo-12-retry-budget.
   $ lf sync
   stack parent LOO-12's PR #1971 closed without merging; `lf sync LOO-12` restacks this Task on its branch, `lf sync main` detaches it
   ```
-- Always record stacks with `lf work run --stack-on`, `lf work checkout --stack-on`,
+- Always record stacks with `lf run --stack-on`, `lf ws place --work <ID> --stack-on`,
   or `lf sync <ID>`, not manual `git merge` or `gh pr edit --base`. If a PR's
   base disagrees with the recorded stack, `lf publish` leaves the base
   untouched and prints the command to align either side.
@@ -263,10 +271,13 @@ lf machine hub --clear                           # use this Machine as its own h
 `lf open` is the exception: it always opens here and attaches to the
 conversation on the other Machine
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
-A Task that runs on mini needs no `--machine` to inspect or edit:
-`lf work status`, `lf work files`, `file`, `changes`, `diff` and `save` read
+A Task that runs on mini needs no `--machine` to inspect or edit its files:
+`lf work files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
-shells and Sessions from mini through your local server. Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
+shells and Sessions from mini through your local server. `lf work show` reads
+the saved plan and execution on the Machine answering. Use
+`lf --machine mini machine state --json` to see mini's Run and Sessions.
+Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 (up to 2,000 entries, rejecting symlinks), pending Work steers, `open`/pause
 state, and the frozen Run with its waiting checkpoint while leaving
@@ -293,8 +304,8 @@ lf pool slots mini 3                                  # resize capacity without 
 lf ondemand add code --provider daytona --vcpus 4 --memory-gb 8 --max 2 --max-usd-per-hour 0.40
 lf ondemand add modal --provider modal --vcpus 8 --memory-gb 16 --max 2 --max-usd-per-hour 1
 lf ondemand add gpu --provider runpod --vcpus 8 --memory-gb 32 --gpu A40 --max 1 --max-usd-per-hour 1
-lf work run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
-lf work run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
+lf run LOO-570 --pool lab --rent modal --quote   # preview placement, burst ceiling, and max cost
+lf run LOO-570 --pool lab --rent modal           # use the least-loaded lab box, else rent one
 lf --work infrastructure config set machine.capacity modal   # Wave Tasks rent from `modal`
 lf machine end modal-1                                # copy records home and return early
 ```
@@ -304,7 +315,7 @@ $ lf pool list
 lab
   mini · $0.00 · never expires · 1/3 slots · holds task_a1b2c3
 
-$ lf work run LOO-570 --rent modal --quote
+$ lf run LOO-570 --rent modal --quote
 would rent 8 vCPU 16 GB burst on modal at $0.95184/h ceiling, ≤ $3.80736 until 18:40; runs nothing
 
 $ lf machine end modal-1
@@ -320,7 +331,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `lf pool slots <machine> <N>` accepts any positive capacity and preserves
   held Tasks. For multi-slot machines, `lf pool list` shows used and total
   slots. Its JSON includes `ownership.slots` for every member.
-- When `lf work run` or `lf work admit` takes up a Graph, an existing checkout
+- When `lf run` takes up a Graph, an existing checkout
   supplies its Graph, Skills, and config, including `auto: on`. Before the
   checkout exists, the same definitions come from the commit it will hold
   (the existing Task branch, the stack parent's branch, or the base revision).
@@ -330,14 +341,14 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   `AWS_REGION`). The Machine that rents checks its environment first and
   then the Doppler project configured for its Loopflow home (normally `~/.lf`).
   A local shell can also pass keys with `doppler run -- lf …`.
-- With a remote hub, run `lf ondemand` commands, `lf work run --rent`,
+- With a remote hub, run `lf ondemand` commands, `lf run --rent`,
   `lf machine login <provider> <rental>` and `lf machine end <rental>` from
   your current Machine. They use the hub's templates and rentals. Give the
   hub's Machine server access to the provider credentials. The hub signs the
   rental in with its own logins, clones its checkout there, and starts the Task
   with what the hub's checkout forwards. It records the deadline and spending
   cap, collects Session history, and gives the rental back once its work is
-  done. `lf work run --rent` returns once the Task starts. It honors the
+  done. `lf run --rent` returns once the Task starts. It honors the
   selected Graph, `--from`, and `--agent` on the rental.
 - Open the Task's conversation with `lf resume --work <task>`. SSH jumps
   through the hub, which supplies the rental's host key. The laptop needs its
@@ -360,7 +371,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   started. When it confirms nothing started, Loopflow frees the slot and
   restores the previous ownership. A started Graph or an unreachable
   destination keeps the claim. Repeat the placement command to check the
-  recorded Machine, or use `lf work run` to advance its Graph.
+  recorded Machine, or use `lf run` to advance its Graph.
 - A rental runs the Linux build matching the caller. Your Machine fetches the
   release or dev package before signing in. For a local build or an
   expired CI artifact, set `LF_RENT_LINUX_BIN` to the Linux executable.
@@ -375,7 +386,7 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Use `lf machine forward <label>` to refresh named files on a live rental.
   See [Rentals](subscriptions.md#rentals) and [Per-run secrets](subscriptions.md#per-run-secrets).
 - Your Machine collects rental Session history while its server runs. After a
-  sandbox disappears, `lf session list` names the origin (`from modal-1`) and
+  sandbox disappears, `lf session ls` names the origin (`from modal-1`) and
   says why the rental could not start a Session, when it could not.
   Search the collected text with `lf session history search <text> --work <id>`.
   Read the last collected transcript with `lf session history show <id> --transcript`
@@ -441,14 +452,14 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf work auto on\|off [ISSUE]` | Turn [auto](orchestration.md#auto) on and run the Task to merge / off: wait at the next breakpoint or merging step |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
-| `lf commit`, `lf sync [TASK\|BRANCH]`, `lf wt …` | Git operations with Task and stack awareness |
+| `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …` | Git operations with Task and stack awareness |
 | `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
 | `lf machine login\|logins\|logout` | What each Machine is signed in to |
 | `lf server status`, `lf server diagnostics`, `lf install` | Local client server, runtime counters, and updates |
 
-Full flags: [`lf publish`](lf-reference.md#lf-wt-publish), [`lf submit`](lf-reference.md#lf-wt-submit),
-[`lf land`](lf-reference.md#lf-wt-land), [`lf repo`](lf-reference.md#lf-repo),
-[`lf wt`](lf-reference.md#lf-wt), [`lf machine`](lf-reference.md#lf-machine).
+Full flags: [`lf publish`](lf-reference.md#lf-ws-publish), [`lf submit`](lf-reference.md#lf-ws-submit),
+[`lf land`](lf-reference.md#lf-ws-land), [`lf repo`](lf-reference.md#lf-repo),
+[`lf ws`](workspaces.md), [`lf machine`](lf-reference.md#lf-machine).
 
 Next: [Surfaces](surfaces.md): Loopflow Desktop, Rex, cmux, Herdr, tmux, and
 building your own UI.

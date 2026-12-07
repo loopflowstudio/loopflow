@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import plistlib
 import subprocess
 import sys
@@ -15,6 +16,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 try:
     import website_screens
+    from capture_screenshots import _report_wave_status
     from website_screens import (
         CaptureProvenance,
         CaptureUnavailable,
@@ -65,6 +67,49 @@ def test_website_set_captures_three_real_views() -> None:
     assert {shot.view for shot in shots} == {"context-lab", "wave", "roadmap"}
     assert captured_wave(shots) == "product"
     assert all(shot.output.parent == Path("website/static") for shot in shots)
+
+
+@pytest.mark.parametrize(
+    ("work_id", "expected"),
+    [
+        ("work-selected", "Waiting for your answer."),
+        ("work-absent", "No live execution recorded here."),
+    ],
+)
+def test_capture_reports_only_the_selected_works_execution(monkeypatch, capsys, work_id, expected):
+    replies = {
+        ("work", "show", "product"): {"work": {"id": work_id}},
+        ("machine", "state"): {
+            "works": [
+                {"work_id": "work-other", "sentence": "Unrelated Run."},
+                {"work_id": "work-selected", "sentence": "Waiting for your answer."},
+            ]
+        },
+    }
+
+    def read(argv, **_kwargs):
+        assert argv[0] == "lf" and argv[-1] == "--json"
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(replies[tuple(argv[1:-1])]))
+
+    monkeypatch.setattr(subprocess, "run", read)
+
+    _report_wave_status(Path("lf"), "product")
+
+    assert capsys.readouterr().out == f"capture: product · {expected}\n"
+
+
+def test_capture_does_not_stop_when_the_work_lookup_fails(monkeypatch, capsys):
+    def absent(argv, **_kwargs):
+        assert argv[1:] == ["work", "show", "product", "--json"]
+        return subprocess.CompletedProcess(argv, 1, stderr="Work not found")
+
+    monkeypatch.setattr(subprocess, "run", absent)
+
+    _report_wave_status(Path("lf"), "product")
+
+    output = capsys.readouterr().out
+    assert "Work not found" in output
+    assert output.endswith("capturing anyway\n")
 
 
 # --- Capture environment ---

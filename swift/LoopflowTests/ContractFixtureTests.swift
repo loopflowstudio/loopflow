@@ -75,6 +75,7 @@ struct ContractFixtureTests {
 
     @Test func runKeepsTheWaitingGenerationAndWinningAnswer() throws {
         let fixture = try check(RunFixture.self, "run", openObjects: ["/runs/1/flow/compiled"])
+        #expect(fixture.page.entries.first?.runId == fixture.runs.first?.position.id)
         let run = try #require(fixture.runs.first)
         let stop = try #require(run.steps.last?.stop)
         #expect(run.flow == .named(name: "deliver"))
@@ -199,6 +200,8 @@ struct ContractFixtureTests {
     @Test func usageReportKeepsRankingsAndMissingPrices() throws {
         let report = try check(UsageReport.self, "usage_report")
         #expect(report.skills[0].fallbacks == 2)
+        #expect(report.skills[1].fallbacks == 0)
+        #expect(report.skills[2].fallbacks == nil)
         #expect(report.skills[2].costUsd == nil && report.skills[2].costShare == nil)
         #expect(report.topTasks.map(\.costUsd) == [8, 4])
         #expect(report.averageTaskCostUsd == 6)
@@ -303,12 +306,13 @@ struct ContractFixtureTests {
     }
 
     private struct RunFixture: Codable {
+        let page: RunList
         let runs: [Run]
         let answerRequest: CheckpointReplyRequest
         let answerResponses: [CheckpointReplyResult]
 
         enum CodingKeys: String, CodingKey {
-            case runs
+            case page, runs
             case answerRequest = "answer_request"
             case answerResponses = "answer_responses"
         }

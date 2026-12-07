@@ -28,48 +28,53 @@ by Loopflow.
 ## Delegate work as Tasks
 
 ```bash
-lf work create --parent <area> --title "add passkeys"   # file a Task
-pbpaste | lf work create --parent <area>                # title on line 1, notes below
-lf work run INF-123                                   # place worktree, start Graph, return once running
-lf work run INF-124 --stack-on INF-123                # dependent Task on INF-123's branch
-lf sync INF-123                                       # stack the current Task on INF-123
-lf work report INF-123 "took the smaller approach"    # post progress (not treated as a steer)
-lf work status INF-123 --json                         # read its recorded state
-lf work wait INF-123 --until terminal                 # block until done or abandoned
+lf work create --parent <area> --title "add passkeys"            # file a Task
+pbpaste | lf work create --parent <area>                         # title on line 1, notes below
+lf run INF-123                                                   # place Workspace, admit Flow, return once running
+lf run INF-124 --stack-on INF-123                                # dependent Task on INF-123's branch
+lf run INF-123 --flow .lf/scratch/custom-flow.yaml --request-id r1  # admit an ephemeral Flow for one Run
+lf sync INF-123                                                  # stack the current Task on INF-123
+lf work report INF-123 "took the smaller approach"               # post progress (not treated as a steer)
+lf work show INF-123 --json                                      # read its saved brief and comments
+lf work wait INF-123 --until terminal                            # block until done or abandoned
 ```
 
 **Delegation rule:** only delegate a strict subset that can finish
 independently as its own PR. Never delegate the entire problem or the single
 blocker in front of you; resolve that inline.
 
-**Children:** pass `--parent <ID>` on `lf task create` (or `lf task update <ID>
---parent <parent|none>`) to attach or detach a child Task; plain `lf task
+**Children:** pass `--parent <ID>` on `lf work create` (or `lf work update <ID>
+--parent <parent|none>`) to attach or detach a child Task; plain `lf work
 create` always files top-level work. The parent's interactive conversations
-conduct its direct children: they hear when a child reaches a breakpoint, its
-run fails or stops, its PR merges, or it is completed or abandoned. Acting on that notice is in scope. Steers saved for a child are not
-delivered to its parent.
+conduct its direct children: when a child is `closed` on this Machine under an
+`open` parent with a live Session, its checkpoints route to that parent Session
+via a single notice steer (and opening the child with `lf work open <ID>`
+redirects any waiting checkpoint to the person). The parent also hears when a
+child's run fails or stops, its PR merges, or it is completed or abandoned.
+Acting on that notice is in scope. Steers saved for a child are not delivered
+to its parent.
 
-**Stacking rule:** always use `lf work run --stack-on <ID>` or `lf sync <ID>`
-(and `lf sync main` to detach). Never `git merge` another Task's branch or run
-`gh pr edit --base` directly, because `lf` tracks the stack relationship for
-squash-merge survival.
+**Stacking rule:** always use `lf run --stack-on <ID>`, `lf ws place --work <ID> --stack-on <ID>`,
+or `lf sync <ID>` (and `lf sync main` to detach). Never `git merge` another
+Task's branch or run `gh pr edit --base` directly, because `lf` tracks the
+stack relationship for squash-merge survival.
 
 ## Run a headless child agent
 
-For focused work inside the current checkout (no separate PR needed):
+For focused work inside the current Workspace (no separate PR needed):
 
 ```bash
-lf list                                               # see available Skills and Graphs
+lf list                                               # see available Skills and Flows
 lf -b -a codex research 'how does src/sync.rs retry? report; edit nothing'
 ```
 
-`lf -b` runs headless in the current checkout, prints the result, and exits.
+`lf -b` runs headless in the current Workspace, prints the result, and exits.
 Unlike a harness's built-in subagent, it can run a different harness or model,
 records a Session, and attributes cost to the current Task. Redirect a running
 child with a steer:
 
 ```bash
-lf session list --headless                            # find the child's Session ID
+lf session ls --headless                              # find the child's Session ID
 lf steer SESSION 'skip the vendored code'             # read after its next tool call
 ```
 
@@ -81,32 +86,34 @@ lf steer SESSION "skip the vendored code"             # one Session
 lf --work parser steer "tokenizer first"              # Sessions under parser
 lf --repo . steer "hold merges"                       # every Session in the repository
 lf session steers SESSION --json                      # deliveries and reasons for waiting
-lf task interrupt INF-123                             # stop its running Graph; stay in Working
-lf task pause INF-123                                 # hold the Graph and keep its conversation open
-lf task run INF-123                                   # continue from the saved position
+lf run pause --stop INF-123                           # stop its running Flow; stay in Working
+lf run pause INF-123                                  # hold the Run and keep its conversation open
+lf run INF-123                                        # continue from the saved position
+lf machine ready --json                               # list checkpoints waiting for an answer
+lf run answer STEP_ID --generation 1 continue --json  # answer a parked checkpoint atomically
 ```
 
 Running Sessions read steers after a tool call or on their next turn. Idle
 work sessions wake automatically, and steering an idle chat directly
 (`lf steer SESSION`) wakes it in its terminal while `lf server` is running.
-Wave and repository steers wait for a chat's next turn. The line `lf steer`
+Area and repository steers wait for a chat's next turn. The line `lf steer`
 prints is available in `delivery.sentence` with `--json`. It gives counts
 when three or more Sessions are reached. `delivery.sessions` has every
 Session's line. `lf session steers SESSION --json` has a `waiting` field
 that explains why the Session's pending steers are waiting. Its value is
 `null` when there are none. A steer naming a stopped interactive Session
 starts it in a held terminal. A Task steer also starts its stopped primary conversation,
-including while the Graph is [paused](work.md#pause-a-task). If the harness
+including while the Run is [paused](work.md#pause-a-task). If the harness
 is missing or has no login here, `lf session steers SESSION` and
-`lf session list` show why. The next steer queues another start.
+`lf session ls` show why. The next steer queues another start.
 
-Once pause cleanup settles, `lf task run` and `lf task auto on` lift the hold.
-Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here. Use `lf task report` for progress notes so they are not
+Once pause cleanup settles, `lf run` and `lf work auto on` lift the hold.
+Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here. Use `lf work report` for progress notes so they are not
 delivered back as steers.
 
-A stopped or crashed Graph stays as history and never resumes. Read
-`lf work status INF-123 --json` and `lf graph show <RUN_ID> --json`, then
-continue remaining steps with `lf work run INF-123`.
+A stopped or crashed Run stays as history and never resumes in place. Read
+`lf work show INF-123 --json` and `lf run status <RUN_ID> --json`, then
+continue remaining steps with `lf run INF-123`.
 
 ## Ship
 
@@ -134,22 +141,26 @@ Every read surface returns structured JSON, and works remotely with
 `lf --machine <id>`:
 
 ```bash
-lf work list --named --json                           # named areas
-lf work status <area> --json                          # links, children, subtree spend, and execution
-lf work list --json                            # open Work with their parent IDs
-lf work status INF-123 --json                         # one Task, its Sessions, Graph runs, and thread
+lf work ls --named --json                             # named areas
+lf work show <area> --json                            # saved brief, lineage, settings, and spend
+lf work ls --json                                     # open Work with their parent IDs
+lf work show INF-123 --json                           # one Work and its saved comments
+lf work spend INF-123 --json                          # rollup spend across INF-123 and its descendants
+lf ws ls --json                                       # managed Workspaces on this Machine
+lf config --json                                      # Skill→Agent routes and rollup usage matrix
 lf memory list --json                                 # active memory entries
 lf memory search "retry" --json                       # search memory across the repository
-lf session list --json --select id,title,state        # select specific fields only
+lf session ls --json --select id,title,state          # select specific fields only
 lf session transcript SESSION --json                  # bounded recent turns; --before and --more page older text
 lf session history --work INF-123 --json              # chronological turns and outcomes
 lf session history show SESSION --instructions --json # why each instruction/skill was included
 lf session usage --work INF-123 --json                # token and cost breakdown
 lf session usage --weekly --json                      # weekly context cost and turn latency
-lf graph list --runs --state current --json           # OS-confirmed live Graph runs
+lf run ls --json                                      # active and recent Runs
+lf machine ready --json                               # parked checkpoints waiting for an answer
 ```
 
-Add `--subscribe` to `lf work list`, `lf work status`, `lf memory list`, `lf session list`, `lf session history`,
+Add `--subscribe` to `lf work ls`, `lf work show`, `lf memory list`, `lf session ls`, `lf session history`,
 `lf session transcript`, or `lf repo tracker` for live NDJSON updates until stdin closes.
 
 Use `lf server status` for local client server health, `lf desktop` for Desktop
@@ -161,9 +172,9 @@ schemas.
 
 Each repository has one Work tree. Every descendant inherits briefs,
 settings, memory, and the nearest tracker Project link along its parent
-chain. A Work can have its own checkout and PR history with one current PR.
-`lf work run` and `lf work auto on` advance its captured Graph. Independent
-Graph launches keep their own position.
+chain. A Work can have its own Workspace and PR history with one current PR.
+`lf run` and `lf work auto on` advance its captured Flow. Independent
+Runs keep their own position.
 
 LfSession keeps a continuable conversation, whether interactive or headless,
 and records the lf attached to it and the agent it runs: pid, OS start time and
@@ -210,7 +221,7 @@ in its agent guide.
   `WorkId` (`"repo_…"`, a Wave UUID, or `"task_…"`).
   `selected` is null for a repository-wide list.
   `lf memory show --json` uses the same ID for `owner`, as does `work` in
-  `lf session list --json`. Entries sync across Machines
+  `lf session ls --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
   (run `lf work sync` to exchange now). See [Memory](work.md#memory).
 - **Deleting Tasks:** `lf work delete ISSUE` cancels unfinished placed work or

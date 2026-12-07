@@ -1,4 +1,20 @@
-# Phone access against the Mac's real Tailscale
+# Mobile QA
+
+## Hermetic offscreen screenshots
+
+Capture 2x PNGs of the shared `Loopflow` views that iPhone embeds at compact iPhone width (`390×844`), offscreen with WindowServer and external network denied — without touching `~/.lf`, the live Machine, or iOS Simulator:
+
+```bash
+uv run python scripts/loopflow-dev.py screenshots
+# Writes 18 2x PNGs + manifest.json under .lf/scratch/screenshots/
+# (includes mobile-chat and mobile-task-rows at 390×844 across
+#  Loopflow Dark, Loopflow Light, and Terracotta)
+```
+
+- These PNGs render shared `Loopflow` views on AppKit at iPhone width (`SessionChatView` uses `ChatComposerInputMac`, and `mobile-task-rows` is a component sheet of `TaskRow`, `TaskWorkflowControls`, and `StateView`); verify `LoopflowiOS`-owned screens (`TaskListView`, `TaskWorkspaceView`, navigation, `ChatComposerInputIOS`) in a Simulator per `.lf/qa/iphone-simulator.md`.
+- Pass `--themes`, `--output`, or `--skip-build` to customize the run; check `manifest.json` for each PNG's `surface`, `view`, `host`, `theme`, and pixel size against `plan.md`'s Visual Intent and `DESIGN.md`.
+
+## Phone access against the Mac's real Tailscale
 
 Use a fresh private `LF_HOME` and the same branch binary for all commands.
 Put a `tailscale` script first on `PATH` that appends one line per invocation

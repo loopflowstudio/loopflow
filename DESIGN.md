@@ -21,6 +21,7 @@ A terminal with a memory. The terminal pane is the product; everything around it
 - **Minimum readable size:** ≥11 pt Desktop, ≥12 pt iPhone, ≥12 px Web.
 - **Shape scale:** control radius 4, row 8, pane 12, floating layer 16.
 - **Buttons:** 24 pt high, 13 pt text, neutral; at most one accent button per surface.
+- **Chrome budget:** single header bar per pane ≤36 pt; empty composer resting height ≤72 pt. Fold or delete existing chrome instead of stacking a second bar.
 - **Empty/failed states:** left-aligned serif title, one sentence, next-step buttons (no icon over centered title).
 
 ## What we avoid

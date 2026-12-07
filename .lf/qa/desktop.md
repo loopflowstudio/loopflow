@@ -1,8 +1,23 @@
 # Desktop QA
 
+## Hermetic offscreen screenshots
+
+Capture 2x PNGs of production `LoopflowMac` views and shared `Loopflow` components offscreen with WindowServer and external network denied — without touching `~/.lf`, the live Machine, `~/Applications/Loopflow Dev.app`, or iOS Simulator:
+
+```bash
+uv run python scripts/loopflow-dev.py screenshots
+# Writes 18 2x PNGs + manifest.json under .lf/scratch/screenshots/
+# (desktop-navigator, desktop-chat, mobile-chat, mobile-task-rows
+#  × Loopflow Dark, Loopflow Light, Terracotta)
+```
+
+- Pass `--themes "Loopflow Dark,Terracotta"` to override the bundled theme list (`swift/Loopflow/Themes/Catalogue/`), `--output <dir>` to change the destination, or `--skip-build` to reuse the existing Swift test build.
+- Every entry in `manifest.json` names the `surface`, `group`, rendered `view`, `host` (`appkit`), `theme`, and pixel size. Inspect the PNGs against `plan.md`'s Visual Intent and `DESIGN.md` (including the chrome budget and neutral idle states across all rendered themes).
+- For Wave-surface fixture captures, run `uv run python scripts/generate_screenshots.py` directly.
+
 ## Loopflow Dev on the live Machine
 
-`scripts/loopflow-dev.py` has no isolated mode: `run` and `install` build with `swift build` and replace `~/Applications/Loopflow Dev.app` (bundle ID `com.loopflow.mac.dev`), quitting a running Dev app first. `build` only compiles.
+`run` and `install` in `scripts/loopflow-dev.py` have no isolated mode: they build with `swift build` and replace `~/Applications/Loopflow Dev.app` (bundle ID `com.loopflow.mac.dev`), quitting a running Dev app first. `build` only compiles.
 
 ```bash
 uv run python scripts/loopflow-dev.py build     # compile only

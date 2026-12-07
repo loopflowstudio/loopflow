@@ -92,6 +92,7 @@ struct ChatComposerControls: View {
     }
 
     private func updateSelection(_ next: ChatComposerInputMac.Selection) {
+        if selection.editor != nil, next.editor == nil { model.continuityController?.composerBlurred() }
         selection = next
         if let dismissedTrigger, let caret = next.caret,
            ChatCompletionTrigger(in: model.draft, caret: caret) != dismissedTrigger {

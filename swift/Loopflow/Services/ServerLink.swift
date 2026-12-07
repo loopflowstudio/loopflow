@@ -341,7 +341,12 @@ public actor ServerLink {
                                          connect: @escaping @Sendable () async throws -> ServerLink) -> LineSubscription {
         // The newest link's sentence for a reading this build can't decode; nil before one connects.
         let unreadable = Mutex<String?>(nil)
+        let reconnected = Mutex<(@Sendable () async -> Void)?>(nil)
         let watch = ServerLink.subscribe(query, connect: {
+            if unreadable.withLock({ $0 != nil }) {
+                let notify = reconnected.withLock { $0 }
+                await notify?()
+            }
             let link = try await connect()
             unreadable.withLock { $0 = link.unreadable }
             return link
@@ -352,7 +357,9 @@ public actor ServerLink {
         return LineSubscription(lines: watch.updates, checkpoint: { id in
             guard let number = UInt64(exactly: id) else { watch.cancel(); return }
             watch.checkpoint(number)
-        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } })
+        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } }, onReconnect: { notify in
+            reconnected.withLock { $0 = notify }
+        })
     }
 
     fileprivate func register(_ subscription: ServerSubscription, query: ServedRead, resume: String?) async throws {
@@ -539,6 +546,8 @@ extension RegistryQuery {
             String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID)
+        }, operate: { operation in
+            try await link().request(operation)
         }, subscribeRead: { read in
             ServerLink.lines(read, connect: link)
         }) { args, _ in
@@ -596,7 +605,12 @@ final class ServerSubscription: @unchecked Sendable {
             }
         }
         self.finishStream = { continuation.finish(throwing: $0) }
-        continuation.onTermination = { [weak self] _ in self?.stop(nil) }
+        continuation.onTermination = { [weak self] reason in
+            guard case .cancelled = reason else { return }
+            // Cancellation can invoke this while holding a Swift task lock.
+            // A sender holding our lock may be resuming that same task.
+            Task { self?.stop(nil) }
+        }
     }
 
     /// Connect on a task `stop` cancels, so a cancelled watch never opens a link.
@@ -722,11 +736,14 @@ final class ServerSubscription: @unchecked Sendable {
 
     /// The first end wins; the server hears `cancel` once and the stream ends once.
     private func stop(_ error: (any Error)?) {
-        let (first, link): (Bool, ServerLink?) = lock.withLock {
-            defer { stopped = true; recovery?.cancel(); recovery = nil }
-            return (!stopped, self.link)
+        let cleanup: (ServerLink?, Task<Void, Never>?)? = lock.withLock {
+            guard !stopped else { return nil }
+            stopped = true
+            defer { recovery = nil }
+            return (link, recovery)
         }
-        guard first else { return }
+        guard let (link, recovery) = cleanup else { return }
+        recovery?.cancel()
         if let link { Task { [id] in await link.unsubscribe(id) } }
         finishStream(error)
     }

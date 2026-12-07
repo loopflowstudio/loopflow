@@ -1,0 +1,334 @@
+import Foundation
+import Testing
+@testable import Loopflow
+
+@MainActor
+struct SessionContinuityControllerTests {
+    @Test func aPauseSavesOnlyTheLatestTextAndClaimClearsThePreviousComposer() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+
+        let macAttachment = ChatAttachment.paste("Mac-only notes")
+        mac.model.composerDraft.attachments.append(macAttachment)
+        mac.model.draft = "first"
+        mac.model.draft = "Check this 🧑‍🚀"
+        #expect(machine.saves.isEmpty)
+        try await until { phone.controller.remoteDraft?.holder == mac.controller.seat }
+        #expect(machine.saves == ["Check this 🧑‍🚀"])
+        #expect(phone.controller.remoteDraft?.charCount == UInt32(mac.model.draft.unicodeScalars.count))
+        #expect(phone.model.draft.isEmpty)
+
+        try await phone.controller.claimDraft()
+        try await until { mac.model.draft.isEmpty }
+        #expect(mac.model.composerDraft.attachments == [macAttachment])
+        #expect(phone.model.draft == "Check this 🧑‍🚀")
+        #expect(phone.model.composerDraft.attachments.isEmpty)
+        #expect(mac.controller.remoteDraft?.holder == phone.controller.seat)
+        #expect(machine.saves.count == 1)
+
+        let phoneAttachment = ChatAttachment.paste("iPhone-only notes")
+        phone.model.composerDraft.attachments.append(phoneAttachment)
+        await phone.model.submit { body, _ in
+            #expect(body == phoneAttachment.wire + "\n\nCheck this 🧑‍🚀")
+            return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
+        }
+        try await until { machine.saves.last == "" && mac.controller.remoteDraft == nil }
+        #expect(machine.saves == ["Check this 🧑‍🚀", ""])
+    }
+
+    @Test func handoffAwaitsTheSaveAnswerBeforeRecordingTheReadingKey() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        machine.saveGate = gate.stream
+        mac.model.draft = "pending"
+        let key = TranscriptItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
+        let handoff = Task { try await mac.controller.handoffReading(at: key) }
+        try await until { phone.controller.remoteDraft?.holder == mac.controller.seat }
+        #expect(machine.saves == ["pending"])
+        #expect(machine.handoffKey == nil)
+        gate.continuation.finish()
+        try await handoff.value
+        try await until { phone.controller.continuity?.handoff?.lastReadKey == key }
+        #expect(phone.controller.remoteDraft?.holder == mac.controller.seat)
+        #expect(phone.model.draft.isEmpty)
+    }
+
+    @Test func openingUsesThePreWatchReceiptTimeAndLiveChangesFollowOnlyOnce() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        defer { mac.controller.stop() }
+        try await until { mac.controller.isAvailable }
+        let key = ChatItemKey(sourceGen: "a", recordLocator: "line:2", partOrdinal: 1)
+        let item = ChatItem(key: key, content: .message(body: ChatText("Visible")))
+        let turn = ChatTurn(key: key, conversation: ChatConversation(harness: "codex", agentSessionID: "a"),
+                            state: .ended, items: [item])
+        let transcript = Reading.available(ChatTranscript(source: .read, turns: [turn]))
+        try await mac.controller.handoffReading(at: key) // 1.002 seconds
+        #expect(mac.model.readingHandoff == nil)
+
+        let opening = machine.chat("iPhone", receivedAt: Date(timeIntervalSince1970: 1.001))
+        defer { opening.controller.stop() }
+        opening.model.apply(transcript, receivedAt: Date())
+        try await until { opening.controller.isAvailable }
+        #expect(opening.model.continuityScrollTarget == .handoffRule(key))
+
+        let later = machine.chat("another install", receivedAt: Date())
+        defer { later.controller.stop() }
+        later.model.apply(transcript)
+        try await until { later.controller.isAvailable }
+        #expect(later.model.readingHandoff?.lastReadKey == key)
+        #expect(later.model.continuityScrollTarget == nil)
+        opening.model.followContinuity(to: .handoffRule(key))
+        try machine.restart() // Same handoff with a new continuity frame.
+        #expect(opening.model.continuityScrollTarget == nil)
+
+        try await mac.controller.handoffReading(at: key)
+        try await until { later.model.continuityScrollTarget == .handoffRule(key) }
+        #expect(opening.model.continuityScrollTarget == .handoffRule(key))
+    }
+
+    @Test func aLostClaimReplyRecoversOnceFromTheNewHolderReading() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+        mac.model.draft = "one draft"
+        try await mac.controller.flushDraft()
+        try await until { phone.controller.remoteDraft != nil }
+
+        machine.loseNextClaim = true
+        await #expect(throws: RegistryQueryError.self) { try await phone.controller.claimDraft() }
+        try await until { phone.model.draft == "one draft" && mac.model.draft.isEmpty }
+        #expect(machine.claims == [phone.controller.seat, phone.controller.seat])
+    }
+
+    @Test(arguments: [false, true])
+    func unavailableContinuityAndAnEmptyServerNeverClearLocalText(editedWhileAway: Bool) async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        defer { mac.controller.stop() }
+        try await until { mac.controller.isAvailable }
+        mac.model.draft = "saved before sleep"
+        try await mac.controller.flushDraft()
+        machine.disconnect()
+        try await until { !mac.controller.isAvailable }
+        if editedWhileAway {
+            mac.model.draft = "edited offline"
+            await #expect(throws: RegistryQueryError.self) { try await mac.controller.flushDraft() }
+        }
+        let local = editedWhileAway ? "edited offline" : "saved before sleep"
+        #expect(machine.saves == ["saved before sleep"])
+        #expect(mac.model.draft == local)
+        try machine.restart()
+        try await until { mac.controller.isAvailable }
+        #expect(mac.model.draft == local)
+        try await mac.controller.flushDraft()
+        #expect(machine.saves == (editedWhileAway ? ["saved before sleep", local] : [local]))
+    }
+
+    @Test(arguments: [false, true])
+    func reconnectAfterClaimAndSendClearsOnlyTheConfirmedEdit(editedWhileAway: Bool) async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        defer { mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+
+        mac.model.draft = "original"
+        try await mac.controller.flushDraft()
+        mac.controller.stop()
+        if editedWhileAway { mac.model.draft = "new edit" } // Same length, different text.
+        try await until { phone.controller.remoteDraft?.holder == mac.controller.seat }
+        try await phone.controller.claimDraft()
+        await phone.model.submit { body, _ in
+            #expect(body == "original")
+            return ChatSteerReceipt(steerID: "steer", sentence: "Saved")
+        }
+        try await phone.controller.flushDraft()
+        #expect(machine.saves == ["original", ""])
+
+        mac.controller.start()
+        try await until { mac.controller.isAvailable }
+        #expect(mac.model.draft == (editedWhileAway ? "new edit" : ""))
+        if !editedWhileAway {
+            try await mac.controller.flushDraft()
+            #expect(machine.saves == ["original", ""])
+        }
+    }
+
+    @Test func claimArrivingBeforeTheSaveReplyClearsOnlyAfterConfirmation() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        let phone = machine.chat("iPhone")
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish(); mac.controller.stop(); phone.controller.stop() }
+        try await until { mac.controller.isAvailable && phone.controller.isAvailable }
+        machine.saveGate = gate.stream
+        mac.model.draft = "in flight"
+        let save = Task { try await mac.controller.flushDraft() }
+        try await until { phone.controller.remoteDraft != nil }
+        try await phone.controller.claimDraft()
+        try await until { mac.controller.remoteDraft?.holder == phone.controller.seat }
+        #expect(mac.model.draft == "in flight")
+
+        gate.continuation.finish()
+        try await save.value
+        #expect(mac.model.draft.isEmpty)
+        #expect(machine.saves == ["in flight"])
+    }
+
+    @Test func staleTranscriptPausesDraftWritesEvenWithContinuityStillConnected() async throws {
+        let machine = ContinuityMachine()
+        let mac = machine.chat("Mac")
+        defer { mac.controller.stop() }
+        try await until { mac.controller.isAvailable }
+        mac.model.apply(mac.model.reading.failed("No live transcript"))
+        mac.model.draft = "local until live"
+        await #expect(throws: RegistryQueryError.self) { try await mac.controller.flushDraft() }
+        #expect(machine.saves.isEmpty)
+        mac.model.apply(.available(ChatTranscript(source: .read)))
+        try await until { machine.saves == ["local until live"] }
+    }
+
+    private func until(_ ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !ready() {
+            try #require(ContinuousClock.now < deadline, "Continuity update did not arrive")
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+}
+
+/// Only the control-connection side effects are faked. Requests still traverse
+/// RegistryQuery, and watch frames and replies decode through the real contracts.
+@MainActor
+final class ContinuityMachine {
+    private let session = "session_00000000000000000000000000000001"
+    private let route = "LOO-12"
+    private var streams: [AsyncThrowingStream<Data, any Error>.Continuation] = []
+    private var holder: ContinuitySeat?
+    private var draft = ""
+    private var draftRevision = ""
+    private var claimedDraftRevision: String?
+    private var handoffSeat: ContinuitySeat?
+    private(set) var handoffKey: TranscriptItemKey?
+    private(set) var saves: [String] = []
+    private(set) var claims: [ContinuitySeat] = []
+    var saveGate: AsyncStream<Void>?
+    var loseNextClaim = false
+    private var handedOffAt = 1001
+
+    func chat(_ device: String, receivedAt: Date? = nil) -> (model: SessionChatModel, controller: SessionContinuityController) {
+        let read = ServedRead.sessionContinuity(session: session, task: route)
+        let query = RegistryQuery(operate: { operation in
+            try await self.operate(operation)
+        }, subscribeRead: { operation in
+            #expect(operation == read)
+            let stream = AsyncThrowingStream<Data, any Error>.makeStream()
+            Task { @MainActor in
+                self.streams.append(stream.continuation)
+                do { stream.continuation.yield(try self.frame()) } catch { Issue.record(error) }
+            }
+            return LineSubscription(lines: stream.stream, checkpoint: { _ in }, cancel: { stream.continuation.finish() },
+                                    unreadable: { nil })
+        }) { _, _ in
+            Issue.record("Continuity should never run a CLI command")
+            throw RegistryQueryError("No CLI")
+        }
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)), receivedAt: receivedAt)
+        let controller = SessionContinuityController(model: model, query: query, session: session, task: route,
+                                                     seat: ContinuitySeat(id: device, device: device))
+        controller.start()
+        return (model, controller)
+    }
+
+    func disconnect() {
+        let frame = Data(#"{"answers":null,"unavailable":"offline","body":null,"read_at":null}"#.utf8)
+        for stream in streams { stream.yield(frame) }
+    }
+
+    func restart() throws {
+        holder = nil
+        draft = ""
+        claimedDraftRevision = nil
+        try publish()
+    }
+
+    private func operate(_ operation: ServerOperation) async throws -> RawJSON {
+        switch operation {
+        case .sessionDraftSet(let id, let task, let seat, let text):
+            #expect(id == session && task == route)
+            try #require(holder == nil || holder == seat)
+            saves.append(text)
+            holder = text.isEmpty ? nil : seat
+            draft = text
+            draftRevision = UUID().uuidString
+            try publish()
+            let response = RawJSON(try JSONSerialization.data(withJSONObject: body()))
+            if let saveGate { for await _ in saveGate {} }
+            return response
+        case .sessionDraftClaim(let id, let task, let seat):
+            #expect(id == session && task == route)
+            _ = try #require(holder)
+            claims.append(seat)
+            if holder != seat {
+                claimedDraftRevision = draftRevision
+                holder = seat
+                draftRevision = UUID().uuidString
+            }
+            try publish()
+            if loseNextClaim {
+                loseNextClaim = false
+                throw RegistryQueryError("Reply lost")
+            }
+            return RawJSON(try JSONSerialization.data(withJSONObject: ["text": draft, "continuity": body()]))
+        case .sessionReadingHandoff(let id, let task, let seat, let key):
+            #expect(id == session && task == route)
+            handoffSeat = seat
+            handoffKey = key
+            handedOffAt += 1
+        default:
+            Issue.record("Non-continuity operation on the Chat control connection")
+            throw RegistryQueryError("Unexpected operation")
+        }
+        try publish()
+        return RawJSON(try JSONSerialization.data(withJSONObject: body()))
+    }
+
+    private func body() -> [String: Any] {
+        let draft: Any = holder.map {
+            ["holder": ["id": $0.id, "device": $0.device], "char_count": self.draft.unicodeScalars.count,
+             "updated_at": 1001, "revision": draftRevision]
+        } as Any? ?? NSNull()
+        let handoff: Any
+        if let key = handoffKey, let seat = handoffSeat {
+            handoff = ["from": ["id": seat.id, "device": seat.device], "handed_off_at": handedOffAt, "last_read_key":
+                ["source_gen": key.sourceGen, "record_locator": key.recordLocator, "part_ordinal": key.partOrdinal]]
+        } else {
+            handoff = NSNull()
+        }
+        return ["session_id": session, "draft": draft, "handoff": handoff,
+                "claimed_draft_revision": claimedDraftRevision as Any? ?? NSNull()]
+    }
+
+    private func frame() throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "answers": NSNull(), "unavailable": NSNull(), "body": body(), "read_at": NSNull(),
+        ])
+    }
+
+    private func publish() throws {
+        let frame = try frame()
+        for stream in streams { stream.yield(frame) }
+    }
+}

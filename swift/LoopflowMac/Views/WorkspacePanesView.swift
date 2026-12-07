@@ -920,9 +920,18 @@ struct SessionPaneView: View {
         }
         .background {
             if headless == nil && mode == .chat && isFocused {
-                SessionPanePeekMonitor { held in peeking = held ? key : nil }
-                    .id(key)
+                SessionPanePeekMonitor(onChange: { held in peeking = held ? key : nil }, onHandoff: {
+                    guard peeking == nil, let model = transcript?.model, model.canHandoffReading else { return false }
+                    Task { await model.handoffReading() }
+                    return true
+                }).id(key)
             }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            transcript?.sleep()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            transcript?.wake()
         }
         .onChange(of: mode == .chat ? key : nil, initial: true) { _, visibleKey in
             peeking = nil
@@ -1494,13 +1503,18 @@ struct PaneHoverRegion: NSViewRepresentable {
 /// DesktopActions can only express the downstroke.
 struct SessionPanePeekMonitor: NSViewRepresentable {
     let onChange: (Bool) -> Void
+    let onHandoff: () -> Bool
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
-    func updateNSView(_ view: TrackingView, context: Context) { view.onChange = onChange }
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onChange = onChange
+        view.onHandoff = onHandoff
+    }
     static func dismantleNSView(_ view: TrackingView, coordinator: ()) { view.stop() }
 
     final class TrackingView: NSView {
         var onChange: ((Bool) -> Void)?
+        var onHandoff: (() -> Bool)?
         private var monitor: Any?
         private var holding = false
 
@@ -1513,23 +1527,27 @@ struct SessionPanePeekMonitor: NSViewRepresentable {
                                                        name: name, object: window)
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
-                guard let self, let window else { return event }
+                guard let self, let window, event.window === window else { return event }
                 return self.handle(event, in: window)
             }
         }
 
         func handle(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
-            guard event.window === window, event.keyCode == 0x32 else { return event }
+            let isPeekKey = event.keyCode == 0x32
             if event.type == .keyUp {
-                guard holding else { return event }
+                guard isPeekKey, holding else { return event }
                 endHold()
                 return nil
             }
-            if holding { return nil }
+            if isPeekKey, holding { return nil }
             guard window.isKeyWindow, window.attachedSheet == nil,
                   !(window.firstResponder is NSTextView), !(window.firstResponder is NSTextField),
                   event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty
             else { return event }
+            if !isPeekKey {
+                guard !holding, !event.isARepeat, event.charactersIgnoringModifiers == "h" else { return event }
+                return onHandoff?() == true ? nil : event
+            }
             if !event.isARepeat {
                 holding = true
                 onChange?(true)

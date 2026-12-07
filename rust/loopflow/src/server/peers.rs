@@ -61,9 +61,9 @@ impl PeerPool {
         )
     }
 
-    /// Attach reads a ticket. Starting or closing a terminal may have taken
-    /// effect even when its answer is lost.
-    pub fn terminal(
+    /// Attach reads a ticket. A mutation may have taken effect even when its
+    /// answer is lost, so never replay it on a new pipe without a request ID.
+    pub fn operate(
         &self,
         machine: &Machine,
         sender: Option<Sender>,
@@ -481,7 +481,7 @@ while IFS= read -r ignored; do :; done"#,
         };
         assert_read_timeout(
             PeerPool::default()
-                .terminal(&machine(), None, &attach, None, &mut |_| {})
+                .operate(&machine(), None, &attach, None, &mut |_| {})
                 .expect_err("the peer ignored the attach"),
         );
     }
@@ -553,7 +553,7 @@ while IFS= read -r ignored; do :; done"#,
             machine: None,
         };
         let error = PeerPool::default()
-            .terminal(
+            .operate(
                 &machine(),
                 Some(sender(bin.path())),
                 &close,

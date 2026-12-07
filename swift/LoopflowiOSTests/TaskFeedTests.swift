@@ -12,6 +12,7 @@ actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let plan: Any
     private var transcript: SessionTranscriptPage?
+    private var supportsContinuity = false
     private var transcriptReaders: [String: String] = [:]
     private var deliveryReaders: [String: String] = [:]
     private var outgoing: [Data] = []
@@ -19,6 +20,7 @@ actor HeldServer: ServerCarrier {
     private(set) var writes: [String] = []
     private(set) var sessionSteers: [JSONValue] = []
     private(set) var terminalOperations: [String] = []
+    private(set) var readingHandoffs: [JSONValue] = []
     private(set) var subscriptions: [String] = []
     private(set) var transcriptSubscriptions: [JSONValue] = []
     /// Each write's `children`, `"null"` when it sent none.
@@ -49,6 +51,7 @@ actor HeldServer: ServerCarrier {
 
     func refuse(_ message: String) { refusal = message }
     func showTranscript(_ page: SessionTranscriptPage) { transcript = page }
+    func enableContinuity() { supportsContinuity = true }
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
         transcript = page
@@ -103,6 +106,10 @@ actor HeldServer: ServerCarrier {
             case "steer.delivery":
                 deliveryReaders[try XCTUnwrap(operation?["steer"] as? String)] = try XCTUnwrap(id)
                 answer(id, result: NSNull())
+            case "session.continuity" where supportsContinuity:
+                let id = try XCTUnwrap(id)
+                answer(id, result: NSNull())
+                reading(id, body: try emptyContinuity(for: operation))
             default:
                 notFound(id)
             }
@@ -111,6 +118,9 @@ actor HeldServer: ServerCarrier {
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "checkpoint":
             deliver(reading(id, answers: json["checkpoint"]))
+        case "request" where kind == "session.reading.handoff" && supportsContinuity:
+            readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
+            answer(id, result: try emptyContinuity(for: operation))
         case "request" where kind == "session.steer":
             sessionSteers.append(try JSONDecoder().decode(JSONValue.self, from: message))
             let url = try XCTUnwrap(Bundle(for: TaskFeedTests.self)
@@ -145,6 +155,11 @@ actor HeldServer: ServerCarrier {
     func close() async {
         receiving?.resume(returning: nil)
         receiving = nil
+    }
+
+    private func emptyContinuity(for operation: [String: Any]?) throws -> [String: Any] {
+        ["session_id": try XCTUnwrap(operation?["session"] as? String),
+         "draft": NSNull(), "handoff": NSNull(), "claimed_draft_revision": NSNull()]
     }
 
     private func answer(_ id: String?, result: Any) {

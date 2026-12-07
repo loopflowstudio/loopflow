@@ -229,6 +229,9 @@ keystrokes or resizes.
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
   and matching PR references open its diff or pull request.
+- Click **Continue on iPhone** in the Chat toolbar to save your reading position
+  and pending draft text without touching the running terminal. See
+  [Pick up between Mac and iPhone](#pick-up-between-mac-and-iphone).
 
 #### Compose, cite, and run local commands
 
@@ -287,14 +290,15 @@ With the transcript focused, use these shortcuts.
 | `y` | Copy the focused turn as Markdown |
 | `G` | Jump to the latest turn |
 | `/` | Focus the composer |
+| `h` | Save the reading position for iPhone (interactive Sessions) |
 | `v` or **⌘⇧D** | Cycle detail (**All**, **Compact**, **Zen**); **⌘⇧D** works from the composer too |
 | `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** stays Navigate) |
 | `Esc` | Close the nearest layer: command list → completion picker → Find → cite pill → composer focus → turn focus |
 
 Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) apply only
 when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
-**⌘S**. Every Chat action also appears in **Settings → Shortcuts** and
-`lf desktop actions`.
+**⌘S**. Chat actions other than the bare `h` shortcut also appear in
+**Settings → Shortcuts** and `lf desktop actions`.
 
 #### Headless Sessions
 
@@ -321,7 +325,8 @@ ends.
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. **Steer Session** stays available while active |
 | Stream disconnects or Machine unreachable | Last good rows stay visible with their time, the draft is kept, and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
-| Task runs on another Machine | Live transcript, paging, `@file` completion, and steers routed to the Task's Machine (follows Task moves); `!cmd` points to the Shell tab (**⌃\`**); **TUI** stays one toggle away for interactive Sessions |
+| Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
+| Task runs on another Machine | Live transcript, paging, `@file` completion, steers, drafts, and reading handoffs follow the Task to its Machine. `!cmd` points to the Shell tab (**⌃\`**). **TUI** stays one toggle away for interactive Sessions |
 
 ### Links in terminal panes
 
@@ -761,6 +766,58 @@ list).
   names the Machine, and offers **Retry**. If the Machine answers that the
   conversation is missing, **Session** shows **Session not found** with
   **Retry** (and **Use terminal here** on interactive Sessions).
+
+### Pick up between Mac and iPhone
+
+Click **Continue on iPhone** in Mac Chat. In an interactive Session, you can
+also press `h` with the transcript focused. Chat saves pending draft text before
+recording the bottom-most visible item. The button becomes available once an
+item is visible. To hand off in the
+other direction, tap **Continue on Mac** on the phone. Both actions leave the
+running terminal and its grid untouched.
+
+Open the same Session on iPhone. If the handoff is newer than the last
+transcript the phone received, Chat scrolls once to the marked item. An open
+Chat follows a new handoff as it arrives. The mark works inside a folded
+**Compact** read group or a hidden **Zen** item. It appears only while the
+item is in the loaded window.
+
+```text
+─────── Read on Mac up to here ───────
+  (newer turns and tool runs below)
+
+Mac is drafting (38 chars) · Continue here
+[ Steer Session…                          ]
+```
+
+Tap **Continue here** to move the text into the phone’s composer. If it already
+contains text, Chat asks before replacing it. The Mac clears its confirmed
+copy if you haven’t edited it, even if the phone sends it before the Mac wakes.
+Attachments and stashed drafts stay on their device.
+
+An ended headless Session stays read-only. You can read its transcript and any
+catch-up summary, but can no longer share a draft or send a reading handoff.
+
+Each Session has one shared draft. Typing saves it after a short pause, and
+sending or emptying the composer clears it immediately. Other devices see the
+holder and character count until they claim it. The owning Machine keeps drafts
+and handoffs in memory and prunes them on writes after 24 idle hours. Requests
+follow a Task when it moves Machines, but its saved position and draft stay on
+the previous Machine. Local composer text survives a disconnect or server
+restart. Chat and steers also work with older servers.
+
+After a disconnect, Mac sleep, or iPhone suspend, Chat counts committed activity
+past the last received item. A relaunched iPhone uses its cached transcript and
+receipt time. Switching to another Mac app keeps the transcript live.
+
+```text
+While away (4 min): 2 turns finished, 3 commands ran, none failed.
+```
+
+The summary counts finished or interrupted turns, commands, file edits, failed
+tools, and omitted records. An empty interval stays quiet. If the last received
+item has aged past the loaded window, Chat reports that limit. When both rules
+appear, Chat scrolls to the reading handoff.
 
 ## Script Desktop
 

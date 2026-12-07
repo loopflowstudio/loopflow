@@ -11,6 +11,7 @@ use tokio::sync::{broadcast, watch, Notify};
 use tokio::task::AbortHandle;
 use tokio_util::task::AbortOnDropHandle;
 
+use super::continuity::SessionContinuityStore;
 use super::outbox::{Materializing, Outbox, Retained};
 use super::service::{deliver, lock, place_peer_read, reading_checkpoint, unavailable};
 use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK};
@@ -20,6 +21,7 @@ use loopflow_execution::machine::{client, wire::Sender};
 use loopflow_execution::read_stream::Subscription;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
+use loopflow_model::id::LfSessionId;
 use loopflow_storage::sqlite::StoreRevisions;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -33,6 +35,7 @@ struct Key {
 #[derive(Debug, Default)]
 pub(super) struct Subscriptions {
     terminals: Option<Arc<Registry>>,
+    continuity: Arc<SessionContinuityStore>,
     demands: Mutex<HashMap<Key, Arc<Demand>>>,
     revisions: Mutex<Weak<watch::Receiver<Option<StoreRevisions>>>>,
 }
@@ -100,9 +103,13 @@ pub(super) struct Delivery {
 }
 
 impl Subscriptions {
-    pub(super) fn new(terminals: Option<Arc<Registry>>) -> Self {
+    pub(super) fn new(
+        terminals: Option<Arc<Registry>>,
+        continuity: Arc<SessionContinuityStore>,
+    ) -> Self {
         Self {
             terminals,
+            continuity,
             ..Self::default()
         }
     }
@@ -676,12 +683,49 @@ impl Producer {
         }
     }
 
+    async fn continuity(&self, session: LfSessionId, select: Option<Vec<String>>) -> Result<()> {
+        let Some(continuity) = self
+            .registry
+            .upgrade()
+            .map(|registry| registry.continuity.clone())
+        else {
+            return Ok(());
+        };
+        // Only admission of an untracked Session needs the durable registry.
+        let mut state =
+            tokio::task::spawn_blocking(move || continuity.subscribe(session)).await??;
+        self.latest.send_modify(|latest| latest.ready = true);
+        loop {
+            let generation = lock(&self.requested).generation;
+            let room = Materializing::reserve().await?;
+            let body = serde_json::to_value(&*state.borrow_and_update())?;
+            let body = match &select {
+                Some(paths) => loopflow_execution::engine::select::select(&body, paths),
+                None => body,
+            };
+            self.publish(
+                Some(own_frame(None, Some(&body))?),
+                Vec::new(),
+                generation,
+                room,
+            )?;
+            tokio::select! {
+                _ = self.wake.notified() => {}
+                changed = state.changed() => changed?,
+            }
+        }
+    }
+
     async fn here(&self, query: Read, select: Option<Vec<String>>) -> Result<()> {
         let Some(query) = self.place(query).await? else {
             return Ok(());
         };
-        if let Read::TaskFilesWatch { issue } = query {
-            return self.files(issue, select).await;
+        match query {
+            Read::TaskFilesWatch { issue } => return self.files(issue, select).await,
+            Read::SessionContinuity { session, .. } => {
+                return self.continuity(session, select).await
+            }
+            _ => {}
         }
         let Self {
             id: _id,

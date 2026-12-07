@@ -345,13 +345,17 @@ public struct LineSubscription: Sendable {
     /// What to say of a line this build can't decode, when the transport knows
     /// which server sent it: `ServerLink.unreadable`.
     public let unreadable: @Sendable () -> String?
+    /// Install before the first reading. A resumed link can otherwise be silent.
+    public let onReconnect: @Sendable (@escaping @Sendable () async -> Void) -> Void
 
     public init(lines: AsyncThrowingStream<Data, any Error>, checkpoint: @escaping @Sendable (Int) -> Void,
-                cancel: @escaping @Sendable () async -> Void, unreadable: @escaping @Sendable () -> String?) {
+                cancel: @escaping @Sendable () async -> Void, unreadable: @escaping @Sendable () -> String?,
+                onReconnect: @escaping @Sendable (@escaping @Sendable () async -> Void) -> Void = { _ in }) {
         self.lines = lines
         self.checkpoint = checkpoint
         self.cancel = cancel
         self.unreadable = unreadable
+        self.onReconnect = onReconnect
     }
 }
 

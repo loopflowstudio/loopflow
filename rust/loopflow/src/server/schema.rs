@@ -131,6 +131,12 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/server_diagnostics.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_page.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_transcript.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff.json"
+    ),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/session_transcript_chunk.json"
     ),
@@ -144,6 +150,26 @@ pub(super) const REQUESTS: &[&str] = &[
 /// Recorded answers and the operation each answers. A new `response`
 /// fixture must be named here; subscriptions answer null.
 const RESPONSES: &[(&str, &str, &str)] = &[
+    (
+        "session_continuity_answer",
+        "session.continuity",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity_answer.json"),
+    ),
+    (
+        "session_draft_set_answer",
+        "session.draft.set",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set_answer.json"),
+    ),
+    (
+        "session_draft_claim_answer",
+        "session.draft.claim",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json"),
+    ),
+    (
+        "session_reading_handoff_answer",
+        "session.reading.handoff",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff_answer.json"),
+    ),
     (
         "steer_delivery_answer",
         "steer.delivery",

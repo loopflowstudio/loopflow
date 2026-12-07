@@ -2201,6 +2201,23 @@
         }
       ]
     },
+    "ContinuitySeat": {
+      "additionalProperties": false,
+      "description": "One install, independently of its connection to the owning Machine.",
+      "properties": {
+        "device": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "device"
+      ],
+      "type": "object"
+    },
     "ConversationRelation": {
       "description": "Whether the caller is already in the conversation a link opens.",
       "enum": [
@@ -2857,6 +2874,10 @@
         "checks"
       ],
       "type": "object"
+    },
+    "DraftText": {
+      "description": "The private text accepted by a save and returned only by a claim.",
+      "type": "string"
     },
     "DropSide": {
       "description": "Where a dragged member lands relative to its target.",
@@ -7861,6 +7882,66 @@
         },
         {
           "additionalProperties": false,
+          "description": "The held draft's metadata and last reading handoff. Never draft text.",
+          "examples": [
+            {
+              "kind": "session.continuity",
+              "session": "session_00000000000000000000000000000001",
+              "task": null
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.continuity",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "task": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "task"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionContinuity"
+          },
+          "x-result-example": {
+            "claimed_draft_revision": null,
+            "draft": {
+              "char_count": 38,
+              "holder": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
+              "updated_at": 1796507003000
+            },
+            "handoff": {
+              "from": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "handed_off_at": 1796507004000,
+              "last_read_key": {
+                "part_ordinal": 0,
+                "record_locator": "line:18",
+                "source_gen": "gen_1"
+              }
+            },
+            "session_id": "session_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "How the Sessions that could read this saved steer are receiving it.",
           "examples": [
             {
@@ -12546,6 +12627,216 @@
         },
         {
           "additionalProperties": false,
+          "description": "Save or clear the draft held by this install. No text in the answer.",
+          "examples": [
+            {
+              "kind": "session.draft.set",
+              "seat": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "session": "session_00000000000000000000000000000001",
+              "task": null,
+              "text": "Check the retry budget before landing."
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.draft.set",
+              "type": "string"
+            },
+            "seat": {
+              "$ref": "#/$defs/ContinuitySeat"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "task": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "text": {
+              "$ref": "#/$defs/DraftText"
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "task",
+            "seat",
+            "text"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionContinuity"
+          },
+          "x-result-example": {
+            "claimed_draft_revision": null,
+            "draft": {
+              "char_count": 38,
+              "holder": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
+              "updated_at": 1796507003000
+            },
+            "handoff": null,
+            "session_id": "session_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Transfer the draft and return its text to the claiming install.",
+          "examples": [
+            {
+              "kind": "session.draft.claim",
+              "seat": {
+                "device": "iPhone",
+                "id": "seat_iphone_1"
+              },
+              "session": "session_00000000000000000000000000000001",
+              "task": null
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.draft.claim",
+              "type": "string"
+            },
+            "seat": {
+              "$ref": "#/$defs/ContinuitySeat"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "task": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "task",
+            "seat"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionDraftClaim"
+          },
+          "x-result-example": {
+            "continuity": {
+              "claimed_draft_revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
+              "draft": {
+                "char_count": 38,
+                "holder": {
+                  "device": "iPhone",
+                  "id": "seat_iphone_1"
+                },
+                "revision": "8cb6221f-b8f1-4592-8641-06d956cad713",
+                "updated_at": 1796507012000
+              },
+              "handoff": {
+                "from": {
+                  "device": "Mac",
+                  "id": "seat_mac_1"
+                },
+                "handed_off_at": 1796507004000,
+                "last_read_key": {
+                  "part_ordinal": 0,
+                  "record_locator": "line:18",
+                  "source_gen": "gen_1"
+                }
+              },
+              "session_id": "session_00000000000000000000000000000001"
+            },
+            "text": "Check the retry budget before landing."
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Save the source install's bottom-most visible transcript item.",
+          "examples": [
+            {
+              "kind": "session.reading.handoff",
+              "last_read_key": {
+                "part_ordinal": 0,
+                "record_locator": "line:18",
+                "source_gen": "gen_1"
+              },
+              "seat": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "session": "session_00000000000000000000000000000001",
+              "task": null
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.reading.handoff",
+              "type": "string"
+            },
+            "last_read_key": {
+              "$ref": "#/$defs/TranscriptItemKey"
+            },
+            "seat": {
+              "$ref": "#/$defs/ContinuitySeat"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "task": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "task",
+            "seat",
+            "last_read_key"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionContinuity"
+          },
+          "x-result-example": {
+            "claimed_draft_revision": null,
+            "draft": {
+              "char_count": 38,
+              "holder": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19",
+              "updated_at": 1796507003000
+            },
+            "handoff": {
+              "from": {
+                "device": "Mac",
+                "id": "seat_mac_1"
+              },
+              "handed_off_at": 1796507004000,
+              "last_read_key": {
+                "part_ordinal": 0,
+                "record_locator": "line:18",
+                "source_gen": "gen_1"
+              }
+            },
+            "session_id": "session_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "One saved steer: its owner, its cross-Machine origin, whether it can\nstill be retracted, and each Session's receipt. Null when the\nMachine that answers never saved it.",
           "examples": [
             {
@@ -13419,6 +13710,48 @@
       ],
       "type": "object"
     },
+    "SessionContinuity": {
+      "additionalProperties": false,
+      "properties": {
+        "claimed_draft_revision": {
+          "description": "The outgoing draft revision from the most recent ownership transfer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionDraft"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "handoff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionReadingHandoff"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "draft",
+        "handoff",
+        "claimed_draft_revision"
+      ],
+      "type": "object"
+    },
     "SessionDelivery": {
       "properties": {
         "sentence": {
@@ -13431,6 +13764,52 @@
       "required": [
         "session",
         "sentence"
+      ],
+      "type": "object"
+    },
+    "SessionDraft": {
+      "additionalProperties": false,
+      "description": "The public metadata for a draft. The text never travels on a subscription.",
+      "properties": {
+        "char_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "holder": {
+          "$ref": "#/$defs/ContinuitySeat"
+        },
+        "revision": {
+          "description": "Opaque identity of this saved draft at this holder.",
+          "type": "string"
+        },
+        "updated_at": {
+          "description": "Unix time in milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "holder",
+        "char_count",
+        "updated_at",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "SessionDraftClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "continuity": {
+          "$ref": "#/$defs/SessionContinuity"
+        },
+        "text": {
+          "$ref": "#/$defs/DraftText"
+        }
+      },
+      "required": [
+        "text",
+        "continuity"
       ],
       "type": "object"
     },
@@ -13894,6 +14273,28 @@
         "observed_at",
         "source",
         "text"
+      ],
+      "type": "object"
+    },
+    "SessionReadingHandoff": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/ContinuitySeat"
+        },
+        "handed_off_at": {
+          "description": "Unix time in milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "last_read_key": {
+          "$ref": "#/$defs/TranscriptItemKey"
+        }
+      },
+      "required": [
+        "from",
+        "last_read_key",
+        "handed_off_at"
       ],
       "type": "object"
     },

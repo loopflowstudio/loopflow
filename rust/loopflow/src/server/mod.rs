@@ -2,6 +2,7 @@
 mod answers;
 pub(crate) mod boundary;
 pub mod connect;
+pub(crate) mod continuity;
 mod loopback;
 mod maintenance;
 pub mod mobile;

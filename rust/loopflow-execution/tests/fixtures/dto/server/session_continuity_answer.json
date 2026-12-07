@@ -1,0 +1,31 @@
+{
+  "type": "response",
+  "id": "session-continuity-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "session_id": "session_00000000000000000000000000000001",
+    "draft": {
+      "holder": {
+        "id": "seat_mac_1",
+        "device": "Mac"
+      },
+      "char_count": 38,
+      "updated_at": 1796507003000,
+      "revision": "7f47e8ef-13de-4e13-9abe-82bee15b7d19"
+    },
+    "handoff": {
+      "from": {
+        "id": "seat_mac_1",
+        "device": "Mac"
+      },
+      "last_read_key": {
+        "source_gen": "gen_1",
+        "record_locator": "line:18",
+        "part_ordinal": 0
+      },
+      "handed_off_at": 1796507004000
+    },
+    "claimed_draft_revision": null
+  },
+  "revisions": null
+}

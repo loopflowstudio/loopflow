@@ -81,6 +81,33 @@ Send the original write’s `task` with the steer ID. A null Task reads locally.
 A Task ID follows the Task to its Machine. If that Machine goes offline, the
 subscription names it in an `unavailable` frame.
 
+## Session continuity
+
+The owning Machine holds one draft and one reading handoff per Session in RAM.
+Pass the Task to route requests to its Machine. Subscriptions follow Task moves
+and report `unavailable` when the Machine goes offline. Drafts and handoffs
+stay on the Machine that received them. All four operations return `not_found`
+for an unknown Session.
+
+| Operation | Behavior |
+|---|---|
+| `session.continuity` | Read or subscribe to draft metadata, the last claimed revision, and the reading handoff. All three are null for an untouched Session. |
+| `session.draft.set` | Save text under the install’s seat ID, or clear it with `""`. A draft held by another seat returns `conflict`. Each nonempty save gets a new revision. |
+| `session.draft.claim` | Transfer ownership and return the text to the caller. Claiming as the holder returns the same draft and revision. An empty draft returns `not_found`. |
+| `session.reading.handoff` | Record the source seat, its last visible item key, and the time in Unix milliseconds. Await the draft save before sending a handoff. |
+
+On transfer, the Machine publishes the outgoing revision as
+`claimed_draft_revision` and assigns the new holder a fresh revision. The marker
+survives clearing the draft. A returning client clears its local copy only when
+the marker matches its confirmed edit. A server restart clears the draft, handoff, and claim marker.
+Draft text stays out of broadcasts, logs, SQLite, and the journal.
+[Example claim response](../../../loopflow-execution/tests/fixtures/dto/server/session_draft_claim_answer.json).
+
+Drafts accept up to 64 KiB of UTF-8. Seat IDs accept 1–128 bytes, device names
+1–64 bytes, and each transcript key string up to 512 bytes. Violations return
+`invalid`. Writes prune state idle for 24 hours. At 1,024 Sessions, admission
+evicts the oldest unwatched entry or returns `busy` when every entry is watched.
+
 ## Client contract invariants
 
 - `session.open` sends startup updates as `progress` frames with the

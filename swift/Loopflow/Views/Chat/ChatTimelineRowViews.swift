@@ -5,12 +5,52 @@ struct ChatCitationSelection {
     let text: String
 }
 
+struct ChatContinuityRule: View {
+    let label: String
+    let dismiss: (() -> Void)?
+    @Environment(\.palette) private var palette
+
+    init(_ label: String, dismiss: (() -> Void)? = nil) {
+        self.label = label
+        self.dismiss = dismiss
+    }
+
+    var body: some View {
+        HStack(spacing: Spacing.sm) {
+            hairline
+            Text(verbatim: label)
+                .font(Typography.meta)
+                .foregroundStyle(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            hairline
+            if let dismiss {
+                Button(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .font(Typography.meta)
+                        .frame(minWidth: HitTarget.control, minHeight: HitTarget.control)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss catch-up")
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+    }
+
+    private var hairline: some View {
+        VStack(spacing: 0) { Divider() }
+            .frame(minWidth: Spacing.sm)
+            .accessibilityHidden(true)
+    }
+}
+
 struct ChatTimelineRowView: View {
     let row: ChatTimelineProjection.Row
     let turn: ChatTurn
     let referencePrefixes: Set<String>
     let loadMore: (ChatItemKey) -> Void
     let model: SessionChatModel
+    let readVisibility: (ChatItemKey, Bool) -> Void
 
     @Environment(\.palette) private var palette
     @Environment(\.copyText) private var copyText
@@ -44,6 +84,10 @@ struct ChatTimelineRowView: View {
             .padding(.top, Spacing.lg)
         case .reads(let cluster):
             toolRow { reads(cluster) }
+        case .handoffRule(let handoff):
+            ChatContinuityRule("Read on \(handoff.from.device) up to here")
+        case .catchUpDigest(let digest):
+            ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
         case .item(let item):
             if row.content.isTool {
                 toolRow { itemContent(item) }
@@ -80,6 +124,8 @@ struct ChatTimelineRowView: View {
                         Divider()
                         itemContent(item)
                             .padding(.vertical, Spacing.xs)
+                            .onScrollVisibilityChange(threshold: 0.01) { readVisibility(item.key, $0) }
+                            .onDisappear { readVisibility(item.key, false) }
                     }
                 }
                 .padding(.leading, Spacing.lg)

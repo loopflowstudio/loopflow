@@ -32,6 +32,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case sessionHistoryGet(id: String)
     case sessionTranscript(id: String, task: String?, before: String?)
     case sessionTranscriptChunk(id: String, task: String?, more: String)
+    case sessionContinuity(session: String, task: String?)
     case steerDelivery(steer: String, task: String?)
     case creationGet(requestID: String, task: String?)
     case desktopViewList(directory: String)
@@ -124,7 +125,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .taskFiles(let issue, let path, let cursor, let showIgnored):
             return ["task", "files", issue, path, "--json"] + argument("--cursor", cursor)
                 + (showIgnored ? ["--show-ignored"] : [])
-        case .waveList, .wavePlan, .waveGraph, .steerDelivery:
+        case .waveList, .wavePlan, .waveGraph, .steerDelivery, .sessionContinuity:
             return nil
         case .machineSelf:
             return ["machine", "self", "--json"]
@@ -201,6 +202,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("session.transcript", ["id": id, "task": task, "before": before])
         case .sessionTranscriptChunk(let id, let task, let more):
             TaggedFields("session.transcript.chunk", ["id": id, "task": task, "more": more])
+        case .sessionContinuity(let session, let task):
+            TaggedFields("session.continuity", ["session": session, "task": task])
         case .steerDelivery(let steer, let task):
             TaggedFields("steer.delivery", ["steer": steer, "task": task])
         case .creationGet(let requestID, let task): TaggedFields("creation.get", ["request_id": requestID, "task": task])
@@ -642,6 +645,7 @@ public struct RegistryQuery: Sendable {
     private var write: @Sendable (ServedWrite) async throws -> String
     /// A change under its request ID, with its result and any advanced revisions.
     private var change: @Sendable (ServedWrite, String) async throws -> ServerAnswer
+    private let operate: @Sendable (ServerOperation) async throws -> RawJSON
     /// A served subscription; nil where the transport has none (the CLI).
     private let observeRead: (@Sendable (ServedRead) -> LineSubscription)?
     private let observeWork: (@Sendable () async throws -> WorkObservation)?
@@ -653,6 +657,9 @@ public struct RegistryQuery: Sendable {
         serve: (@Sendable (ServedRead) async throws -> ReadOutput)? = nil,
         write: (@Sendable (ServedWrite) async throws -> String)? = nil,
         change: (@Sendable (ServedWrite, String) async throws -> ServerAnswer)? = nil,
+        operate: @escaping @Sendable (ServerOperation) async throws -> RawJSON = { _ in
+            throw RegistryQueryError("This operation requires a Machine server")
+        },
         subscribeRead: (@Sendable (ServedRead) -> LineSubscription)? = nil,
         subscribeWork: (@Sendable () async throws -> WorkObservation)? = nil,
         run: @escaping RegistryRunner
@@ -681,6 +688,7 @@ public struct RegistryQuery: Sendable {
             return ServerAnswer(result: RawJSON(Data(stdout.utf8)), revisions: nil)
         }
         self.run = run
+        self.operate = operate
         self.observeWork = subscribeWork
         self.observeRead = subscribeRead
     }
@@ -903,6 +911,27 @@ public struct RegistryQuery: Sendable {
     /// Replacement tail pages as `SubscriptionFrame<SessionTranscriptPage>` lines.
     public func subscribeSessionTranscript(id: String, task: String?) throws -> LineSubscription {
         try subscribe(.sessionTranscript(id: id, task: task, before: nil))
+    }
+
+    public func sessionContinuity(session: String, task: String?) async throws -> SessionContinuity {
+        try await serve(.sessionContinuity(session: session, task: task)).decode(SessionContinuity.self)
+    }
+
+    public func subscribeSessionContinuity(session: String, task: String?) throws -> LineSubscription {
+        try subscribe(.sessionContinuity(session: session, task: task))
+    }
+
+    public func setSessionDraft(session: String, task: String?, seat: ContinuitySeat, text: String) async throws -> SessionContinuity {
+        try await operate(.sessionDraftSet(session: session, task: task, seat: seat, text: text)).decode()
+    }
+
+    public func claimSessionDraft(session: String, task: String?, seat: ContinuitySeat) async throws -> SessionDraftClaim {
+        try await operate(.sessionDraftClaim(session: session, task: task, seat: seat)).decode()
+    }
+
+    public func handoffSessionReading(session: String, task: String?, seat: ContinuitySeat,
+                                      lastReadKey: TranscriptItemKey) async throws -> SessionContinuity {
+        try await operate(.sessionReadingHandoff(session: session, task: task, seat: seat, lastReadKey: lastReadKey)).decode()
     }
 
     /// One store-driven reading keeps position, readiness and run history

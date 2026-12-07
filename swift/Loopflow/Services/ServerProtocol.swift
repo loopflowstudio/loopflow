@@ -214,6 +214,9 @@ public enum ServerOperation: Encodable, Sendable {
     case config(ConfigOperation)
     /// The unchanged payload of a submitted creation; never arbitrary command replay.
     case submittedCreation(JSONValue)
+    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String)
+    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat)
+    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?)
@@ -258,6 +261,15 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(bytes, forKey: .bytes)
         case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
+        case .sessionDraftSet(let session, let task, let seat, let text):
+            try TaggedFields("session.draft.set", ["session": session, "task": task, "seat": seat, "text": text])
+                .encode(to: encoder, tag: "kind")
+        case .sessionDraftClaim(let session, let task, let seat):
+            try TaggedFields("session.draft.claim", ["session": session, "task": task, "seat": seat])
+                .encode(to: encoder, tag: "kind")
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey):
+            try TaggedFields("session.reading.handoff", ["session": session, "task": task, "seat": seat, "last_read_key": lastReadKey])
+                .encode(to: encoder, tag: "kind")
         case .sessionAttach(let session, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

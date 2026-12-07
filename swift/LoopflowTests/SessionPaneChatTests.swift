@@ -390,6 +390,61 @@ struct SessionPaneChatTests {
         #expect(try !press("s", 1, .command)) // Leave the file's local save shortcut alone.
     }
 
+    @Test func handoffKeyOnlyWritesContinuityWhenChatHasReadingFocus() async throws {
+        _ = NSApplication.shared
+        let operations = Mutex<[ServerOperation]>([])
+        let query = RegistryQuery(operate: { operation in
+            operations.withLock { $0.append(operation) }
+            guard case .sessionReadingHandoff(let session, _, _, _) = operation else {
+                throw RegistryQueryError("Unexpected operation")
+            }
+            return RawJSON(Data("""
+                {"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null}
+                """.utf8))
+        }, subscribeRead: { read in
+            let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
+            if case .sessionContinuity(let session, _) = read {
+                output.yield(Data("""
+                    {"answers":null,"unavailable":null,"body":{"session_id":"\(session)","draft":null,"handoff":null,"claimed_draft_revision":null},"read_at":null}
+                    """.utf8))
+            }
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
+        }) { _, _ in throw RegistryQueryError("Unexpected CLI invocation") }
+        let (view, chat, workspace, _, _) = try chatFixture(query: query)
+        let window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 540),
+                               styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view)
+        defer { window.contentView = nil }
+        let key = ChatItemKey(sourceGen: "keys", recordLocator: "1", partOrdinal: 0)
+        let item = ChatItem(key: key, content: .message(body: ChatText("Read on your phone")))
+        let turn = ChatTurn(key: key, conversation: .init(harness: "codex", agentSessionID: "keys"),
+                            state: .ended, items: [item])
+        chat.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+        try await window.settle { chat.canHandoffReading }
+        let monitor = try #require(window.descendants(SessionPanePeekMonitor.TrackingView.self).first)
+        let editor = try #require(window.descendants(ChatComposerInputMac.Editor.self).first)
+        let h = try terminalKeyEvent("h", 4)
+        try #require(window.makeFirstResponder(editor))
+        #expect(monitor.handle(h, in: window) === h)
+        #expect(operations.withLock { $0 }.isEmpty)
+        try #require(window.makeFirstResponder(nil))
+        let modified = try terminalKeyEvent("h", 4, .command)
+        #expect(monitor.handle(modified, in: window) === modified)
+        try #require(monitor.handle(h, in: window) == nil)
+        try await window.settle { chat.continuityNotice != nil }
+        #expect(chat.continuityNotice == "Reading position saved for iPhone. This Session keeps running here.")
+        let pane = try #require(workspace.multiplexer.sessionPane)
+        let transcript = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let writes = operations.withLock { $0 }
+        #expect(writes.count == 1)
+        if case .sessionReadingHandoff(let session, let task, let seat, let cursor) = writes.first {
+            #expect(session == transcript.sessionId && task == transcript.task)
+            #expect(seat.device == "Mac" && cursor == key)
+        } else { Issue.record("Expected only the reading handoff write") }
+        #expect(SessionTranscriptRegistry.shared.mode(for: transcript) == .chat)
+        #expect(window.terminalFocus.isEmpty)
+    }
+
     @Test func paneOffersRemoteTaskFilesAndRoadmapReferences() async throws {
         let needles = Mutex<[String?]>([])
         let query = RegistryQuery(serve: { read in
@@ -428,7 +483,8 @@ struct SessionPaneChatTests {
         let record = try session("native-chat-\(UUID())", at: location)
         let task = workspace.key.taskId
         let query = RegistryQuery(subscribeRead: { read in
-            #expect(read == .sessionTranscript(id: record.id, task: task, before: nil))
+            #expect(read == .sessionTranscript(id: record.id, task: task, before: nil)
+                    || read == .sessionContinuity(session: record.id, task: task))
             let (lines, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
             return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { continuation.finish() },
                                     unreadable: { nil })

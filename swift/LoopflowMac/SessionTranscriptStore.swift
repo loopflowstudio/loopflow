@@ -61,13 +61,14 @@ final class SessionTranscriptRegistry {
 @MainActor
 @Observable
 final class SessionTranscriptStore {
-    let model = SessionChatModel()
+    let model: SessionChatModel
     private(set) var pagingFailure: String?
 
     private let sessionID: String
     private let task: String?
     private let directory: String
     private let query: RegistryQuery
+    @ObservationIgnored private let continuity: SessionContinuityController
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
@@ -76,14 +77,22 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var visibility = 0
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
+    @ObservationIgnored private var checkpoint: (@Sendable (Int) -> Void)?
+    @ObservationIgnored private var checkpointSequence = 0
+    @ObservationIgnored private var awaitingCheckpoint: Int?
+    @ObservationIgnored private var sleeping = false
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
     init(sessionID: String, task: String?, directory: String, query: RegistryQuery) {
+        let model = SessionChatModel()
+        self.model = model
         self.sessionID = sessionID
         self.task = task
         self.directory = directory
         self.query = query
+        self.continuity = SessionContinuityController(model: model, query: query, session: sessionID,
+                                                      task: task, device: "Mac")
     }
 
     deinit {
@@ -96,16 +105,15 @@ final class SessionTranscriptStore {
         let wasVisible = visible
         hosts.insert(host)
         guard !wasVisible else { return }
+        continuity.start()
         follow()
         delivery = SteerDeliverySubscriptions(model: model, query: query)
     }
 
     func deactivate(_ host: UUID) {
         guard hosts.remove(host) != nil, !visible else { return }
-        visibility += 1
-        paging = false
-        readingTask?.cancel()
-        readingTask = nil
+        stopReading()
+        sleeping = false
         delivery = nil
         if let last = model.reading.current {
             model.apply(.unavailable(lastGood: last, reason: "Waiting for a fresh transcript", readAt: model.reading.readAt))
@@ -115,14 +123,49 @@ final class SessionTranscriptStore {
     }
 
     func retry() {
-        guard visible else { return }
-        readingTask?.cancel()
+        guard visible, !sleeping else { return }
+        stopReading()
+        failed("Waiting for a fresh transcript")
+        continuity.start()
         follow()
         delivery?.refresh()
     }
 
+    func sleep() {
+        guard visible, !sleeping else { return }
+        sleeping = true
+        stopReading()
+        failed("Waiting for a fresh transcript")
+    }
+
+    func wake() {
+        guard sleeping else { return }
+        sleeping = false
+        retry()
+    }
+
+    private func stopReading() {
+        visibility += 1
+        paging = false
+        readingTask?.cancel()
+        readingTask = nil
+        checkpoint = nil
+        awaitingCheckpoint = nil
+        continuity.stop()
+    }
+
+    private func reconnecting(visibility generation: Int) {
+        guard visibility == generation else { return }
+        failed("Reconnecting for a fresh transcript")
+        continuity.stop()
+        continuity.start()
+        checkpointSequence += 1
+        awaitingCheckpoint = checkpointSequence
+        checkpoint?(checkpointSequence)
+    }
+
     private func follow() {
-        readingTask = Task { [weak self, query, sessionID, task] in
+        readingTask = Task { [weak self, query, sessionID, task, visibility] in
             guard !Task.isCancelled else { return }
             // RegistryQuery only throws here when live reads aren't implemented
             // by this transport. A failed live link never chooses a new route.
@@ -135,13 +178,22 @@ final class SessionTranscriptStore {
                 }
                 return
             }
+            self?.checkpoint = stream.checkpoint
+            stream.onReconnect { [weak self] in
+                guard !Task.isCancelled else { return }
+                await self?.reconnecting(visibility: visibility)
+            }
             do {
                 for try await bytes in stream.lines {
                     let frame = try await Self.decodeFrame(bytes)
-                    guard !Task.isCancelled else { break }
-                    if let reason = frame.unavailable { self?.failed(reason) }
-                    else if let page = frame.body { self?.acceptTail(page, readAt: frame.readAt) }
-                    else { self?.failed("The Machine did not return a transcript") }
+                    guard let self, !Task.isCancelled else { break }
+                    if let awaitingCheckpoint {
+                        guard let answers = frame.answers, answers >= awaitingCheckpoint else { continue }
+                        self.awaitingCheckpoint = nil
+                    }
+                    if let reason = frame.unavailable { failed(reason) }
+                    else if let page = frame.body { acceptTail(page, readAt: frame.readAt) }
+                    else { failed("The Machine did not return a transcript") }
                 }
                 if !Task.isCancelled { self?.failed("Transcript stream closed") }
             } catch {

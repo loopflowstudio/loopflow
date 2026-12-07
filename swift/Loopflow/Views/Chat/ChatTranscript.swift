@@ -21,6 +21,21 @@ public struct ChatTranscript: Equatable, Sendable {
         default: nil
         }
     }
+
+    /// The bounded suffix after an exact key, or nil when the window doesn't
+    /// contain that key. An empty suffix is evidence that nothing was appended.
+    func turns(after key: ChatItemKey) -> [(state: ChatTurn.State, items: ArraySlice<ChatItem>)]? {
+        var suffix: [(ChatTurn.State, ArraySlice<ChatItem>)] = []
+        for turn in turns.reversed() {
+            if let index = turn.items.lastIndex(where: { $0.key == key }) {
+                let remaining = turn.items[(index + 1)...]
+                if !remaining.isEmpty { suffix.append((turn.state, remaining)) }
+                return suffix.reversed()
+            }
+            suffix.append((turn.state, turn.items[...]))
+        }
+        return nil
+    }
 }
 
 public enum ChatSource: Equatable, Sendable {

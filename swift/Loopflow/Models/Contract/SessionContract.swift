@@ -132,14 +132,15 @@ public struct Usage: Codable, Equatable, Sendable {
 public struct Steer: Codable, Equatable, Sendable {
     public let id: String
     public let originId: SteerOriginId
-    public let target: SteerTarget
+    public let target: SteerTarget?
     public let body: String
     public let retractedAt: Int64?
     public let retractable: Bool
+    public let sentence: String
     public let deliveries: [SessionDelivery]
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, target, body, retractable, deliveries
+        case id, target, body, retractable, sentence, deliveries
         case originId = "origin_id"
         case retractedAt = "retracted_at"
     }
@@ -148,10 +149,11 @@ public struct Steer: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         id = try fields.decode(String.self, forKey: .id)
         originId = try fields.decode(SteerOriginId.self, forKey: .originId)
-        target = try fields.decode(SteerTarget.self, forKey: .target)
+        target = try fields.decode(SteerTarget?.self, forKey: .target)
         body = try fields.decode(String.self, forKey: .body)
         retractedAt = try fields.decode(Int64?.self, forKey: .retractedAt)
         retractable = try fields.decode(Bool.self, forKey: .retractable)
+        sentence = try fields.decode(String.self, forKey: .sentence)
         deliveries = try fields.decode([SessionDelivery].self, forKey: .deliveries)
     }
 
@@ -163,6 +165,7 @@ public struct Steer: Codable, Equatable, Sendable {
         try fields.encode(body, forKey: .body)
         try fields.encode(retractedAt, forKey: .retractedAt)
         try fields.encode(retractable, forKey: .retractable)
+        try fields.encode(sentence, forKey: .sentence)
         try fields.encode(deliveries, forKey: .deliveries)
     }
 }

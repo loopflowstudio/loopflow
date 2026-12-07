@@ -84,10 +84,10 @@ retrying every 5 seconds.
 
 ## Steer read
 
-`steer.get` accepts one-shot reads and subscriptions on `Read` (retiring
-`steer.delivery`). Its `Steer` result carries `sentence` (matching the original
-steer receipt, or `Retracted <id>.` once retracted) and per-Session
-`deliveries`. A database commit that changes delivery sends an updated reading.
+`steer.get` accepts one-shot reads and subscriptions on `Read` and replaces
+`steer.delivery`. Its `Steer` result carries the current receipt `sentence`
+and per-Session `deliveries`. A database commit that changes delivery sends
+an updated reading. After retraction the sentence reads `Retracted <id>.`
 
 ```json
 {"type":"subscribe","id":"sg-1","operation":{"kind":"steer.get","steer":"11111111-1111-4111-8111-111111111111","task":"LOO-12"},"select":null,"resume":null,"sender":null}
@@ -96,6 +96,7 @@ steer receipt, or `Retracted <id>.` once retracted) and per-Session
 Send the original write’s `task` with the steer ID. A null Task reads locally.
 A Task ID follows the Task to its Machine. If that Machine goes offline, the
 subscription names it in an `unavailable` frame.
+The result's `target` is null when a repository steer has no corresponding Work.
 
 ## Session continuity
 

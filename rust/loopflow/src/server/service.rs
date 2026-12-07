@@ -2503,26 +2503,6 @@ async fn served(
         .await
         .map_err(unavailable)?
         .map_err(unavailable),
-        Operation::Server(ServerOperation::SteerGet { steer, task }) => {
-            with_machine_store(reservation, move |store| {
-                if let (Origin::Local(peers), Some(task)) = (origin, task) {
-                    use loopflow_execution::machine::task::remote_task;
-                    if let Some(route) = remote_task(&task, None)? {
-                        let (machine, sender) = crate::lf::commands::read::peer_of(&route)?;
-                        let answer = peers.query(
-                            &machine,
-                            sender,
-                            &ServerOperation::SteerGet { steer, task: None },
-                        )?;
-                        return Ok(answer.result);
-                    }
-                }
-                use loopflow_execution::engine::steer::SteerDeliveryContext;
-                let context = SteerDeliveryContext::Server(terminals.as_deref());
-                Ok(serde_json::to_value(context.steer(store, &steer)?)?)
-            })
-            .await
-        }
         Operation::Server(ServerOperation::SteerPreview { target }) => {
             with_machine_store(reservation, move |store| {
                 use loopflow_model::contract::SteerTarget;

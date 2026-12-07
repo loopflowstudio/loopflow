@@ -808,8 +808,6 @@ clearInterval(alive);
 fn public_commands_save_steers_without_launching_providers() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
-    let task =
-        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     let run = |args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_lf"))
             .env_clear()
@@ -830,7 +828,24 @@ fn public_commands_save_steers_without_launching_providers() {
         );
         String::from_utf8(output.stdout).unwrap()
     };
-    run(&["--repo", ".", "steer", "REPOSITORY_DIRECTION"]);
+    let repository: serde_json::Value = serde_json::from_str(&run(&[
+        "--repo",
+        ".",
+        "steer",
+        "REPOSITORY_DIRECTION",
+        "--json",
+    ]))
+    .unwrap();
+    assert_eq!(repository["delivery"]["reached"], "owner");
+    assert_eq!(
+        repository["delivery"]["sentence"],
+        format!(
+            "Saved {} · the next matching Session will read it when it runs",
+            repository["steer_id"].as_str().unwrap()
+        )
+    );
+    let task =
+        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
     run(&[
         "--wave",
         task.task.wave_id.as_ref().unwrap().as_str(),

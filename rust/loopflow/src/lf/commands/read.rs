@@ -24,7 +24,7 @@ use super::usage;
 use super::waves::desktop_waves;
 use crate::lf::SessionListArgs;
 use crate::server::continuity::SessionContinuityStore;
-use loopflow_execution::engine::steer::{SteerDelivery, SteerDeliveryContext};
+use loopflow_execution::engine::steer::SteerDeliveryContext;
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, Response};
 use loopflow_execution::machine::connection::local_machine;
@@ -123,10 +123,10 @@ pub enum Read {
         #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
-    /// How the Sessions that could read this saved steer are receiving it.
-    #[serde(rename = "steer.delivery")]
-    #[schemars(extend("x-result" = generator.subschema_for::<SteerDelivery>()))]
-    SteerDelivery {
+    /// A saved steer and its delivery. Null when the answering Machine never saved it.
+    #[serde(rename = "steer.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::Steer>>()))]
+    SteerGet {
         steer: SteerId,
         /// The Session's Task: read delivery wherever the Task runs.
         #[serde(deserialize_with = "Option::deserialize")]
@@ -501,7 +501,7 @@ impl Read {
             Self::WaveList
             | Self::WavePlan { .. }
             | Self::WaveGraph { .. }
-            | Self::SteerDelivery { .. }
+            | Self::SteerGet { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. } => return None,
             Self::SessionHistoryGet { id } => words(&["session", "history", "show", id]),
@@ -928,7 +928,7 @@ impl Read {
             Self::TaskGet { .. }
                 | Self::TaskStatus { .. }
                 | Self::TaskFilesWatch { .. }
-                | Self::SteerDelivery { task: Some(_), .. }
+                | Self::SteerGet { task: Some(_), .. }
                 | Self::SessionContinuity { task: Some(_), .. }
                 | Self::SessionTranscript {
                     task: Some(_),
@@ -946,7 +946,7 @@ impl Read {
             | Self::SessionList {
                 task: Some(issue), ..
             }
-            | Self::SteerDelivery {
+            | Self::SteerGet {
                 task: Some(issue), ..
             }
             | Self::SessionContinuity {
@@ -1019,11 +1019,11 @@ impl Read {
                 None,
                 super::session_history::SessionView::Summary,
             )?),
-            Self::SteerDelivery { steer, .. } => {
+            Self::SteerGet { steer, .. } => {
                 let store = loopflow_execution::store::read_existing_registry()?
                     .ok_or_else(|| anyhow::anyhow!("no Loopflow store exists on this Machine"))?;
                 let _snapshot = store.sqlite.read_snapshot()?;
-                value(&steering.read(&store.sqlite, steer)?)
+                value(&steering.steer(&store.sqlite, steer)?)
             }
             Self::SessionTranscript { id, before, .. } => {
                 value(&super::session_transcript::page(id, before.as_deref())?)
@@ -1362,7 +1362,7 @@ impl Read {
             | Self::SessionTranscript { .. }
             | Self::SessionTranscriptChunk { .. }
             | Self::SessionContinuity { .. }
-            | Self::SteerDelivery { .. }
+            | Self::SteerGet { .. }
             | Self::CreationGet { .. }
             | Self::ViewSelect { .. }
             | Self::SessionCard { .. }
@@ -1461,7 +1461,7 @@ impl Read {
                 super::waves::subscribe_task_status(&directory, issue, transport)
             }
             Self::SessionHistory(window) => super::activity::subscribe(window, transport),
-            Self::SteerDelivery { steer, .. } => {
+            Self::SteerGet { steer, .. } => {
                 use loopflow_execution::read_stream::{self, Watch};
                 read_stream::start(
                     Watch::Database,
@@ -1471,7 +1471,7 @@ impl Read {
                         async move {
                             let store = read_stream::require_store(store)?;
                             Ok(SteerDeliveryContext::Server(terminals.as_deref())
-                                .read(&store.sqlite, &steer)?)
+                                .steer(&store.sqlite, &steer)?)
                         }
                     },
                     transport,

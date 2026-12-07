@@ -103,7 +103,6 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_state.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_boundary.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_steers.json"),
-    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_preview.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_get.json"),
@@ -170,11 +169,6 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "session_reading_handoff_answer",
         "session.reading.handoff",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_reading_handoff_answer.json"),
-    ),
-    (
-        "steer_delivery_answer",
-        "steer.delivery",
-        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery_answer.json"),
     ),
     (
         "session_transcript_answer",

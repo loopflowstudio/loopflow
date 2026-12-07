@@ -7942,17 +7942,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "How the Sessions that could read this saved steer are receiving it.",
+          "description": "A saved steer and its delivery. Null when the answering Machine never saved it.",
           "examples": [
             {
-              "kind": "steer.delivery",
+              "kind": "steer.get",
               "steer": "11111111-1111-4111-8111-111111111111",
               "task": "MTG-419"
             }
           ],
           "properties": {
             "kind": {
-              "const": "steer.delivery",
+              "const": "steer.get",
               "type": "string"
             },
             "steer": {
@@ -7973,18 +7973,32 @@
           ],
           "type": "object",
           "x-result": {
-            "$ref": "#/$defs/SteerDelivery"
-          },
-          "x-result-example": {
-            "reached": "owner",
-            "runs_on": null,
-            "sentence": "Saved 11111111-1111-4111-8111-111111111111 · \"MTG-419\" already received it",
-            "sessions": [
+            "anyOf": [
               {
-                "sentence": "\"MTG-419\" already received it",
-                "session": "session_00000000000000000000000000000001"
+                "$ref": "#/$defs/Steer"
+              },
+              {
+                "type": "null"
               }
             ]
+          },
+          "x-result-example": {
+            "body": "Keep the public API small",
+            "deliveries": [
+              {
+                "sentence": "Task conversation \"MTG-419 parser\" already received it",
+                "session": "session_5e55105e000040008000000000000001"
+              }
+            ],
+            "id": "11111111-1111-4111-8111-111111111111",
+            "origin_id": "origin_6a270ff8848254c89ba623d2786d9769",
+            "retractable": false,
+            "retracted_at": null,
+            "sentence": "Saved 11111111-1111-4111-8111-111111111111 · Task conversation \"MTG-419 parser\" already received it",
+            "target": {
+              "kind": "work",
+              "work_id": "task_00000000000040008000000000000001"
+            }
           }
         },
         {
@@ -12899,66 +12913,6 @@
         },
         {
           "additionalProperties": false,
-          "description": "One saved steer: its owner, its cross-Machine origin, whether it can\nstill be retracted, and each Session's receipt. Null when the\nMachine that answers never saved it.",
-          "examples": [
-            {
-              "kind": "steer.get",
-              "steer": "11111111-1111-4111-8111-111111111111",
-              "task": "MTG-419"
-            }
-          ],
-          "properties": {
-            "kind": {
-              "const": "steer.get",
-              "type": "string"
-            },
-            "steer": {
-              "$ref": "#/$defs/SteerId"
-            },
-            "task": {
-              "description": "The steer's Task: the server reads it wherever the Task runs.",
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "kind",
-            "steer",
-            "task"
-          ],
-          "type": "object",
-          "x-result": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/Steer"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "x-result-example": {
-            "body": "Keep the public API small",
-            "deliveries": [
-              {
-                "sentence": "Task conversation \"MTG-419 parser\" already received it",
-                "session": "session_5e55105e000040008000000000000001"
-              }
-            ],
-            "id": "11111111-1111-4111-8111-111111111111",
-            "origin_id": "origin_6a270ff8848254c89ba623d2786d9769",
-            "retractable": false,
-            "retracted_at": null,
-            "target": {
-              "kind": "work",
-              "work_id": "task_00000000000040008000000000000001"
-            }
-          }
-        },
-        {
-          "additionalProperties": false,
           "description": "Who would read a steer sent now to `target`, by the resolver\ndelivery uses: nothing is saved. Null when the target is not here.",
           "examples": [
             {
@@ -15561,8 +15515,19 @@
             "null"
           ]
         },
+        "sentence": {
+          "type": "string"
+        },
         "target": {
-          "$ref": "#/$defs/SteerTarget"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SteerTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Repository-scoped steers can be saved before the repository has a Work."
         }
       },
       "required": [
@@ -15572,6 +15537,7 @@
         "body",
         "retracted_at",
         "retractable",
+        "sentence",
         "deliveries"
       ],
       "type": "object"
@@ -25171,8 +25137,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 20,
-  "x-revision": 20,
+  "x-min-revision": 21,
+  "x-revision": 21,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

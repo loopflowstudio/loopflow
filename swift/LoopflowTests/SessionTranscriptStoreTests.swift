@@ -200,15 +200,15 @@ struct SessionTranscriptStoreTests {
         let (delivery, deliveryFrames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
         let receipt = try JSONDecoder().decode(SteerReceipt.self, from: answer)
-        let deliveredBytes = try loadFixtureData("steer_delivery.json")
-        let delivered = try JSONDecoder().decode(SteerDelivery.self, from: deliveredBytes)
+        let reading = try loadSteerReading()
+        let delivered = try reading.decode(Steer.self)
         let operations = Mutex<[String]>([])
         let deliveryClosed = Mutex(false)
         let query = registry(subscribe: { read in
             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
                 return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
             }
-            #expect(read == .steerDelivery(steer: receipt.steerID, task: Self.task))
+            #expect(read == .steerGet(steer: receipt.steerID, task: Self.task))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: {
                 deliveryClosed.withLock { $0 = true }
             }, unreadable: { nil })
@@ -255,14 +255,17 @@ struct SessionTranscriptStoreTests {
         #expect(operations.withLock { $0 } == [submission.id, submission.id])
         #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt(task: Self.task)))
 
-        deliveryFrames.yield(frame(deliveredBytes))
+        deliveryFrames.yield(frame(reading.bytes))
         let deliveredReceipt = ChatSteerReceipt(steerID: receipt.steerID, sentence: delivered.sentence, task: Self.task)
         try await eventually { store.model.submissions.first?.state == .saved(deliveredReceipt) }
 
-        let stale = try JSONEncoder().encode(receipt.delivery)
+        var stale = try reading.decode([String: JSONValue].self)
+        stale["sentence"] = .string(receipt.delivery.sentence)
+        let staleBytes = try JSONEncoder().encode(stale)
         deliveryFrames.yield(Data("""
-            {"answers":null,"unavailable":"Machine unreachable","body":\(String(decoding: stale, as: UTF8.self)),"read_at":null}
+            {"answers":null,"unavailable":"Machine unreachable","body":\(String(decoding: staleBytes, as: UTF8.self)),"read_at":null}
             """.utf8))
+        deliveryFrames.yield(frame(Data("null".utf8)))
         deliveryFrames.yield(frame(Data("{}".utf8)))
         deliveryFrames.finish(throwing: RegistryQueryError("Connection dropped"))
         try await eventually { deliveryClosed.withLock { $0 } }
@@ -273,7 +276,7 @@ struct SessionTranscriptStoreTests {
         let watched = Mutex<Set<String>>([])
         let query = registry(subscribe: { read in
             let (lines, output) = AsyncThrowingStream<Data, any Error>.makeStream()
-            guard case .steerDelivery(let id, let task) = read else {
+            guard case .steerGet(let id, let task) = read else {
                 return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: { output.finish() }, unreadable: { nil })
             }
             #expect(task == Self.task)
@@ -313,13 +316,13 @@ struct SessionTranscriptStoreTests {
         let (delivery, receipts) = AsyncThrowingStream<Data, any Error>.makeStream()
         let answer = try loadFixtureData("task_steer_receipt.json")
         let saved = try JSONDecoder().decode(SteerReceipt.self, from: answer)
-        let deliveredBytes = try loadFixtureData("steer_delivery.json")
-        let delivered = try JSONDecoder().decode(SteerDelivery.self, from: deliveredBytes)
+        let reading = try loadSteerReading()
+        let delivered = try reading.decode(Steer.self)
         let query = registry(subscribe: { read in
             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
                 return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: { frames.finish() }, unreadable: { nil })
             }
-            #expect(read == .steerDelivery(steer: saved.steerID, task: Self.task))
+            #expect(read == .steerGet(steer: saved.steerID, task: Self.task))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
         }, change: { write, _ in
             #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
@@ -344,7 +347,7 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.reading.value?.turns.first?.items.first?.key == key(1))
         store.model.draft = "Too late"
         #expect(!store.model.canSubmit)
-        receipts.yield(frame(deliveredBytes))
+        receipts.yield(frame(reading.bytes))
         let updated = ChatSteerReceipt(steerID: saved.steerID, sentence: delivered.sentence, task: Self.task)
         try await eventually { store.model.submissions.first?.state == .saved(updated) }
     }

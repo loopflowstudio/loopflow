@@ -566,6 +566,7 @@ mod tests {
                 store.session_steers("viewed", 0, 10).unwrap();
                 assert!(store.session_steer_waiter("viewed").unwrap().named());
                 assert_eq!(store.steer_recipients(&steer.id).unwrap().readers.len(), 1);
+                assert!(store.saved_steer(&steer.id).unwrap().is_some());
                 store.session_steer_source("viewed", &steer.id).unwrap();
             })
         });

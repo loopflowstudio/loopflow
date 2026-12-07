@@ -368,9 +368,9 @@ final class SessionChatTests: XCTestCase {
             try live.find(button: "Steer").tap()
 
             let steerID = "9d2b7c3e-5a41-4f0e-8c6d-1b2a3c4d5e6f"
-            try await Self.until { await fixture.server.subscriptions.contains("steer.delivery") }
+            try await Self.until { await fixture.server.subscriptions.contains("steer.get") }
             let receipt = "The worker already received it"
-            try await fixture.server.updateDelivery(steer: steerID, sentence: receipt)
+            try await fixture.server.updateDelivery(steer: steerID, session: fixture.sessionID, sentence: receipt)
             try await Self.until {
                 if case .saved(let saved) = stream.model.submissions.first?.state { return saved.sentence == receipt }
                 return false

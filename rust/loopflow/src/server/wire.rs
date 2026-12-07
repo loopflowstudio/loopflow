@@ -76,7 +76,7 @@ mod tests {
                 "../../../loopflow-execution/tests/fixtures/dto/server/session_steer.json"
             ),
             include_str!(
-                "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
+                "../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json"
             ),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_continuity.json"),
             include_str!("../../../loopflow-execution/tests/fixtures/dto/server/session_draft_set.json"),
@@ -101,31 +101,30 @@ mod tests {
     }
 
     #[test]
-    fn steer_delivery_uses_the_same_read_for_requests_and_subscriptions() {
+    fn steer_get_uses_the_same_read_for_requests_and_subscriptions() {
         use super::Operation;
         use crate::lf::commands::read::Read;
         use serde_json::{from_str, from_value, json};
 
-        let request = include_str!(
-            "../../../loopflow-execution/tests/fixtures/dto/server/steer_delivery.json"
-        );
+        let request =
+            include_str!("../../../loopflow-execution/tests/fixtures/dto/server/steer_get.json");
         let ClientMessage::Request {
-            operation: Operation::Read(read @ Read::SteerDelivery { .. }),
+            operation: Operation::Read(read @ Read::SteerGet { .. }),
             ..
         } = from_str(request).unwrap()
         else {
-            panic!("steer.delivery requests must use Read");
+            panic!("steer.get requests must use Read");
         };
         let ClientMessage::Subscribe { operation, .. } = from_value(json!({
             "type": "subscribe",
-            "id": "delivery-1",
+            "id": "steer-get-1",
             "operation": read,
             "select": null,
             "resume": null,
             "sender": null
         }))
         .unwrap() else {
-            panic!("steer.delivery must accept subscribe frames");
+            panic!("steer.get must accept subscribe frames");
         };
         assert_eq!(operation, read);
     }

@@ -67,7 +67,7 @@ struct ServerProtocolTests {
         #expect(try chunk.decode(TranscriptItemChunk.self).text == "🦊")
     }
 
-    @Test func sessionSteerAndDeliveryMatchTheWire() throws {
+    @Test func sessionSteerAndSteerGetMatchTheWire() throws {
         let write = ServedWrite.sessionSteer(directory: "/repo", session: nil, wave: "product", task: nil,
                                              message: "Ship the smallest slice first")
         #expect(write.argv == nil)
@@ -85,22 +85,24 @@ struct ServerProtocolTests {
 
         let described = try schema()
         #expect(try arms("Write", tag: "kind", of: described)["session.steer"] == ["directory", "session", "wave", "task", "message", "delivery"])
-        #expect(try arms("Read", tag: "kind", of: described)["steer.delivery"] == ["steer", "task"])
-        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.delivery"] == nil)
-        let read = ServedRead.steerDelivery(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
+        #expect(try arms("Read", tag: "kind", of: described)["steer.get"] == ["steer", "task"])
+        #expect(try arms("ServerOperation", tag: "kind", of: described)["steer.get"] == nil)
+        let read = ServedRead.steerGet(steer: "11111111-1111-4111-8111-111111111111", task: "MTG-419")
         #expect(read.argv == nil)
-        #expect(try encoded(.request(id: "delivery-1", operation: .read(read), select: nil, requestID: nil))
-                == value("steer_delivery"))
-        #expect(try encoded(.subscribe(id: "delivery-1", operation: read, select: nil, resume: nil)) == .object([
-            "type": .string("subscribe"), "id": .string("delivery-1"), "select": .null, "resume": .null, "sender": .null,
-            "operation": try value("steer_delivery")["operation"],
+        #expect(try encoded(.request(id: "steer-get-1", operation: .read(read), select: nil, requestID: nil))
+                == value("steer_get"))
+        #expect(try encoded(.subscribe(id: "steer-get-1", operation: read, select: nil, resume: nil)) == .object([
+            "type": .string("subscribe"), "id": .string("steer-get-1"), "select": .null, "resume": .null, "sender": .null,
+            "operation": try value("steer_get")["operation"],
         ]))
-        guard case .response(_, _, let delivery, _) = try message("steer_delivery_answer") else {
-            Issue.record("Missing steer delivery response")
+        guard case .response(_, _, let steerResult, _) = try message("steer_got") else {
+            Issue.record("Missing saved steer response")
             return
         }
-        let expected = try JSONDecoder().decode(SteerDelivery.self, from: loadFixtureData("steer_delivery.json"))
-        #expect(try delivery.decode(SteerDelivery.self) == expected)
+        let saved = try steerResult.decode(Steer.self)
+        let delivery = try #require(saved.deliveries.first)
+        #expect(saved.id == "11111111-1111-4111-8111-111111111111")
+        #expect(saved.sentence == "Saved \(saved.id) · \(delivery.sentence)")
     }
 
     /// What `lf server describe --json` prints; a Rust test holds it to the wire types.

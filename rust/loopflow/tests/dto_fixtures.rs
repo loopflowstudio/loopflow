@@ -69,35 +69,6 @@ fn steer_receipt_requires_its_delivery_and_nullable_machine() {
 }
 
 #[test]
-fn steer_delivery_requires_every_field_and_no_extra_parts() {
-    use loopflow_execution::engine::steer::SteerDelivery;
-    use serde_json::{from_str, from_value, to_value, Value};
-
-    let wire: Value = from_str(include_str!(
-        "../../../tests/fixtures/dto/steer_delivery.json"
-    ))
-    .unwrap();
-    let answer: Value = from_str(include_str!(
-        "../../loopflow-execution/tests/fixtures/dto/server/steer_delivery_answer.json"
-    ))
-    .unwrap();
-    assert_eq!(answer["result"], wire);
-    let delivery: SteerDelivery = from_value(wire.clone()).unwrap();
-    assert_eq!(to_value(delivery).unwrap(), wire);
-    for key in wire.as_object().unwrap().keys() {
-        let mut missing = wire.clone();
-        missing.as_object_mut().unwrap().remove(key);
-        assert!(
-            from_value::<SteerDelivery>(missing).is_err(),
-            "{key} should be required"
-        );
-    }
-    let mut old = wire;
-    old["summary"] = Value::Null;
-    assert!(from_value::<SteerDelivery>(old).is_err());
-}
-
-#[test]
 fn roadmap_requires_shared_lifecycle_and_selection_states() {
     use loopflow::lf::commands::waves::RoadmapTask;
     let wire: serde_json::Value = serde_json::from_str(include_str!(

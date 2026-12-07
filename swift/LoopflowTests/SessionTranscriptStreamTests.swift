@@ -363,14 +363,14 @@ struct SessionTranscriptStreamTests {
         }
         let delivery = try #require(await peer.deliverySubscription)
         #expect(delivery["operation"] == .object([
-            "kind": .string("steer.delivery"), "steer": .string("11111111-1111-4111-8111-111111111111"), "task": .null,
+            "kind": .string("steer.get"), "steer": .string("11111111-1111-4111-8111-111111111111"), "task": .null,
         ]))
         stream.suspend()
         try await peer.waitForMessages("cancel", id: delivery["id"])
         #expect(await peer.messages.contains { $0["type"] == .string("cancel") && $0["id"] == delivery["id"] })
 
         stream.resume()
-        try await peer.waitForMessages("subscribe", kind: "steer.delivery", count: 2)
+        try await peer.waitForMessages("subscribe", kind: "steer.get", count: 2)
         let resumed = try #require(await peer.deliverySubscription)
         #expect(resumed["id"] != delivery["id"])
         #expect(resumed["operation"] == delivery["operation"])
@@ -489,7 +489,7 @@ struct SessionTranscriptStreamTests {
 
         stream.model.draft = "Check the receipt"
         await stream.model.submit { try await stream.steer(body: $0, requestID: $1, directory: "/repo") }
-        try await peer.waitForMessages("subscribe", kind: "steer.delivery")
+        try await peer.waitForMessages("subscribe", kind: "steer.get")
         let delivery = try #require(await peer.deliverySubscription)
         stream.model.dismiss(try #require(stream.model.submissions.first).id)
         release.finish()
@@ -692,7 +692,7 @@ private actor TranscriptPeer: ServerCarrier {
 
     var steerWrites: [JSONValue] { messages.filter { $0["operation"]["kind"] == .string("session.steer") } }
     var deliverySubscription: JSONValue? {
-        messages.last { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("steer.delivery") }
+        messages.last { $0["type"] == .string("subscribe") && $0["operation"]["kind"] == .string("steer.get") }
     }
     func answer(_ cursor: String, with page: SessionTranscriptPage) { byCursor[cursor] = page }
     func replyToSteer(_ reply: SteerReply) { steerReply = reply }
@@ -751,7 +751,7 @@ private actor TranscriptPeer: ServerCarrier {
             case .error(let code): try refusal(id, code, "fixture \(code)")
             case .disconnect: close()
             }
-        case (.string("subscribe"), .string("steer.delivery")):
+        case (.string("subscribe"), .string("steer.get")):
             try response(id, NSNull())
             if let deliveryRegistration {
                 for await _ in deliveryRegistration { break }
@@ -796,11 +796,11 @@ private actor TranscriptPeer: ServerCarrier {
     }
 
     func deliveryReading() async throws -> String {
-        try await waitForMessages("subscribe", kind: "steer.delivery")
+        try await waitForMessages("subscribe", kind: "steer.get")
         let id = try deliveryID()
-        let delivery = try loadFixture("steer_delivery.json")
-        try reading(id: id, body: delivery)
-        return try #require(delivery["sentence"] as? String)
+        let reading = try loadSteerReading()
+        try self.reading(id: id, body: JSONSerialization.jsonObject(with: reading.bytes))
+        return try reading.decode(Steer.self).sentence
     }
 
     func failDelivery() throws {

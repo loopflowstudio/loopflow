@@ -1420,13 +1420,25 @@ pub(super) fn steer_delivery(
     store: &loopflow_storage::sqlite::SqliteStore,
     steer: &loopflow_model::id::SteerId,
 ) -> anyhow::Result<SteerDelivery> {
-    match steer_read(super::read::Read::SteerDelivery {
+    use loopflow_model::contract::Steer;
+
+    let saved = match steer_read::<Option<Steer>>(super::read::Read::SteerGet {
         steer: steer.clone(),
         task: None,
     })? {
-        Some(reading) => Ok(reading),
-        None => Ok(SteerDeliveryContext::Offline.read(store, steer)?),
-    }
+        Some(saved) => saved,
+        None => {
+            let _snapshot = store.read_snapshot()?;
+            SteerDeliveryContext::Offline.steer(store, steer)?
+        }
+    };
+    let saved = saved.with_context(|| format!("Steer {steer} is absent from this Machine"))?;
+    Ok(SteerDelivery {
+        reached: SteerReached::Owner,
+        runs_on: None,
+        sentence: saved.sentence,
+        sessions: saved.deliveries,
+    })
 }
 
 pub(super) fn steer_read<T: DeserializeOwned>(

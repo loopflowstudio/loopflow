@@ -56,6 +56,7 @@
         "work_id": "00000000-0000-4000-8000-000000000004"
       },
       "body": "Pin the head.",
+      "sentence": "Saved 00000000-0000-4000-8000-000000000015 · Delivered to Record one Run.",
       "retracted_at": null,
       "retractable": false,
       "deliveries": [
@@ -77,8 +78,19 @@
         "session_id": "session_00000000000000000000000000000002"
       },
       "body": "Use the other fixture.",
+      "sentence": "Retracted 00000000-0000-4000-8000-000000000016.",
       "retracted_at": 1796507000,
       "retractable": false,
+      "deliveries": []
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "origin_id": "origin_00000000000000000000000000000003",
+      "target": null,
+      "body": "Keep the current behavior.",
+      "sentence": "Saved 00000000-0000-4000-8000-000000000017 · the next matching Session will read it when it runs",
+      "retracted_at": null,
+      "retractable": true,
       "deliveries": []
     }
   ]

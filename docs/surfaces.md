@@ -53,9 +53,9 @@ own settings.
 
 ## Review pages
 
-Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) compile
-a self-contained HTML page under the scratch directory that you can annotate and answer
-from any host:
+Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`,
+`arch-map`, `arch-review`) compile a self-contained HTML page under the scratch
+directory that you can annotate and answer from any host:
 
 ```bash
 lf page open .lf/scratch/ship-review.html                  # opens in your browser or Desktop Files
@@ -82,6 +82,17 @@ On the page:
   click `+` (or the line number) to comment on that line; `Shift+click` a
   second line to anchor a multi-line range (`<path>:<start>–<end>`). Line notes
   highlight their rows and join the **Comments** sidebar.
+- **Focus panels, architecture maps, and sibling links.** Click any `<lf-map>`
+  node, lens switcher, or `data-show` trigger (or press `Enter`/`Space`) to
+  switch `data-panel` views in place. Active non-default selections sync to the
+  URL hash (`#node:work`, `#lens:ux&node:run`), and relative links to sibling
+  pages in the same scratch directory (such as `arch-topics.html#topic:1` and
+  `arch-map.html#node:work`) open in Desktop Files and over the loopback server
+  under the same steering session. Prose and line notes stay anchored to their
+  enclosing panel even while hidden; line notes inside a panel include the
+  panel heading in `⌘↩` replies (``§ <panel> · <file>:<lines>``), and clicking
+  a note in the **Comments** sidebar or a chip in the dock switches panels
+  automatically to reveal the target.
 - **Choices and questions.** Click single-select choices (`Fix here`,
   `File Task`, `Drop`), multi-select options, or type into numbered question
   fields. Every selection queues into one reply.

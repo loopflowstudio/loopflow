@@ -13,7 +13,9 @@ mod build;
 mod components;
 mod diff;
 mod html;
+mod map;
 mod operations;
+mod panels;
 
 pub fn run(cli: &Cli, cmd: &PageCommand) -> Result<()> {
     match cmd {

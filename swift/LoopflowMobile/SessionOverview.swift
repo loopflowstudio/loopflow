@@ -11,21 +11,22 @@ public struct SessionOverviewCard: Equatable, Identifiable {
     public let row: WorkViewPlan.Content
     public let sessionID: String
     public let machine: String?
-    public let snippet: Snippet
     public var id: WorkWorkspaceKey { row.work }
 }
 
 public enum SessionOverviewProjection {
     /// The same repository selection as the Task list, using its already patched rows.
     public static func cards(repositories: [RepositoryTasks], repository: String, pairedMachine: String,
-                             labels: [String: String], snippets: [String: SessionOverviewCard.Snippet] = [:]) -> [SessionOverviewCard] {
-        repositories.filter { repository.isEmpty || $0.repository == repository }.flatMap { entry in
+                             labels: [String: String]) -> [SessionOverviewCard] {
+        let pairedMachine = StructuredIdentity.prefixed(pairedMachine, "home_")
+        return repositories.filter { repository.isEmpty || $0.repository == repository }.flatMap { entry in
             entry.tasks.compactMap { row in
                 guard let sessionID = row.primarySession else { return nil }
                 let machine = row.location?.machineID
                 return SessionOverviewCard(row: row, sessionID: sessionID,
-                                           machine: machine.flatMap { $0 == pairedMachine ? nil : labels[$0] ?? $0 },
-                                           snippet: snippets[sessionID] ?? .none)
+                                           machine: machine.flatMap {
+                                               StructuredIdentity.prefixed($0, "home_") == pairedMachine ? nil : labels[$0] ?? $0
+                                           })
             }
         }
     }

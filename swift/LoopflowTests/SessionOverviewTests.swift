@@ -4,8 +4,9 @@ import Testing
 @testable import LoopflowMobile
 
 struct SessionOverviewTests {
-    @Test func usesTheListPopulationAndDoesNotInventMissingSnippetsOrLabels() throws {
-        let local = try row("local", repository: "one", session: "s-local", machine: "paired")
+    @Test func usesTheListPopulationAndOnlyLabelsOtherMachines() throws {
+        let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
+        let local = try row("local", repository: "one", session: "s-local", machine: paired)
         let remote = try row("remote", repository: "one", session: "s-remote", machine: "remote")
         let notStarted = try row("no-chat", repository: "one", session: nil, machine: nil)
         let unknown = try row("unknown", repository: "two", session: "s-unknown", machine: "unlabelled")
@@ -13,14 +14,13 @@ struct SessionOverviewTests {
             RepositoryTasks(repository: "one", path: "/one", tasks: [local, notStarted, remote]),
             RepositoryTasks(repository: "two", path: "/two", tasks: [unknown]),
         ]
-        let receipt = Date(timeIntervalSince1970: 123)
-        let cards = SessionOverviewProjection.cards(repositories: repositories, repository: "", pairedMachine: "paired",
-            labels: ["remote": "Workshop"], snippets: ["s-local": .live("Working now"), "s-remote": .cached("Earlier", asOf: receipt)])
+        let cards = SessionOverviewProjection.cards(repositories: repositories, repository: "", pairedMachine: paired.uppercased(),
+            labels: ["remote": "Workshop"])
         #expect(cards.map(\.row) == [local, remote, unknown])
+        #expect(cards.map(\.sessionID) == ["s-local", "s-remote", "s-unknown"])
         #expect(cards.map(\.machine) == [nil, "Workshop", "unlabelled"])
-        #expect(cards.map(\.snippet) == [.live("Working now"), .cached("Earlier", asOf: receipt), .none])
 
-        let scoped = SessionOverviewProjection.cards(repositories: repositories, repository: "two", pairedMachine: "paired", labels: [:])
+        let scoped = SessionOverviewProjection.cards(repositories: repositories, repository: "two", pairedMachine: paired, labels: [:])
         #expect(scoped.map(\.row) == [unknown])
     }
 

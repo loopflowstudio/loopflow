@@ -7,6 +7,7 @@ import SwiftUI
 struct TaskFilesTreeView: View {
     let tree: TaskFilesTree
     let path: String
+    let link: PendingChanges.Link
     let open: (MobileSheetStack.Page) -> Void
     @Environment(\.theme) private var theme
 
@@ -18,10 +19,12 @@ struct TaskFilesTreeView: View {
                 switch tree.listings[path] {
                 case nil: ProgressView()
                 case .loading: ProgressView()
-                case .failed(let message):
+                case .failed(let message) where link == .connected:
                     StateView("Couldn’t load", sentence: message) {
                         Button("Try again") { Task { await tree.load(path) } }.buttonStyle(LoopflowButtonStyle(.accent))
                     }
+                case .failed:
+                    EmptyView()
                 case .value(let listing) where listing.entries.isEmpty:
                     StateView("Empty folder")
                 case .value(let listing):
@@ -36,7 +39,7 @@ struct TaskFilesTreeView: View {
 
     private func list(_ listing: TaskFilesTree.Listing) -> some View {
         List {
-            if let unavailable = tree.unavailable {
+            if link == .connected, let unavailable = tree.unavailable {
                 Text(unavailable)
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.warning)

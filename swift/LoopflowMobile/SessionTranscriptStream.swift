@@ -371,10 +371,11 @@ public final class SessionTranscriptStream {
 
 /// Keep Chat models across pane switches. Only the deck and the top sheet page stream.
 @MainActor
+@Observable
 public final class SessionChats {
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
-    private var streams: [String: SessionTranscriptStream] = [:]
+    @ObservationIgnored private var streams: [String: SessionTranscriptStream] = [:]
     private var shown: [SessionTranscriptStream] = []
     private var foreground = false
 
@@ -409,6 +410,10 @@ public final class SessionChats {
         for stream in shown {
             if foreground { stream.resume() } else { stream.suspend() }
         }
+    }
+
+    public func retryUnavailable() {
+        for stream in shown where !stream.isLive { stream.retry() }
     }
 
     /// Overview is a read of already shown streams, never a reason to start one.

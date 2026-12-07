@@ -60,12 +60,12 @@ final class TaskFeed {
         saved = SavedReadings(machine: client.savedMachine.machineID)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
                                         describe: machineConnectionMessage, transportReportsLink: true)
-        pendingChanges.report(to: notices)
     }
 
     var repositories: [RepositoryTasks] { tasks.value ?? [] }
     var loaded: Bool { tasks.value != nil }
     var failed: Bool { tasks.failure != nil }
+    var emptyTitle: String { "No \(filter.title.lowercased()) Tasks" }
 
     /// The Machine's Tasks with this phone's pending changes made.
     var shownRepositories: [RepositoryTasks] {
@@ -316,7 +316,7 @@ struct TaskListView: View {
                     ProgressView()
                 } else if sections.isEmpty && feed.loaded {
                     if search.isEmpty {
-                        StateView("No \(feed.filter.title.lowercased()) Tasks") {
+                        StateView(feed.emptyTitle) {
                             Button("New Task", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
                         }
                     } else {

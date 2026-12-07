@@ -12,6 +12,7 @@ struct SessionChatContainerView: View {
     let checkout: String?
     let directory: String?
     let pullRequest: URL?
+    let link: PendingChanges.Link
     let openTerminal: (() -> Void)?
     let openFile: (String) -> Void
 
@@ -35,12 +36,14 @@ struct SessionChatContainerView: View {
         VStack(spacing: 0) {
             if stream.sessionMissing {
                 StateView("Session not found", sentence: "The Task’s Machine couldn’t find this conversation.") {
-                    Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
+                    if link == .connected {
+                        Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
+                    }
                 }
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                SessionChatView(model: stream.model, actions: actions, session: session)
+                SessionChatView(model: stream.model, actions: actions, session: session, link: link)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }

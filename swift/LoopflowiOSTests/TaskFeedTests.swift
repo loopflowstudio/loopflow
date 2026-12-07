@@ -12,7 +12,7 @@ import XCTest
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let plan: Any
-    private var transcript: SessionTranscriptPage?
+    private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
     private let terminalTicket: Bool
     private var transcriptReaders: [String: String] = [:]
@@ -53,11 +53,11 @@ actor HeldServer: ServerCarrier {
     }
 
     func refuse(_ message: String) { refusal = message }
-    func showTranscript(_ page: SessionTranscriptPage) { transcript = page }
+    func showTranscript(_ page: SessionTranscriptPage) { transcripts[page.sessionId] = page }
     func enableContinuity() { supportsContinuity = true }
 
     func updateTranscript(_ page: SessionTranscriptPage) throws {
-        transcript = page
+        showTranscript(page)
         try readTranscript(XCTUnwrap(transcriptReaders[page.sessionId]))
     }
 
@@ -68,11 +68,12 @@ actor HeldServer: ServerCarrier {
     }
 
     @MainActor func client(
+        control: (@Sendable () async throws -> any ServerCarrier)? = nil,
         openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal
     ) -> RemoteMobileClient {
         let endpoint = ServerEndpoint(
             client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
-            control: { self }, ticketed: { throw RegistryQueryError("No ticketed reads here") })
+            control: control ?? { self }, ticketed: { throw RegistryQueryError("No ticketed reads here") })
         return RemoteMobileClient(
             savedMachine: SavedMachine(endpoint: URL(string: "ws://fixture.invalid")!, machineID: machineID),
             endpoint: endpoint, openTerminal: openTerminal)
@@ -179,7 +180,8 @@ actor HeldServer: ServerCarrier {
     }
 
     private func readTranscript(_ id: String) throws {
-        let page = try transcript.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+        let session = transcriptReaders.first { $0.value == id }?.key
+        let page = try session.flatMap { transcripts[$0] }.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
         reading(id, body: page, unavailable: page == nil ? "Machine offline" : nil)
     }
 

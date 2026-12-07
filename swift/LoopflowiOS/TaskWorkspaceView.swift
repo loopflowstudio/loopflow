@@ -12,6 +12,9 @@ struct TaskWorkspaceView: View {
     let sheet: MobileSheetStack
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
+    let openOverview: (() -> Void)?
+    let coveredByOverview: Bool
+    let connectionRetry: Int
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
@@ -30,7 +33,8 @@ struct TaskWorkspaceView: View {
     @State private var files: TaskFilesTree
 
     init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
-         sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void) {
+         sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
+         openOverview: (() -> Void)? = nil, coveredByOverview: Bool = false, connectionRetry: Int = 0) {
         self.client = client
         self.feed = feed
         self.task = task
@@ -39,6 +43,9 @@ struct TaskWorkspaceView: View {
         self.sheet = sheet
         self.terminal = terminal
         self.showPanel = showPanel
+        self.openOverview = openOverview
+        self.coveredByOverview = coveredByOverview
+        self.connectionRetry = connectionRetry
         _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
     }
 
@@ -71,7 +78,17 @@ struct TaskWorkspaceView: View {
     }
 
     private var inSheet: Bool { sheet.top != nil }
+    private var link: PendingChanges.Link { feed.pendingChanges.link }
+    private var chatAsOf: String? {
+        guard link != .connected, deck.resting == .chat, terminal.link == nil,
+              let model = sessionStream?.model, model.receivedAt != nil else { return nil }
+        return SessionChatView.staleTitle(for: model, session: sessionSeed)
+    }
     private var checkoutSelection: CheckoutPane { terminal.link?.target == .shell ? .shell : checkoutPane }
+    private var filesAsOf: Date? {
+        guard case .value(let listing) = files.listings[""] else { return nil }
+        return listing.receivedAt
+    }
 
     var body: some View {
         let current = patchedReading
@@ -81,6 +98,7 @@ struct TaskWorkspaceView: View {
                 chatPanel
             }
             .background(theme.palette.background)
+            .preference(key: MobilePanelAsOf.self, value: chatAsOf)
             .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
 
             VStack(spacing: 0) {
@@ -126,7 +144,7 @@ struct TaskWorkspaceView: View {
         .onChange(of: terminalTarget) { _, target in
             if case .session(let open) = terminal.link?.target, open != target { terminal.close() }
         }
-        .task(id: scenePhase == .active) {
+        .task(id: scenePhase == .active ? connectionRetry : nil) {
             guard scenePhase == .active else { return }
             async let files: Void = files.follow()
             await watchTask()
@@ -150,11 +168,21 @@ struct TaskWorkspaceView: View {
                     Image(systemName: "chevron.left").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
                 .accessibilityLabel(panel == .chat ? "Task list" : "Chat")
-                Text(task.title)
-                    .font(Typography.textStrong)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(.isHeader)
+                if panel == .chat, let openOverview {
+                    Button(action: openOverview) {
+                        HStack(spacing: Spacing.xs) {
+                            title
+                            Image(systemName: "square.grid.2x2").font(Typography.meta)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Open Session Overview")
+                } else {
+                    title.frame(maxWidth: .infinity)
+                }
                 if panel == .chat {
                     Button {
                         showPanel(.checkout)
@@ -169,6 +197,13 @@ struct TaskWorkspaceView: View {
             Divider()
             if let (_, row, actions) = reading, feed.pendingChanges.acceptsChanges { header(row, actions) }
         }
+    }
+
+    private var title: some View {
+        Text(task.title)
+            .font(Typography.textStrong)
+            .lineLimit(2)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var patchedReading: (Reading, RoadmapTask, TaskActions)? {
@@ -217,8 +252,7 @@ struct TaskWorkspaceView: View {
     }
 
     /// Follow the Task's reading while the screen shows and the app is active.
-    /// A lost link resumes the same reading; one that cannot start leaves no
-    /// sentence, and the Notice says why the Machine is away.
+    /// A brief link loss can resume the same reading. The deck handles outages.
     private func watchTask() async {
         guard scenePhase == .active else { return }
         let watch = client.observeTask(issue: task.id)
@@ -253,6 +287,7 @@ struct TaskWorkspaceView: View {
                 try await client.primarySession(task: id)
             }
         } catch {
+            guard !ServerLink.lostLink(error) else { return }
             feed.notices.post(Notice("The conversation couldn’t be opened: \(machineConnectionMessage(error))",
                                      key: "task-conversation-\(task.id)"))
         }
@@ -400,8 +435,9 @@ struct TaskWorkspaceView: View {
             .opacity(raw == nil ? 1 : 0)
             .allowsHitTesting(raw == nil)
             .accessibilityHidden(raw != nil)
-            .disabled(raw != nil || inSheet || deck.resting != .chat)
-            .environment(\.hardwareKeyboardConnected, keyboardConnected && raw == nil && !inSheet && deck.resting == .chat)
+            .disabled(raw != nil || inSheet || coveredByOverview || deck.resting != .chat)
+            .environment(\.hardwareKeyboardConnected, keyboardConnected && raw == nil && !inSheet
+                         && !coveredByOverview && deck.resting == .chat)
 
             if let raw, case .session(let session) = raw.target {
                 VStack(spacing: 0) {
@@ -438,10 +474,16 @@ struct TaskWorkspaceView: View {
             .padding(.vertical, Spacing.sm)
 
             ZStack {
-                TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet)
+                let reportsAsOf = link != .connected && deck.resting == .checkout
+                TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet,
+                                link: link, reportsAsOf: reportsAsOf && checkoutSelection == .changes,
+                                connectionRetry: connectionRetry)
                     .visibleCheckoutPane(checkoutSelection == .changes)
                 if openedFiles {
-                    TaskFilesTreeView(tree: files, path: "", open: sheet.present)
+                    TaskFilesTreeView(tree: files, path: "", link: link, open: sheet.present)
+                        .preference(key: MobilePanelAsOf.self, value: reportsAsOf && checkoutSelection == .files
+                                    ? MobileConnectionLine.asOf(filesAsOf) : nil)
+                        .onChange(of: connectionRetry) { Task { await files.reload() } }
                         .visibleCheckoutPane(checkoutSelection == .files)
                 }
                 if deck.resting == .checkout, let link = terminal.link, link.target == .shell {
@@ -458,6 +500,7 @@ struct TaskWorkspaceView: View {
         SessionChatContainerView(task: task, notices: feed.notices, stream: stream, session: seed,
             checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
             pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
+            link: link,
             openTerminal: allowTerminal ? terminalTarget.map { target in
                 { if terminalTarget == target { terminal.confirm(target) } }
             } : nil, openFile: { path in
@@ -475,7 +518,7 @@ struct TaskWorkspaceView: View {
         case .diff(let path):
             TaskDiffView(client: client, task: task, path: path)
         case .directory(let path):
-            TaskFilesTreeView(tree: files, path: path, open: sheet.push)
+            TaskFilesTreeView(tree: files, path: path, link: link, open: sheet.push)
         case .headlessSessions:
             HeadlessSessionList(sessions: taskSessions, sheet: sheet)
         case .headlessSession(let session):
@@ -535,9 +578,13 @@ struct TaskChangesView: View {
     let task: MobileTask
     let machine: String?
     let sheet: MobileSheetStack
+    let link: PendingChanges.Link
+    let reportsAsOf: Bool
+    let connectionRetry: Int
     @Environment(\.theme) private var theme
     @State private var changes = Loaded<TaskChangesSnapshot>.loading
     @State private var notStarted = false
+    @State private var receivedAt: Date?
 
     var body: some View {
         Group {
@@ -547,10 +594,11 @@ struct TaskChangesView: View {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
             case .loading: ProgressView()
-            case .failed(let message):
+            case .failed(let message) where link == .connected:
                 StateView("Couldn’t load", sentence: message) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
+            case .failed: EmptyView()
             case .value(let changes) where changes.files.isEmpty:
                 StateView("No changes yet")
             case .value(let changes):
@@ -576,18 +624,23 @@ struct TaskChangesView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.palette.background)
-        .task(id: machine) { await load() }
+        .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
+        .task(id: [machine, String(connectionRetry)]) { await load() }
     }
 
     private func load() async {
         do {
             changes = .value(try await client.query.taskChanges(issue: task.id))
             notStarted = false
+            receivedAt = .now
         } catch let refusal as ServerError where refusal.notStarted {
             notStarted = true
+            receivedAt = .now
         } catch {
+            if ServerLink.lostLink(error), receivedAt != nil { return }
             notStarted = false
             changes = .failed(machineConnectionMessage(error))
+            receivedAt = nil
         }
     }
 

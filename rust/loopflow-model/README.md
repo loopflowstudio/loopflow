@@ -18,28 +18,40 @@ Machine placement, Task execution state, and compiled Graph views.
 `contract::` defines target client DTOs under a 4-suffix grammar: bare nouns
 (`Work`, `Workspace`, `Run`, `RunStep`, `Session`, `Steer`, `PullRequest`,
 `Landing`, `CiIncident`, `Viewers`, `Usage`, `Checkpoint`, `MemoryNote`,
-`Setting`, `Comment`, `WorkSpend`), `*Status` (`RunStatus`, `SessionStatus`,
-`SyncStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`, `WorkspaceList`,
-`ReadyList`), and `*Request`/`*Result` (`RunAdmitRequest`, `RunAdmitResult`,
-`CheckpointReplyRequest`, `CheckpointReplyResult`).
+`Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `WorkExecution`,
+`ProviderLimit`), `*Status` (`RunStatus`, `SessionStatus`, `SyncStatus`,
+`WorkExecutionStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`,
+`WorkspaceList`), and `*Request`/`*Result` (`RunAdmitRequest`,
+`RunAdmitResult`, `CheckpointReplyRequest`, `CheckpointReplyResult`).
 
-A Machine reports its `MachineState` (`WorkState` per Work) and flow-driven
-`ReadyList` (`Checkpoint`, `LandingBlocked`, `QuotaLimit`). Readers wrap
-per-Machine data in `Remote<T>` to distinguish a live answer, a cached value
-with a timestamp, and an unreachable Machine with no payload:
+Target wire types use `WorkId` everywhere (never `RepositoryId`). `Work`
+carries 0..=1 typed external modalities (`repository`, `tracker`, `doc`,
+`chat`) plus `ended`, `rank`, and `owner` (with optional `machine_id`, no local
+label). `WorkSpend` holds a flat `machines: Vec<MachineSpend>` with
+`completeness` and `synced_at`.
+
+A Machine reports its `MachineState` (`observed_at`, `works: Vec<WorkExecution>`,
+`unbound_workspaces`, `unbound_sessions`, and `provider_limits: Vec<ProviderLimit>`
+for active rate-limit waits in force on that Machine). Each `WorkExecution`
+carries `watching` and one canonical Rust-derived `status: WorkExecutionStatus`
+(`running | ready | waiting | held | idle`); `ready` covers unanswered
+person-addressed checkpoints and blocked PR landings on the Work's live
+Workspaces (never Session turn completions or unbound Workspaces). All-Machines
+reads wrap per-Machine payloads in `MachineReading<T>` (`machine`, `label`,
+`reading`) to distinguish a live answer, a cached value with a timestamp, and
+an unreachable Machine with no payload:
 
 ```json
-{"kind": "live", "value": {"machine_id": "home_…", "completeness": "complete", "input_tokens": 120, "output_tokens": 45, "cost_usd": 0.025}}
-{"kind": "unreachable", "machine": {"id": "home_…", "label": "Field kit"}, "last_seen_at": null, "reason": "Machine did not answer"}
+{"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": []}}}
+{"machine": "home_…", "label": "Field kit", "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
 ```
 
-`work.get` and `run.admit` are the first producers, serving `Work`,
-`WorkDetail` (including root→leaf `lineage`), `MemoryNote`, `Setting`,
-`Comment`, `WorkSpend`, `MachineSpend`, `SpendCompleteness`, `Remote`,
-`Workspace`, `PullRequest`, `Landing`, `CiIncident`, `RunState`,
-`RunAdmitRequest`, and `RunAdmitResult`. Types that depend on step or stop
-identity (`Run`, `RunStatus`, `Checkpoint`, `WorkState`, `MachineState`,
-`ReadyList`) stay in `UNPRODUCED_CONTRACTS` until their producers land.
+`work.tree`, `work.get`, `work.open`, `machine.state`, `machines.state`, and
+`run.admit` produce these target shapes (`Work`, `WorkList`, `WorkDetail`,
+`WorkExecution`, `MachineState`, `MachineReading<T>`, `ProviderLimit`,
+`WorkSpend`, `MachineSpend`, `Workspace`, `RunAdmitRequest`, `RunAdmitResult`).
+Types that are not yet produced stay in `UNPRODUCED_CONTRACTS` until their
+producers land.
 
 Remove a type from `UNPRODUCED_CONTRACTS` when production Rust first
 references it. Once a producer serves it, later edits are wire changes.

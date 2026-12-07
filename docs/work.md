@@ -160,8 +160,8 @@ lf work ls                                     # the repository Work tree (`list
 lf work show LOO-12                            # saved brief and live execution here
 lf machine state --json                        # live, cached, or unreachable execution state across registered Machines
 lf work spend LOO-12                           # rollup tokens and cost across LOO-12 and its descendants
-lf work open LOO-12                            # mark LOO-12 open on its Machine (routes checkpoints to you)
-lf work close LOO-12                           # close LOO-12 on its Machine (routes checkpoints to an open parent Session)
+lf work open LOO-12                            # watch LOO-12 on its Machine (routes checkpoints to you; --json returns WorkExecution)
+lf work close LOO-12                           # stop watching LOO-12 on its Machine (routes checkpoints to a watched parent Session)
 lf work changes LOO-12                         # diff summary so far
 lf work wait LOO-13                            # block until done or abandoned
 ```
@@ -176,16 +176,22 @@ lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
 
-When a Run parks at a checkpoint addressed to you — on this Machine or any
-registered Machine — it appears in `lf machine ready`. Open the Task's
-conversation to read the finished step's result, or run the exact
-`lf run answer` command shown there (`--work <ID>` routes the reply to the
-Machine running the Work; omitting `--work` answers locally).
+When a Work needs you — a Run parked at a checkpoint addressed to you, or a
+blocked PR landing on one of its live Workspaces — its `WorkExecution.status`
+becomes `ready` and it appears in `lf machine ready` (across this Machine and
+every live registered Machine, alongside any active `provider_limits` waits on
+those Machines). Watching a Work (`lf work open`) does not hide its checkpoints
+from `lf machine ready` or Desktop's Ready count. Open the Task's conversation
+to read the finished step's result, or run the exact `lf run answer` command
+shown there (`--work <ID>` routes the reply to the Machine running the Work;
+omitting `--work` answers locally).
 
-`lf work show --json` returns `work`, its root-to-leaf `lineage`, `brief`,
-inherited `memory` and `settings`, saved `comments`, and `spend`. For
-execution, find the Work ID in `lf machine state --json`. Use
-`lf run status <run-id> --json` for the frozen Flow's steps and Run state.
+`lf work show --json` returns `work` (matching `lf work tree --json`
+byte-for-byte), its root-to-leaf `lineage`, `brief`, inherited `memory` and
+`settings`, saved `comments`, and `spend` (a flat per-Machine list with
+`synced_at` and `completeness`). For execution, find the Work ID in
+`lf machine state --json`. Use `lf run status <run-id> --json` for the frozen
+Flow's steps and Run state.
 
 Subtree spend (`lf work spend <ID>`) rolls up across your Machines (laptop,
 hub, and drained rentals) from `usage_daily_rollups` over the Personal sync
@@ -286,12 +292,12 @@ Loopflow refuses cycles. A parent says who conducts the
 work, a stack says which branch it starts from, and neither sets the other: add
 `--stack-on LOO-12` when a child needs LOO-12's unmerged code.
 
-LOO-12's conversation conducts its children. When a child is `closed` under an
-`open` parent that has a live Session on the same Machine, its checkpoints route
-to that parent Session (sent as a one-time notice steer and kept off
-`ready.list`); opening the child (`lf work open LOO-15`) redirects any waiting
-checkpoint to you immediately and refuses a late reply from the parent Session
-with `conflict`. The parent is also told, and woken if idle, when a child's run
+LOO-12's conversation conducts its children. When a child is `closed`
+(`watching: false`) under a watched parent that has a live Session on the same
+Machine, its checkpoints route to that parent Session (sent as a one-time
+notice steer, keeping the child out of `ready`); opening the child
+(`lf work open LOO-15`) redirects any waiting checkpoint to you immediately and
+refuses a late reply from the parent Session with `conflict`. The parent is also told, and woken if idle, when a child's run
 fails or stops, a child's PR merges, or a child is completed or abandoned. Steps
 passing inside a child's run tell it nothing. A steer goes only to the Task it
 names: `lf steer LOO-14 "…"` reaches LOO-14's agents, not LOO-12's conversation.
@@ -377,9 +383,9 @@ In Loopflow Desktop and on iOS, completing a parent with open children opens a
 confirmation dialog with the same choices ([Surfaces](surfaces.md#changes-show-at-once)).
 
 Completing, abandoning, or deleting a Task ends its live primary Run, clears
-its local `open` view, and removes its waiting checkpoints from `lf machine ready`.
-A Workspace or Session can still keep the Task in `lf machine state`.
-See [Execution reads and writes](server.md#execution-reads-and-writes).
+`watching` on its Machine, and removes its waiting checkpoints from
+`lf machine ready`. A Workspace or Session can still keep the Task in
+`lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
 `lf work reopen` works on both done and abandoned Tasks. It restores the Task
 to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
@@ -463,11 +469,21 @@ Hub this Machine.
 The hub carries that PR line for Tasks in the shared plan. The line stays
 visible when new work starts and changes when the Task next publishes.
 
-Use `lf work tree --json` to inspect the saved tree from `My Work` down,
-including repositories and ended Work. `lf work sync-status --json` shows
-pending records, a frozen upload sequence if there is one, and the last
-delivery error or refusal for each channel. Both read this Machine's store
-without contacting the hub.
+Use `lf work tree --json` to inspect the saved planning tree from `My Work`
+down (open Work by default, pruning ended subtrees). Scope it with `--root`,
+`--depth`, `--include-ended`, or `--subscribe`:
+
+```bash
+lf work tree --root <work-id> --depth 1 --json          # one Work and its open direct children
+lf work tree --root <work-id> --include-ended --json    # include ended subtrees (with ended: { at, reason })
+lf work tree --subscribe --json                         # stream updates as the planning tree changes
+```
+
+Each entry is a `Work` carrying optional typed modalities (`repository`,
+`tracker`, `doc`, `chat`) alongside `ended`, `rank`, and `owner`.
+`lf work sync-status --json` shows pending records, a frozen upload sequence if
+there is one, and the last delivery error or refusal for each channel. Both
+read this Machine's store without contacting the hub.
 
 Planning records, portable settings, work memory, and daily usage rollups travel
 through the hub. Each Machine keeps its own Machine-local settings (`hub`,

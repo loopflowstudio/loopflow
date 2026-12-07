@@ -305,19 +305,22 @@ An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
 `blocked`) is recorded on the step. It does not select an `xor:` branch.
 
 **Who receives a checkpoint (`open` vs. `closed` Work).** The Machine running
-a Work tracks whether it is `open` or `closed` (`lf work open <ID>` /
-`lf work close <ID>`, forwarded automatically when run from another Machine),
-and derives the checkpoint's addressee when it reads or answers the stop:
+a Work tracks whether you are watching it (`WorkExecution.watching`, toggled
+with `lf work open <ID>` / `lf work close <ID>`, forwarded automatically when
+run from another Machine), and derives the checkpoint's addressee when it reads
+or answers the stop:
 
-- If the Work is `open`, the checkpoint is addressed to you and appears in
-  `lf machine ready` (`machines.ready` / `ready.list`).
-- If the Work is `closed` under an `open` ancestor that has a live Session on
-  the same Machine, the checkpoint routes to that parent Session via a single
-  notice steer and stays off `ready.list`. If no `open` ancestor has a live
-  Session on that Machine, it falls back to you.
-- Opening a `closed` child (`lf work open <ID>`) redirects any waiting
-  checkpoint to you immediately and refuses a late reply from the parent
-  Session with `conflict`.
+- If the Work is watched (`open`), the checkpoint is addressed to you, its
+  `WorkExecution.status` becomes `ready`, and it appears in `lf machine ready`
+  (`machines.state` with `status: ["ready"]`) and Desktop's Ready view.
+- If the Work is `closed` (`watching: false`) under a watched ancestor that has
+  a live Session on the same Machine, the checkpoint routes to that parent
+  Session via a single notice steer and the child stays out of Ready. If no
+  watched ancestor has a live Session on that Machine, it falls back to you.
+- Opening a `closed` child (`lf work open <ID>`) sets `watching: true`, returns
+  the updated `WorkExecution` with `--json`, redirects any waiting checkpoint
+  to you immediately, and refuses a late reply from the parent Session with
+  `conflict`.
 
 Replies check `(run_step_id, generation)` atomically so two clients racing on
 the same checkpoint cannot advance the Run twice: one receives `accepted` and

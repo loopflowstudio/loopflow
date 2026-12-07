@@ -263,6 +263,46 @@ struct SessionTranscriptStoreTests {
         try await eventually { watched.withLock { $0.isEmpty } }
     }
 
+    @Test func headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable() async throws {
+        let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let (delivery, receipts) = AsyncThrowingStream<Data, any Error>.makeStream()
+        let answer = try loadFixtureData("task_steer_receipt.json")
+        let saved = try JSONDecoder().decode(SteerReceipt.self, from: answer)
+        let deliveredBytes = try loadFixtureData("steer_delivery.json")
+        let delivered = try JSONDecoder().decode(SteerDelivery.self, from: deliveredBytes)
+        let query = registry(subscribe: { read in
+            if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
+                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: { frames.finish() }, unreadable: { nil })
+            }
+            #expect(read == .steerDelivery(steer: saved.steerID, task: Self.task))
+            return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: { receipts.finish() }, unreadable: { nil })
+        }, change: { write, _ in
+            #expect(write == .sessionSteer(directory: "/checkout", session: Self.session, wave: nil, task: Self.task,
+                                           message: "Check the fixture"))
+            return ServerAnswer(result: RawJSON(answer), revisions: nil)
+        })
+        let store = makeStore(query)
+        let host = UUID()
+        store.activate(host)
+        defer { store.deactivate(host) }
+        frames.yield(try frame(page(items: [message(1, "Implementing")], session: .init(title: "Worker", skill: "implement"))))
+        try await eventually { store.model.session?.label == "implement" }
+        store.model.draft = "Check the fixture"
+        #expect(store.model.canSubmit)
+        await store.model.submit(using: store.steer)
+        #expect(store.model.submissions.first?.state == .saved(saved.chatReceipt(task: Self.task)))
+
+        frames.yield(try frame(page(source: ["kind": "unreadable", "reason": "Provider unavailable", "facts": []],
+                                    session: .init(title: "Worker", skill: "implement", endedAt: 42))))
+        try await eventually { store.model.session?.endedAt == 42 }
+        #expect(store.model.reading.value?.turns.first?.items.first?.key == key(1))
+        store.model.draft = "Too late"
+        #expect(!store.model.canSubmit)
+        receipts.yield(frame(deliveredBytes))
+        let updated = ChatSteerReceipt(steerID: saved.steerID, sentence: delivered.sentence, task: Self.task)
+        try await eventually { store.model.submissions.first?.state == .saved(updated) }
+    }
+
     @Test func knownRejectionRestoresDraftAndDoesNotOfferResend() async throws {
         let data = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "session": sessionMetadata, "conversation": NSNull(),
@@ -306,7 +346,7 @@ struct SessionTranscriptStoreTests {
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,
                       source: [String: Any] = ["kind": "read"], items: [[String: Any]] = [],
-                      turnStart: Bool = true) throws -> Data {
+                      turnStart: Bool = true, session: TranscriptSession? = nil) throws -> Data {
         var content = source
         if content["kind"] as? String == "read" {
             content["turns"] = items.isEmpty ? [] : [[
@@ -316,7 +356,9 @@ struct SessionTranscriptStoreTests {
             ]]
         }
         return try JSONSerialization.data(withJSONObject: [
-            "session_id": Self.session, "session": sessionMetadata, "conversation": [
+            "session_id": Self.session,
+            "session": try session.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) } ?? sessionMetadata,
+            "conversation": [
                 "harness": "claude", "agent_session_id": thread,
                 "retention": ["path": NSNull(), "policy": ["kind": "kept"], "expires_after": NSNull()],
                 "window": ["source_gen": gen, "older": older as Any? ?? NSNull(), "trailing_partial": false,

@@ -234,6 +234,7 @@ final class WorkModel {
     func bindWorkspaces(_ registry: SessionsWorkspaceRegistry, repository: String) {
         guard workspaceRegistry !== registry else { return }
         workspaceRegistry = registry
+        registry.taskSessionInventory = { [weak self] in self?.taskSessionInventory($0) }
         let retainedRepository = registry.keys.first?.repository
         workspaceRepository = retainedRepository ?? repository
         reconcileSelectionRepository()
@@ -253,7 +254,9 @@ final class WorkModel {
     private func startPersistence(_ workspace: SessionsWorkspace) {
         workspace.measurementRepository = repoPath
         guard let paneLayouts else { return }
-        workspace.startPersistence(layouts: paneLayouts, query: query)
+        workspace.startPersistence(layouts: paneLayouts, query: query) { [weak self] in
+            self?.openWarmConversations()
+        }
     }
 
     func openSelectedWorkspace(deliberate: Bool = true) {
@@ -305,7 +308,7 @@ final class WorkModel {
                 Perf.retarget(.taskWorkspaceReady, from: key.id, to: record.id, owner: navigation.performanceOwner)
             }
             startPersistence(workspace)
-            if workspace.multiplexer.sessionPane?.sessionId == nil,
+            if !workspace.isLoadingSavedLayout, workspace.multiplexer.sessionPane?.sessionId == nil,
                let record = records.first(where: { record in
                    switch key.kind {
                    case .repository: record.primaryScope == "repository"
@@ -642,6 +645,12 @@ final class WorkModel {
 
     /// Exact contextual links share the same synchronous pane placement as Task entry.
     func openSession(_ record: SessionRecord, store: SessionsStore) {
+        if !record.interactive {
+            if let task = record.taskIds.lazy.compactMap({ self.task(id: $0)?.task }).first {
+                openHeadlessSession(record.id, task: task)
+            }
+            return
+        }
         let owner = navigation.performanceOwner
         Perf.userAction(.taskWorkspaceReady, scenario: "session", id: record.id,
                         repository: repoPath, liveSessions: liveSessionCount, owner: owner) {
@@ -649,6 +658,26 @@ final class WorkModel {
             Perf.acknowledged(.taskWorkspaceReady, id: record.id, owner: owner)
             Task { await store.select(record.id) }
         }
+    }
+
+    func openHeadlessSession(_ id: String, task: RoadmapTask) {
+        guard let registry = workspaceRegistry, let repository = workspaceRepository else { return }
+        let reference = WorkReference.task(id: task.id)
+        let key = workspaceKey(for: reference, repository: repository)
+        let location = taskWorkspaceIdentity(task)
+        let workspace = registry.workspace(for: key, title: task.task.title, location: location)
+        workspace.showSession(id, at: location)
+        workspace.conversationError = nil
+        select(reference)
+    }
+
+    func taskSessionInventory(_ id: String) -> [TaskSession]? {
+        if let sessions = taskWork[id].value?.sessions { return sessions }
+        return task(id: id).flatMap { taskWork[$0.task.id].value?.sessions }
+    }
+
+    func headlessSession(_ id: String, in workspace: SessionsWorkspace) -> TaskSession? {
+        workspace.headlessSession(id, inventory: taskSessionInventory)
     }
 
     private func placeExactSession(_ record: SessionRecord, store: SessionsStore) -> SessionsWorkspace? {
@@ -829,6 +858,7 @@ final class WorkModel {
     /// warm queue.
     func openConversation(in workspace: SessionsWorkspace, store: SessionsStore) async {
         guard let key = workspace.key.legacy else { return }
+        if let id = workspace.multiplexer.sessionPane?.sessionId, headlessSession(id, in: workspace) != nil { return }
         // A presented board: a Dashboard, Working Tasks, a Wave view or the repository page.
         let boardShown = selectedViewPlan != nil || navigation.waveView != nil
         let inTile = boardShown && workspaceRegistry?.openWork.contains(key) == true
@@ -855,7 +885,7 @@ final class WorkModel {
               let workspace = registry.retained(workspaceKey(for: .task(id: task.id), repository: repository))
         else { return false }
         let held = Set(registry.sessionStore(repository: repository, repoPath: repoPath, query: query).sessions.map(\.id))
-        return workspace.showsConversation(held: held)
+        return workspace.showsConversation(held: held) { headlessSession($0, in: workspace) != nil }
     }
 
     func openPaletteWave(_ id: String) {
@@ -1830,7 +1860,11 @@ final class WorkModel {
             guard body.task == task.task.identifier else { return }
             if comments[task.id] != .available(body.comments) { comments.values[task.id] = .available(body.comments) }
             let next = Reading.available(body.work, readAt: frame.readAt)
-            if taskWork[task.id] != next { taskWork.values[task.id] = next }
+            if taskWork[task.id] != next {
+                let membershipChanged = taskWork[task.id].value?.sessions != body.work.sessions
+                taskWork.values[task.id] = next
+                if membershipChanged { workspaceRegistry?.continueOpenings() }
+            }
             let runs = Dictionary(body.graphProcesses.map { ($0.entry.id, $0) }) { _, newer in newer }
             if graphProcesses != runs { graphProcesses = runs }
             if let execution = body.execution, taskExecution[task.id] != .available(execution) {
@@ -3547,10 +3581,10 @@ extension WorkModel {
         for content in plan.contents where tiles.contains(content.work) {
             let entry = registry.workspace(for: content.work, title: content.title,
                 location: content.location.map { WorkspaceIdentity(machineId: $0.machineID, worktree: $0.cwd) })
-            if let primary = content.primarySession, entry.multiplexer.sessionPane?.sessionId == nil {
+            startPersistence(entry)
+            if !entry.isLoadingSavedLayout, let primary = content.primarySession, entry.multiplexer.sessionPane?.sessionId == nil {
                 entry.multiplexer.load(sessionId: primary, location: entry.location, focus: false)
             }
-            startPersistence(entry)
         }
         let pages = plan.slots.pages(members)
         registry.present(open: lead + tiles, shown: lead + pages[pageIndex(board, of: pages)].map(\.work))

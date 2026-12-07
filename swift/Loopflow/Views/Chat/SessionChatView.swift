@@ -24,7 +24,7 @@ public struct SessionChatActions {
     let loadEarlier: () -> Void
     let loadMore: (ChatItemKey) -> Void
     let retry: () -> Void
-    let openTerminal: () -> Void
+    let openTerminal: (() -> Void)?
     let openReference: (MarkdownReference) -> Void
     let commands: () -> [SessionChatCommand]
     let completions: Complete?
@@ -37,7 +37,7 @@ public struct SessionChatActions {
         loadEarlier: @escaping () -> Void,
         loadMore: @escaping (ChatItemKey) -> Void,
         retry: @escaping () -> Void,
-        openTerminal: @escaping () -> Void,
+        openTerminal: (() -> Void)? = nil,
         openReference: @escaping (MarkdownReference) -> Void,
         commands: @escaping () -> [SessionChatCommand] = { [] },
         completions: Complete? = nil,
@@ -102,9 +102,10 @@ public struct SessionChatView: View {
             if let reason = model.reading.failure, model.reading.value != nil {
                 banner(staleTitle, sentence: reason) { retry }
             }
-            if let waitingInTerminal, model.lastReadSucceeded, session?.isHeadless != true {
+            if let waitingInTerminal, let openTerminal = actions.openTerminal,
+               model.lastReadSucceeded, session?.isHeadless != true {
                 banner("Waiting in terminal", sentence: waitingInTerminal) {
-                    Button("Open TUI", action: actions.openTerminal)
+                    Button("Open TUI", action: openTerminal)
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }

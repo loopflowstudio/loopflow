@@ -120,6 +120,18 @@ public struct TaskOverview: Codable, Sendable, Equatable {
     }
 }
 
+extension Collection where Element == TaskSession {
+    /// Task inventory is in creation order. Show newest active Sessions first,
+    /// then ended Sessions by their recorded completion.
+    public func headlessSessions(recentlyEnded limit: Int? = nil) -> [TaskSession] {
+        let headless = reversed().filter { !$0.interactive }
+        let active = headless.filter { $0.completedAt == nil }
+        let ended = headless.compactMap { session in session.completedAt.map { (session, $0) } }
+            .sorted { $0.1 > $1.1 }
+        return active + ended.prefix(limit ?? ended.count).map(\.0)
+    }
+}
+
 /// The primary workflow button, read with the saved Graph cursor.
 public struct WorkflowControl: Codable, Sendable, Hashable {
     public enum Action: String, Codable, Sendable {
@@ -261,6 +273,10 @@ public struct TaskSession: Codable, Sendable, Equatable, Identifiable {
     /// Graph process of the Graph whose step opened the current input.
     public let graphLfProcessId: String?
     public let completedAt: Int64?
+
+    public var transcriptSession: TranscriptSession {
+        TranscriptSession(interactive: interactive, title: title, endedAt: completedAt)
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, interactive

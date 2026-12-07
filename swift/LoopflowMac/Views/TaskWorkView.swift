@@ -240,11 +240,25 @@ private struct TaskMetadataItems: View {
                 Button("Make \(session.title) primary…") { model.beginSessionBinding(session) }
             }
         }
+        let headless = model.taskSessionInventory(task.id)?.headlessSessions(recentlyEnded: 5) ?? []
+        if !headless.isEmpty {
+            Menu("Headless Sessions") {
+                ForEach(headless) { session in
+                    Button(session.headlessMenuTitle) { model.openHeadlessSession(session.id, task: task) }
+                }
+            }
+        }
     }
 
     private func copy(_ value: String, key: String) {
         NSPasteboard.general.clearContents()
         if NSPasteboard.general.setString(value, forType: .string) { copied = key }
+    }
+}
+
+extension TaskSession {
+    var headlessMenuTitle: String {
+        completedAt == nil ? title : "\(title) · Ended"
     }
 }
 

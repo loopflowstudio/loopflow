@@ -537,7 +537,6 @@ mod tests {
         let file = |id: WorkId, parent: &WorkId, name: Option<&str>| {
             store
                 .save_work(
-                    repo,
                     &id,
                     &[
                         PlanField::Parent(Some(parent.clone())),
@@ -574,7 +573,7 @@ mod tests {
         );
 
         store
-            .save_work(repo, &top, &[PlanField::ShortName(None)], None)
+            .save_work(&top, &[PlanField::ShortName(None)], None)
             .unwrap();
         let error = store.work_at(repo, "sync").unwrap_err().to_string();
         assert!(error.ends_with("c537a0/sync, platform/sync"), "{error}");
@@ -611,7 +610,7 @@ mod tests {
         );
 
         store
-            .save_work(repo, &shadow, &[PlanField::EndedAt(Some(1))], None)
+            .save_work(&shadow, &[PlanField::EndedAt(Some(1))], None)
             .unwrap();
         let replacement = named(&root, "c537a0");
         let replacement_child = named(&replacement, "sync");

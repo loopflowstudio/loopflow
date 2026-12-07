@@ -918,7 +918,6 @@ mod tests {
         let work = WorkId::new();
         store
             .save_work(
-                repo_str,
                 &work,
                 &[
                     PlanField::Parent(Some(identity.as_str().parse().unwrap())),

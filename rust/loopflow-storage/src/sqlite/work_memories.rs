@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
-use super::{planning_write, SqliteStore};
+use super::{plan_carriers, planning_write, SqliteStore};
 use crate::work::ancestry::WorkAncestry;
 use crate::work::edit::WorkEdit;
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::MemoryId;
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::WorkValue;
-use rusqlite::{params, Connection, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 /// One note. Its text is its body; the first line reads as its heading.
@@ -58,6 +58,9 @@ impl<'a> OwnerNames<'a> {
 
 const ENTRY_COLUMNS: &str =
     "SELECT id,body,source,created_at,updated_at,retired_at,owner_id FROM work_memories";
+const MEMORY_PREFIX: &str =
+    "SELECT id FROM work_memories WHERE repo=?1 AND id>=?2 AND id<?3 ORDER BY id LIMIT 2";
+const MEMORY_STATE: &str = "SELECT repo,owner_id,retired_at FROM work_memories WHERE id=?1";
 
 // Each scope sees its own notes and those handed up by retired descendants.
 const SCOPED_ENTRIES: &str = "WITH RECURSIVE scopes(position,id) AS (
@@ -122,27 +125,24 @@ pub(super) fn scoped_entries(
     Ok(entries)
 }
 
-fn find_entry(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
+fn find_id(conn: &Connection, repo: &str, prefix: &str) -> StoreResult<Option<String>> {
     if prefix.is_empty() {
         return Err(StoreError::InvalidData("Supply a memory ID".into()));
     }
     // Memory IDs are ASCII. The range bounds a literal prefix, including its underscore.
     let upper = format!("{prefix}\u{10ffff}");
-    let mut query = conn.prepare_cached(&format!(
-        "{ENTRY_COLUMNS} WHERE repo=?1 AND id>=?2 AND id<?3 ORDER BY id LIMIT 2"
-    ))?;
+    let mut query = conn.prepare_cached(MEMORY_PREFIX)?;
     let mut rows = query.query(params![repo, prefix, upper])?;
-    let row = rows.next()?.ok_or_else(|| {
-        StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
-    })?;
-    let owner = saved_owner(conn, repo, row.get(6)?)?;
-    let entry = entry_from_row(row, owner, String::new())?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let id = row.get(0)?;
     if rows.next()?.is_some() {
         return Err(StoreError::InvalidData(format!(
             "Memory ID {prefix} is ambiguous"
         )));
     }
-    Ok(entry)
+    Ok(Some(id))
 }
 
 /// Most recently updated notes first within a scope.
@@ -168,23 +168,20 @@ pub(super) fn saved_owner(
 }
 
 impl SqliteStore {
-    pub fn add_memory(
-        &self,
-        repo: &str,
-        owner: &WorkId,
-        text: &str,
-        source: &str,
-    ) -> StoreResult<MemoryId> {
+    pub fn add_memory(&self, owner: &WorkId, text: &str, source: &str) -> StoreResult<MemoryId> {
         let text = require_body(text)?;
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let owner = WorkAncestry::new(&tx, repo)
+        let unresolved = || StoreError::InvalidData("memory owner is unresolved".into());
+        let repo =
+            plan_carriers::owner_repo(&tx, "tasks", owner.as_str())?.ok_or_else(unresolved)?;
+        let owner = WorkAncestry::new(&tx, &repo)
             .resolve(owner)?
-            .ok_or_else(|| StoreError::InvalidData("memory owner is unresolved".into()))?;
+            .ok_or_else(unresolved)?;
         let id = MemoryId::new();
         planning_write::create(
             &tx,
-            repo,
+            &repo,
             &WorkEdit::for_target(
                 id.as_str(),
                 &[
@@ -219,15 +216,27 @@ impl SqliteStore {
         )
     }
 
+    /// Resolve an ID or unique prefix within one planning channel.
+    pub fn find_memory(&self, repo: &str, prefix: &str) -> StoreResult<Option<MemoryId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(find_id(&conn, repo, prefix)?.map(MemoryId::from_raw))
+    }
+
     pub fn show_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryEntry> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        let mut entry = find_entry(&snapshot, repo, prefix)?;
-        if let Some(owner) = WorkAncestry::new(&snapshot, repo).resolve(&entry.owner)? {
-            entry.owner = owner;
-        }
-        entry.owner_name = OwnerNames::new(&snapshot).name(&entry.owner)?;
-        Ok(entry)
+        let id = find_id(&snapshot, repo, prefix)?.ok_or_else(|| {
+            StoreError::InvalidData(format!("No memory entry {prefix} in this repository"))
+        })?;
+        let mut query = snapshot.prepare_cached(&format!("{ENTRY_COLUMNS} WHERE id=?1"))?;
+        let mut rows = query.query([id.as_str()])?;
+        let row = rows.next()?.ok_or(StoreError::NotFound)?;
+        let owner = saved_owner(&snapshot, repo, row.get(6)?)?;
+        let owner = WorkAncestry::new(&snapshot, repo)
+            .resolve(&owner)?
+            .unwrap_or(owner);
+        let name = super::work_tree::label(&snapshot, &owner)?;
+        Ok(entry_from_row(row, owner, name)?)
     }
 
     pub fn search_memory(
@@ -284,18 +293,17 @@ impl SqliteStore {
         Ok(entries)
     }
 
-    pub fn edit_memory(&self, repo: &str, prefix: &str, text: &str) -> StoreResult<MemoryId> {
+    pub fn edit_memory(&self, id: &MemoryId, text: &str) -> StoreResult<MemoryId> {
         let text = require_body(text)?;
-        self.change_memory(repo, prefix, |entry, _| {
-            require_active(entry)?;
+        self.change_memory(id, |_, _, _, retired_at| {
+            require_active(id, retired_at)?;
             Ok(Some(WorkValue::MemoryText(text)))
         })
     }
 
-    pub fn retire_memory(&self, repo: &str, prefix: &str) -> StoreResult<MemoryId> {
-        self.change_memory(repo, prefix, |entry, _| {
-            Ok(entry
-                .retired_at
+    pub fn retire_memory(&self, id: &MemoryId) -> StoreResult<MemoryId> {
+        self.change_memory(id, |_, _, _, retired_at| {
+            Ok(retired_at
                 .is_none()
                 .then(|| WorkValue::MemoryRetiredAt(Some(crate::rows::now_unix()))))
         })
@@ -304,13 +312,14 @@ impl SqliteStore {
     /// Move a note to `destination`, an ancestor of its owner, or one step up.
     pub fn promote_memory(
         &self,
-        repo: &str,
-        prefix: &str,
+        id: &MemoryId,
         destination: Option<&WorkId>,
     ) -> StoreResult<MemoryId> {
-        self.change_memory(repo, prefix, |entry, ancestry| {
-            require_active(entry)?;
-            let chain = ancestry.ancestors(&entry.owner)?;
+        self.change_memory(id, |conn, repo, owner, retired_at| {
+            require_active(id, retired_at)?;
+            let owner = saved_owner(conn, repo, owner)?;
+            let ancestry = WorkAncestry::new(conn, repo);
+            let chain = ancestry.ancestors(&owner)?;
             let Some((_, ancestors)) = chain.split_first() else {
                 return Err(StoreError::InvalidData(
                     "memory owner has not reached this Machine".into(),
@@ -333,18 +342,28 @@ impl SqliteStore {
 
     fn change_memory(
         &self,
-        repo: &str,
-        prefix: &str,
-        change: impl FnOnce(&MemoryEntry, &WorkAncestry<'_>) -> StoreResult<Option<WorkValue>>,
+        id: &MemoryId,
+        change: impl FnOnce(
+            &Connection,
+            &str,
+            Option<WorkId>,
+            Option<i64>,
+        ) -> StoreResult<Option<WorkValue>>,
     ) -> StoreResult<MemoryId> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let entry = find_entry(&tx, repo, prefix)?;
-        if let Some(value) = change(&entry, &WorkAncestry::new(&tx, repo))? {
-            planning_write::local(&tx, &WorkEdit::for_target(entry.id.as_str(), &[value]))?;
+        let (repo, owner, retired_at): (String, _, _) = tx
+            .prepare_cached(MEMORY_STATE)?
+            .query_row([id.as_str()], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?
+            .ok_or(StoreError::NotFound)?;
+        if let Some(value) = change(&tx, &repo, owner, retired_at)? {
+            planning_write::local(&tx, &WorkEdit::for_target(id.as_str(), &[value]))?;
         }
         tx.commit()?;
-        Ok(entry.id)
+        Ok(id.clone())
     }
 
     fn read_memory(
@@ -379,12 +398,9 @@ fn require_body(text: &str) -> StoreResult<String> {
     Ok(body.to_owned())
 }
 
-fn require_active(entry: &MemoryEntry) -> StoreResult<()> {
-    if entry.retired_at.is_some() {
-        return Err(StoreError::InvalidData(format!(
-            "Memory {} is retired",
-            entry.id
-        )));
+fn require_active(id: &MemoryId, retired_at: Option<i64>) -> StoreResult<()> {
+    if retired_at.is_some() {
+        return Err(StoreError::InvalidData(format!("Memory {id} is retired")));
     }
     Ok(())
 }
@@ -402,9 +418,7 @@ mod tests {
         let (_dir, store, task) = crate::test_fixture::store_with_task();
         let owner = WorkId::parse(task.as_str()).unwrap();
         let repo = "/repo";
-        store
-            .add_memory(repo, &owner, "Review this", "cli")
-            .unwrap();
+        store.add_memory(&owner, "Review this", "cli").unwrap();
         store.conn.lock().unwrap().execute_batch(
             "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
              INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
@@ -449,6 +463,43 @@ mod tests {
             ),
             "{plan:?}"
         );
+        drop(conn);
+
+        let id = &notes[0].id;
+        assert_eq!(
+            store.find_memory(repo, id.as_str()).unwrap().as_ref(),
+            Some(id)
+        );
+        let error = store.find_memory(repo, "mem_").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "invalid data: Memory ID mem_ is ambiguous"
+        );
+
+        let conn = store.conn.lock().unwrap();
+        for (sql, bindings, index, lookup) in [
+            (
+                super::MEMORY_PREFIX,
+                vec![repo, "mem_", "mem_\u{10ffff}"],
+                "work_memories_repo_id",
+                "repo=? AND id>? AND id<?",
+            ),
+            (
+                super::MEMORY_STATE,
+                vec![id.as_str()],
+                "sqlite_autoindex_work_memories_1",
+                "id=?",
+            ),
+        ] {
+            let plan: String = conn
+                .query_row(
+                    &format!("EXPLAIN QUERY PLAN {sql}"),
+                    rusqlite::params_from_iter(bindings),
+                    |row| row.get(3),
+                )
+                .unwrap();
+            assert!(plan.contains(index) && plan.contains(lookup), "{plan}");
+        }
     }
 
     #[test]
@@ -463,14 +514,19 @@ mod tests {
         let root = WorkId::parse(first.as_str()).unwrap();
         let child = WorkId::new();
         store
-            .save_work(repo, &child, &[PlanField::Parent(Some(root.clone()))], None)
+            .save_work(
+                &child,
+                &[
+                    PlanField::Parent(Some(root.clone())),
+                    PlanField::Title(Some("Child Work".into())),
+                ],
+                None,
+            )
             .unwrap();
-        store
-            .add_memory(repo, &root, "Repository note", "cli")
-            .unwrap();
-        store.add_memory(repo, &child, "Child note", "cli").unwrap();
+        store.add_memory(&root, "Repository note", "cli").unwrap();
+        store.add_memory(&child, "Child note", "cli").unwrap();
 
-        let memory = || store.context_memory(repo, &child).unwrap();
+        let memory = || store.list_memory(repo, &child, false, false).unwrap().1;
         let page = || {
             let scope = store.plan_scope(repo).unwrap().unwrap();
             store
@@ -498,6 +554,22 @@ mod tests {
             Some(WorkId::parse(second.as_str()).unwrap())
         );
         assert_eq!(memory(), before.0);
+        let update = store
+            .update_work(
+                &child,
+                &[PlanField::Title(Some("Wrong plan".into()))],
+                None,
+                None,
+            )
+            .unwrap_err();
+        assert!(
+            matches!(&update, crate::StoreError::InvalidAuthority(reason) if reason == "Work belongs to another channel"),
+            "{update}"
+        );
+        assert!(matches!(
+            store.save_work(&WorkId::new(), &[PlanField::Parent(Some(root.clone()))], None),
+            Err(crate::StoreError::InvalidAuthority(reason)) if reason == "parent Work is not known to this Machine"
+        ));
         let selected_records = page();
         assert!(!selected_records
             .iter()
@@ -565,7 +637,7 @@ mod tests {
             (repository, "Repository"),
         ];
         for (owner, body) in &entries {
-            store.add_memory(repo, owner, body, "test").unwrap();
+            store.add_memory(owner, body, "test").unwrap();
         }
         store
             .retire_waves(&[middle.id().clone()], "removed")
@@ -589,16 +661,11 @@ mod tests {
         let repository =
             WorkId::parse(crate::test_fixture::repository(&store, "/repo").as_str()).unwrap();
         let id = store
-            .add_memory(
-                "/repo",
-                &repository,
-                "\n    indented first line\nsecond \n\n",
-                "cli",
-            )
+            .add_memory(&repository, "\n    indented first line\nsecond \n\n", "cli")
             .unwrap();
         let read = || store.show_memory("/repo", id.as_str()).unwrap().body;
         assert_eq!(read(), "    indented first line\nsecond ");
-        store.edit_memory("/repo", id.as_str(), "edited\n").unwrap();
+        store.edit_memory(&id, "edited\n").unwrap();
         assert_eq!(read(), "edited");
     }
 
@@ -620,9 +687,9 @@ mod tests {
             .unwrap();
         let task = WorkId::parse(id.as_str()).unwrap();
         let id = store
-            .add_memory("/repo", &task, "Use the same wording.", "cli")
+            .add_memory(&task, "Use the same wording.", "cli")
             .unwrap();
-        store.promote_memory("/repo", id.as_str(), None).unwrap();
+        store.promote_memory(&id, None).unwrap();
 
         let shown = store.show_memory("/repo", id.as_str()).unwrap();
         assert_eq!(shown.owner, wave);
@@ -673,7 +740,7 @@ mod tests {
                 "Child tracker project wave",
             ),
         ] {
-            store.add_memory(repo, &owner, body, "test").unwrap();
+            store.add_memory(&owner, body, "test").unwrap();
         }
 
         let walk = store
@@ -729,10 +796,8 @@ mod tests {
             })
             .unwrap();
         let owner = WorkId::parse(task.as_str()).unwrap();
-        store
-            .add_memory("/repo", &repository, "Inherited.", "cli")
-            .unwrap();
-        let own = store.add_memory("/repo", &owner, "Local.", "cli").unwrap();
+        store.add_memory(&repository, "Inherited.", "cli").unwrap();
+        let own = store.add_memory(&owner, "Local.", "cli").unwrap();
         let (selected, entries) = store.list_memory("/repo", &owner, false, false).unwrap();
         assert_eq!(selected, owner);
         assert_eq!(entries[0].id, own);

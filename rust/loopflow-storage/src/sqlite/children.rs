@@ -655,10 +655,10 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let task = TaskId::from_raw(work.as_str());
-        let (repo, parent): (String, Option<loopflow_model::id::WorkId>) = tx.prepare_cached(
-            "SELECT r.repo,w.parent_task_id FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
+        let parent: Option<loopflow_model::id::WorkId> = tx.prepare_cached(
+            "SELECT w.parent_task_id FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
              WHERE w.id=?1 AND r.selected=1 AND w.planning_deleted_at IS NULL",
-        )?.query_row([work], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        )?.query_row([work], |row| row.get(0))?;
         let parent = parent.ok_or_else(|| {
             StoreError::InvalidAuthority("the repository root has no Work lifecycle".into())
         })?;
@@ -666,7 +666,7 @@ impl SqliteStore {
         if super::durable::abandon_task_in(&tx, &task, reason, now_unix())? {
             super::work_local::clear_completion_in(&tx, &task)?;
             for child in children_where(&tx, &task, &open_task_children_where())? {
-                place_work_child(&tx, &repo, child.id.clone(), &parent)?;
+                place_work_child(&tx, child.id.clone(), &parent)?;
                 children.push(child.id);
             }
             if let Ok(wave) = loopflow_model::id::WaveId::parse(work.as_str()) {
@@ -2260,12 +2260,9 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
         .unwrap_or_else(|| open[0].repository_id.as_str());
     let parent_id = loopflow_model::id::WorkId::parse(parent_id)
         .map_err(|error| StoreError::InvalidData(error.to_string()))?;
-    let repo: String = conn
-        .prepare_cached("SELECT repo FROM repository_plans WHERE id=?1")?
-        .query_row([open[0].repository_id.as_str()], |row| row.get(0))?;
     let mut children = Vec::with_capacity(open.len());
     for child in open {
-        place_work_child(conn, &repo, child.id.clone(), &parent_id)?;
+        place_work_child(conn, child.id.clone(), &parent_id)?;
         children.push(ChildCompletion {
             pr: None,
             step: None,
@@ -2282,7 +2279,6 @@ fn rehome_children(conn: &Connection, parent: &TaskId) -> StoreResult<ParentComp
 
 fn place_work_child(
     conn: &Connection,
-    repo: &str,
     child: TaskId,
     destination: &loopflow_model::id::WorkId,
 ) -> StoreResult<()> {
@@ -2294,7 +2290,6 @@ fn place_work_child(
     )?;
     super::work_records::save_work(
         conn,
-        repo,
         &id,
         &[loopflow_model::plan::PlanField::Parent(Some(
             destination.clone(),

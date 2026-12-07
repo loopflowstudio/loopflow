@@ -1193,7 +1193,6 @@ mod tests {
         let root = repository.as_str().parse().unwrap();
         let area = crate::ops::work::create(
             &store,
-            channel,
             &[
                 PlanField::Parent(Some(root)),
                 PlanField::ShortName(Some("platform".into())),
@@ -1202,7 +1201,7 @@ mod tests {
         .unwrap()
         .id;
         store
-            .edit_work_settings(channel, &area, None, |values| {
+            .edit_work_settings(&area, None, |values| {
                 values.insert("yolo".into(), json!(false));
                 Ok(())
             })

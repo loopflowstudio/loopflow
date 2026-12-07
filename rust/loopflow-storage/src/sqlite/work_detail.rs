@@ -233,10 +233,10 @@ mod tests {
             PlanField::Title(Some(name.into())),
             PlanField::Description(Some(format!("{name}'s brief"))),
         ];
-        store.save_work(REPO, &id, &fields, None).unwrap();
+        store.save_work(&id, &fields, None).unwrap();
         if let Some(value) = setting {
             store
-                .edit_work_settings(REPO, &id, None, |settings| {
+                .edit_work_settings(&id, None, |settings| {
                     settings.insert("agent".into(), value);
                     Ok(())
                 })
@@ -272,25 +272,18 @@ mod tests {
             )
             .unwrap();
         }
-        store
-            .add_memory(
-                super::super::plan_carriers::PERSONAL_CHANNEL,
-                &org,
-                "Org note",
-                "fixture",
-            )
-            .unwrap();
+        store.add_memory(&org, "Org note", "fixture").unwrap();
         let area = create(&store, &root, "area", Some(json!("codex")));
         let leaf = create(&store, &area, "leaf", Some(Value::Null));
         let sibling = create(&store, &area, "sibling", None);
         let child = create(&store, &leaf, "child", None);
-        let add_note = |owner, text| store.add_memory(REPO, owner, text, "fixture").unwrap();
+        let add_note = |owner, text| store.add_memory(owner, text, "fixture").unwrap();
         add_note(&root, "Root note");
         add_note(&area, "Area note");
         add_note(&leaf, "Leaf note");
         add_note(&sibling, "Sibling only");
         let retired = add_note(&area, "Retired note");
-        store.retire_memory(REPO, retired.as_str()).unwrap();
+        store.retire_memory(&retired).unwrap();
         let comment = TaskComment {
             id: uuid::Uuid::new_v4().to_string(),
             body: "Keep the thread <!-- loopflow-session:session_fixture -->".into(),

@@ -828,9 +828,7 @@ mod tests {
     fn context_walk_reads_settings_memories_and_workspaces_by_index() {
         let (_home, store, task) = crate::test_fixture::store_with_task();
         let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-        store
-            .add_memory("/repo", &work, "Task note", "fixture")
-            .unwrap();
+        store.add_memory(&work, "Task note", "fixture").unwrap();
         let traced = statements(&store, || {
             let walk = store
                 .work_context_walk(

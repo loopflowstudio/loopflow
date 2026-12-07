@@ -405,14 +405,13 @@ impl SqliteStore {
     /// Apply a document edit as leaf changes in the same transaction as the Hub queue.
     pub fn edit_work_settings<T>(
         &self,
-        repo: &str,
         work: &WorkId,
         clear: Option<&str>,
         edit: impl FnOnce(&mut BTreeMap<String, Value>) -> StoreResult<T>,
     ) -> StoreResult<T> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.as_deref() != Some(repo) {
+        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.is_none() {
             return Err(StoreError::NotFound);
         }
         let before = settings_in(&tx, work.as_str())?;
@@ -682,18 +681,31 @@ fn set_columns(
 
 pub(super) fn save_work(
     conn: &Connection,
-    repo: &str,
     id: &WorkId,
     fields: &[PlanField],
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
+    use super::plan_carriers::{owner_repo, PERSONAL_CHANNEL};
+
+    let repo = match owner_repo(conn, "tasks", id.as_str())? {
+        Some(repo) => repo,
+        None => {
+            let parent = field!(fields, Parent)
+                .ok_or_else(|| invalid("missing Work parent"))?
+                .as_ref()
+                .ok_or_else(|| invalid("only My Work has no parent"))?;
+            owner_repo(conn, "tasks", parent.as_str())?.ok_or_else(|| {
+                StoreError::InvalidAuthority("parent Work is not known to this Machine".into())
+            })?
+        }
+    };
     let before = match read(conn, "tasks", id.as_str()) {
         Ok(fields) => fields,
         Err(StoreError::NotFound) => Vec::new(),
         Err(error) => return Err(error),
     };
-    let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
-    if repo != super::plan_carriers::PERSONAL_CHANNEL {
+    let created = apply_work(conn, &repo, id.as_str(), fields, WriteOrigin::Local)?;
+    if repo != PERSONAL_CHANNEL {
         queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
     }
     Ok(())

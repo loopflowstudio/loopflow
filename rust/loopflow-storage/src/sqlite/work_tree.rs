@@ -216,7 +216,6 @@ impl SqliteStore {
 
     pub fn save_work(
         &self,
-        repo: &str,
         id: &WorkId,
         fields: &[PlanField],
         tracker: Option<TrackerKind>,
@@ -227,7 +226,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        work_records::save_work(&transaction, id, fields, tracker)?;
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         transaction.commit()?;
         Ok(work)
@@ -236,7 +235,6 @@ impl SqliteStore {
     /// Save fields and any requested repositioning on the board together.
     pub fn update_work(
         &self,
-        repo: &str,
         id: &WorkId,
         fields: &[PlanField],
         tracker: Option<TrackerKind>,
@@ -248,6 +246,8 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let repo = super::plan_carriers::owner_repo(&transaction, "tasks", id.as_str())?
+            .ok_or(StoreError::NotFound)?;
         let task = TaskId::from_raw(id.as_str());
         if repo == super::plan_carriers::PERSONAL_CHANNEL {
             if rank.is_some() {
@@ -255,13 +255,12 @@ impl SqliteStore {
                     "only repository Work has a board rank".into(),
                 ));
             }
-            at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         } else {
             let before =
                 super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
             super::children::require_task_not_deleted(&transaction, &before)?;
         }
-        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        work_records::save_work(&transaction, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =
                 super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;

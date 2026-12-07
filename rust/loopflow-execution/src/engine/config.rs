@@ -328,7 +328,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
             let mut walk = WorkContextWalk::load(None, &[], &crate::store::lf_home_dir())?;
             Ok(walk.stored.nodes.pop().map(|node| node.settings))
         },
-        |_| Ok(("personal".into(), WorkId::personal_root())),
+        |_| Ok(WorkId::personal_root()),
     )
 }
 
@@ -358,17 +358,16 @@ pub fn work_declaration(
         edit,
         || Ok(saved.cloned()),
         |store| {
+            if let Some(id) = registered {
+                return Ok(id);
+            }
             let repository = match walk.repository_path.as_deref() {
                 Some(path) => path.display().to_string(),
                 None => crate::repository::discover(repo)?.to_string(),
             };
-            let id = match registered {
-                Some(id) => id,
-                None => WorkId::parse(
-                    crate::repository::location::ensure_repository(store, &repository)?.as_str(),
-                )?,
-            };
-            Ok((repository, id))
+            Ok(WorkId::parse(
+                crate::repository::location::ensure_repository(store, &repository)?.as_str(),
+            )?)
         },
     )
 }
@@ -378,7 +377,7 @@ fn stored_declaration(
     key: &str,
     edit: SettingEdit<'_>,
     read: impl FnOnce() -> Result<Option<loopflow_storage::sqlite::WorkSettings>>,
-    owner: impl FnOnce(&loopflow_storage::sqlite::SqliteStore) -> Result<(String, WorkId)>,
+    owner: impl FnOnce(&loopflow_storage::sqlite::SqliteStore) -> Result<WorkId>,
 ) -> Result<Declaration> {
     use crate::config::{catalog, files, keys, settings};
     let value = edit.value();
@@ -428,8 +427,8 @@ fn stored_declaration(
         let clear =
             (matches!(edit, SettingEdit::Unset) && tracker.is_none()).then_some(typed.as_str());
         let store = crate::store::open_sqlite(&crate::store::lf_home_dir().join("loopflow.db"))?;
-        let (channel, id) = owner(&store)?;
-        let document = crate::ops::work::edit_settings(&store, &channel, &id, clear, |values| {
+        let id = owner(&store)?;
+        let document = crate::ops::work::edit_settings(&store, &id, clear, |values| {
             let mut document = serde_yaml_ng::to_value(&*values)?;
             match tracker {
                 Some(fields) => keys::edit_tracker(&mut document, fields, parsed)?,

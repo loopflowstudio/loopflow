@@ -282,6 +282,46 @@ fn config_land_defaults_to_gh() {
 }
 
 #[test]
+fn memory_mutation_prefixes_stay_in_the_current_repository() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+    use serde_json::Value;
+
+    let first = TestRepo::new();
+    let second = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |repo: &TestRepo, args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+
+    run(&first, &["work", "create", "--name", "first"]);
+    run(&second, &["work", "create", "--name", "second"]);
+    let saved: Value = serde_json::from_str(&run(
+        &second,
+        &["memory", "add", "--work", "second", "Keep this.", "--json"],
+    ))
+    .unwrap();
+    let prefix = &saved["id"].as_str().unwrap()[..16];
+    let foreign = isolated_lf(first.path(), home.path(), &["memory", "retire", prefix])
+        .wait_with_output()
+        .unwrap();
+    assert!(!foreign.status.success());
+    assert!(String::from_utf8_lossy(&foreign.stderr)
+        .contains(&format!("No memory entry {prefix} in this repository")));
+    let show = || -> Value {
+        serde_json::from_str(&run(&second, &["memory", "show", prefix, "--json"])).unwrap()
+    };
+    assert!(show()["retired_at"].is_null());
+
+    run(&second, &["memory", "edit", prefix, "Keep the revision."]);
+    run(&second, &["memory", "promote", prefix, "--repository"]);
+    let promoted = show();
+    assert_eq!(promoted["id"], saved["id"]);
+    assert_eq!(promoted["body"], "Keep the revision.");
+    assert_ne!(promoted["owner_name"], "second");
+    run(&second, &["memory", "retire", prefix]);
+    assert!(show()["retired_at"].is_number());
+}
+
+#[test]
 fn work_step2_single_writer_acceptance() {
     use crate::isolated_lf::{isolated_lf, isolated_read};
     use loopflow::lf::commands::read::Read;
@@ -331,7 +371,6 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(root.to_string(), "6a270ff8-8482-5c54-9ba6-23d2786d9769");
     let org = work::create(
         &store,
-        personal,
         &[
             PlanField::Parent(Some(root.clone())),
             PlanField::ShortName(Some("studio".into())),
@@ -340,32 +379,29 @@ fn work_step2_single_writer_acceptance() {
     )
     .unwrap()
     .id;
+    assert!(matches!(
+        work::update(&store, &org, &[], None, Some(0)),
+        Err(StoreError::InvalidData(reason)) if reason == "only repository Work has a board rank"
+    ));
     work::update(
         &store,
-        repo_str,
         &repo_work,
         &[PlanField::Parent(Some(org.clone()))],
         None,
         None,
     )
     .unwrap();
-    let set =
-        |store: &SqliteStore, channel: &str, id: &WorkId, key: &str, value: serde_json::Value| {
-            work::edit_settings(store, channel, id, None, |values| {
-                values.insert(key.into(), value);
-                Ok(())
-            })
-            .unwrap();
-        };
-    set(&store, personal, &org, "agent", "pi".into());
-    let memory = work::add_memory(
-        &store,
-        personal,
-        &org,
-        "Keep shared planning here.",
-        "fixture",
-    )
-    .unwrap();
+    let set = |id: &WorkId, key: &str, value: serde_json::Value| {
+        work::edit_settings(&store, id, None, |values| {
+            values.insert(key.into(), value);
+            Ok(())
+        })
+        .unwrap();
+    };
+    set(&org, "agent", "pi".into());
+    let memory = work::add_memory(&store, &org, "Keep shared planning here.", "fixture").unwrap();
+    let edited = "Keep shared planning with the Org Area.";
+    run(&["memory", "edit", &memory.as_str()[..16], edited]);
     run(&["config", "set", "--global", "default_agent", "codex"]);
 
     let machines = tempfile::tempdir().unwrap();
@@ -435,10 +471,9 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(saved_repo.parent_id.as_ref(), Some(&org));
     assert_eq!(saved_repo.remote_url.as_deref(), Some(upstream));
     assert_eq!(tree.works, hub.planning_tree().unwrap().works);
-    assert_eq!(
-        hub.show_memory(personal, memory.as_str()).unwrap().owner,
-        org
-    );
+    let note = hub.show_memory(personal, memory.as_str()).unwrap();
+    assert_eq!(note.owner, org);
+    assert_eq!(note.body, edited);
 
     run(&["config", "set", "--global", key, "codex:global"]);
     run(&["config", "set", "--work", "feature", "agent", "codex"]);
@@ -506,7 +541,7 @@ fn work_step2_single_writer_acceptance() {
         .iter()
         .all(|channel| channel.pending_unsent == 0 && channel.in_flight_sequence.is_none()));
 
-    set(&store, repo_str, &work_id, "agent", "claude".into());
+    set(&work_id, "agent", "claude".into());
     let lost = stage(&store, repo_str).unwrap();
     assert!(hub
         .receive_plan_upload(hub_channel, &lost, &names, None)
@@ -525,7 +560,7 @@ fn work_step2_single_writer_acceptance() {
     store
         .record_carrier_exchange(repo_str, &lost.scope, peer, Err("reply dropped"))
         .unwrap();
-    set(&store, repo_str, &work_id, "agent", "pi".into());
+    set(&work_id, "agent", "pi".into());
     let during = &status().channels[1];
     assert_eq!(during.pending_unsent, 1);
     assert_eq!(during.in_flight_sequence, Some(lost.sender_seq as u64));

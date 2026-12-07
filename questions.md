@@ -1,0 +1,4 @@
+# Open assumptions (headless kickoff)
+
+1. **Real-history December proof placement:** `python-test` CI runs a shallow checkout without `origin/main`, whereas `migration-check` CI already runs with `fetch-depth: 0`, `origin/main`, and managed Python (SQLite 3.50.4). Assumed placing the real committed `single_writer_run_session_steer_move.sql` negative check behind `scripts/check_migrations.py --verify-capture-probe` (invoked by `migration-check`) while keeping `python/tests/test_check_migrations.py` self-contained for shallow checkouts is simpler and avoids skipped CI tests or fetching full git history in `python-test`.
+2. **Table-to-view expand migrations and `_compare`:** Left `_compare`'s existing table-drop check unchanged because older `lf` writers still `INSERT` into tables and SQLite rejects `FOREIGN KEY` references to views; `check_capture_readability` itself queries via SQL so it accepts either a table or an equivalent readable view projection.

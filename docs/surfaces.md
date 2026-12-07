@@ -139,7 +139,10 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   by default, with an in-place [**Chat** toggle](#chat-and-tui-in-a-session-pane)
   on **⌘⇧G**), `shell`
   (at the Task's worktree), and `browser` (**Brief**, **Diff**, **Files**, Graph
-  log, local dev URLs). **Files** opens files read-only by default with one-key
+  log, local dev URLs). Use **⌘⌃←** / **⌘⌃→** to cycle side-pane tabs without
+  moving typing focus, and **⌘⌥L** to switch focus across the split. Background
+  **Browser** and HTML review panes never steal typing focus when they load or
+  reload; click one to focus it. **Files** opens files read-only by default with one-key
   **Edit** (⌃⌘E), checkout-wide **⌘P** fuzzy find and **⇧⌘F** grep, **⌘F**
   in-file find, **⌘-click** / `gd` jump to definition with **⌘[** / **⌘]** jump
   history, line and review-page comments shared with **Diff** (⌘↩), and quiet
@@ -163,7 +166,8 @@ The native macOS app reads the same local store as `lf`; it keeps no copy of its
   note's **Actions** menu to edit it, promote it to its owner's parent, or retire
   it. The panel shows pending sync, and the composer shows where the note
   travels.
-- **⌘K:** jump to any Wave, Task, Session, or Graph.
+- **⌘K:** jump to any Wave, Task, Session, or Graph; only actions that apply to
+  the active surface appear in the list.
 - **⌘,:** [Settings](#settings) for appearance, shortcuts, phone access,
   Machines, and scoped configuration files.
 
@@ -208,10 +212,17 @@ keystrokes or resizes.
   Select **TUI** to resume using the terminal. If the pane has no live surface,
   use its **Open** button to connect.
 - **Load earlier** reads previous pages, including earlier provider threads.
-  Expand long messages and tool output to read more. Switching between Chat and
-  TUI keeps your reading position. Expanded rows, transcript detail, draft,
-  attachments, stash, and steer receipts also survive pane zoom, hide, and Work
-  switches.
+  Expanding or collapsing a read group, thought, tool row, or **Load more**
+  preview keeps everything above the tapped trigger pinned in place—expanding
+  while following latest pauses auto-follow instead of snapping back down, and
+  **Load more** continues the text from where its button sat. Switching between
+  Chat and TUI keeps your reading position, and each Session remembers its
+  Chat-or-TUI mode and reading place locally across Desktop restarts (a newer
+  Mac–iPhone handoff still takes precedence; if the saved item has aged past the
+  loaded tail, Chat opens detached with **Latest**). Headless Sessions always
+  open in Chat and still restore their reading place. Expanded rows, transcript
+  detail, draft, attachments, stash, and steer receipts also survive pane zoom,
+  hide, and Work switches.
 - Switch transcript detail between **All**, **Compact**, and **Zen** (**⌘⇧D**,
   or `v` while reading). **All**
   shows expanded thoughts and every tool call as its own row. **Compact** (the
@@ -219,12 +230,20 @@ keystrokes or resizes.
   one summary row with the time they covered, overlapping reads counted once, when every read has timing (for
   example, `4 reads · 0.3s`, or `4 reads` while still running or on
   Antigravity). **Zen** hides thoughts and non-failing non-edit tools while
-  keeping file edits and failed tool calls visible. Classification comes from
-  the Machine’s transcript feed (`effect` and `duration_ms` in
-  [Live bounded transcripts](telemetry.md#live-bounded-transcripts)): unknown
-  and MCP tools stay `other` and are never folded as reads, and Codex `exec`
-  calls invoking `tools.apply_patch` appear as edits in **Zen** while shell
-  commands stay individual rows in **Compact**.
+  keeping file edits and failed tool calls visible. Individual tool rows
+  summarize what the tool is doing or did from the Machine’s normalized
+  `effect`, `status`, `subject`, and `duration_ms`
+  ([Live bounded transcripts](telemetry.md#live-bounded-transcripts))—for
+  example, `Reading src/parser.rs` → `Read src/parser.rs · 18ms`, or
+  `Running cargo test` → `Ran cargo test · 1.8s`—with file subjects as clickable
+  chips and the raw tool name, input, and output preserved on expand. Unknown
+  and MCP tools stay `other` (with `mcp__<server>__<verb>` split for display)
+  and are never folded as reads, and Codex `exec` calls invoking
+  `tools.apply_patch` appear as edits in **Zen** while shell commands stay
+  individual rows in **Compact**.
+- Hover any turn to reveal its 24-hour timestamp (`HH:MM`, `Yesterday`, or date)
+  beside **Copy** and **Cite** in a fixed slot without shifting text; scrolling
+  clears active hover controls and tooltips immediately.
 - Click a checkout file reference to open **Files** beside the Session at the
   cited line. Remote paths resolve on the Task’s Machine. Safe local documents
   outside the checkout are revealed in Finder. Task links open the Task in Desktop,
@@ -235,9 +254,14 @@ keystrokes or resizes.
 
 #### Compose, cite, and run local commands
 
-Press `Enter` to **Steer** during an interactive turn or for a running headless
-Session. In an idle interactive Session, it’s **Send**. `Shift+Enter` inserts a
-newline. For example, type `Compare @README.md with #LOO-12 using $debug`.
+While a turn or headless Session is running, `Enter` submits using your
+configured busy-send mode: **Steer** by default (delivers after a tool call or
+at the next turn) or **Queue** (waits until the current turn finishes). Press
+`⌥↩` (`Option+Enter`) to send with the alternate mode for that message; the
+composer shows a quiet hint (`↩ Steer · ⌥↩ Queue`, or the reverse when
+**Queue** is the default). Change the default in **Settings → General**
+(**⌘,**). In an idle interactive Session, `Enter` is **Send**. `Shift+Enter`
+inserts a newline. For example, type `Compare @README.md with #LOO-12 using $debug`.
 Each completed reference stays editable at the caret and travels as typed.
 
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
@@ -261,8 +285,9 @@ Each completed reference stays editable at the caret and travels as typed.
   memory. **⌘⇧V** inserts it inline. When you send, attachments precede your
   text in order, with fences around pastes and shell output and blockquotes
   around citations.
-- **Check delivery.** A saved steer shows the Machine’s delivery sentence, such
-  as `Saved <steer ID> · "LOO-12" already received it`. The eight newest saved
+- **Check delivery.** Submitting shows quiet **Sending** or **Queueing** status
+  immediately until the Machine’s receipt lands (for example,
+  `Saved <steer ID> · "LOO-12" already received it`). The eight newest saved
   steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
   if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
@@ -285,6 +310,7 @@ With the transcript focused, use these shortcuts.
 | Key | Does |
 |---|---|
 | `j` / `k` | Move focus to the next or previous turn |
+| `PageUp` / `PageDown` / `Home` / `End` | Scroll the focused transcript |
 | `o` | Toggle disclosures in the focused turn |
 | `c` | Cite the focused (or latest) agent turn in the composer |
 | `y` | Copy the focused turn as Markdown |
@@ -293,12 +319,16 @@ With the transcript focused, use these shortcuts.
 | `h` | Save the reading position for iPhone (interactive Sessions) |
 | `v` or **⌘⇧D** | Cycle detail (**All**, **Compact**, **Zen**); **⌘⇧D** works from the composer too |
 | `?` | Open the Chat command list (`Enter` runs the selected action; **⌘K** stays Navigate) |
-| `Esc` | Close the nearest layer: command list → completion picker → Find → cite pill → composer focus → turn focus |
+| `Esc` | Close the nearest layer (command list → completion picker → Find → cite pill → composer focus → turn focus) and return focus to the previous target—composer or transcript, with `PageUp`/`PageDown` and `j`/`k` working immediately |
 
 Chat shortcuts (**⌘F**, **⌘S**, **⌘⇧D**, and single-key reading keys) apply only
 when a Chat-mode Session pane has focus, so **Files** keeps its own **⌘F** and
-**⌘S**. Chat actions other than the bare `h` shortcut also appear in
-**Settings → Shortcuts** and `lf desktop actions`.
+**⌘S**. Sheets, popovers, and **⌘K** capture keyboard input while open so keys
+never reach a background composer or terminal, and closing a sheet restores the
+previous focus. Across split panes, **⌘⌃←** / **⌘⌃→** cycles side-pane tabs
+without moving focus and **⌘⌥L** toggles focus across the split. Chat actions
+other than the bare `h` shortcut also appear in **Settings → Shortcuts** and
+`lf desktop actions`.
 
 #### Headless Sessions
 
@@ -643,9 +673,10 @@ alias or description. Select a result with ↑/↓ and Return to reveal the
 control. A switch in the results edits the destination shown beside it.
 
 **General**, **Appearance**, **Shortcuts**, **Agents**, **Machines**, and
-**Mobile** hold personal preferences. Use **Machines** to check connections
-and set the plan hub. **Open ~/.lf/config.yaml** opens the global file for
-settings such as Machine pools and SSH forwarding.
+**Mobile** hold personal preferences. **General** includes Task Files autosave
+and the Chat busy-send default (**Steer** vs **Queue**). Use **Machines** to
+check connections and set the plan hub. **Open ~/.lf/config.yaml** opens the
+global file for settings such as Machine pools and SSH forwarding.
 
 **Project & Wave Config** holds agent overrides, Context, Git & Release, and
 Machine placement. It opens on the active checkout or the first repository

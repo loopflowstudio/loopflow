@@ -12,6 +12,43 @@ struct ServerProtocolTests {
         try Data(contentsOf: fixtures.appendingPathComponent("\(name).json"))
     }
 
+    @Test func sessionContinuityRequestsAndAnswersMatchTheWire() throws {
+        let session = "session_00000000000000000000000000000001"
+        let mac = ContinuitySeat(id: "seat_mac_1", device: "Mac")
+        let phone = ContinuitySeat(id: "seat_iphone_1", device: "iPhone")
+        let key = TranscriptItemKey(sourceGen: "gen_1", recordLocator: "line:18", partOrdinal: 0)
+        let read = ServedRead.sessionContinuity(session: session, task: nil)
+        #expect(read.argv == nil)
+        let requests: [(String, String, ServerOperation)] = [
+            ("session_continuity", "session-continuity-1", .read(read)),
+            ("session_draft_set", "session-draft-set-1", .sessionDraftSet(
+                session: session, task: nil, seat: mac, text: "Check the retry budget before landing.")),
+            ("session_draft_claim", "session-draft-claim-1", .sessionDraftClaim(session: session, task: nil, seat: phone)),
+            ("session_reading_handoff", "session-reading-handoff-1", .sessionReadingHandoff(
+                session: session, task: nil, seat: mac, lastReadKey: key)),
+        ]
+        for (name, id, operation) in requests {
+            #expect(try encoded(.request(id: id, operation: operation, select: nil, requestID: nil)) == value(name))
+        }
+        #expect(try encoded(.subscribe(id: "continuity", operation: read, select: nil, resume: nil)) == .object([
+            "type": .string("subscribe"), "id": .string("continuity"), "select": .null, "resume": .null, "sender": .null,
+            "operation": try value("session_continuity")["operation"],
+        ]))
+        guard case .response(_, _, let body, _) = try message("session_continuity_answer"),
+              case .response(_, _, let claimed, _) = try message("session_draft_claim_answer") else {
+            Issue.record("Missing continuity answers")
+            return
+        }
+        let state = try body.decode(SessionContinuity.self)
+        #expect(state == (try JSONDecoder().decode(SessionContinuity.self, from: loadFixtureData("session_continuity.json"))))
+        let handoff = try #require(state.handoff)
+        #expect(handoff.lastReadKey == key)
+        #expect(handoff.recordedAt == Date(timeIntervalSince1970: 1_796_507_004))
+        let claim = try claimed.decode(SessionDraftClaim.self)
+        #expect(claim.text == "Check the retry budget before landing.")
+        #expect(claim.continuity.draft?.holder == phone)
+    }
+
     @Test func sessionTranscriptRequestsAndAnswersMatchTheWire() throws {
         let id = "session_00000000000000000000000000000001"
         #expect(try encoded(.request(id: "session-transcript-1", operation: .read(.sessionTranscript(

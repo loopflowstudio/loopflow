@@ -214,6 +214,9 @@ public enum ServerOperation: Encodable, Sendable {
     case config(ConfigOperation)
     /// The unchanged payload of a submitted creation; never arbitrary command replay.
     case submittedCreation(JSONValue)
+    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String)
+    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat)
+    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
     case sessionAttach(session: String, task: String?)
@@ -234,7 +237,7 @@ public enum ServerOperation: Encodable, Sendable {
         case kind, bytes, session, request, rows, cols, task, machine, settings, terminalID = "terminal_id"
         case issue, shellID = "shell_id", bootstrap, command
         case placement
-        case query, change
+        case query, change, seat, text, lastReadKey = "last_read_key"
     }
     public func encode(to encoder: Encoder) throws {
         switch self {
@@ -258,6 +261,26 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode(bytes, forKey: .bytes)
         case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
+        case .sessionDraftSet(let session, let task, let seat, let text):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("session.draft.set", forKey: .kind)
+            try box.encode(session, forKey: .session)
+            try box.encode(task, forKey: .task)
+            try box.encode(seat, forKey: .seat)
+            try box.encode(text, forKey: .text)
+        case .sessionDraftClaim(let session, let task, let seat):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("session.draft.claim", forKey: .kind)
+            try box.encode(session, forKey: .session)
+            try box.encode(task, forKey: .task)
+            try box.encode(seat, forKey: .seat)
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("session.reading.handoff", forKey: .kind)
+            try box.encode(session, forKey: .session)
+            try box.encode(task, forKey: .task)
+            try box.encode(seat, forKey: .seat)
+            try box.encode(lastReadKey, forKey: .lastReadKey)
         case .sessionAttach(let session, let task):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)

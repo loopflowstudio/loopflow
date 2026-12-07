@@ -58,9 +58,17 @@ public final class SessionChatModel {
     public var density: ChatDensity = .compact {
         didSet { if density != oldValue { projectTimeline() } }
     }
-    public var draft = ""
+    public var draft = "" {
+        didSet {
+            if !applyingContinuityDraft, !draft.utf8.elementsEqual(oldValue.utf8) {
+                continuityController?.composerChanged()
+            }
+        }
+    }
     public private(set) var submissions: [Submission] = []
     @ObservationIgnored fileprivate weak var delivery: SteerDeliverySubscriptions?
+    @ObservationIgnored weak var continuityController: SessionContinuityController?
+    @ObservationIgnored private var applyingContinuityDraft = false
 
     private(set) var timeline = ChatTimelineProjection()
     private(set) var expandedKeys: Set<ChatItemKey> = []
@@ -75,6 +83,10 @@ public final class SessionChatModel {
     /// `receivedAt` dates the value, not a failed attempt to replace it.
     public func apply(_ next: Reading<ChatTranscript>, receivedAt: Date? = nil) {
         if next.isLoading { return }
+        let wasAvailable = reading.current != nil
+        defer {
+            if wasAvailable != (reading.current != nil) { continuityController?.transcriptAvailabilityChanged() }
+        }
         lastReadSucceeded = next.current != nil
         if case .unreadable(let reason) = next.value?.source {
             reading = reading.failed(next.failure ?? reason)
@@ -95,6 +107,12 @@ public final class SessionChatModel {
             expandedReadKeys.formIntersection(presentKeys)
             if isFollowingLatest { lastSeenKey = latestKey }
         }
+    }
+
+    func replaceDraftFromContinuity(_ text: String) {
+        applyingContinuityDraft = true
+        draft = text
+        applyingContinuityDraft = false
     }
 
     private func projectTimeline() {
@@ -120,10 +138,10 @@ public final class SessionChatModel {
     }
 
     private var newestItemsFirst: some Collection<ChatItem> {
-        timeline.turns.reversed().lazy.flatMap { $0.items.reversed() }
+        (reading.value ?? ChatTranscript(source: .noConversation)).newestItemsFirst
     }
 
-    private var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
+    public var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
 
     public func setFollowingLatest(_ following: Bool) {
         isFollowingLatest = following
@@ -135,7 +153,7 @@ public final class SessionChatModel {
     var unreadCount: Int? {
         if isFollowingLatest { return 0 }
         guard let lastSeenKey else { return nil }
-        return newestItemsFirst.enumerated().first { $0.element.key == lastSeenKey }?.offset
+        return reading.value?.turns(after: lastSeenKey)?.reduce(0) { $0 + $1.items.count }
     }
 
     var latestLabel: String? {

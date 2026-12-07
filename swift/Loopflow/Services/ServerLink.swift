@@ -539,6 +539,8 @@ extension RegistryQuery {
             String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID)
+        }, operate: { operation in
+            try await link().request(operation)
         }, subscribeRead: { read in
             ServerLink.lines(read, connect: link)
         }) { args, _ in

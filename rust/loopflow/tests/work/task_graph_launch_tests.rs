@@ -3488,10 +3488,10 @@ fn completion_is_independent_of_graph_position() {
     assert_eq!(stopped["position"]["kind"], "run");
     assert_eq!(stopped["position"]["running"], false);
     assert_eq!(status["status"], "idle");
-    // Completing it leaves it where it stood.
+    // Completion doesn't require the Graph to reach end.
     task.finish_after_provider_observation(&["task", "complete", "INF-123"]);
     assert_eq!(task.state(), "done");
-    assert_eq!(&task.graph(), stopped);
+    assert!(task.graph().is_null());
     let text = task.text_status();
     assert!(text.contains("\nINF-123  done\n"), "{text}");
     // The retired completion flags do not return with the alias.
@@ -3575,13 +3575,14 @@ fn local_reopening_preserves_delivery_and_graph_and_supersedes_pending_completio
 }
 
 #[test]
-fn linear_completion_and_reopening_preserve_the_graph() {
+fn linear_reopening_restores_the_parked_graph() {
     let task = GraphTask::new();
     task.task_run_ok(&["task", "run", "INF-123", "gated"]);
     let graph = task.graph();
+    assert!(at_breakpoint(&graph["position"], "review"));
     task.complete_in_linear();
     assert_eq!(task.state(), "done");
-    assert_eq!(task.graph(), graph);
+    assert!(task.graph().is_null());
     assert!(task.status()["completion_pending"].is_null());
     let rt = tokio::runtime::Runtime::new().unwrap();
     let scope = task
@@ -3721,7 +3722,7 @@ fn unmerged_completion_in_graph_is_retryable_without_replaying_it() {
 }
 
 #[test]
-fn provider_completion_preserves_a_live_run_and_its_graph_process_records_the_arrival() {
+fn reopening_restores_a_live_carrier_and_completion_ends_its_run() {
     let task = holding_task();
     let worktree = tokio::runtime::Runtime::new()
         .unwrap()
@@ -3807,7 +3808,8 @@ fn provider_completion_preserves_a_live_run_and_its_graph_process_records_the_ar
     assert!(held.child.try_wait().unwrap().is_none());
     task.complete_in_linear();
     assert_eq!(task.state(), "done");
-    assert_eq!(task.graph(), before);
+    assert!(task.graph().is_null());
+    assert!(held.child.try_wait().unwrap().is_none());
     task.ok(&["task", "reopen", "INF-123"]);
     assert_ne!(task.state(), "done");
     assert_eq!(task.graph(), before);
@@ -3820,7 +3822,8 @@ fn provider_completion_preserves_a_live_run_and_its_graph_process_records_the_ar
         "{}",
         fs::read_to_string(&log_path).unwrap()
     );
-    assert_eq!(task.graph()["position"], at("end"));
+    assert_eq!(task.state(), "done");
+    assert!(task.graph().is_null());
     let graphs = support::recorded_graphs(task.home.path());
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].0.as_deref(), Some("succeeded"));

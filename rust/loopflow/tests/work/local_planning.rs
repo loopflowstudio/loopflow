@@ -2811,7 +2811,10 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     let removed = read();
     assert_eq!(removed["tracker_state"]["state"], "removed");
     assert_eq!(removed["tracker_state"]["synced_at"], 17);
-    assert_eq!(removed["execution"]["work"], initial["execution"]["work"]);
+    let mut ended = initial["execution"]["work"].clone();
+    assert!(ended["graph"].is_object());
+    ended["graph"] = json!(null);
+    assert_eq!(removed["execution"]["work"], ended);
     assert_eq!(
         removed["execution"]["execution"],
         initial["execution"]["execution"]
@@ -2822,14 +2825,15 @@ fn canonical_status_retains_content_and_execution_across_acquisition_states() {
     assert_eq!(after_removal.worktree, saved.worktree);
     assert_eq!(after_removal.branch, saved.branch);
     assert_eq!(after_removal.project_id, saved.project_id);
-    let step: String = db
+    let (step, replaced_at): (String, Option<i64>) = db
         .query_row(
-            "SELECT step FROM standing_runs WHERE task_id=?1",
+            "SELECT step,replaced_at FROM runs WHERE task_id=?1 AND is_primary=1",
             [id.as_str()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
     assert_eq!(step, "review");
+    assert!(replaced_at.is_some());
     let process: (Option<i64>, Option<String>) = db.query_row("SELECT completed_at,outcome FROM processes WHERE id='11111111-1111-4111-8111-111111111111'", [], |row| Ok((row.get(0)?,row.get(1)?))).unwrap();
     assert_eq!(process, (None, None));
 }

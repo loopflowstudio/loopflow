@@ -1,12 +1,14 @@
-"""The merge gate: a migration on origin/main can never change, and a new one is
-additive or a dated contract."""
+"""The merge gate protects migration history, older SQL, and live capture lookups."""
 
 import datetime as dt
 import os
+import sqlite3
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
+import check_migrations as gate
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -379,3 +381,227 @@ def test_marking_a_kept_member_again_restarts_its_clock(repo: Path):
     result = check(repo)
     assert result.returncode == 1
     assert "contracts stop_graphs, which merged 10 days ago" in result.stderr
+
+
+SESSIONS = """
+    CREATE TABLE agent_sessions (
+        id TEXT PRIMARY KEY, title TEXT, title_source TEXT, input_published INTEGER,
+        cwd TEXT, created_at INTEGER, current_capture INTEGER
+    );
+"""
+INPUTS = """
+    CREATE TABLE session_inputs (
+        seq INTEGER, session_id TEXT, receipt_key TEXT, observed_at INTEGER, payload TEXT
+    );
+"""
+EXPAND_CAPTURES = """
+    CREATE TABLE session_captures AS
+        SELECT seq, session_id, receipt_key, observed_at, payload FROM session_inputs;
+"""
+LEAVING_INPUTS = "-- leaving: session_inputs LOO-1\n"
+CAPTURE_CONTRACT = "-- expand: expand_captures\n-- exports: /exports/session-inputs.json\n"
+
+
+@pytest.fixture
+def capture_repo(repo: Path) -> Path:
+    merge(repo, "session_capture.sql", SESSIONS + INPUTS, days_ago=40)
+    return repo
+
+
+def test_an_additive_migration_keeps_the_live_capture(capture_repo: Path):
+    (capture_repo / MIGRATIONS / "add_note.sql").write_text("ALTER TABLE waves ADD note TEXT;")
+    result = check(capture_repo)
+    assert result.returncode == 0, result.stderr
+    assert "capture lookup ok: session_inputs by receipt_key" in result.stdout
+
+
+def test_an_expand_keeps_the_live_capture_in_both_relations(capture_repo: Path):
+    (capture_repo / MIGRATIONS / "expand_captures.sql").write_text(EXPAND_CAPTURES + LEAVING_INPUTS)
+    result = check(capture_repo)
+    assert result.returncode == 0, result.stderr
+    assert "capture lookup ok: session_inputs by receipt_key" in result.stdout
+
+
+def test_a_readable_projection_preserves_the_lookup():
+    conn = sqlite3.connect(":memory:")
+    lookup = gate.SUPPORTED_CAPTURE_LOOKUP
+    conn.executescript(SESSIONS + INPUTS + lookup.seed_sql)
+    conn.executescript(
+        "ALTER TABLE session_inputs RENAME TO session_captures;"
+        "CREATE VIEW session_inputs AS "
+        "SELECT seq, session_id, receipt_key FROM session_captures;"
+    )
+    gate._verify_capture(conn, lookup, "project_captures.sql")
+
+
+def test_the_december_shape_move_passes_schema_comparison_but_strands_old_readers(capsys):
+    conn = sqlite3.connect(":memory:")
+    lookup = gate.SUPPORTED_CAPTURE_LOOKUP
+    old_lookup = gate.CaptureLookup(
+        name="session_events captured by receipt_key",
+        seed_sql=lookup.seed_sql.replace(
+            "session_inputs(seq,", "session_events(seq, kind,"
+        ).replace(f"VALUES ({gate.PROBE_SEQ},", f"VALUES ({gate.PROBE_SEQ}, 'captured',"),
+        query=lookup.query.replace("session_inputs", "session_events") + " AND c.kind='captured'",
+    )
+    conn.executescript(
+        SESSIONS
+        + INPUTS.replace("session_inputs (", "session_events (kind TEXT,")
+        + old_lookup.seed_sql
+    )
+    gate._verify_capture(conn, old_lookup, "origin/main")
+    before = gate._schema(conn)
+
+    name = "move_captures.sql"
+    gate._apply(
+        conn,
+        name,
+        INPUTS
+        + """
+        INSERT INTO session_inputs(seq, session_id, receipt_key, observed_at, payload)
+        SELECT seq, session_id, receipt_key, observed_at, payload FROM session_events
+        WHERE kind = 'captured';
+        DELETE FROM session_events WHERE kind = 'captured';
+        """,
+    )
+    assert gate._compare(before, gate._schema(conn)) == ([], [])
+    gate._verify_capture(conn, lookup, name)
+    with pytest.raises(SystemExit) as failure:
+        gate._verify_capture(conn, old_lookup, name)
+    assert failure.value.code == 1
+    assert (
+        f"{name} broke capture lookup {old_lookup.name!r}: returned no owner row"
+        in capsys.readouterr().err
+    )
+
+
+@pytest.mark.parametrize(
+    ("sql", "reason"),
+    [
+        ("DELETE FROM session_inputs;", "returned no owner row"),
+        (
+            "INSERT INTO session_inputs(seq, session_id, receipt_key) "
+            "SELECT seq, session_id, receipt_key FROM session_inputs;",
+            "returned duplicate owner rows",
+        ),
+        (
+            "INSERT INTO agent_sessions(id, current_capture) "
+            "SELECT 'session_other', seq FROM session_inputs;"
+            "UPDATE session_inputs SET session_id = 'session_other';",
+            "got ('session_other', 42)",
+        ),
+        ("UPDATE session_inputs SET seq = 43;", "43)"),
+        ("UPDATE agent_sessions SET current_capture = NULL;", "broken current_capture"),
+        ("DELETE FROM agent_sessions;", "broken current_capture"),
+    ],
+)
+def test_a_broken_capture_lookup_names_the_first_bad_migration(
+    capture_repo: Path, sql: str, reason: str
+):
+    name = "a_break_capture.sql"
+    (capture_repo / MIGRATIONS / name).write_text(sql)
+    (capture_repo / MIGRATIONS / "b_unrelated.sql").write_text("ALTER TABLE waves ADD note TEXT;")
+    result = check(capture_repo)
+    assert result.returncode == 1
+    assert f"{name} broke capture lookup 'session_inputs by receipt_key':" in result.stderr
+    assert reason in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("age", "mark", "header", "reason"),
+    [
+        (3, LEAVING_INPUTS, CAPTURE_CONTRACT, "merged 3 days ago"),
+        (31, "-- leaving: waves LOO-1\n", CAPTURE_CONTRACT, "does not mark leaving"),
+        (31, LEAVING_INPUTS, "-- expand: expand_captures\n", "-- exports:"),
+        (31, LEAVING_INPUTS, CAPTURE_CONTRACT, "the lookup no longer runs"),
+    ],
+)
+def test_a_capture_contract_needs_staging_and_a_repin(
+    capture_repo: Path, age: int, mark: str, header: str, reason: str
+):
+    merge(capture_repo, "expand_captures.sql", EXPAND_CAPTURES + mark, days_ago=age)
+    name = "drop_inputs.sql"
+    (capture_repo / MIGRATIONS / name).write_text(header + "DROP TABLE session_inputs;")
+    result = check(capture_repo)
+    assert result.returncode == 1
+    assert name in result.stderr and reason in result.stderr
+    if reason == "the lookup no longer runs":
+        assert "broke capture lookup 'session_inputs by receipt_key'" in result.stderr
+
+
+def test_an_aged_contract_with_a_repinned_lookup_passes(capture_repo: Path, monkeypatch, capsys):
+    merge(capture_repo, "expand_captures.sql", EXPAND_CAPTURES + LEAVING_INPUTS, days_ago=31)
+    (capture_repo / MIGRATIONS / "drop_inputs.sql").write_text(
+        CAPTURE_CONTRACT + "DROP TABLE session_inputs;"
+    )
+    lookup = gate.SUPPORTED_CAPTURE_LOOKUP
+    monkeypatch.setattr(
+        gate,
+        "SUPPORTED_CAPTURE_LOOKUP",
+        replace(
+            lookup,
+            name="session_captures by receipt_key",
+            seed_sql=lookup.seed_sql.replace("session_inputs", "session_captures"),
+            query=lookup.query.replace("session_inputs", "session_captures"),
+        ),
+    )
+    monkeypatch.setattr(gate, "REPO_ROOT", capture_repo)
+    monkeypatch.setattr(gate, "MIGRATIONS_DIR", capture_repo / MIGRATIONS)
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT)])
+    gate.main()
+    output = capsys.readouterr().out
+    assert "capture lookup ok: session_captures by receipt_key" in output
+    assert "drop_inputs.sql: contract of expand_captures" in output
+
+
+def test_an_aged_unrelated_contract_can_still_break_the_lookup(capture_repo: Path):
+    merge(capture_repo, "add_title.sql", "-- leaving: waves LOO-1\n", days_ago=31)
+    (capture_repo / MIGRATIONS / "drop_waves.sql").write_text(
+        CONTRACT + "DROP TABLE waves; DELETE FROM session_inputs;"
+    )
+    result = check(capture_repo)
+    assert result.returncode == 1
+    assert (
+        "drop_waves.sql broke capture lookup 'session_inputs by receipt_key': returned no owner row"
+        in result.stderr
+    )
+
+
+@pytest.mark.parametrize(
+    "inputs", ["", "CREATE VIEW session_inputs AS SELECT seq FROM missing_captures;"]
+)
+def test_the_base_schema_must_admit_the_probe_even_without_a_candidate(repo: Path, inputs: str):
+    merge(repo, "sessions.sql", SESSIONS + inputs, days_ago=31)
+    result = check(repo)
+    assert result.returncode == 1
+    assert (
+        "origin/main could not seed capture lookup 'session_inputs by receipt_key'" in result.stderr
+    )
+
+
+def test_replay_allows_a_rebuild_but_rejects_dangling_foreign_keys(capsys):
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(
+        """
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE parent (id INTEGER PRIMARY KEY);
+        CREATE TABLE child (parent_id INTEGER REFERENCES parent(id));
+        INSERT INTO parent(id) VALUES (1);
+        """
+    )
+    conn.execute("INSERT INTO child(parent_id) VALUES (1)")
+    gate._apply(
+        conn,
+        "rebuild.sql",
+        """
+        CREATE TABLE replacement(id INTEGER PRIMARY KEY);
+        INSERT INTO replacement(id) SELECT id FROM parent;
+        DROP TABLE parent;
+        ALTER TABLE replacement RENAME TO parent;
+        """,
+    )
+    assert conn.execute("PRAGMA foreign_keys").fetchone() == (1,)
+    with pytest.raises(SystemExit) as failure:
+        gate._apply(conn, "delete_parent.sql", "DELETE FROM parent;")
+    assert failure.value.code == 1
+    assert "delete_parent.sql produced an invalid foreign key in child" in capsys.readouterr().err

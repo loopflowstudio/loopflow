@@ -549,9 +549,13 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
     """A new slug is additive, or a dated contract that exports what it drops."""
     catalog = Catalog.of_origin_main(main)
     conn = catalog.replay()
-    before = _schema(conn)
     lookup = SUPPORTED_CAPTURE_LOOKUP
-    probe_capture = "agent_sessions" in before.tables
+    probe_capture = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'agent_sessions'"
+        ).fetchone()
+        is not None
+    )
     if probe_capture:
         try:
             conn.executescript(lookup.seed_sql)
@@ -563,6 +567,7 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
     active = active_leaving_marks(catalog)
     for name in unmerged:
         sql = local[name].decode()
+        before = _schema(conn)
         _apply(conn, name, sql)
         after = _schema(conn)
         marks = _marks(name, sql)
@@ -585,7 +590,6 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
             _check_contract(name, sql, drops, catalog, active)
         if probe_capture:
             _verify_capture(conn, lookup, name)
-        before = after
 
 
 def _check_contract(

@@ -723,7 +723,7 @@ struct LocatedItem {
     item: Option<TurnItem>,
 }
 
-/// What a tool does, from its name. Unknown names are `Other`, never folded.
+/// What a tool does, from its name. Unknown names are classified as `Other`.
 pub(crate) fn tool_effect(name: &str) -> TranscriptToolEffect {
     use TranscriptToolEffect::*;
     match name.to_ascii_lowercase().as_str() {
@@ -801,6 +801,15 @@ fn tool_subject(
     let field = |kind, keys: &[&str]| {
         keys.iter().find_map(|key| {
             let text = input.get(key)?.as_str()?;
+            let text = if kind == Command {
+                if text.contains('\0') {
+                    return None;
+                }
+                let line = text.trim_start().split(['\r', '\n']).next()?;
+                line[..line.floor_char_boundary(SUBJECT_BYTES.min(line.len()))].trim_end()
+            } else {
+                text
+            };
             // A shortened path or reference could identify the wrong entity.
             (text.len() <= SUBJECT_BYTES
                 && !text.trim().is_empty()

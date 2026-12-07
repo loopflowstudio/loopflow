@@ -21,6 +21,7 @@ struct TaskFilesView: View {
     @Bindable var store: TaskFilesStore
     /// The recorded base moves with a store commit, not a file.
     let checkoutBase: String?
+    let docked: Bool
     var task: RoadmapTask? = nil
     /// Where the Task stands, for the Brief's lead.
     var graph: TaskGraph? = nil
@@ -33,10 +34,8 @@ struct TaskFilesView: View {
     @FocusState private var treeFocused: Bool
     @State private var treePosition = ScrollPosition()
 
-    @State private var paneWidth: CGFloat = 0
-    private var docked: Bool { paneWidth >= TaskFileChrome.dockedWidth }
-    private var showsRail: Bool { store.browser.showsRail ?? docked }
-    private var showsDrawer: Bool { !docked && showsRail }
+    private var railVisible: Bool { store.browser.showsRail ?? docked }
+    private var drawerVisible: Bool { !docked && railVisible }
 
     private var diffIdentity: String {
         "\(store.selection ?? "")|\(store.workingChanges?.baseCommit ?? "")|\(store.selectedDocument?.editVersion ?? 0)|\(store.mode)|\(store.visit?.visitID?.uuidString ?? "")"
@@ -52,19 +51,16 @@ struct TaskFilesView: View {
             case .changes:
                 TaskChangesView(store: store, task: task, isFocused: isFocused, addToConversation: addToConversation)
             case .files:
-                documentRow
                 if let find = store.find {
-                    Divider()
                     FileFindBar(find: find, store: store, focused: isFocused && store.filePicker == nil)
+                    Divider()
                 }
-                Divider()
                 ReviewCommentsStrip(store: store, isFocused: isFocused, addToConversation: addToConversation)
                 filesPage
             }
             notice
         }
         .background(palette.background)
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { paneWidth = $0 }
         .overlay {
             if let picker = store.filePicker {
                 TaskFilePickerView(store: store, picker: picker, isFocused: isFocused).id(ObjectIdentifier(picker))
@@ -80,6 +76,9 @@ struct TaskFilesView: View {
         }
         .task(id: "\(store.selection ?? "")|\(store.mode)") { await store.loadSelection() }
         .onDisappear { store.endPresentation() }
+        .onChange(of: store.browser.showsRail) {
+            if page == .files, isFocused { treeFocused = railVisible }
+        }
         .onChange(of: store.selection) { store.find?.reset() }
         .onChange(of: store.mode) { store.find?.reset() }
         .onChange(of: store.selectedDocument?.editVersion) { store.jumps.dismiss() }
@@ -109,114 +108,16 @@ struct TaskFilesView: View {
         .background(palette.surfaceMuted)
     }
 
-    private var documentRow: some View {
-        HStack(spacing: Spacing.xs) {
-            Button {
-                store.browser.showsRail = !showsRail
-                treeFocused = showsRail
-            } label: { Image(systemName: "sidebar.left") }
-            .accessibilityLabel("Show or hide file browser")
-            .accessibilityIdentifier("files-toggle-navigator")
-            ForEach([true, false], id: \.self) { back in
-                Button { store.jumps.step(backwards: back, in: store) } label: {
-                    Image(systemName: back ? "chevron.left" : "chevron.right")
-                }.disabled((back ? store.jumps.back : store.jumps.forward).isEmpty)
-                    .accessibilityLabel(back ? "Back in Files" : "Forward in Files")
-            }
-            if let path = store.selection {
-                // Narrower panes drop leading folders first: a bare `mod.rs` or `index.ts` names nothing.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.xxs) {
-                        folders(path)
-                        filename(path)
-                        ReadingSymbol(store: store)
-                    }.fixedSize()
-                    HStack(spacing: Spacing.xxs) {
-                        folders(path, last: 1)
-                        filename(path)
-                        ReadingSymbol(store: store)
-                    }.fixedSize()
-                    HStack(spacing: Spacing.xxs) {
-                        folders(path, last: 1)
-                        filename(path)
-                    }.fixedSize()
-                    filename(path)
-                }
-            }
-            Spacer(minLength: 0)
-            if docked { navigationBar }
-            Menu {
-                Button("Find File…") { store.chooseFile() }
-                Button("Search Checkout…") { store.chooseFile(.grep) }
-                Button("File Outline") { store.jumps.search(.outline, line: store.jumps.readingLine, in: store) }
-                if !docked {
-                    Picker("View", selection: $store.mode) { modeChoices }
-                    if let document = store.selectedDocument { saveButton(document) }
-                }
-                Divider()
-                Text(store.machineName ?? "This Mac")
-                Text(store.cwd + (store.selection.map { "/" + $0 } ?? ""))
-                Button("Refresh") { Task { await store.refresh(); await store.refreshScratch(); await store.loadFile() } }
-            } label: { Image(systemName: "ellipsis") }
-            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("File actions")
-        }
-        .buttonStyle(.plain).font(Typography.meta).padding(.horizontal, Spacing.sm)
-        .frame(height: TaskFileChrome.headerHeight)
-    }
-
-    private func filename(_ path: String) -> some View {
-        Menu {
-            ForEach(store.tabs) { tab in
-                Button(tab.path + (store.documents[tab.path]?.dirty == true ? " (unsaved)" : "")) { read(tab.path) }
-            }
-            if let current = store.tabs.first(where: { $0.path == path }) {
-                Divider()
-                Button("Close " + path) { store.closeTab(current.id) }
-            }
-        } label: {
-            Text((path as NSString).lastPathComponent).font(Typography.mono).lineLimit(1).truncationMode(.middle)
-        }.menuStyle(.borderlessButton).help((store.machineName ?? "This Mac") + " · " + store.cwd + "/" + path)
-            .accessibilityIdentifier("files-open")
-    }
-
-    /// The path's folders as menus, or only the `last` few after an ellipsis.
-    private func folders(_ path: String, last: Int? = nil) -> some View {
-        let parts = path.split(separator: "/").dropLast()
-        let shown = last.map { parts.suffix($0) } ?? parts[...]
-        return Group {
-            if shown.startIndex > parts.startIndex {
-                Text("… /").foregroundStyle(palette.textSecondary)
-            }
-            ForEach(shown.indices, id: \.self) { index in
-                let parent = parts.prefix(index).joined(separator: "/")
-                Menu(String(parts[index])) {
-                    ForEach(store.tree.listings[parent]?.entries ?? [], id: \.path) { entry in
-                        Button((entry.path as NSString).lastPathComponent) {
-                            if entry.kind == .directory {
-                                store.browser.showsRail = true
-                                Task { await store.tree.revealDirectory(entry.path); store.tree.selection = entry.path }
-                            } else { read(entry.path) }
-                        }
-                    }
-                    if store.tree.listings[parent]?.nextCursor != nil {
-                        Button("Load more") { Task { await store.tree.readDirectory(parent, more: true) } }
-                    }
-                }.menuStyle(.borderlessButton).fixedSize()
-                Text("/").foregroundStyle(palette.textSecondary)
-            }
-        }
-    }
-
     private var filesPage: some View {
         VStack(spacing: 0) {
             if let peek = store.jumps.peek, peek.lookup == .outline { FileSymbolPeek(store: store, peek: peek) }
             HStack(spacing: 0) {
-                if docked && showsRail { navigator; Divider() }
+                if docked && railVisible { navigator; Divider() }
                 documentPane
             }
             .overlay(alignment: .leading) {
                 ZStack(alignment: .leading) {
-                    if showsDrawer {
+                    if drawerVisible {
                         Color.black.opacity(0.1)
                             .onTapGesture { dismissDrawer() }
                             .transition(.opacity)
@@ -226,13 +127,13 @@ struct TaskFilesView: View {
                 }
                 .animation(DesignAnimation.panel(reduceMotion || !windowVisible || docked),
                            value: store.browser.showsRail)
-                .allowsHitTesting(showsDrawer)
-                .accessibilityHidden(!showsDrawer)
+                .allowsHitTesting(drawerVisible)
+                .accessibilityHidden(!drawerVisible)
             }
         }
         .task(id: "\(store.selection ?? "")|\(store.tree.showIgnored)") {
             if let path = store.selection { await store.tree.reveal(path) }
-            else if showsRail { await store.tree.openRoot() }
+            else if railVisible { await store.tree.openRoot() }
         }
     }
 
@@ -291,7 +192,7 @@ struct TaskFilesView: View {
         }
         .frame(width: ChangedFilesSidebar.width).background(palette.surfaceMuted)
         .accessibilityIdentifier("files-tree")
-        .onChange(of: store.selection) { if !docked { dismissDrawer() } }
+        .onChange(of: store.selection) { dismissDrawer() }
         .task { await store.tree.openRoot() }
         .onAppear { treePosition.scrollTo(point: store.tree.offset) }
         .onExitCommand { dismissDrawer() }
@@ -352,41 +253,6 @@ struct TaskFilesView: View {
         }
     }
 
-    private var navigationBar: some View {
-        HStack(spacing: Spacing.sm) {
-            if let document = store.selectedDocument, document.snapshot?.state == .text {
-                saveButton(document).labelStyle(.iconOnly)
-            }
-            Picker("View", selection: $store.mode) {
-                modeChoices
-            }.pickerStyle(.segmented).labelsHidden()
-                .accessibilityLabel("View").fixedSize()
-        }
-        .font(Typography.meta).padding(.horizontal, Spacing.sm)
-        .frame(height: TaskFileChrome.headerHeight)
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private func saveButton(_ document: TaskFileDocument) -> some View {
-        Button {
-            Task {
-                await document.save(issue: store.issue, query: store.query)
-                await store.refresh()
-            }
-        } label: {
-            Label("Save", systemImage: document.saving ? "arrow.triangle.2.circlepath" : "square.and.arrow.down")
-        }
-        .help(document.saving ? "Saving…" : "Save")
-        .disabled(!document.canSave)
-        .keyboardShortcut("s")
-    }
-
-    @ViewBuilder private var modeChoices: some View {
-        Text("Read").tag(TaskFilesStore.Mode.read)
-        Text("Edit").tag(TaskFilesStore.Mode.edit).disabled(store.selectedDocument?.canEdit != true)
-        Text("Diff").tag(TaskFilesStore.Mode.diff).disabled(store.workingTree.error != nil)
-    }
-
     private var documentPane: some View {
         VStack(spacing: 0) {
             if let error = store.error {
@@ -439,10 +305,7 @@ struct TaskFilesView: View {
     }
 
     private func read(_ path: String) {
-        if let presentation = store.browser.presentations.first(where: { $0.path == path }) {
-            store.openPresentation(presentation)
-        } else { store.selectFileFromInput(path) }
-        dismissDrawer()
+        store.openBrowserFile(path, closesRail: !docked)
     }
 
     private func fileRow(_ path: String, lines: TaskChangedFile.ChangedLines? = nil) -> some View {
@@ -521,6 +384,123 @@ struct TaskFilesView: View {
     private func reportVisible(_ path: String) {
         guard page == .files, store.selection == path else { return }
         Perf.stateObserved(.openFile, id: path, owner: store.performanceOwner)
+    }
+}
+
+/// Document navigation within the pane's browser strip.
+struct FileDocumentControls: View {
+    @Bindable var store: TaskFilesStore
+    let docked: Bool
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: Spacing.xs) {
+            Button {
+                store.browser.showsRail = !(store.browser.showsRail ?? docked)
+            } label: { Image(systemName: "sidebar.left") }
+            .accessibilityLabel("Show or hide file browser")
+            .accessibilityIdentifier("files-toggle-navigator")
+            ForEach([true, false], id: \.self) { back in
+                Button { store.jumps.step(backwards: back, in: store) } label: {
+                    Image(systemName: back ? "chevron.left" : "chevron.right")
+                }.disabled((back ? store.jumps.back : store.jumps.forward).isEmpty)
+                    .accessibilityLabel(back ? "Back in Files" : "Forward in Files")
+            }
+            if let path = store.selection {
+                // Narrower panes drop leading folders first: a bare `mod.rs` or `index.ts` names nothing.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.xxs) {
+                        folders(path)
+                        filename(path)
+                        ReadingSymbol(store: store)
+                    }.fixedSize()
+                    HStack(spacing: Spacing.xxs) {
+                        folders(path, last: 1)
+                        filename(path)
+                        ReadingSymbol(store: store)
+                    }.fixedSize()
+                    HStack(spacing: Spacing.xxs) {
+                        folders(path, last: 1)
+                        filename(path)
+                    }.fixedSize()
+                    filename(path)
+                }
+            }
+            Menu {
+                Button("Find File…") { store.chooseFile() }
+                Button("Search Checkout…") { store.chooseFile(.grep) }
+                Button("File Outline") { store.jumps.search(.outline, line: store.jumps.readingLine, in: store) }
+                Picker("View", selection: $store.mode) {
+                    Text("Read").tag(TaskFilesStore.Mode.read)
+                    Text("Edit").tag(TaskFilesStore.Mode.edit).disabled(store.selectedDocument?.canEdit != true)
+                    Text("Diff").tag(TaskFilesStore.Mode.diff).disabled(store.workingTree.error != nil)
+                }
+                if let document = store.selectedDocument { saveButton(document) }
+                Divider()
+                Text(store.machineName ?? "This Mac")
+                Text(store.cwd + (store.selection.map { "/" + $0 } ?? ""))
+                Button("Refresh") { Task { await store.refresh(); await store.refreshScratch(); await store.loadFile() } }
+            } label: { Image(systemName: "ellipsis") }
+            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("File actions")
+        }
+        .buttonStyle(.plain).font(Typography.meta)
+    }
+
+    private func filename(_ path: String) -> some View {
+        Menu {
+            ForEach(store.tabs) { tab in
+                Button(tab.path + (store.documents[tab.path]?.dirty == true ? " (unsaved)" : "")) { store.openBrowserFile(tab.path, closesRail: !docked) }
+            }
+            if let current = store.tabs.first(where: { $0.path == path }) {
+                Divider()
+                Button("Close " + path) { store.closeTab(current.id) }
+            }
+        } label: {
+            Text((path as NSString).lastPathComponent).font(Typography.mono).lineLimit(1).truncationMode(.middle)
+        }.menuStyle(.borderlessButton).help((store.machineName ?? "This Mac") + " · " + store.cwd + "/" + path)
+            .accessibilityIdentifier("files-open")
+    }
+
+    /// The path's folders as menus, or only the `last` few after an ellipsis.
+    private func folders(_ path: String, last: Int? = nil) -> some View {
+        let parts = path.split(separator: "/").dropLast()
+        let shown = last.map { parts.suffix($0) } ?? parts[...]
+        return Group {
+            if shown.startIndex > parts.startIndex {
+                Text("… /").foregroundStyle(palette.textSecondary)
+            }
+            ForEach(shown.indices, id: \.self) { index in
+                let parent = parts.prefix(index).joined(separator: "/")
+                Menu(String(parts[index])) {
+                    ForEach(store.tree.listings[parent]?.entries ?? [], id: \.path) { entry in
+                        Button((entry.path as NSString).lastPathComponent) {
+                            if entry.kind == .directory {
+                                store.browser.showsRail = true
+                                Task { await store.tree.revealDirectory(entry.path); store.tree.selection = entry.path }
+                            } else { store.openBrowserFile(entry.path, closesRail: !docked) }
+                        }
+                    }
+                    if store.tree.listings[parent]?.nextCursor != nil {
+                        Button("Load more") { Task { await store.tree.readDirectory(parent, more: true) } }
+                    }
+                }.menuStyle(.borderlessButton).fixedSize()
+                Text("/").foregroundStyle(palette.textSecondary)
+            }
+        }
+    }
+
+    private func saveButton(_ document: TaskFileDocument) -> some View {
+        Button {
+            Task {
+                await document.save(issue: store.issue, query: store.query)
+                await store.refresh()
+            }
+        } label: {
+            Label("Save", systemImage: document.saving ? "arrow.triangle.2.circlepath" : "square.and.arrow.down")
+        }
+        .help(document.saving ? "Saving…" : "Save")
+        .disabled(!document.canSave)
+        .keyboardShortcut("s")
     }
 }
 

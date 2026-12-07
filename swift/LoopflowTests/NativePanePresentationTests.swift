@@ -25,7 +25,7 @@ struct NativePanePresentationTests {
                                       styleMask: .titled, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        let host = NSHostingView(rootView: TaskFilesView(store: store, checkoutBase: nil, isFocused: false)
+        let host = NSHostingView(rootView: TaskFilesView(store: store, checkoutBase: nil, docked: false, isFocused: false)
             .environment(\._accessibilityReduceMotion, reduceMotion))
         window.contentView = host
         window.orderFront(nil)

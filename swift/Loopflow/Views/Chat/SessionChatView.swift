@@ -59,10 +59,34 @@ public struct SessionChatActions {
     }
 }
 
+/// Transcript actions placed by the pane that hosts Chat.
+public struct ChatHeaderControls: View {
+    @Bindable private var model: SessionChatModel
+
+    public init(model: SessionChatModel) { self.model = model }
+
+    public var body: some View {
+        Group {
+            Picker("Transcript detail", selection: $model.density) {
+                ForEach(ChatDensity.allCases, id: \.self) { density in
+                    Text(verbatim: density.rawValue).tag(density)
+                }
+            }
+            if let destination = model.handoffDestination {
+                Button("Continue on \(destination)") {
+                    Task { await model.handoffReading() }
+                }
+                .disabled(!model.canHandoffReading)
+            }
+        }
+    }
+}
+
 /// Renders the window last applied to the host-owned model. The host owns
 /// subscription, paging, and the explicit Session steer write. It applies
 /// receipt and delivery updates to the model separately from transcript pages.
 public struct SessionChatView: View {
+    static let readingWidth: CGFloat = 720
     let model: SessionChatModel
     let actions: SessionChatActions
     let waitingInTerminal: String?
@@ -77,7 +101,7 @@ public struct SessionChatView: View {
     @Environment(\.openURL) private var openURL
     @State private var position = ScrollPosition(idType: ChatTimelineProjection.Row.ID.self)
     @State private var visible: Set<ChatTimelineProjection.Row.ID> = []
-    @State private var visibleReads: Set<ChatItemKey> = []
+    @State private var visibleWorkItems: Set<ChatItemKey> = []
     @State private var turnHover = ChatTurnHover()
     @State private var userScrolling = false
     @State private var collapseRevision: UUID?
@@ -101,8 +125,6 @@ public struct SessionChatView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider()
             if let find = model.find {
                 ChatFindBar(model: model, label: find.label)
                 Divider()
@@ -191,78 +213,6 @@ public struct SessionChatView: View {
 
     private var session: TranscriptSession? { model.session ?? hostSession }
 
-    private var toolbar: some View {
-        @Bindable var model = model
-        let density = Picker("Transcript detail", selection: $model.density) {
-            ForEach(ChatDensity.allCases, id: \.self) { density in
-                Text(verbatim: density.rawValue).tag(density)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        let layout = ViewThatFits(in: .horizontal) {
-            HStack(spacing: Spacing.md) {
-                toolbarTitle.fixedSize()
-                Spacer(minLength: 0)
-                handoffButton()
-                density
-            }
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                if session?.isHeadless == true { toolbarTitle }
-                HStack(spacing: Spacing.sm) {
-                    handoffButton()
-                    Spacer(minLength: 0)
-                    density
-                }
-            }
-        }
-        return layout.padding(.horizontal, Spacing.md).padding(.vertical, Spacing.xs)
-    }
-
-    private var toolbarTitle: some View {
-        let headless = session.flatMap { $0.isHeadless ? $0 : nil }
-        let heading = headless.map { session in
-            if let skill = session.skill, skill != session.title {
-                return "\(skill) · \(session.title)"
-            }
-            return session.title
-        } ?? "Transcript"
-        return VStack(alignment: .leading, spacing: Spacing.xxs) {
-            Text(verbatim: heading)
-                .font(Typography.textStrong)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            if let headless {
-                HStack(spacing: Spacing.xs) {
-                    badge("Headless")
-                    if headless.isEnded { badge("Ended") }
-                }
-                .fixedSize()
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func handoffButton() -> some View {
-        if let destination = model.handoffDestination {
-            Button("Continue on \(destination)") {
-                Task { await model.handoffReading() }
-            }
-            .buttonStyle(LoopflowButtonStyle())
-            .disabled(!model.canHandoffReading)
-            .fixedSize()
-        }
-    }
-
-    private func badge(_ label: String) -> some View {
-        Text(verbatim: label)
-            .font(Typography.meta)
-            .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, Spacing.xs)
-            .background(palette.surfaceMuted, in: Capsule())
-    }
-
     @ViewBuilder
     private var transcript: some View {
         if let value = model.reading.value {
@@ -315,13 +265,15 @@ public struct SessionChatView: View {
                                         willToggleDisclosure: { wasExpanded in
                                             collapseRevision = wasExpanded ? model.timelineRevision : nil
                                         }, model: model, hover: turnHover,
-                                        readVisibility: updateReadVisibility)
+                                        workItemVisibility: updateWorkItemVisibility)
                         .id(row.id)
                 }
             }
             .scrollTargetLayout()
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
+            .frame(maxWidth: Self.readingWidth)
+            .frame(maxWidth: .infinity)
             .background { model.transcriptScroll }
         }
         .chatTranscriptInteraction {
@@ -340,7 +292,7 @@ public struct SessionChatView: View {
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
             model.followContinuity(to: target)
             let anchor: UnitPoint = switch target {
-            case .item, .reads: .bottom
+            case .item: .bottom
             default: .top
             }
             position.scrollTo(id: target, anchor: anchor)
@@ -409,15 +361,15 @@ public struct SessionChatView: View {
     private var bottomVisibleKey: ChatItemKey? {
         visible.compactMap { model.timeline.indexByID[$0] }.sorted(by: >).lazy.compactMap { index in
             let row = model.timeline.rows[index]
-            if case .reads(let cluster) = row.content, model.isExpanded(cluster) {
-                return cluster.items.last { visibleReads.contains($0.key) }?.key ?? cluster.id
+            if case .work(let burst) = row.content, model.isExpanded(burst) {
+                return burst.items.last { visibleWorkItems.contains($0.key) }?.key ?? burst.id
             }
             return row.lastItemKey
         }.first
     }
 
-    private func updateReadVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
-        if isVisible { visibleReads.insert(key) } else { visibleReads.remove(key) }
+    private func updateWorkItemVisibility(_ key: ChatItemKey, _ isVisible: Bool) {
+        if isVisible { visibleWorkItems.insert(key) } else { visibleWorkItems.remove(key) }
     }
 
     private func jumpToQuote(_ key: ChatItemKey) {

@@ -7,6 +7,10 @@ struct ChatToolPresentation {
     let subject: TranscriptToolSubject?
     let duration: Duration?
 
+    func hasDetails(input: ChatText?, output: ChatText?) -> Bool {
+        input != nil || output != nil || name != title
+    }
+
     var title: String {
         guard let subject else { return displayName }
         let verb: (ongoing: String, completed: String, infinitive: String)
@@ -65,7 +69,9 @@ struct ChatToolPresentation {
 
     private var displayName: String {
         let parts = name.components(separatedBy: "__")
-        guard parts.count == 3, parts[0] == "mcp", !parts[1].isEmpty, !parts[2].isEmpty else { return name }
+        guard parts.count == 3, parts[0] == "mcp", !parts[1].isEmpty, !parts[2].isEmpty else {
+            return name.replacingOccurrences(of: "_", with: " ")
+        }
         return "\(parts[1]) · \(parts[2].replacingOccurrences(of: "_", with: " "))"
     }
 }

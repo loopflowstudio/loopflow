@@ -32,8 +32,6 @@ struct TaskChangesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.fillsPane()
-            Divider()
             toolbar.fillsPane()
             Divider()
             ReviewCommentsStrip(store: store, isFocused: isFocused, addToConversation: addToConversation)
@@ -47,6 +45,7 @@ struct TaskChangesView: View {
                     currentFileBar
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
+                            header.fillsPane()
                             stream
                             footer.id("footer")
                         }

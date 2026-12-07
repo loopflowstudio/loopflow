@@ -52,7 +52,7 @@ struct ChatTimelineRowView: View {
     let willToggleDisclosure: (Bool) -> Void
     let model: SessionChatModel
     let hover: ChatTurnHover
-    let readVisibility: (ChatItemKey, Bool) -> Void
+    let workItemVisibility: (ChatItemKey, Bool) -> Void
 
     @Environment(\.palette) private var palette
     @Environment(\.copyText) private var copyText
@@ -141,59 +141,48 @@ struct ChatTimelineRowView: View {
                 VStack(spacing: 0) { Divider() }.accessibilityHidden(true)
             }
             .padding(.top, Spacing.lg)
-        case .reads(let cluster):
-            toolRow { reads(cluster) }
+        case .work(let burst):
+            workBurst(burst).padding(.top, itemSpacing)
         case .handoffRule(let handoff):
             ChatContinuityRule("Read on \(handoff.from.device) up to here")
         case .catchUpDigest(let digest):
             ChatContinuityRule(digest.label, dismiss: { model.setCatchUpDigest(nil) })
         case .item(let item):
-            if row.content.isTool {
-                toolRow { itemContent(item) }
-            } else {
-                itemContent(item).padding(.top, Spacing.md)
-            }
+            itemContent(item).padding(.top, itemSpacing)
         }
     }
 
-    private func toolRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if row.followsTool { Divider() }
-            content().padding(.vertical, Spacing.xs)
-        }
-        .padding(.horizontal, Spacing.sm)
-        .background(palette.surfaceMuted)
-        .padding(.top, row.followsTool ? 0 : Spacing.md)
+    private var itemSpacing: CGFloat {
+        if row.content.isWork { return row.followsWork ? 0 : Spacing.sm }
+        if isRequest { return row.turnIndex == 0 ? 0 : Spacing.xl }
+        return Spacing.md
     }
 
-    private func reads(_ cluster: ChatTimelineProjection.ReadCluster) -> some View {
-        let expanded = model.isExpanded(cluster)
+    private func workBurst(_ burst: ChatTimelineProjection.WorkBurst) -> some View {
+        let expanded = model.isExpanded(burst)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
-            disclosure(expanded, toggle: { model.toggleExpanded(cluster) }) {
-                Text(verbatim: cluster.label).font(Typography.textStrong)
-                if let duration = cluster.durationLabel {
+            disclosure(expanded, toggle: { model.toggleExpanded(burst) }) {
+                Text(verbatim: burst.label)
+                if let duration = burst.durationLabel {
                     Text(verbatim: "· \(duration)")
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
                 }
             }
             if expanded {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(cluster.items) { item in
-                        Divider()
-                        itemContent(item)
-                            .padding(.vertical, Spacing.xs)
-                            .onScrollVisibilityChange(threshold: 0.01) { readVisibility(item.key, $0) }
-                            .onDisappear { readVisibility(item.key, false) }
+                    ForEach(burst.items) { item in
+                        itemContent(item, inBurst: true)
+                            .onScrollVisibilityChange(threshold: 0.01) { workItemVisibility(item.key, $0) }
+                            .onDisappear { workItemVisibility(item.key, false) }
                     }
                 }
-                .padding(.leading, Spacing.lg)
+                .modifier(ChatTraceGuide(color: palette.border))
+                .padding(.leading, Spacing.xs)
             }
         }
     }
 
     @ViewBuilder
-    private func itemContent(_ item: ChatItem) -> some View {
+    private func itemContent(_ item: ChatItem, inBurst: Bool = false) -> some View {
         switch item.content {
         case .request(let from, let body):
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -206,12 +195,12 @@ struct ChatTimelineRowView: View {
                 }
                 prose(body, key: item.key)
             }
-            .padding(.leading, Spacing.md)
-            .overlay(alignment: .leading) {
-                Rectangle()
-                    .fill(from == .person ? palette.accentInk : palette.border)
-                    .frame(width: Spacing.xxs)
-                    .accessibilityHidden(true)
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.sm)
+            .background {
+                if from == .person {
+                    RoundedRectangle(cornerRadius: CornerRadius.row).fill(palette.surfaceMuted)
+                }
             }
             .contextMenu { Button("Copy turn", action: copyTurn) }
         case .message(let body):
@@ -223,16 +212,22 @@ struct ChatTimelineRowView: View {
                     #endif
                 }
         case .thought(let body):
-            let expanded = model.density == .all || model.isExpanded(item.key)
+            let showsBody = inBurst || model.density == .all
+            let expanded = showsBody || model.isExpanded(item.key)
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                if model.density == .all {
-                    Text("Thought").font(Typography.meta)
+                if showsBody {
+                    Text("Thought")
+                        .font(Typography.meta)
+                        .padding(.top, Spacing.xs)
                 } else {
                     disclosure(expanded, toggle: { model.toggleExpanded(item.key) }) {
-                        Text("Thought").font(Typography.meta)
+                        Text("Thought")
                     }
                 }
-                if expanded { prose(body, key: item.key) }
+                if expanded {
+                    prose(body, key: item.key, style: .secondary)
+                        .modifier(ChatTraceGuide(color: palette.border))
+                }
             }
             .foregroundStyle(palette.textSecondary)
         case .tool(let name, let effect, let status, let subject, let input, let output, let duration):
@@ -254,7 +249,7 @@ struct ChatTimelineRowView: View {
         _ key: ChatItemKey, presentation: ChatToolPresentation, input: ChatText?, output: ChatText?
     ) -> some View {
         let failed = presentation.status == .failed
-        let hasDetails = input != nil || output != nil || presentation.name != presentation.title
+        let hasDetails = presentation.hasDetails(input: input, output: output)
         let expanded = failed || model.isExpanded(key)
         let reference = presentation.reference(trackerPrefixes: referencePrefixes)
         return VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -262,11 +257,9 @@ struct ChatTimelineRowView: View {
                 if hasDetails && !failed {
                     disclosure(expanded, fillsRow: reference == nil, toggle: { model.toggleExpanded(key) }) {
                         toolTitle(presentation, includesSubject: reference == nil)
-                        if reference == nil { toolDetail(presentation) }
                     }
                 } else {
                     toolTitle(presentation, includesSubject: reference == nil)
-                    if reference == nil { toolDetail(presentation) }
                 }
                 if let reference, let subject = presentation.subject {
                     Link(destination: reference) {
@@ -274,8 +267,6 @@ struct ChatTimelineRowView: View {
                             .font(Typography.mono)
                             .foregroundStyle(palette.accentInk)
                             .lineLimit(1)
-                            .padding(.horizontal, Spacing.xs)
-                            .background(palette.background, in: RoundedRectangle(cornerRadius: CornerRadius.row))
                             .frame(minHeight: HitTarget.control)
                             .contentShape(Rectangle())
                     }
@@ -284,36 +275,35 @@ struct ChatTimelineRowView: View {
                 }
             }
             .frame(minHeight: HitTarget.control)
-            if expanded {
-                if presentation.name != presentation.title {
-                    Text(verbatim: presentation.name)
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
+            if expanded && hasDetails {
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    if presentation.name != presentation.title {
+                        Text(verbatim: presentation.name).font(Typography.meta)
+                    }
+                    if let input { payload(input, title: "Input", key: key, field: .input) }
+                    if let output {
+                        // The window reads input chunks before output chunks.
+                        payload(output, title: "Output", key: key, field: .output,
+                                canLoadMore: input?.hasMore != true)
+                    }
                 }
-                if let input { payload(input, title: "Input", key: key, field: .input) }
-                if let output {
-                    // The window reads input chunks before output chunks.
-                    payload(output, title: "Output", key: key, field: .output,
-                            canLoadMore: input?.hasMore != true)
-                }
+                .foregroundStyle(palette.textSecondary)
+                .modifier(ChatTraceGuide(color: failed ? nil : palette.border))
             }
         }
-        .padding(.leading, failed ? Spacing.sm : 0)
-        .overlay(alignment: .leading) {
-            if failed {
-                Rectangle()
-                    .fill(palette.failure)
-                    .frame(width: Spacing.xxs)
-                    .accessibilityHidden(true)
-            }
-        }
+        .modifier(ChatTraceGuide(color: failed ? palette.failure : nil))
     }
 
     @ViewBuilder
     private func toolTitle(_ presentation: ChatToolPresentation, includesSubject: Bool) -> some View {
-        Text(verbatim: presentation.title).font(Typography.textStrong)
-        if includesSubject, let subject = presentation.subject {
-            Text(verbatim: subject.text).font(Typography.mono).lineLimit(1)
+        Text(verbatim: presentation.title).lineLimit(1).layoutPriority(1)
+        if includesSubject {
+            if let subject = presentation.subject {
+                Text(verbatim: subject.text).font(Typography.mono).lineLimit(1)
+            }
+            toolDetail(presentation)
         }
     }
 
@@ -341,6 +331,8 @@ struct ChatTimelineRowView: View {
                 label()
                 if fillsRow { Spacer(minLength: 0) }
             }
+            .font(Typography.meta)
+            .foregroundStyle(palette.textSecondary)
             .frame(minHeight: HitTarget.control)
             .contentShape(Rectangle())
         }
@@ -348,9 +340,11 @@ struct ChatTimelineRowView: View {
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
 
-    private func prose(_ body: ChatText, key: ChatItemKey, selectableCitation: Bool = false) -> some View {
+    private func prose(
+        _ body: ChatText, key: ChatItemKey, selectableCitation: Bool = false, style: MarkdownBlocks.Style = .body
+    ) -> some View {
         let markdown = MarkdownBlocks(source: body.text, highlight: model.find?.proseHighlight(for: key),
-                                      referencePrefixes: referencePrefixes).equatable()
+                                      referencePrefixes: referencePrefixes, style: style).equatable()
         return VStack(alignment: .leading, spacing: Spacing.xs) {
             if selectableCitation {
                 markdown.chatSelectionCitation(source: key, model: model)
@@ -393,5 +387,20 @@ struct ChatTimelineRowView: View {
                     .buttonStyle(LoopflowButtonStyle())
             }
         }
+    }
+}
+
+private struct ChatTraceGuide: ViewModifier {
+    let color: Color?
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, color == nil ? 0 : Spacing.sm)
+            .overlay(alignment: .leading) {
+                if let color {
+                    Rectangle().fill(color).frame(width: 1)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }

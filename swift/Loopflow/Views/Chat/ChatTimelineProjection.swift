@@ -6,7 +6,6 @@ struct ChatTimelineProjection {
         enum ID: Hashable, Sendable {
             case seam(ChatConversation, ChatItemKey?)
             case item(ChatItemKey)
-            case reads(ChatItemKey)
             case handoffRule(ChatItemKey)
             case catchUpDigest(ChatItemKey)
         }
@@ -14,16 +13,26 @@ struct ChatTimelineProjection {
         enum Content: Sendable {
             case seam(ChatConversation, anchor: ChatItemKey?)
             case item(ChatItem)
-            case reads(ReadCluster)
+            case work(WorkBurst)
             case handoffRule(SessionReadingHandoff)
             case catchUpDigest(ChatCatchUpDigest)
 
-            var isTool: Bool {
+            var itemKey: ChatItemKey? {
+                switch self {
+                case .item(let item): item.key
+                case .work(let burst): burst.id
+                case .seam, .handoffRule, .catchUpDigest: nil
+                }
+            }
+
+            var isWork: Bool {
                 switch self {
                 case .item(let item):
-                    if case .tool = item.content { return true }
-                    return false
-                case .reads: return true
+                    switch item.content {
+                    case .thought, .tool: return true
+                    default: return false
+                    }
+                case .work: return true
                 case .seam, .handoffRule, .catchUpDigest: return false
                 }
             }
@@ -32,18 +41,12 @@ struct ChatTimelineProjection {
         let content: Content
         let turnIndex: Int
         let turnAnchor: ChatItemKey?
-        let followsTool: Bool
+        let followsWork: Bool
 
-        var itemKey: ChatItemKey? {
-            switch content {
-            case .seam, .handoffRule, .catchUpDigest: nil
-            case .item(let item): item.key
-            case .reads(let cluster): cluster.id
-            }
-        }
+        var itemKey: ChatItemKey? { content.itemKey }
 
         var lastItemKey: ChatItemKey? {
-            if case .reads(let cluster) = content { return cluster.items.last?.key }
+            if case .work(let burst) = content { return burst.items.last?.key }
             return itemKey
         }
 
@@ -51,24 +54,53 @@ struct ChatTimelineProjection {
             switch content {
             case .seam(let conversation, let anchor): .seam(conversation, anchor)
             case .item(let item): .item(item.key)
-            case .reads(let cluster): .reads(cluster.id)
+            case .work(let burst): .item(burst.id)
             case .handoffRule(let handoff): .handoffRule(handoff.lastReadKey)
             case .catchUpDigest(let digest): .catchUpDigest(digest.anchor)
             }
         }
     }
 
-    struct ReadCluster: Sendable {
+    struct WorkBurst: Sendable {
+        enum Kind: CaseIterable {
+            case thought, command, read, tool
+
+            init?(_ item: ChatItem) {
+                switch item.content {
+                case .thought: self = .thought
+                case .tool(_, let effect, .completed, _, _, _, _):
+                    switch effect {
+                    case .reads: self = .read
+                    case .runs: self = .command
+                    case .other: self = .tool
+                    case .edits: return nil
+                    }
+                default: return nil
+                }
+            }
+
+            func label(count: Int) -> String {
+                switch self {
+                case .thought: count == 1 ? "Thought" : "\(count) thoughts"
+                case .command: count == 1 ? "1 command" : "\(count) commands"
+                case .read: count == 1 ? "1 read" : "\(count) reads"
+                case .tool: count == 1 ? "1 tool" : "\(count) tools"
+                }
+            }
+        }
+
         let id: ChatItemKey
         let items: [ChatItem]
         let label: String
         let durationLabel: String?
 
         init?(items: [ChatItem]) {
-            guard let first = items.first else { return nil }
+            guard let first = items.first, items.count > 1 || first.isReadWithoutSubject else { return nil }
             id = first.key
             self.items = items
-            label = items.count == 1 ? "1 read" : "\(items.count) reads"
+            var counts: [Kind: Int] = [:]
+            for kind in items.lazy.compactMap(Kind.init) { counts[kind, default: 0] += 1 }
+            label = Kind.allCases.compactMap { kind in counts[kind].map(kind.label) }.joined(separator: " · ")
             durationLabel = Self.coveredSeconds(in: items).map {
                 $0.formatted(.number.precision(.fractionLength(1))) + "s"
             }
@@ -85,7 +117,7 @@ struct ChatTimelineProjection {
 
             spans.sort { $0.start < $1.start }
             guard var merged = spans.first else { return nil }
-            // Count overlapping spans once without charging idle gaps between reads.
+            // Count overlapping spans once without charging idle gaps between calls.
             var total: TimeInterval = 0
             for span in spans.dropFirst() {
                 let offset = span.start.timeIntervalSince(merged.start)
@@ -111,10 +143,10 @@ struct ChatTimelineProjection {
 
     func rowContaining(_ key: ChatItemKey) -> Row? {
         if let index = indexByID[.item(key)] { return rows[index] }
-        if let clusterRow = rows.first(where: { row in
-            if case .reads(let cluster) = row.content { return cluster.items.contains { $0.key == key } }
+        if let burstRow = rows.first(where: { row in
+            if case .work(let burst) = row.content { return burst.items.contains { $0.key == key } }
             return false
-        }) { return clusterRow }
+        }) { return burstRow }
         guard let turn = turns.firstIndex(where: { $0.items.contains { $0.key == key } }) else { return nil }
         return rows.last { $0.turnIndex <= turn && $0.itemKey != nil }
     }
@@ -128,18 +160,14 @@ struct ChatTimelineProjection {
         var rows: [Row] = []
         var turnAnchors: [Row] = []
         for (index, turn) in turns.enumerated() {
-            var followsTool = false
+            var followsWork = false
             var turnAnchor: ChatItemKey?
             func append(_ content: Row.Content) {
-                switch content {
-                case .item(let item): turnAnchor = turnAnchor ?? item.key
-                case .reads(let cluster): turnAnchor = turnAnchor ?? cluster.id
-                default: break
-                }
-                let row = Row(content: content, turnIndex: index, turnAnchor: turnAnchor, followsTool: followsTool)
+                turnAnchor = turnAnchor ?? content.itemKey
+                let row = Row(content: content, turnIndex: index, turnAnchor: turnAnchor, followsWork: followsWork)
                 rows.append(row)
                 if row.itemKey != nil && turnAnchors.last?.turnIndex != index { turnAnchors.append(row) }
-                followsTool = content.isTool
+                followsWork = content.isWork
             }
 
             if index == 0, let digest, digest.activity == .outsideWindow {
@@ -150,42 +178,49 @@ struct ChatTimelineProjection {
                 append(.seam(turn.conversation, anchor: turn.key ?? turn.items.first?.key))
             }
 
-            var reads: [ChatItem] = []
-            func flushReads() {
-                if let cluster = ReadCluster(items: reads) {
-                    append(.reads(cluster))
-                    reads = []
+            var work: [ChatItem] = []
+            func flushWork() {
+                guard let first = work.first else { return }
+                if let burst = WorkBurst(items: work) {
+                    append(.work(burst))
+                } else {
+                    append(.item(first))
                 }
+                work = []
             }
 
             for item in turn.items {
-                switch (density, item.content) {
-                case (.compact, .tool(_, .reads, let status, _, _, _, _)) where status != .failed:
-                    reads.append(item)
-                case (.zen, .thought):
-                    break
-                case (.zen, .tool(_, let effect, let status, _, _, _, _)) where effect != .edits && status != .failed:
-                    break
+                switch (density, WorkBurst.Kind(item)) {
+                case (.compact, _?):
+                    work.append(item)
+                case (.zen, _?): break
                 default:
-                    flushReads()
+                    flushWork()
                     append(.item(item))
                 }
-                // Split a folded read run at the exact boundary. A hidden
+                // Split work at the exact boundary. A hidden
                 // Zen item can still anchor a rule without revealing the item.
                 if let handoff, handoff.lastReadKey == item.key {
-                    flushReads()
+                    flushWork()
                     append(.handoffRule(handoff))
                 }
                 if let anchoredDigest, anchoredDigest.anchor == item.key {
-                    flushReads()
+                    flushWork()
                     append(.catchUpDigest(anchoredDigest))
                 }
             }
-            flushReads()
+            flushWork()
         }
         self.rows = rows
         self.turnAnchors = turnAnchors
         indexByID = Dictionary(rows.enumerated().lazy.map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+private extension ChatItem {
+    var isReadWithoutSubject: Bool {
+        if case .tool(_, .reads, _, nil, _, _, _) = content { return true }
+        return false
     }
 }
 

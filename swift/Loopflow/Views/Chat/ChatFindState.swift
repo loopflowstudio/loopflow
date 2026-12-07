@@ -66,8 +66,8 @@ struct ChatFindState {
             switch row.content {
             case .seam, .handoffRule, .catchUpDigest: continue
             case .item(let item): search(item, row: row.id)
-            case .reads(let cluster):
-                for item in cluster.items { search(item, row: row.id) }
+            case .work(let burst):
+                for item in burst.items { search(item, row: row.id) }
             }
             if Task.isCancelled { break }
         }

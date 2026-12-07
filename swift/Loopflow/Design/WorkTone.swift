@@ -4,9 +4,11 @@ import SwiftUI
 public enum WorkTone: Sendable {
     case running, done, available, warning, failure, stopped, neutral
 
+    public var isQuiet: Bool { self == .available || self == .stopped || self == .neutral }
+
     public func ink(in palette: LoopflowPalette) -> Color {
         switch self {
-        case .stopped: palette.textSecondary
+        case .available, .stopped: palette.textSecondary
         case .neutral: palette.textTertiary
         default: style(in: palette).ink
         }

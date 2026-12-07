@@ -28,8 +28,10 @@ loopflow-titlebar = #685827
 
 Built-ins must state every terminal color, ANSI 0–15 and every app role; your
 theme files may state any subset. Missing app roles derive once through
-`GhosttyThemeMapping`: ANSI 4 seeds action/focus and Working, 3 Waiting,
-1 failure, 2 success. A missing `loopflow-titlebar` comes from the file's accent:
+`GhosttyThemeMapping`: ANSI 4 seeds action/focus and low-saturation Working,
+3 Waiting, 1 failure, 2 success. `Available` status text always renders in
+secondary text with no dot regardless of `loopflow-available-ink` (which stays
+for the ready bell). A missing `loopflow-titlebar` comes from the file's accent:
 the accent itself in a light theme, the accent mixed into the background in a
 dark one, then darkened (lightened, under black text) until the title bar's
 secondary text reads at 4.5:1.

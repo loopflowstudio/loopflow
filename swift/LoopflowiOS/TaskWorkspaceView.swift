@@ -74,6 +74,11 @@ struct TaskWorkspaceView: View {
         return stream.sessionID
     }
 
+    private var rawChatTerminal: TerminalLink? {
+        guard deck.resting == .chat, let link = terminal.link, case .session = link.target else { return nil }
+        return link
+    }
+
     private var inSheet: Bool { sheet.top != nil }
     private var link: PendingChanges.Link { feed.pendingChanges.link }
     private var chatAsOf: String? {
@@ -106,7 +111,7 @@ struct TaskWorkspaceView: View {
             .mobilePanel(.checkout, in: deck, width: width, covered: inSheet)
         }
         .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
-            MobileSheetContainerView(stack: sheet) { page in
+            MobileSheetContainerView(stack: sheet, sessionModel: sheetStream?.model) { page in
                 sheetPage(page)
             }
         }
@@ -157,7 +162,9 @@ struct TaskWorkspaceView: View {
     }
 
     private func panelHeader(_ panel: MobilePanelDeck.Panel, reading: (Reading, RoadmapTask, TaskActions)?) -> some View {
-        VStack(spacing: 0) {
+        let raw = panel == .chat ? rawChatTerminal : nil
+        let chat = panel == .chat ? sessionStream : nil
+        return VStack(spacing: 0) {
             HStack(spacing: Spacing.xs) {
                 Button {
                     showPanel(panel == .chat ? .list : .chat)
@@ -168,7 +175,7 @@ struct TaskWorkspaceView: View {
                 if panel == .chat {
                     Button(action: openOverview) {
                         HStack(spacing: Spacing.xs) {
-                            title
+                            title((chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title)
                             Image(systemName: "square.grid.2x2").font(Typography.meta)
                                 .accessibilityHidden(true)
                         }
@@ -178,7 +185,7 @@ struct TaskWorkspaceView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint("Open Session Overview")
                 } else {
-                    title.frame(maxWidth: .infinity)
+                    title(task.title).frame(maxWidth: .infinity)
                 }
                 if panel == .chat {
                     Button {
@@ -188,7 +195,15 @@ struct TaskWorkspaceView: View {
                     }
                     .accessibilityLabel("Checkout")
                 }
-                if let (_, row, actions) = reading { metadata(row, actions) }
+                if raw != nil {
+                    Button("Back to Chat", systemImage: "bubble.left", action: terminal.close)
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                }
+                let menuChat = raw == nil ? chat : nil
+                if reading != nil || menuChat != nil {
+                    metadata(reading, chat: menuChat)
+                }
             }
             .padding(.horizontal, Spacing.xs)
             Divider()
@@ -196,8 +211,8 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private var title: some View {
-        Text(task.title)
+    private func title(_ text: String) -> some View {
+        Text(verbatim: text)
             .font(Typography.textStrong)
             .lineLimit(2)
             .accessibilityAddTraits(.isHeader)
@@ -343,60 +358,83 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func metadata(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
-        let (issue, directory) = (row.task.identifier, row.task.repo)
-        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
-        func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
-            feed.change(command, issue: issue, verb: verb, write: write)
-        }
-        return Menu {
-            if feed.pendingChanges.acceptsChanges {
-                if row.isCompleted {
-                    Button("Reopen Task") { change(.reopen(task: issue), "reopened", .taskReopen(directory: directory, issue: issue)) }
-                } else {
-                    if !actions.steps.isEmpty {
-                        TaskStartFromMenu(steps: actions.steps) { run(row, from: $0) }
-                            .disabled(!actions.canStartFrom || pending)
+    private func metadata(_ reading: (Reading, RoadmapTask, TaskActions)?, chat: SessionTranscriptStream?) -> some View {
+        Menu {
+            if let chat {
+                ChatHeaderControls(model: chat.model)
+                if let target = terminalTarget {
+                    Button("Use terminal here") {
+                        if terminalTarget == target { terminal.confirm(target) }
                     }
-                    if actions.control?.action == .pause {
-                        Button("Interrupt step") { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) }
-                            .disabled(pending)
-                    } else if actions.canPause {
-                        Button("Pause") { pause(row) }.disabled(pending)
-                    }
-                    if row.isUnassigned {
-                        Button("Claim Task") { change(.claim(task: issue, owner: nil), "claimed", .taskClaim(directory: directory, issue: issue)) }
-                    } else {
-                        Button("Unassign Task") { change(.unassign(task: issue), "unassigned", .taskUnassign(directory: directory, issue: issue)) }
-                    }
-                    Button("Abandon…", role: .destructive) { confirmingAbandon = true }
                 }
-                Divider()
+                if reading != nil { Divider() }
             }
-            Menu("Move to Wave") {
-                Button("No Wave") { move(row, to: nil) }.disabled(row.task.areaId == nil)
-                ForEach(feed.waves.filter { $0.repo == row.task.repo }) { wave in
-                    Button(wave.displayName) { move(row, to: wave.id) }.disabled(wave.id == row.task.areaId)
-                }
-            }
-            if let wave = row.task.areaId {
-                Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
-            }
-            Button("Copy Task ID") { UIPasteboard.general.string = row.task.identifier }
-            if let link = row.reference.issueUrl {
-                Button("Copy Task link") { UIPasteboard.general.url = link }
-            }
-            if let branch = row.reference.workspace?.branch {
-                Button("Copy branch") { UIPasteboard.general.string = branch }
-            }
-            if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
-            TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
+            if let (_, row, actions) = reading { taskMetadata(row, actions) }
         } label: {
             Image(systemName: "ellipsis")
         }
         .menuOrder(.fixed)
         .accessibilityLabel("Task actions")
         .accessibilityIdentifier("task-metadata-menu")
+    }
+
+    @ViewBuilder
+    private func taskMetadata(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
+        let (issue, directory) = (row.task.identifier, row.task.repo)
+        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
+        if feed.pendingChanges.acceptsChanges {
+            if row.isCompleted {
+                Button("Reopen Task") {
+                    feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
+                                write: .taskReopen(directory: directory, issue: issue))
+                }
+            } else {
+                if !actions.steps.isEmpty {
+                    TaskStartFromMenu(steps: actions.steps) { run(row, from: $0) }
+                        .disabled(!actions.canStartFrom || pending)
+                }
+                if actions.control?.action == .pause {
+                    Button("Interrupt step") {
+                        feed.change(.interrupt(task: issue), issue: issue, verb: "interrupted",
+                                    write: .taskInterrupt(directory: directory, issue: issue))
+                    }
+                        .disabled(pending)
+                } else if actions.canPause {
+                    Button("Pause") { pause(row) }.disabled(pending)
+                }
+                if row.isUnassigned {
+                    Button("Claim Task") {
+                        feed.change(.claim(task: issue, owner: nil), issue: issue, verb: "claimed",
+                                    write: .taskClaim(directory: directory, issue: issue))
+                    }
+                } else {
+                    Button("Unassign Task") {
+                        feed.change(.unassign(task: issue), issue: issue, verb: "unassigned",
+                                    write: .taskUnassign(directory: directory, issue: issue))
+                    }
+                }
+                Button("Abandon…", role: .destructive) { confirmingAbandon = true }
+            }
+            Divider()
+        }
+        Menu("Move to Wave") {
+            Button("No Wave") { move(row, to: nil) }.disabled(row.task.areaId == nil)
+            ForEach(feed.waves.filter { $0.repo == row.task.repo }) { wave in
+                Button(wave.displayName) { move(row, to: wave.id) }.disabled(wave.id == row.task.areaId)
+            }
+        }
+        if let wave = row.task.areaId {
+            Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
+        }
+        Button("Copy Task ID") { UIPasteboard.general.string = row.task.identifier }
+        if let link = row.reference.issueUrl {
+            Button("Copy Task link") { UIPasteboard.general.url = link }
+        }
+        if let branch = row.reference.workspace?.branch {
+            Button("Copy branch") { UIPasteboard.general.string = branch }
+        }
+        if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
+        TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
     }
 
     private func openSession(_ session: TaskSession) {
@@ -420,11 +458,11 @@ struct TaskWorkspaceView: View {
     }
 
     private var chatPanel: some View {
-        let raw = deck.resting == .chat && terminal.link?.target != .shell ? terminal.link : nil
+        let raw = rawChatTerminal
         return ZStack {
             Group {
                 if let stream = sessionStream {
-                    chat(stream, seed: sessionSeed, allowTerminal: true).id(stream.sessionID)
+                    chat(stream, seed: sessionSeed).id(stream.sessionID)
                 } else {
                     StateView("No conversation yet", sentence: "Run the Task to start one.")
                 }
@@ -433,18 +471,11 @@ struct TaskWorkspaceView: View {
             .disabled(raw != nil || inSheet || deck.showingOverview || deck.resting != .chat)
 
             if let raw, case .session(let session) = raw.target {
-                VStack(spacing: 0) {
-                    Button("Back to Chat", action: terminal.close)
-                        .buttonStyle(LoopflowButtonStyle())
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.horizontal, Spacing.md)
-                    Divider()
-                    TerminalView(link: raw, draft: Binding(
-                        get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
-                    )) {
-                        checkoutPane = .changes
-                        showPanel(.checkout)
-                    }
+                TerminalView(link: raw, draft: Binding(
+                    get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
+                )) {
+                    checkoutPane = .changes
+                    showPanel(.checkout)
                 }
             }
         }
@@ -489,14 +520,11 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, allowTerminal: Bool = false) -> some View {
-        SessionChatContainerView(task: task, notices: feed.notices, stream: stream, session: seed,
+    private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
+        SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
             checkout: workspace?.worktree, directory: lastRow?.task.repo ?? workspace?.worktree,
             pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url,
-            link: link,
-            openTerminal: allowTerminal ? terminalTarget.map { target in
-                { if terminalTarget == target { terminal.confirm(target) } }
-            } : nil, openFile: { path in
+            link: link, openFile: { path in
                 if inSheet { sheet.push(.fileReference(path: path)) }
                 else { sheet.present(.fileReference(path: path)) }
             })

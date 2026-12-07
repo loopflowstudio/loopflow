@@ -97,19 +97,25 @@ struct SessionPaneChatTests {
         for pane in workspace.multiplexer.layout.allPanes {
             let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
             let model = transcripts.open(key, in: sessions).model
+            let endedHere = key.sessionId == ended.id
+            let session = TranscriptSession(interactive: false, title: endedHere ? "Review" : "Implement",
+                skill: endedHere ? "review" : "implement", endedAt: endedHere ? ended.completedAt : nil)
+            model.apply(.available(ChatTranscript(source: .noConversation, session: session)))
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })
             let inspected = try view.inspect()
             let chat = try inspected.find(SessionChatView.self).actualView()
             #expect(chat.model === model)
             #expect(chat.actions.openTerminal == nil)
-            let endedHere = key.sessionId == ended.id
             if endedHere {
                 _ = try chat.inspect().find(text: "Ended · read-only")
             } else {
                 _ = try chat.inspect().find(ChatComposerControls.self)
             }
-            _ = try chat.inspect().find(text: endedHere ? "Review" : "Implement")
+            let strip = try inspected.find(viewWithAccessibilityIdentifier: "pane-strip-\(pane.id)")
+            _ = try strip.find(text: endedHere ? "review · Review" : "implement · Implement")
+            _ = try strip.find(ChatHeaderControls.self)
+            #expect(try chat.inspect().findAll(ChatHeaderControls.self).isEmpty)
             for identifier in ["session-view-mode", "pane-refresh-session", "pane-reset-session"] {
                 #expect(throws: (any Error).self) { try inspected.find(viewWithAccessibilityIdentifier: identifier) }
             }
@@ -167,14 +173,18 @@ struct SessionPaneChatTests {
         #expect(try view.inspect().findAll(SessionChatView.self).isEmpty)
         #expect(transcripts.store(for: key) == nil)
 
-        transcripts.setMode(.chat, for: key)
+        try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-chat").button().tap()
+        #expect(transcripts.mode(for: key) == .chat)
         let transcript = transcripts.open(key, in: sessions)
         transcript.model.draft = "An unsent message"
         _ = try view.inspect().find(SessionChatView.self)
+        _ = try view.inspect().find(ChatHeaderControls.self)
         #expect(try view.inspect().findAll(ConversationPlaceholder.self).isEmpty)
         #expect(try view.inspect().findAll(GhosttyTerminalView.self).isEmpty)
 
-        transcripts.setMode(.tui, for: key)
+        try view.inspect().find(viewWithAccessibilityIdentifier: "session-mode-tui").button().tap()
+        #expect(transcripts.mode(for: key) == .tui)
+        #expect(try view.inspect().findAll(ChatHeaderControls.self).isEmpty)
         _ = try view.inspect().find(ConversationPlaceholder.self)
         _ = try view.inspect().find(SessionChatView.self)
         transcripts.setMode(.chat, for: key)

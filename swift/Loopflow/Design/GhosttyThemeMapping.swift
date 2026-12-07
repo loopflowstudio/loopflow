@@ -46,8 +46,8 @@ public enum GhosttyThemeMapping {
         let accent = seed.readable(on: [accentText], dark: false)
         let accentHover = accent.mixed(with: ThemeRGB(0), amount: 0.12)
         let accentPressed = accent.mixed(with: ThemeRGB(0), amount: 0.24)
-        func tone(_ seed: ThemeRGB) -> ThemeTone {
-            let seed = quiet(seed, retaining: 0.6)
+        func tone(_ seed: ThemeRGB, retaining chroma: Double = 0.6) -> ThemeTone {
+            let seed = quiet(seed, retaining: chroma)
             var fill = background
             for step in stride(from: 7, through: 0, by: -1) {
                 let candidate = background.mixed(with: seed, amount: Double(step) / 100)
@@ -71,7 +71,7 @@ public enum GhosttyThemeMapping {
             workSelectedFill: selectedFill, workSelectedText: selectedText,
             workSelectedSecondaryText: selectedText.mixed(with: selectedFill, amount: 0.16).readable(on: [selectedFill], dark: selectedDark),
             shadow: terminal.indexed[0], selectionFill: ThemePaint(rgb: surfaces[1], opacity: 0.72),
-            workingTone: tone(terminal.indexed[4]), warningTone: tone(terminal.indexed[3]),
+            workingTone: tone(terminal.indexed[4], retaining: 0.25), warningTone: tone(terminal.indexed[3]),
             availableTone: tone(terminal.indexed[5]),
             failureTone: tone(terminal.indexed[1]), successTone: tone(terminal.indexed[2]), stoppedTone: tone(secondary)
         )

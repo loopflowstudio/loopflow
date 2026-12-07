@@ -25,31 +25,51 @@ struct ChatComposerControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let trigger, let editor = selection.editor { completionList(for: trigger, editor: editor) }
-            ChatComposerField(title: submitLabel, enabled: canSubmit, focused: selection.editor != nil,
-                              submit: { submit() }) {
+            ChatComposerCard(restoreStash: model.restoreStash, title: submitLabel, enabled: canSubmit,
+                             focused: selection.editor != nil, submit: { submit() },
+                             symbol: model.isRunningShell ? "stop.fill" : "arrow.up") {
                 editor
+            } feedback: {
+                feedback
             }
-            feedback
-                .font(Typography.meta)
-                .lineLimit(1)
         }
     }
 
     @ViewBuilder
     private var feedback: some View {
-        if !model.isRunningShell {
-            if model.shellCommand != nil {
-                if actions.runShell == nil {
-                    Text(verbatim: actions.shellUnavailable)
-                        .foregroundStyle(palette.textSecondary)
-                } else if let error = model.shellError {
-                    Text(verbatim: error).foregroundStyle(palette.failure)
+        if model.isRunningShell {
+            Text("Running command…")
+        } else if model.shellCommand != nil {
+            if actions.runShell == nil {
+                Text(verbatim: actions.shellUnavailable)
+            } else if let error = model.shellError {
+                Text(verbatim: error).foregroundStyle(palette.failure)
+            }
+        } else if model.isBusy {
+            Menu {
+                Picker("Default busy send mode", selection: $busySendMode) {
+                    ForEach(SteerDeliveryMode.allCases, id: \.self) { mode in
+                        Text(verbatim: mode.label).tag(mode)
+                    }
                 }
-            } else if model.isBusy {
+            } label: {
                 Text(verbatim: "↩ \(busySendMode.label) · ⌥↩ \(busySendMode.alternate.label)")
                     .foregroundStyle(palette.textSecondary)
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Change the default busy send mode")
+            .accessibilityLabel("Default busy send mode")
+            .accessibilityValue(busySendMode.label)
         }
+    }
+
+    private var placeholder: String {
+        // Remote file and Work completions can exist without a local checkout.
+        guard actions.runShell != nil else { return "Steer session" }
+        if actions.completions == nil { return "Steer session · ! shell" }
+        return "Steer session · @ files, # work, $ skills, ! shell"
     }
 
     private var editor: some View {
@@ -57,10 +77,10 @@ struct ChatComposerControls: View {
                              handleKey: handleKey, attachPaste: { model.composerDraft.attachPaste($0) })
             .overlay(alignment: .topLeading) {
                 if model.draft.isEmpty {
-                    Text("Steer session")
+                    Text(placeholder)
                         .font(Typography.text)
                         .foregroundStyle(palette.textSecondary)
-                        .padding(Spacing.sm)
+                        .lineLimit(1)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -250,7 +270,8 @@ struct ChatComposerInputMac: NSViewRepresentable {
         editor.isAutomaticTextReplacementEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.allowsUndo = true
-        editor.textContainerInset = NSSize(width: Spacing.xs, height: Spacing.sm)
+        editor.textContainerInset = .zero
+        editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = true
         editor.isVerticallyResizable = true
         editor.autoresizingMask = [.width]

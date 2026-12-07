@@ -76,6 +76,15 @@ final class TaskFilesStore {
         reveal(hit.path, at: FileVisit(line: hit.line, showsSource: true, highlight: .hit(hit)), from: jumps.position(in: self))
     }
 
+    func openBrowserFile(_ path: String, closesRail: Bool) {
+        if let presentation = browser.presentations.first(where: { $0.path == path }) {
+            openPresentation(presentation)
+        } else {
+            selectFileFromInput(path)
+        }
+        if closesRail { browser.showsRail = false }
+    }
+
     func selectFileFromInput(_ path: String) {
         browser.visit = nil
         jumps.dismiss()

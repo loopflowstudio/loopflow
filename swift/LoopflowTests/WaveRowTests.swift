@@ -54,7 +54,7 @@ struct WaveRowViewTests {
         let row = makeRow(wave: wave)
 
         // The mark is a dot beside the name; its tooltip and VoiceOver name the reason.
-        let mark = try row.inspect().find(StatusMark<EmptyView>.self).actualView()
+        let mark = try row.inspect().find(StatusMark.self).actualView()
         #expect(mark.phrase == nil)
         #expect(mark.detail?.contains("No active Tasks") == true)
     }

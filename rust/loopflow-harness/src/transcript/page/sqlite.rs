@@ -18,16 +18,21 @@ use crate::transcript::{
 };
 use crate::HarnessKind;
 
-static SUBJECT_KEYS_JSON: LazyLock<String> = LazyLock::new(|| {
-    let keys = [
+// Command fields can return a bounded character prefix to Rust, which applies
+// the UTF-8 byte limit. Other subject fields must fit whole.
+static SUBJECT_FIELDS_JSON: LazyLock<String> = LazyLock::new(|| {
+    let fields = [
         FILE_SUBJECT_KEYS,
         QUERY_SUBJECT_KEYS,
         URL_SUBJECT_KEYS,
-        COMMAND_SUBJECT_KEYS,
         ENTITY_SUBJECT_KEYS,
     ]
-    .concat();
-    serde_json::to_string(&keys).expect("subject keys are strings")
+    .into_iter()
+    .flatten()
+    .map(|key| (*key, false))
+    .chain(COMMAND_SUBJECT_KEYS.iter().map(|key| (*key, true)))
+    .collect::<std::collections::BTreeMap<_, _>>();
+    serde_json::to_string(&fields).expect("subject fields are strings and booleans")
 });
 
 const SMALL_ROW: u64 = 512 * 1024;
@@ -361,7 +366,10 @@ const HEADER: &str = "
 // completed OpenCode tool normally stores an array of text blocks, not an
 // output string. Join in array order, including newlines between empty blocks.
 const FIELDS: &str = "
-    WITH message AS MATERIALIZED (
+    WITH whitespace(chars) AS (
+        VALUES(char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,
+                    8199,8200,8201,8202,8232,8233,8239,8287,12288))
+    ), message AS MATERIALIZED (
         SELECT type, jsonb(data) AS data FROM session_message
         WHERE session_id=?1 AND seq=?2
     ), user_text AS (
@@ -425,11 +433,13 @@ const FIELDS: &str = "
                ) AS timing,
                CASE WHEN ?7=0 AND data->>'$.type'='tool'
                               AND json_type(data,'$.state.input')='object' THEN (
-                   SELECT json_group_object(key, value) FROM (
-                       SELECT k.value AS key, data->>('$.state.input.' || k.value) AS value
+                   SELECT json_group_object(key, CASE WHEN command THEN
+                       substr(ltrim(value, (SELECT chars FROM whitespace)), 1, ?9)
+                       ELSE value END) FROM (
+                       SELECT k.key AS key, k.value AS command, data->>('$.state.input.' || k.key) AS value
                        FROM json_each(?8) AS k
-                       WHERE json_type(data, '$.state.input.' || k.value)='text'
-                   ) WHERE length(CAST(value AS BLOB))<=?9
+                       WHERE json_type(data, '$.state.input.' || k.key)='text'
+                   ) WHERE CASE WHEN command THEN instr(value, char(0))=0 ELSE length(CAST(value AS BLOB))<=?9 END
                ) END AS subject_input
         FROM part
         UNION ALL
@@ -441,9 +451,7 @@ const FIELDS: &str = "
     ), bytes AS (
         SELECT ordinal, injected, substr(kind, 1, 512) AS kind, id, name,
                substr(status, 1, 512) AS status,
-               CASE WHEN trim(CAST(body AS TEXT),
-                    char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,
-                         8199,8200,8201,8202,8232,8233,8239,8287,12288))<>''
+               CASE WHEN trim(CAST(body AS TEXT), (SELECT chars FROM whitespace))<>''
                     THEN CAST(body AS BLOB) END AS body,
                CAST(input AS BLOB) AS input, CAST(output AS BLOB) AS output, timing, subject_input
         FROM field
@@ -491,7 +499,7 @@ impl Store<'_> {
             offset as i64 + 1,
             limit as i64,
             selector,
-            SUBJECT_KEYS_JSON.as_str(),
+            SUBJECT_FIELDS_JSON.as_str(),
             SUBJECT_BYTES as i64,
         ])?;
         let mut fields = Vec::new();

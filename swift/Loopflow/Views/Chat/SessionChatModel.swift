@@ -106,7 +106,7 @@ public final class SessionChatModel {
     private(set) var timelineRevision = UUID()
     private(set) var disclosureRevision = UUID()
     private(set) var expandedKeys: Set<ChatItemKey> = []
-    private var expandedReadKeys: Set<ChatItemKey> = []
+    private var expandedWorkKeys: Set<ChatItemKey> = []
     @ObservationIgnored private var presentKeys: Set<ChatItemKey> = []
 
     private(set) var find: ChatFindState?
@@ -158,7 +158,7 @@ public final class SessionChatModel {
             presentKeys = Set(next.value?.turns.lazy.flatMap(\.items).map(\.key) ?? [])
             projectTimeline()
             expandedKeys.formIntersection(presentKeys)
-            expandedReadKeys.formIntersection(presentKeys)
+            expandedWorkKeys.formIntersection(presentKeys)
             if let flashedQuote, !presentKeys.contains(flashedQuote) { self.flashedQuote = nil }
             if let citation, !presentKeys.contains(citation.source) { self.citation = nil }
             if isFollowingLatest { lastSeenKey = latestKey }
@@ -280,7 +280,7 @@ public final class SessionChatModel {
             lastSeenKey = key
         case .catchUpDigest(let key):
             lastSeenKey = presentKeys.contains(key) ? key : nil
-        case .item, .reads:
+        case .item:
             guard let restoringPlace else { return }
             lastSeenKey = restoringPlace
         default: return
@@ -307,21 +307,21 @@ public final class SessionChatModel {
         }
     }
 
-    func isExpanded(_ cluster: ChatTimelineProjection.ReadCluster) -> Bool {
-        cluster.items.contains { expandedReadKeys.contains($0.key) || find?.reveals($0.key) == true }
+    func isExpanded(_ burst: ChatTimelineProjection.WorkBurst) -> Bool {
+        burst.items.contains { expandedWorkKeys.contains($0.key) || find?.reveals($0.key) == true }
     }
 
     func isExpanded(_ key: ChatItemKey) -> Bool {
         expandedKeys.contains(key) || find?.reveals(key) == true
     }
 
-    func toggleExpanded(_ cluster: ChatTimelineProjection.ReadCluster) {
-        let keys = cluster.items.compactMap { presentKeys.contains($0.key) ? $0.key : nil }
+    func toggleExpanded(_ burst: ChatTimelineProjection.WorkBurst) {
+        let keys = burst.items.compactMap { presentKeys.contains($0.key) ? $0.key : nil }
         disclose {
-            if keys.contains(where: expandedReadKeys.contains) {
-                expandedReadKeys.subtract(keys)
+            if keys.contains(where: expandedWorkKeys.contains) {
+                expandedWorkKeys.subtract(keys)
             } else {
-                expandedReadKeys.formUnion(keys)
+                expandedWorkKeys.formUnion(keys)
             }
         }
     }
@@ -337,6 +337,11 @@ public final class SessionChatModel {
     }
 
     public var latestKey: ChatItemKey? { newestItemsFirst.first?.key }
+
+    var restoreStash: (() -> Void)? {
+        guard stash != nil else { return nil }
+        return { self.toggleStash() }
+    }
 
     public func toggleStash() {
         let previous = stash
@@ -423,13 +428,15 @@ public final class SessionChatModel {
     public func toggleFocusedTurnDisclosures() {
         guard let index = focusedAnchor?.turnIndex else { return }
         var items: Set<ChatItemKey> = []
-        var reads: [ChatTimelineProjection.ReadCluster] = []
-        func collect(_ item: ChatItem) {
+        var bursts: [ChatTimelineProjection.WorkBurst] = []
+        func collect(_ item: ChatItem, inBurst: Bool = false) {
             switch item.content {
-            case .thought where density != .all: items.insert(item.key)
-            case .tool(_, _, let status, _, let input, let output, _)
-                where status != .failed && (input != nil || output != nil):
-                items.insert(item.key)
+            case .thought where !inBurst && density != .all: items.insert(item.key)
+            case .tool(let name, let effect, let status, let subject, let input, let output, let duration)
+                where status != .failed:
+                let tool = ChatToolPresentation(name: name, effect: effect, status: status, subject: subject,
+                                                duration: duration)
+                if tool.hasDetails(input: input, output: output) { items.insert(item.key) }
             default: break
             }
         }
@@ -437,21 +444,21 @@ public final class SessionChatModel {
             switch row.content {
             case .seam, .handoffRule, .catchUpDigest: break
             case .item(let item): collect(item)
-            case .reads(let cluster):
-                reads.append(cluster)
-                for item in cluster.items { collect(item) }
+            case .work(let burst):
+                bursts.append(burst)
+                for item in burst.items { collect(item, inBurst: true) }
             }
         }
-        let readKeys = Set(reads.flatMap { $0.items.map(\.key) })
+        let workKeys = Set(bursts.flatMap { $0.items.map(\.key) })
         let allOpen = items.isSubset(of: expandedKeys)
-            && reads.allSatisfy { $0.items.contains { expandedReadKeys.contains($0.key) } }
+            && bursts.allSatisfy { $0.items.contains { expandedWorkKeys.contains($0.key) } }
         disclose {
             if allOpen {
                 expandedKeys.subtract(items)
-                expandedReadKeys.subtract(readKeys)
+                expandedWorkKeys.subtract(workKeys)
             } else {
                 expandedKeys.formUnion(items)
-                expandedReadKeys.formUnion(readKeys)
+                expandedWorkKeys.formUnion(workKeys)
             }
         }
     }

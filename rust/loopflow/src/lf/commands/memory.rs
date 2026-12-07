@@ -9,6 +9,7 @@ use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
+use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
 use loopflow_storage::sqlite::work_memories::MemoryEntry;
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +32,7 @@ impl TargetArgs {
         if let Some(address) = self.work.as_deref().or(global_work) {
             let work = super::work::lookup(directory, address)?
                 .with_context(|| format!("unknown Work {address:?}"))?;
-            return Ok(if work.id.is_repository() {
+            return Ok(if work.is_repository() {
                 Target::Repository
             } else {
                 Target::Task(work.id.to_string())
@@ -142,19 +143,24 @@ async fn list(
         .target
         .resolve(&store, directory, repo, repository)
         .await?;
-    let (selected, entries) =
-        if args.target == Target::Ambient && !args.local && owner.is_repository() {
-            (
-                None,
-                store.sqlite.repository_memory(repo, None, args.retired)?,
-            )
-        } else {
-            let (selected, entries) =
-                store
-                    .sqlite
-                    .list_memory(repo, &owner, args.local, args.retired)?;
-            (Some(selected), entries)
-        };
+    let (selected, entries) = if args.target == Target::Ambient
+        && !args.local
+        && store
+            .sqlite
+            .work_by_id(&owner)?
+            .is_some_and(|work| work.is_repository())
+    {
+        (
+            None,
+            store.sqlite.repository_memory(repo, None, args.retired)?,
+        )
+    } else {
+        let (selected, entries) =
+            store
+                .sqlite
+                .list_memory(repo, &owner, args.local, args.retired)?;
+        (Some(selected), entries)
+    };
     let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
         Ok(hub) => (Some(hub), None),
         Err(error) => (None, Some(format!("{error:#}"))),
@@ -230,6 +236,14 @@ async fn save(
     change: Change<'_>,
 ) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
+    let resolve_id = |prefix: &str| -> Result<MemoryId> {
+        if let Some(id) = sqlite.find_memory(repo, prefix)? {
+            return Ok(id);
+        }
+        sqlite
+            .find_memory(PERSONAL_CHANNEL, prefix)?
+            .with_context(|| format!("No memory entry {prefix} in this repository"))
+    };
     let id = match change {
         Change::Add {
             target,
@@ -239,10 +253,10 @@ async fn save(
             let repository =
                 loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
             let owner = target.resolve(store, directory, repo, repository).await?;
-            work::add_memory(sqlite, repo, &owner, text, source)?
+            work::add_memory(sqlite, &owner, text, source)?
         }
-        Change::Edit { id, text } => work::edit_memory(sqlite, repo, id, text)?,
-        Change::Retire { id } => work::retire_memory(sqlite, repo, id)?,
+        Change::Edit { id, text } => work::edit_memory(sqlite, &resolve_id(id)?, text)?,
+        Change::Retire { id } => work::retire_memory(sqlite, &resolve_id(id)?)?,
         Change::Promote { id, target } => {
             let destination = match target {
                 Target::Ambient => None,
@@ -253,7 +267,7 @@ async fn save(
                     Some(target.resolve(store, directory, repo, repository).await?)
                 }
             };
-            work::promote_memory(sqlite, repo, id, destination.as_ref())?
+            work::promote_memory(sqlite, &resolve_id(id)?, destination.as_ref())?
         }
     };
     Ok(MemorySaved { id })

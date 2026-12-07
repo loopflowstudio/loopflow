@@ -385,10 +385,11 @@ fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
     fields
         .iter()
         .filter_map(work_records::reference)
-        .map(|id| id.as_str())
         .filter(|id| {
-            !id.starts_with("repo_") && *id != loopflow_model::id::WorkId::PERSONAL_ROOT_ID
+            id.to_repository_id().is_none()
+                && id.as_str() != loopflow_model::id::WorkId::PERSONAL_ROOT_ID
         })
+        .map(|id| id.as_str())
 }
 
 /// Add `table`/`id` to `page` after everything it needs, each record once,
@@ -1284,7 +1285,8 @@ fn incoming_fields(
     };
     let keep_record = matches!(import, ImportFields::KeepUnsent) && pending.contains("");
     let mut fields = Vec::new();
-    let repo_root = record.id().kind() == Work && target.starts_with("repo_");
+    let repo_root =
+        matches!(record.id(), PlanRecordId::Work(id) if id.to_repository_id().is_some());
     for field in record.fields() {
         work_records::validate(field)?;
         if let Some(id) = work_records::reference(field) {
@@ -1341,7 +1343,7 @@ fn apply_records(
                         rank_changes.insert(id);
                     }
                 }
-                if work_records::apply_work(conn, repo, id, &fields, origin)? {
+                if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
                     created.push(id);
                 }
             }
@@ -2171,7 +2173,7 @@ mod tests {
         let wave = wave.as_str().parse().unwrap();
         for (id, agent) in [(&root, "codex"), (&wave, "claude")] {
             laptop
-                .edit_work_settings(REPO, id, None, |settings| {
+                .edit_work_settings(id, None, |settings| {
                     settings.insert("agent".into(), agent.into());
                     Ok(())
                 })
@@ -2194,7 +2196,7 @@ mod tests {
         assert_eq!(chain[2].values["agent"], "claude");
         assert!(chain[3].values.is_empty());
 
-        hub.edit_work_settings(REPO, &wave, None, |settings| {
+        hub.edit_work_settings(&wave, None, |settings| {
             settings.remove("agent");
             Ok(())
         })
@@ -2220,9 +2222,9 @@ mod tests {
             || crate::test_fixture::exchange(&laptop, PERSONAL_CHANNEL, &hub, PERSONAL_CHANNEL);
         personal_exchange();
         exchange(&laptop, &hub);
-        let setting = |store: &SqliteStore, channel, owner: &WorkId, key, value| {
+        let setting = |store: &SqliteStore, owner: &WorkId, key, value| {
             store
-                .edit_work_settings(channel, owner, None, |settings| {
+                .edit_work_settings(owner, None, |settings| {
                     settings.insert(key, value);
                     Ok(())
                 })
@@ -2230,23 +2232,21 @@ mod tests {
         };
         setting(
             &laptop,
-            PERSONAL_CHANNEL,
             &personal,
             "skills".into(),
             json!({"implement":{"agent":"codex"}}),
         );
         setting(
             &hub,
-            PERSONAL_CHANNEL,
             &personal,
             "skills".into(),
             json!({"review":{"agent":"claude"}}),
         );
-        setting(&laptop, REPO, &work, "agent".into(), json!("codex"));
-        setting(&hub, REPO, &work, "context".into(), json!({"diff":true}));
-        setting(&hub, REPO, &work, "yolo".into(), json!(true));
+        setting(&laptop, &work, "agent".into(), json!("codex"));
+        setting(&hub, &work, "context".into(), json!({"diff":true}));
+        setting(&hub, &work, "yolo".into(), json!(true));
         laptop
-            .edit_work_settings(REPO, &work, Some("yolo"), |_| Ok(()))
+            .edit_work_settings(&work, Some("yolo"), |_| Ok(()))
             .unwrap();
         personal_exchange();
         exchange(&laptop, &hub);
@@ -2277,14 +2277,14 @@ mod tests {
             assert_leaves(store, "codex");
         }
 
-        setting(&laptop, REPO, &work, "agent".into(), json!("claude"));
+        setting(&laptop, &work, "agent".into(), json!("claude"));
         let sent = stage_upload(&laptop);
         let apply = |upload| {
             hub.receive_plan_upload(REPO, upload, &Default::default(), None)
                 .unwrap()
         };
         assert!(apply(&sent).is_empty());
-        setting(&laptop, REPO, &work, "agent".into(), json!("pi"));
+        setting(&laptop, &work, "agent".into(), json!("pi"));
         let retry = stage_upload(&laptop);
         assert_eq!(retry, sent);
         let receipt = apply(&retry);
@@ -2326,7 +2326,6 @@ mod tests {
         let personal = WorkId::personal_root();
         laptop
             .save_work(
-                PERSONAL_CHANNEL,
                 &org,
                 &[
                     PlanField::Parent(Some(personal.clone())),
@@ -2339,7 +2338,6 @@ mod tests {
         let root = WorkId::parse(laptop.repository_id(REPO).unwrap().unwrap().as_str()).unwrap();
         laptop
             .save_work(
-                REPO,
                 &root,
                 &[
                     PlanField::Parent(Some(org.clone())),
@@ -3051,9 +3049,7 @@ mod tests {
         let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
         let (wave, _) = task(&laptop, "A Task");
         let owner = WorkId::parse(wave.as_str()).unwrap();
-        let id = laptop
-            .add_memory(REPO, &owner, "Remember this", "cli")
-            .unwrap();
+        let id = laptop.add_memory(&owner, "Remember this", "cli").unwrap();
         laptop
             .conn
             .lock()
@@ -3094,7 +3090,6 @@ mod tests {
         let (wave, _) = task(&laptop, "A Task");
         let memory = laptop
             .add_memory(
-                REPO,
                 &WorkId::parse(wave.as_str()).unwrap(),
                 "Initial note",
                 "cli",
@@ -3115,8 +3110,8 @@ mod tests {
         };
         exchange(&laptop, &hub);
 
-        laptop.edit_memory(REPO, memory.as_str(), "Laptop").unwrap();
-        hub.edit_memory(REPO, memory.as_str(), "Hub").unwrap();
+        laptop.edit_memory(&memory, "Laptop").unwrap();
+        hub.edit_memory(&memory, "Hub").unwrap();
         set_updated_at(&laptop, now + 3_600);
         set_updated_at(&hub, now + 7_200);
         assert!(note(&laptop).updated_at < note(&hub).updated_at);
@@ -3124,7 +3119,7 @@ mod tests {
         assert_eq!(note(&laptop).body, "Laptop");
         assert_eq!(note(&hub).body, "Laptop");
 
-        hub.edit_memory(REPO, memory.as_str(), "Hub again").unwrap();
+        hub.edit_memory(&memory, "Hub again").unwrap();
         set_updated_at(&laptop, now + 3_600);
         set_updated_at(&hub, now + 1);
         assert!(note(&hub).updated_at < note(&laptop).updated_at);
@@ -3303,9 +3298,7 @@ mod tests {
             &[WorkValue::TaskDescription(Some(WORK.into()))],
         )
         .unwrap();
-        store
-            .add_memory(REPO_PATH, &work, MEMORY, "fixture")
-            .unwrap();
+        store.add_memory(&work, MEMORY, "fixture").unwrap();
         store
             .append_task_comment(
                 id,
@@ -3530,7 +3523,7 @@ mod tests {
             (REPO_PATH, id.as_str().parse().unwrap()),
         ] {
             let local = store
-                .edit_work_settings(channel, &id, None, |settings| {
+                .edit_work_settings(&id, None, |settings| {
                     settings.insert(
                         "skills".into(),
                         serde_json::json!({"implement":{"chrome":true}}),
@@ -3554,7 +3547,7 @@ mod tests {
                 1
             );
             store
-                .edit_work_settings(channel, &id, None, |settings| {
+                .edit_work_settings(&id, None, |settings| {
                     settings.insert("agent".into(), "codex".into());
                     Ok(())
                 })
@@ -4041,7 +4034,6 @@ mod tests {
         }
         let note = laptop
             .add_memory(
-                REPO,
                 &WorkId::parse(old.as_str()).unwrap(),
                 "Local knowledge",
                 "cli",

@@ -58,17 +58,25 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         );
         return Ok(());
     }
-    println!(
-        "{} · {}",
-        detail
-            .work
-            .short_name
-            .as_deref()
-            .unwrap_or(detail.work.id.as_str()),
-        detail.work.title
-    );
+    let personal = !detail.lineage.iter().any(|work| work.is_repository());
+    if personal {
+        println!("{}", detail.work.title);
+    } else {
+        println!(
+            "{} · {}",
+            detail
+                .work
+                .short_name
+                .as_deref()
+                .unwrap_or(detail.work.id.as_str()),
+            detail.work.title
+        );
+    }
     if !detail.brief.is_empty() && detail.brief.trim() != detail.work.title.trim() {
         println!("{}", detail.brief);
+    }
+    if personal {
+        return Ok(());
     }
     if let Some(state) = loopflow_execution::ops::machine_state::machine()?
         .works
@@ -458,7 +466,7 @@ pub(crate) fn create_named(
         if let Some(description) = description {
             fields.push(PlanField::Description(Some(description)));
         }
-        let work = work::create(&store.sqlite, &repo.to_string(), &fields)?;
+        let work = work::create(&store.sqlite, &fields)?;
         let work = if let Some(provider) = project_tracker {
             tracker::link_work_project(&store, repo.as_path(), &work, provider, None)
                 .await
@@ -521,7 +529,7 @@ pub(crate) fn update(
             "work update requires --name, --title, --description, --edit, --rank, --assignee or --parent"
         );
         let tracker = tracker::local_tracker(&store.sqlite, repo.as_path());
-        let work = work::update(&store.sqlite, &repo.to_string(), id, &fields, tracker, rank)?;
+        let work = work::update(&store.sqlite, id, &fields, tracker, rank)?;
         let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(
             loopflow_model::durable::TaskId::from_raw(id.as_str()),
         );
@@ -592,7 +600,7 @@ pub(crate) fn retire(
         let store = std::sync::Arc::new(planning_sync::planning_store().await?);
         let work = require_work(&store, &repo.to_string(), address)?;
         ensure!(
-            !work.id.is_repository(),
+            !work.is_repository(),
             "the repository root has no Work lifecycle"
         );
         let retired = loopflow_execution::ops::task::retire_work(

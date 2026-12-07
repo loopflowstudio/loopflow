@@ -1612,7 +1612,7 @@ mod tests {
         let mut client = TestHub(&hub, changes_here);
         exchange(&spoke, channel, &hub_id, &mut client).unwrap();
         spoke
-            .edit_work_settings(channel, &work, None, |settings| {
+            .edit_work_settings(&work, None, |settings| {
                 settings.insert(
                     "skills".into(),
                     serde_json::json!({"implement":{"agent":"codex"}}),

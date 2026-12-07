@@ -556,7 +556,7 @@ mod tests {
             "task_11111111111111111111111111111111"
         );
         assert_eq!(read[0].owner_name, "LOO-1");
-        assert!(read[1].owner.is_repository());
+        assert!(read[1].owner.to_repository_id().is_some());
         assert_eq!(&serde_json::to_value(&read).unwrap(), entries);
         let mut incomplete = entries[0].clone();
         incomplete.as_object_mut().unwrap().remove("retired_at");

@@ -55,6 +55,82 @@ struct SessionPaneChatTests {
         #expect(transcripts.mode(for: key) == .tui)
     }
 
+    @Test func restoredHeadlessPanesStayInChatWithoutPreparingATerminal() async throws {
+        let workspaces = SessionsWorkspaceRegistry(localMachineId: location.machineId)
+        let task = WorkWorkspaceKey(repository: "repo", kind: .task, id: "task")
+        let workspace = workspaces.open(task, title: "Task", location: location)
+        let query = RegistryQuery { args, _ in
+            Issue.record("A headless pane asked for \(args)")
+            throw CancellationError()
+        }
+        let sessions = workspace.sessionStore(repoPath: location.worktree, query: query)
+        let interactive = try session("interactive-\(UUID())", at: location)
+        let running = TaskSession(id: "run-\(UUID())", title: "Implement", interactive: false,
+                                  graphLfProcessId: nil, completedAt: nil)
+        let ended = TaskSession(id: "run-\(UUID())", title: "Review", interactive: false,
+                                graphLfProcessId: nil, completedAt: 1)
+        let saved = MultiplexerStore(layout: .split(.vertical,
+            first: .leaf(PaneState(id: "running", content: .session(id: running.id, location: location))),
+            second: .leaf(PaneState(id: "ended", content: .session(id: ended.id, location: location))), ratio: 0.5))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let layouts = PaneLayoutStore(directory: directory)
+        try layouts.save(saved.paneLayout(files: nil, drafts: []), machineId: location.machineId, work: task)
+        workspace.startPersistence(layouts: layouts, query: query) { workspaces.continueOpenings() }
+        workspaces.openWarmConversations(store: sessions)
+        #expect(workspaces.preparationCount == 0)
+        try await eventually { !workspace.isLoadingSavedLayout }
+        // The layout can arrive before task.get. An unclassified ID is not
+        // permission to prepare a terminal.
+        workspaces.openWarmConversations(store: sessions)
+        #expect(workspaces.preparationCount == 0)
+        let inventory = [running, ended]
+        workspaces.taskSessionInventory = { _ in inventory }
+        workspaces.continueOpenings()
+        await workspaces.openConversation(in: workspace, store: sessions)
+        #expect(workspaces.preparationCount == 0)
+        #expect(sessions.sessions.isEmpty)
+
+        let notices = NoticeCenter()
+        let context = PaneContext(notices: { notices }, taskSessions: { _ in inventory })
+        let transcripts = SessionTranscriptRegistry.shared
+        for pane in workspace.multiplexer.layout.allPanes {
+            let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+            #expect(transcripts.mode(for: key) == .tui) // Headless Chat does not depend on the toggle.
+            let model = transcripts.open(key, in: sessions).model
+            let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
+                                       context: context, onFocus: { _, _ in })
+            let inspected = try view.inspect()
+            let chat = try inspected.find(SessionChatView.self).actualView()
+            #expect(chat.model === model)
+            #expect(chat.actions.openTerminal == nil)
+            let endedHere = key.sessionId == ended.id
+            _ = try chat.inspect().find(text: endedHere ? "Ended · read-only" : "Steer Session")
+            _ = try chat.inspect().find(text: endedHere ? "Review" : "Implement")
+            for identifier in ["session-view-mode", "pane-refresh-session", "pane-reset-session"] {
+                #expect(throws: (any Error).self) { try inspected.find(viewWithAccessibilityIdentifier: identifier) }
+            }
+            #expect(inspected.findAll(SessionPanePeekMonitor.self).isEmpty)
+            #expect(inspected.findAll(GhosttyTerminalView.self).isEmpty)
+            #expect(inspected.findAll(ConversationPlaceholder.self).isEmpty)
+        }
+
+        // Replacing the ended pane must leave the running one alone, and the
+        // existing interactive preparation must retain its TUI.
+        sessions.reconcile([interactive])
+        sessions.adoptPreparation(interactive)
+        let endedPane = try #require(workspace.multiplexer.pane(forSessionId: ended.id))
+        workspace.showSession(interactive.id, at: location, replacing: endedPane)
+        #expect(workspace.multiplexer.layout.pane(for: endedPane.id)?.sessionId == interactive.id)
+        #expect(workspace.multiplexer.pane(forSessionId: running.id) != nil)
+        let pane = try #require(workspace.multiplexer.pane(forSessionId: interactive.id))
+        let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
+                                   context: context, onFocus: { _, _ in })
+        _ = try view.inspect().find(viewWithAccessibilityIdentifier: "session-view-mode")
+        _ = try view.inspect().find(GhosttyTerminalView.self)
+        await sessions.select(interactive.id)
+    }
+
     @Test func fileReferencesKeepTheLocusAndUseTerminalLinkValidation() throws {
         let file = SessionPaneView.chatFile("docs/a #100%.md", line: 21, at: location, localMachine: "other-machine")
         #expect(file == .file(.init(path: "/fixture/task/docs/a #100%.md", host: nil, lines: 21...21)))

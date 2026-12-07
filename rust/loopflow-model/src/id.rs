@@ -352,8 +352,9 @@ impl WorkId {
         Self(Self::PERSONAL_ROOT_ID.into())
     }
 
-    pub fn is_repository(&self) -> bool {
-        self.as_str().starts_with("repo_")
+    /// Convert a repository-shaped ID when the Work row is not available.
+    pub fn to_repository_id(&self) -> Option<crate::durable::RepositoryId> {
+        self.as_str().parse().ok()
     }
 }
 uuid_id!(WaveId);
@@ -510,6 +511,11 @@ mod tests {
                 .query_row("SELECT ?1", [&id], |row| row.get(0))
                 .unwrap();
             assert_eq!(saved, id);
+            let repository = id.to_repository_id();
+            assert_eq!(
+                repository.as_ref().map(|id| id.as_str()),
+                (prefix == "REPO_").then_some(id.as_str())
+            );
         }
         assert_eq!(
             WorkId::parse(WorkId::new().as_str())

@@ -12,6 +12,7 @@ struct PaneContext {
     var savedReason: () -> String? = { nil }
     var startOffer: () -> AnyView? = { nil }
     var task: (String) -> RoadmapTask? = { _ in nil }
+    var taskSessions: (String) -> [TaskSession]? = { _ in nil }
     var chatWorkItems: () -> [RoadmapTask] = { [] }
     var chatCommands: (PaneState) -> [SessionChatCommand] = { _ in [] }
     var graph: (String) -> TaskGraph? = { _ in nil }
@@ -45,7 +46,8 @@ struct WorkspacePanesView: View {
                 SessionPaneView(pane: pane, isFocused: focused, sessions: sessions,
                     workspace: workspace, context: context, onFocus: onFocus, onEnter: onEnter)
             } recovery: {
-                if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id))) {
+                if !workspace.showsConversation(held: Set(sessions.sessions.map(\.id)),
+                                                inventory: context.taskSessions) {
                     ConversationOpenButton(failed: workspace.conversationError != nil, open: context.openConversation)
                 }
             }
@@ -383,10 +385,15 @@ struct SessionPaneView: View {
 
     private var item: SessionItem? {
         guard case .session(let id?, _) = pane.content else { return nil }
-        return sessions.sessions.first { $0.id == id }
+        return sessions.sessions.first { $0.id == id && $0.record.interactive }
     }
 
-    private var showsStrip: Bool { item != nil || (store.visibleLayout?.allPanes.count ?? 0) > 1 }
+    private var headlessSession: TaskSession? {
+        guard item == nil, let id = pane.sessionId else { return nil }
+        return workspace.headlessSession(id, inventory: context.taskSessions)
+    }
+
+    private var showsStrip: Bool { item != nil || headlessSession != nil || (store.visibleLayout?.allPanes.count ?? 0) > 1 }
 
     /// Show progress in the Refresh slot only when the pane already has content
     /// (retained scrollback or a mounted terminal), so an empty pane never shows two spinners.
@@ -431,7 +438,7 @@ struct SessionPaneView: View {
         .renderFlash()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(_title), \(isFocused ? "active" : "open")")
-        .accessibilityIdentifier(item.map { "session-pane-\($0.id)" } ?? "session-pane-empty")
+        .accessibilityIdentifier(pane.sessionId.map { "session-pane-\($0)" } ?? "session-pane-empty")
         .modifier(CreationPresentation(recovery: .shared, resource: .session(item?.id ?? ""), visible: item != nil))
         .background {
             Color.clear.sheet(item: $externalLink) { link in
@@ -475,7 +482,9 @@ struct SessionPaneView: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
             .disabled(changingSession)
-            .help("Choose this Session's agent or open a companion pane\n\(programHeading.detail)")
+            .help(headlessSession == nil
+                ? "Choose this Session's agent or open a companion pane\n\(programHeading.detail)"
+                : "Switch Sessions or open a companion pane\n\(programHeading.detail)")
             .accessibilityIdentifier("pane-program-\(pane.id)")
             if let item {
                 Button {
@@ -620,6 +629,29 @@ struct SessionPaneView: View {
             Divider()
         }
         if let taskId = paneTaskId {
+            if pane.content.kind == .session {
+                let interactive = sessions.sessions.filter { $0.record.interactive && $0.record.names(task: taskId) }
+                if !interactive.isEmpty {
+                    Section("Conversations") {
+                        ForEach(interactive) { session in
+                            Button(session.record.title) {
+                                showSession(session.id, at: session.record.workspace?.identity)
+                                Task { await sessions.select(session.id) }
+                            }.disabled(session.id == pane.sessionId)
+                        }
+                    }
+                }
+                let headless = context.taskSessions(taskId)?.headlessSessions(forMenu: true) ?? []
+                if !headless.isEmpty {
+                    Section("Headless Sessions") {
+                        ForEach(headless) { session in
+                            Button(session.headlessMenuTitle) {
+                                showSession(session.id, at: workspace.location)
+                            }.disabled(session.id == pane.sessionId)
+                        }
+                    }
+                }
+            }
             // The Task's own pane already has these as its tabs.
             if pane.content.kind != .browser {
                 ForEach(TaskFilesStore.Page.allCases, id: \.self) { page in
@@ -645,6 +677,12 @@ struct SessionPaneView: View {
                 else { do { try workspace.newShell() } catch { paneFailed(error) } }
             }
         }
+    }
+
+    private func showSession(_ id: String, at location: WorkspaceIdentity?) {
+        workspace.visit()
+        workspace.showSession(id, at: location, replacing: pane)
+        onFocus(store.focusedPaneId, id)
     }
 
     private var primarySession: SessionItem? {
@@ -740,7 +778,7 @@ struct SessionPaneView: View {
     }
 
     private func focusPane() {
-        onFocus(pane.id, paneSessions.count == 1 ? paneSessions.first?.id : nil)
+        onFocus(pane.id, pane.sessionId ?? (paneSessions.count == 1 ? paneSessions.first?.id : nil))
     }
 
     /// Types into this workspace's conversation and focuses it; you send.
@@ -837,21 +875,23 @@ struct SessionPaneView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let item, let key = SessionTranscriptKey(pane: pane, workspace: workspace) {
-            sessionContent(item, key: key)
+        if let key = SessionTranscriptKey(pane: pane, workspace: workspace), let item {
+            sessionContent(key: key, item: item)
+        } else if let key = SessionTranscriptKey(pane: pane, workspace: workspace), let headlessSession {
+            sessionContent(key: key, headless: headlessSession.transcriptSession)
         } else {
             companionContent.padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
         }
     }
 
-    private func sessionContent(_ item: SessionItem, key: SessionTranscriptKey) -> some View {
-        let mode = transcripts.mode(for: key)
-        let takingPeek = mode == .chat && isFocused && peeking == key
+    private func sessionContent(key: SessionTranscriptKey, item: SessionItem? = nil, headless: TranscriptSession? = nil) -> some View {
+        let mode = headless == nil ? transcripts.mode(for: key) : .chat
+        let takingPeek = headless == nil && mode == .chat && isFocused && peeking == key
         let showsChat = mode == .chat && !takingPeek
         let transcript = transcripts.store(for: key)
         return ZStack {
             if let transcript {
-                chat(transcript, item: item, key: key)
+                chat(transcript, item: item, key: key, headless: headless)
                     .id(key)
                     .opacity(showsChat ? 1 : 0)
                     .disabled(!showsChat)
@@ -865,7 +905,7 @@ struct SessionPaneView: View {
             } else if showsChat {
                 ProgressView().accessibilityLabel("Reading transcript")
             }
-            if !showsChat {
+            if !showsChat, let item {
                 sessionTUI(item, pooledOnly: mode == .chat || transcript != nil, peeking: takingPeek)
                     .padding(pane.terminal == nil ? 0 : PaneGeometry.inset)
                     .disabled(takingPeek)
@@ -879,7 +919,7 @@ struct SessionPaneView: View {
             }
         }
         .background {
-            if mode == .chat && isFocused {
+            if headless == nil && mode == .chat && isFocused {
                 SessionPanePeekMonitor { held in peeking = held ? key : nil }
                     .id(key)
             }
@@ -907,20 +947,23 @@ struct SessionPaneView: View {
         }
     }
 
-    private func chat(_ transcript: SessionTranscriptStore, item: SessionItem, key: SessionTranscriptKey) -> some View {
-        let report = _programStatus?.summary
-        let taskId = item.record.workspace?.taskId ?? paneTaskId
+    private func chat(_ transcript: SessionTranscriptStore, item: SessionItem?, key: SessionTranscriptKey,
+                      headless: TranscriptSession?) -> some View {
+        let report = item?.record.programStatus?.summary
+        let taskId = item?.record.workspace?.taskId ?? paneTaskId
         let task = taskId.flatMap(context.task)
         let trackerPrefixes = (task?.task.identifier)
             .flatMap { $0.split(separator: "-").first }.map { Set([String($0)]) } ?? []
-        let checkout = chatCheckout(item.record, task: task)
+        let checkout = chatCheckout(item?.record, task: task)
+        let referencePlace = item?.record.workspace?.identity ?? pane.content.location ?? checkout
         let directory = localChatDirectory(checkout)
         let runShell: SessionChatActions.RunShell?
         if let directory {
             runShell = { command in
                 // The Session or Work owner can change while this draft is open.
-                guard let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record,
-                      localChatDirectory(chatCheckout(record, task: taskId.flatMap(context.task))) == directory else {
+                let record = sessions.sessions.first(where: { $0.id == key.sessionId })?.record
+                guard (headless != nil || record != nil),
+                      localChatDirectory(chatCheckout(headless == nil ? record : nil, task: taskId.flatMap(context.task))) == directory else {
                     throw RegistryQueryError("The Session’s local checkout changed. Use the Shell tab (⌃`).")
                 }
                 return try await ChatShellRunner.run(command, directory: directory)
@@ -935,8 +978,8 @@ struct SessionPaneView: View {
                 loadEarlier: { Task { await transcript.loadEarlier() } },
                 loadMore: { key in Task { await transcript.loadMore(key) } },
                 retry: transcript.retry,
-                openTerminal: { transcripts.setMode(.tui, for: key) },
-                openReference: { reference in Task { await openChatReference(reference, item: item) } },
+                openTerminal: headless == nil ? { transcripts.setMode(.tui, for: key) } : nil,
+                openReference: { reference in Task { await openChatReference(reference, at: referencePlace) } },
                 commands: { context.chatCommands(pane) },
                 completions: { trigger in
                     switch trigger.kind {
@@ -955,13 +998,18 @@ struct SessionPaneView: View {
                 completionCheckout: checkout,
                 runShell: runShell,
                 shellUnavailable: chatShellUnavailable(checkout, task: task)
-            ), waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
+            ), session: headless, waitingInTerminal: report?.state == .blocked ? report?.displayText : nil,
                 referencePrefixes: trackerPrefixes)
         }
         .simultaneousGesture(TapGesture().onEnded { focusPane() })
     }
 
-    private func chatCheckout(_ record: SessionRecord, task: RoadmapTask?) -> WorkspaceIdentity? {
+    private func chatCheckout(_ record: SessionRecord?, task: RoadmapTask?) -> WorkspaceIdentity? {
+        guard let record else {
+            guard let place = workspace.location, task?.ownerMachineId == nil || task?.ownerMachineId == place.machineId
+            else { return nil }
+            return place
+        }
         let place = record.workspace?.identity
         let machine = task?.ownerMachineId ?? workspace.owner ?? place?.machineId ?? pane.content.location?.machineId
         guard let machine else { return nil }
@@ -1199,8 +1247,7 @@ struct SessionPaneView: View {
         }
     }
 
-    private func openChatReference(_ reference: MarkdownReference, item: SessionItem) async {
-        let location = item.record.workspace?.identity ?? pane.content.location
+    private func openChatReference(_ reference: MarkdownReference, at location: WorkspaceIdentity?) async {
         let notices = context.notices()
         switch reference {
         case .file(let path, let line):
@@ -1307,6 +1354,7 @@ struct SessionPaneView: View {
     /// A pane hosting exactly one conversation is named by that Session;
     /// otherwise the terminal's own title, then the pane kind.
     private var _title: String {
+        if let headlessSession { return headlessSession.title }
         if case .shell = pane.content, paneSessions.count == 1, let session = paneSessions.first {
             return session.record.title
         }
@@ -1330,7 +1378,7 @@ struct SessionPaneView: View {
 
     private var programHeading: PaneProgramHeading {
         let fallback: String = switch pane.content {
-        case .session: "Session"
+        case .session: headlessSession == nil ? "Session" : "Headless"
         case .shell: "Shell"
         case .browser(let task, _, _, _): context.task(task)?.task.identifier ?? "Task"
         }

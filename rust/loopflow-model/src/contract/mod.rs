@@ -21,8 +21,9 @@ pub use session::{Session, SessionStatus, Steer, SteerTarget, Usage, Viewers};
 pub use session_transcript::{
     SessionTranscriptPage, TranscriptContent, TranscriptConversation, TranscriptItem,
     TranscriptItemChunk, TranscriptItemContent, TranscriptItemKey, TranscriptRequestSource,
-    TranscriptRetention, TranscriptRetentionPolicy, TranscriptText, TranscriptToolEffect,
-    TranscriptTurn, TranscriptTurnFact, TranscriptTurnState, TranscriptUsage, TranscriptWindow,
+    TranscriptRetention, TranscriptRetentionPolicy, TranscriptSession, TranscriptText,
+    TranscriptToolEffect, TranscriptTurn, TranscriptTurnFact, TranscriptTurnState, TranscriptUsage,
+    TranscriptWindow,
 };
 pub use system::{
     ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, Remote, SyncChannelStatus,

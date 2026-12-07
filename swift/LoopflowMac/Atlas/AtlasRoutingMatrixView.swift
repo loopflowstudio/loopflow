@@ -261,7 +261,7 @@ private extension AtlasStore {
         switch source {
         case .invocation: "Invocation"
         case .workSetting(let id):
-            projection.work(id).map { $0.remoteUrl == nil ? $0.title : "\($0.title) personal" } ?? id.rawValue
+            projection.work(id).map { $0.isRepository ? "\($0.title) personal" : $0.title } ?? id.rawValue
         case .personalGlobal(let id): projection.work(id)?.title ?? "My Work"
         case .repoGitConfig: ".lf/config.yaml"
         case .builtin: "Built-in"

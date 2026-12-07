@@ -1832,7 +1832,6 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
     use loopflow_execution::prompt::process::{preview_process_prompt, ProcessPromptInput};
     use loopflow_execution::prompt::DocumentSource;
     use loopflow_model::{id::WorkId, plan::PlanField};
-    use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
     use serde_json::{json, Value};
 
     let repo = TestRepo::new();
@@ -1895,39 +1894,23 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
     let sync = WorkId::new();
     let retired = WorkId::new();
     let task = WorkId::new();
-    for (channel, id, parent, name, label, limit) in [
-        (PERSONAL_CHANNEL, &root, None, None, "personal", 100),
+    for (id, parent, name, label, limit) in [
+        (&root, None, None, "personal", 100),
+        (&org, Some(&root), Some("studio"), "org", 200),
+        (&repository, Some(&org), None, "repository", 300),
         (
-            PERSONAL_CHANNEL,
-            &org,
-            Some(&root),
-            Some("studio"),
-            "org",
-            200,
-        ),
-        (repo_path, &repository, Some(&org), None, "repository", 300),
-        (
-            repo_path,
             &platform,
             Some(&repository),
             Some("platform"),
             "platform",
             400,
         ),
-        (repo_path, &sync, Some(&platform), Some("sync"), "sync", 500),
-        (repo_path, &task, Some(&sync), None, "task", 600),
-        (
-            repo_path,
-            &retired,
-            Some(&sync),
-            Some("old"),
-            "retired",
-            700,
-        ),
+        (&sync, Some(&platform), Some("sync"), "sync", 500),
+        (&task, Some(&sync), None, "task", 600),
+        (&retired, Some(&sync), Some("old"), "retired", 700),
     ] {
         store
             .save_work(
-                channel,
                 id,
                 &[
                     PlanField::Parent(parent.cloned()),
@@ -1938,7 +1921,7 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
             )
             .unwrap();
         store
-            .edit_work_settings(channel, id, None, |values| {
+            .edit_work_settings(id, None, |values| {
                 values.insert("graph".into(), json!(label));
                 values.insert("context.budgets.memory_tokens".into(), json!(limit));
                 Ok(())
@@ -1954,13 +1937,13 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
     .into_iter()
     .map(|(owner, body)| {
         store
-            .add_memory(repo_path, owner, body, "fixture")
+            .add_memory(owner, body, "fixture")
             .unwrap()
             .to_string()
     })
     .collect();
     store
-        .save_work(repo_path, &retired, &[PlanField::EndedAt(Some(1))], None)
+        .save_work(&retired, &[PlanField::EndedAt(Some(1))], None)
         .unwrap();
     let db = rusqlite::Connection::open(&database).unwrap();
     db.execute(

@@ -81,15 +81,22 @@ impl Scope {
             (_, "*") | (None, "") => Ok(Self::Global),
             (Some(_), "") => Ok(Self::Repository),
             (Some(repo), address) => {
-                let id = config::select_work(repo, address)?;
-                Ok(if id == WorkId::personal_root() {
+                let walk = WorkContextWalk::load(
+                    Some(repo),
+                    &[address],
+                    &loopflow_execution::store::lf_home_dir(),
+                )?;
+                let work = walk.matched_work().with_context(|| {
+                    format!("Work {address:?} is not registered in this repository")
+                })?;
+                Ok(if work.id == WorkId::personal_root() {
                     Self::Global
-                } else if id.is_repository() {
+                } else if work.is_repository() {
                     Self::Repository
                 } else {
                     Self::Work {
                         address: address.into(),
-                        id,
+                        id: work.id.clone(),
                     }
                 })
             }

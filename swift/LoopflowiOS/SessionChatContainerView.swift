@@ -10,10 +10,11 @@ struct SessionChatContainerView: View {
     let task: MobileTask
     let notices: NoticeCenter
     let stream: SessionTranscriptStream
+    let session: TranscriptSession?
     let checkout: String?
     let directory: String?
     let pullRequest: URL?
-    let requestTerminal: () -> Void
+    let openTerminal: (() -> Void)?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
@@ -21,11 +22,13 @@ struct SessionChatContainerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button("Use terminal here", action: requestTerminal)
-                .buttonStyle(LoopflowButtonStyle())
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, Spacing.md)
-            Divider()
+            if let openTerminal {
+                Button("Use terminal here", action: openTerminal)
+                    .buttonStyle(LoopflowButtonStyle())
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, Spacing.md)
+                Divider()
+            }
             chat
         }
         .navigationDestination(isPresented: Binding(
@@ -46,7 +49,7 @@ struct SessionChatContainerView: View {
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                SessionChatView(model: stream.model, actions: actions, referencePrefixes: [])
+                SessionChatView(model: stream.model, actions: actions, session: session)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
@@ -60,7 +63,7 @@ struct SessionChatContainerView: View {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openTerminal: requestTerminal, openReference: openReference)
+        }, retry: stream.retry, openTerminal: openTerminal, openReference: openReference)
     }
 
     private func message(_ text: String, ink: Color) -> some View {

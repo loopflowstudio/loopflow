@@ -181,19 +181,18 @@ pub fn sync_status() -> anyhow::Result<SyncStatus> {
     }
 }
 
-pub fn create(store: &SqliteStore, channel: &str, fields: &[PlanField]) -> StoreResult<WorkRow> {
-    store.save_work(channel, &WorkId::new(), fields, None)
+pub fn create(store: &SqliteStore, fields: &[PlanField]) -> StoreResult<WorkRow> {
+    store.save_work(&WorkId::new(), fields, None)
 }
 
 pub fn update(
     store: &SqliteStore,
-    channel: &str,
     id: &WorkId,
     fields: &[PlanField],
     tracker: Option<TrackerKind>,
     rank: Option<u32>,
 ) -> StoreResult<WorkRow> {
-    store.update_work(channel, id, fields, tracker, rank)
+    store.update_work(id, fields, tracker, rank)
 }
 
 pub fn register_repository(
@@ -256,34 +255,27 @@ pub(super) fn unlink_project(
 
 pub fn add_memory(
     store: &SqliteStore,
-    channel: &str,
     owner: &WorkId,
     text: &str,
     source: &str,
 ) -> StoreResult<MemoryId> {
-    store.add_memory(channel, owner, text, source)
+    store.add_memory(owner, text, source)
 }
 
-pub fn edit_memory(
-    store: &SqliteStore,
-    channel: &str,
-    id: &str,
-    text: &str,
-) -> StoreResult<MemoryId> {
-    store.edit_memory(channel, id, text)
+pub fn edit_memory(store: &SqliteStore, id: &MemoryId, text: &str) -> StoreResult<MemoryId> {
+    store.edit_memory(id, text)
 }
 
-pub fn retire_memory(store: &SqliteStore, channel: &str, id: &str) -> StoreResult<MemoryId> {
-    store.retire_memory(channel, id)
+pub fn retire_memory(store: &SqliteStore, id: &MemoryId) -> StoreResult<MemoryId> {
+    store.retire_memory(id)
 }
 
 pub fn promote_memory(
     store: &SqliteStore,
-    channel: &str,
-    id: &str,
+    id: &MemoryId,
     destination: Option<&WorkId>,
 ) -> StoreResult<MemoryId> {
-    store.promote_memory(channel, id, destination)
+    store.promote_memory(id, destination)
 }
 
 pub fn refresh_local_usage_rollups(store: &SqliteStore) -> anyhow::Result<()> {
@@ -292,12 +284,11 @@ pub fn refresh_local_usage_rollups(store: &SqliteStore) -> anyhow::Result<()> {
 
 pub fn edit_settings<T>(
     store: &SqliteStore,
-    channel: &str,
     id: &WorkId,
     clear: Option<&str>,
     edit: impl FnOnce(&mut BTreeMap<String, serde_json::Value>) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    Ok(store.edit_work_settings(channel, id, clear, |values| {
+    Ok(store.edit_work_settings(id, clear, |values| {
         edit(values).map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))
     })?)
 }

@@ -26,11 +26,18 @@ pub struct Work {
     #[serde(deserialize_with = "Option::deserialize")]
     pub short_name: Option<String>,
     pub title: String,
-    /// A Repository node carries both repository identity and its selected remote.
+    /// Present only when this Work is the Repository itself, not on its descendants.
     #[serde(deserialize_with = "Option::deserialize")]
     pub repository_id: Option<RepositoryId>,
+    /// Optional remote metadata, including on Repository Work.
     #[serde(deserialize_with = "Option::deserialize")]
     pub remote_url: Option<String>,
+}
+
+impl Work {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

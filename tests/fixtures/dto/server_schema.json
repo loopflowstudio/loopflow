@@ -7803,6 +7803,12 @@
                 "trailing_partial": true
               }
             },
+            "session": {
+              "ended_at": null,
+              "interactive": true,
+              "skill": null,
+              "title": "Retained"
+            },
             "session_id": "session_00000000000000000000000000000001"
           }
         },
@@ -14381,12 +14387,16 @@
             }
           ]
         },
+        "session": {
+          "$ref": "#/$defs/TranscriptSession"
+        },
         "session_id": {
           "$ref": "#/$defs/LfSessionId"
         }
       },
       "required": [
         "session_id",
+        "session",
         "conversation"
       ],
       "type": "object"
@@ -20107,6 +20117,38 @@
         }
       ]
     },
+    "TranscriptSession": {
+      "additionalProperties": false,
+      "properties": {
+        "ended_at": {
+          "description": "Recorded Session completion, else the agent's recorded exit.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "interactive": {
+          "type": "boolean"
+        },
+        "skill": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "interactive",
+        "title",
+        "skill",
+        "ended_at"
+      ],
+      "type": "object"
+    },
     "TranscriptText": {
       "additionalProperties": false,
       "properties": {
@@ -21229,13 +21271,14 @@
           ]
         },
         "remote_url": {
+          "description": "Optional remote metadata, including on Repository Work.",
           "type": [
             "string",
             "null"
           ]
         },
         "repository_id": {
-          "description": "A Repository node carries both repository identity and its selected remote.",
+          "description": "Present only when this Work is the Repository itself, not on its descendants.",
           "type": [
             "string",
             "null"
@@ -24727,8 +24770,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 19,
-  "x-revision": 19,
+  "x-min-revision": 20,
+  "x-revision": 20,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

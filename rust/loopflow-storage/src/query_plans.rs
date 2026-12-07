@@ -790,6 +790,14 @@ mod tests {
             let _ = store.work_at(&repo, "LOO-999999").unwrap();
             let _ = store.work_at(&repo, "platform/sync").unwrap();
             let work_id = loopflow_model::id::WorkId::parse(task_id.as_str()).unwrap();
+            assert_eq!(
+                store.select_work_anywhere(None, None, "PROBE-1").unwrap(),
+                Some(work_id.clone())
+            );
+            assert!(store
+                .select_work_anywhere(None, None, "platform/sync")
+                .unwrap()
+                .is_none());
             let _ = store.work_links(&work_id).unwrap();
             let _ = store.work_settings_for(&[&task_id]).unwrap();
         });
@@ -828,9 +836,7 @@ mod tests {
     fn context_walk_reads_settings_memories_and_workspaces_by_index() {
         let (_home, store, task) = crate::test_fixture::store_with_task();
         let work = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
-        store
-            .add_memory("/repo", &work, "Task note", "fixture")
-            .unwrap();
+        store.add_memory(&work, "Task note", "fixture").unwrap();
         let traced = statements(&store, || {
             let walk = store
                 .work_context_walk(

@@ -2537,19 +2537,21 @@ pub fn repository_root_work(
     repo: &Path,
     selector: &str,
 ) -> OpsResult<Option<Task>> {
-    if !selector.starts_with("repo_") {
+    let Ok(id) = selector.parse::<loopflow_model::durable::RepositoryId>() else {
         return Ok(None);
-    }
+    };
     let canonical = crate::repository::discover(repo).map_err(task_error)?;
     let root = store
         .repository_id(&canonical.to_string())
         .map_err(task_error)?;
-    if root.as_ref().is_some_and(|root| root.as_str() == selector) {
-        return store
-            .task(&loopflow_model::durable::TaskId::from_raw(selector))
-            .map_err(task_error);
+    // This selector is scoped to the checkout's selected plan.
+    if root.as_ref() != Some(&id) {
+        return Ok(None);
     }
-    Ok(None)
+    Ok(store
+        .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+        .map_err(task_error)?
+        .filter(|task| task.id.as_str() == task.repository_id.as_str()))
 }
 
 pub async fn registered_task_status(

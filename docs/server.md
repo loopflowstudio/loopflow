@@ -211,8 +211,9 @@ lf server mobile --off      # close phone connections
 A phone signed into the same Tailscale account can open **Session**, **Files**
 (the whole tree), **Changes** and **Shell** for each Task.
 The paired server routes them to the Machine running the Task. **Session**
-streams a reflowed transcript and saves steers there. Reading on the phone
-preserves a held terminal’s size. Choose **Use terminal here** for raw terminal
+streams a reflowed transcript for interactive and headless Sessions and saves
+steers while they are active. Reading on the phone preserves a held terminal’s
+size; interactive Sessions also offer **Use terminal here** for raw terminal
 access. [Loopflow for iPhone](surfaces.md#loopflow-for-iphone)
 
 Before a Task has a checkout, its workspace shows **Not started**. If its

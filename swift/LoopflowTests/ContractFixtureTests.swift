@@ -28,6 +28,21 @@ struct ContractFixtureTests {
         #expect(spend.costUsd == nil)
     }
 
+    @Test func repositoryWorkDoesNotNeedARemote() throws {
+        let work = try JSONDecoder().decode(Work.self, from: Data("""
+        {
+          "id": "repo_00000000000000000000000000000002",
+          "parent_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769",
+          "short_name": null,
+          "title": "local-only",
+          "repository_id": "repo_00000000000000000000000000000002",
+          "remote_url": null
+        }
+        """.utf8))
+        #expect(work.isRepository)
+        #expect(work.remoteUrl == nil)
+    }
+
     @Test func workspaceDistinguishesAReservationFromAnOpenPR() throws {
         let response = try check(WorkspaceList.self, "workspace")
         let owned = try #require(response.workspaces.first)

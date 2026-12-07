@@ -171,7 +171,7 @@ public final class SessionTranscriptStream {
         if case .unreadable(let reason, _) = page.conversation?.content {
             // This Machine can still receive a steer. Don't replace or re-date
             // the available rows with an unreadable provider source.
-            model.apply(.available(ChatTranscript(source: .unreadable(reason: reason))))
+            model.apply(.available(ChatTranscript(source: .unreadable(reason: reason), session: page.session)))
         } else {
             let sourceChanged = !window.isSameSource(as: page)
             if window.replaceTail(page) {
@@ -224,7 +224,9 @@ public final class SessionTranscriptStream {
     public func loadEarlier() async {
         guard model.reading.current != nil, let cursor = window.older else { return }
         guard !window.atHistoryLimit else {
-            notice = "Eight earlier pages are loaded. Use the terminal for more history."
+            notice = model.session?.isHeadless == true
+                ? "Eight earlier pages are loaded."
+                : "Eight earlier pages are loaded. Use the terminal for more history."
             return
         }
         await readPage {
@@ -247,7 +249,10 @@ public final class SessionTranscriptStream {
             case .applied: applyWindow()
             case .stale: break
             case .invalid: throw RegistryQueryError("The Machine did not return the next part of this item.")
-            case .full: notice = "Expanded text has reached its memory limit. Use the terminal for the full output."
+            case .full:
+                notice = model.session?.isHeadless == true
+                    ? "Expanded text has reached its memory limit."
+                    : "Expanded text has reached its memory limit. Use the terminal for the full output."
             }
         }
     }

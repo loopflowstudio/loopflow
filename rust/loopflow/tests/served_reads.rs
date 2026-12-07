@@ -539,10 +539,11 @@ fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
 }
 
 #[test]
-fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
+fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
     use loopflow_execution::engine::steer::SteerReceipt;
+    use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::SteerTarget;
 
@@ -559,10 +560,10 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
     );
 
     // Keep pickup in the test's hands. The server must not reopen this worker.
-    rusqlite::Connection::open(&database)
-        .unwrap()
+    let ledger = rusqlite::Connection::open(&database).unwrap();
+    ledger
         .execute(
-            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            "UPDATE agent_sessions SET interactive=0, skill='implement' WHERE id=?1",
             [session],
         )
         .unwrap();
@@ -572,6 +573,30 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
     connection
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
+    let transcript = connection
+        .subscribe(
+            Read::SessionTranscript {
+                id: session.into(),
+                task: None,
+                before: None,
+            },
+            None,
+        )
+        .unwrap();
+    let running = connection.reading(&transcript).unwrap().unwrap()["body"].clone();
+    assert_eq!(
+        running["session"],
+        serde_json::json!({"interactive": false, "title": "Retained", "skill": "implement", "ended_at": null})
+    );
+    assert!(running["conversation"].is_null());
+    let write = |message: &str| Write::SessionSteer {
+        directory: repo.path().to_owned(),
+        session: Some(session.into()),
+        wave: None,
+        task: None,
+        message: message.into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+    };
     let preview = connection
         .query(ServerOperation::SteerPreview {
             target: SteerTarget::Session {
@@ -582,14 +607,7 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
         .result;
     let receipt: SteerReceipt = serde_json::from_value(
         connection
-            .request(Write::SessionSteer {
-                directory: repo.path().to_owned(),
-                session: Some(session.into()),
-                wave: None,
-                task: None,
-                message: "Keep it readable".into(),
-                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
-            })
+            .request(write("Keep it readable"))
             .unwrap()
             .result,
     )
@@ -635,6 +653,46 @@ fn a_saved_session_steer_streams_its_finished_delivery_sentence() {
         .unwrap()
         .result;
     assert_eq!(steer["deliveries"], received["body"]["sessions"]);
+
+    // There is no new provider output and no Session completion yet. The
+    // agent's recorded exit must still wake Chat and stop direct steers.
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET agent_ended_at=42 WHERE id=?1",
+            [session],
+        )
+        .unwrap();
+    let ended = connection.reading(&transcript).unwrap().unwrap()["body"].clone();
+    let mut expected = running;
+    expected["session"]["ended_at"] = 42.into();
+    assert_eq!(ended, expected);
+    let rejected = connection.request(write("Too late")).unwrap_err();
+    let error = rejected.downcast_ref::<Error>().unwrap();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert_eq!(
+        error.message,
+        format!("Session {session} has ended and reads no more steers")
+    );
+    assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
+    assert!(read(
+        repo.path(),
+        home.path(),
+        &["session", "transcript", session],
+        None
+    )
+    .starts_with("implement · Retained · Headless · Ended\n"));
+
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET completed_at=43 WHERE id=?1",
+            [session],
+        )
+        .unwrap();
+    expected["session"]["ended_at"] = 43.into();
+    assert_eq!(
+        connection.reading(&transcript).unwrap().unwrap()["body"],
+        expected
+    );
 }
 
 #[test]

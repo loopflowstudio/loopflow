@@ -719,6 +719,10 @@ and `lf work links <address>` for effective links. Each link's `work_id` names
 the Work that owns it. In `lf work show --json`, `work.parent_id` identifies
 the direct parent.
 
+Outside a checkout, `lf work show` also reads the title and brief of an Org
+Area such as `studio`, or looks up repository Work by its exact ID or a
+unique tracker identifier or prefix.
+
 `lf work list --json` marks named backlog Work with `section: "area"`.
 Checked-out Work stays in Working. The list shows children under their parent,
 including open children of ended Work. Combine `--named`, `--pinned`, `--state`, and
@@ -781,8 +785,7 @@ mem_4d8b10e7  inherited  billing  Round line items to minor units before summing
 mem_2f0e6b11  inherited  repository  Run payment fixtures against the local mock port.
 ```
 
-Read, search, update, promote, or retire entries using their full `mem_…` ID or
-any unique prefix:
+Show, edit, promote, or retire a note by its full `mem_…` ID or a unique prefix:
 
 ```bash
 lf memory show mem_4d8b                     # full text, owner, source, and timestamps
@@ -800,6 +803,8 @@ stdin (with no text and an open terminal stdin, they exit with a usage error
 instead of waiting). A note is its text; its first line reads as the heading.
 Editing and promotion require active entries.
 `lf memory show` also reads retired entries.
+Edits, promotions, and retirements look up IDs in the current repository first,
+then in Personal Work. They never look up a note in another repository.
 
 ### Scopes and inheritance
 

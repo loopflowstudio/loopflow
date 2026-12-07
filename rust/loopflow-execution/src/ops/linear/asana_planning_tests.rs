@@ -885,7 +885,6 @@ fn existing_asana_projects_take_nested_work_by_gid() {
             let root = sqlite.repository_id(path).unwrap().unwrap();
             let work = sqlite
                 .save_work(
-                    path,
                     &id,
                     &[
                         PlanField::Parent(Some(root.as_str().parse().unwrap())),

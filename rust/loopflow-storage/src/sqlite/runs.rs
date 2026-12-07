@@ -346,11 +346,7 @@ impl SqliteStore {
             .unwrap_or(i64::MAX);
         let work = work
             .map(|address| {
-                let id = match repo {
-                    Some(repo) => super::work_detail::work_id_in(&conn, repo, checkout, address)?
-                        .map(|id| TaskId::from_raw(id.as_str())),
-                    None => super::children::resolve_task_id_in(&conn, address, None, None)?,
-                };
+                let id = super::work_tree::select_anywhere(&conn, repo, checkout, address)?;
                 id.ok_or_else(|| StoreError::InvalidData(format!("Work {address:?} was not found")))
             })
             .transpose()?;

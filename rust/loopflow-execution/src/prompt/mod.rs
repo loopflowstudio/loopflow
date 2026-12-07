@@ -475,9 +475,7 @@ pub(crate) fn gather_checkout_documents(
     nodes: &[WorkContextNode],
 ) -> Result<Vec<Document>, CoreError> {
     let mut docs = gather_scratch_docs(repo_root)?;
-    let repository = nodes
-        .iter()
-        .position(|node| node.settings.id.is_repository());
+    let repository = nodes.iter().position(|node| node.settings.is_repository());
     let (ancestors, descendants) = nodes.split_at(repository.map_or(nodes.len(), |i| i + 1));
     docs.extend(ancestors.iter().filter_map(brief_document));
     let repo_memory = repo_root.join("MEMORY.md");

@@ -6,11 +6,11 @@ use loopflow_model::contract::{
     Comment, MemoryNote, Setting, Work, WorkDetail, WorkList, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId};
-use loopflow_model::id::{WorkId, WorkSelector};
+use loopflow_model::id::WorkId;
 use rusqlite::{params, Connection, Row};
 
 use super::usage_rollups::subtree_spend;
-use crate::work::ancestry::{full_lineage, select_in_scope, spend_subtree};
+use crate::work::ancestry::{full_lineage, spend_subtree};
 use crate::{StoreError, StoreResult};
 
 pub fn work_detail(
@@ -24,12 +24,14 @@ pub fn work_detail(
         let work = lineage.last().cloned().ok_or(StoreError::NotFound)?;
         let mut memory = Vec::new();
         let mut settings = Vec::new();
-        let mut owner_channel = "personal";
+        let mut owner_channel = super::plan_carriers::PERSONAL_CHANNEL.to_owned();
         for owner in &lineage {
-            if owner.repository_id.is_some() {
-                owner_channel = repo;
+            if owner.is_repository() {
+                owner_channel =
+                    super::plan_carriers::owner_repo(snapshot, "tasks", owner.id.as_str())?
+                        .ok_or(StoreError::NotFound)?;
             }
-            memory.extend(memory_in(snapshot, owner_channel, owner)?);
+            memory.extend(memory_in(snapshot, &owner_channel, owner)?);
             settings.extend(
                 super::work_records::settings_in(snapshot, owner.id.as_str())?
                     .into_iter()
@@ -84,40 +86,9 @@ fn read_work<T>(
     }
     let mut conn = super::open_unmigrated(path)?;
     let snapshot = conn.savepoint()?;
-    let id = work_id_in(&snapshot, repo, checkout, address)?;
+    let repo = (!repo.is_empty()).then_some(repo);
+    let id = super::work_tree::select_anywhere(&snapshot, repo, checkout, address)?;
     id.map(|id| read(&snapshot, &id)).transpose()
-}
-
-pub(super) fn work_id_in(
-    conn: &Connection,
-    repo: &str,
-    checkout: Option<&Path>,
-    address: &str,
-) -> StoreResult<Option<WorkId>> {
-    Ok(match WorkId::parse(address).ok() {
-        Some(id)
-            if conn
-                .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
-                .exists([&id])? =>
-        {
-            Some(id)
-        }
-        _ => match super::repositories::repository_id_in(conn, repo)? {
-            Some(repository) => {
-                let scope = checkout
-                    .map(|root| super::task_work::checkout_owner_in(conn, root, Some(&repository)))
-                    .transpose()?
-                    .flatten();
-                select_in_scope(
-                    conn,
-                    &repository,
-                    &WorkSelector::parse(address),
-                    scope.as_ref().map(|id| id.as_str()),
-                )?
-            }
-            None => None,
-        },
-    })
 }
 
 /// The stable planning fields in both the full tree and repository list.
@@ -184,7 +155,7 @@ fn memory_in(conn: &Connection, repo: &str, owner: &Work) -> StoreResult<Vec<Mem
          AND retired_at IS NULL ORDER BY updated_at DESC,id",
     )?;
     // Released rows keep repository notes under a NULL owner ID.
-    let stored_owner = owner.repository_id.is_none().then_some(&owner.id);
+    let stored_owner = (!owner.is_repository()).then_some(&owner.id);
     let notes = query
         .query_map(params![repo, stored_owner], |row| {
             Ok(MemoryNote {
@@ -281,10 +252,10 @@ mod tests {
             PlanField::Title(Some(name.into())),
             PlanField::Description(Some(format!("{name}'s brief"))),
         ];
-        store.save_work(REPO, &id, &fields, None).unwrap();
+        store.save_work(&id, &fields, None).unwrap();
         if let Some(value) = setting {
             store
-                .edit_work_settings(REPO, &id, None, |settings| {
+                .edit_work_settings(&id, None, |settings| {
                     settings.insert("agent".into(), value);
                     Ok(())
                 })
@@ -320,25 +291,18 @@ mod tests {
             )
             .unwrap();
         }
-        store
-            .add_memory(
-                super::super::plan_carriers::PERSONAL_CHANNEL,
-                &org,
-                "Org note",
-                "fixture",
-            )
-            .unwrap();
+        store.add_memory(&org, "Org note", "fixture").unwrap();
         let area = create(&store, &root, "area", Some(json!("codex")));
         let leaf = create(&store, &area, "leaf", Some(Value::Null));
         let sibling = create(&store, &area, "sibling", None);
         let child = create(&store, &leaf, "child", None);
-        let add_note = |owner, text| store.add_memory(REPO, owner, text, "fixture").unwrap();
+        let add_note = |owner, text| store.add_memory(owner, text, "fixture").unwrap();
         add_note(&root, "Root note");
         add_note(&area, "Area note");
         add_note(&leaf, "Leaf note");
         add_note(&sibling, "Sibling only");
         let retired = add_note(&area, "Retired note");
-        store.retire_memory(REPO, retired.as_str()).unwrap();
+        store.retire_memory(&retired).unwrap();
         let comment = TaskComment {
             id: uuid::Uuid::new_v4().to_string(),
             body: "Keep the thread <!-- loopflow-session:session_fixture -->".into(),

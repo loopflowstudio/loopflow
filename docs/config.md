@@ -83,14 +83,30 @@ lf set --global skill.review.agents codex    # review: Codex only, everywhere
 ### Save settings on Work or in a file
 
 ```bash
-lf config set --global skill.implement.agent codex   # My Work: synced across Machines
-lf config set skill.design.agent claude              # this repository: synced across Machines
+lf config set --global skill.implement.agent codex
+# My Work: skills.implement.agent saved
+
+lf config set skill.design.agent claude
+# loopflow: skills.design.agent saved
+
 lf config set --work frontend skill.implement.agent claude
-lf config set --local chrome false                   # this checkout's Machine file only
+# frontend: skills.implement.agent saved
+
 lf config unset --work frontend skill.implement.agent
+# frontend: skills.implement.agent unset
+
+lf config set --local chrome false
+# /path/to/loopflow/.lf/config.local.yaml: chrome saved
 ```
 
-Each leaf key (`agent`, `context.diff`, `skill.implement.agent`) is stored and
+Portable settings saved on `My Work` (`--global`), the current repository, or
+any `--work` target print the Work's label (`My Work`, the repository name, or
+the Work's path or identifier) and stored key (`skills.implement.agent`,
+`graph`, `repo.tracker.linear.team`). File-backed edits (`--local`, or
+`--global` for Machine-local keys) print the file path. `lf config get` prints
+the declared YAML value, or `<label>: no <key>` when unset.
+
+Each leaf key (`agent`, `context.diff`, `skills.implement.agent`) is stored and
 synced on its own. Editing `skill.implement.agent` on one offline Machine and
 `skill.review.agent` on another keeps both values after sync. Running
 `lf config unset` records a clearing tombstone for that key on the Work so the
@@ -164,7 +180,10 @@ earlier contributions.
 ## Inspect effective settings
 
 ```bash
-lf config explain --work platform/sync agent --json # trace one key through the positional chain
+lf config explain --work platform/sync agent        # trace one key through the positional chain
+lf config explain --work studio agent               # inspect an Org Area from any directory
+lf config explain --work LOO-14 skills.implement.agent
+lf config explain --work platform/sync agent --json # same layers with stable Work and repo IDs
 lf config settings --skill implement           # effective values and where they came from
 lf config settings --skill implement --explain # every candidate, file, and why it won
 lf config settings --skill implement --all     # include built-in defaults
@@ -176,7 +195,26 @@ lf context --json                              # context budgets and current usa
 ```
 
 `lf config explain` uses the exact same positional resolver as launches, showing
-every layer from highest to lowest (`set`, `cleared`, or `inherited`):
+every layer from highest to lowest (`set`, `cleared`, or `inherited`) with
+readable Work labels:
+
+```text
+$ lf config explain --work platform/sync agent
+agent = claude
+  Invocation  inherited
+  platform/sync  cleared · inherits below
+  platform  inherited
+  loopflow  inherited
+  .lf/config.yaml  claude
+  studio  pi
+  My Work  codex
+  Built-in  inherited
+```
+
+Here, clearing `agent` on `platform/sync` leaves a `cleared` tombstone that
+falls through to `.lf/config.yaml`'s `"claude"` instead of setting the value to
+`null`. For Machine-local keys, text output names `~/.lf/config.yaml` beside the
+global layer. Pass `--json` for the structured record:
 
 ```json
 {
@@ -192,16 +230,21 @@ every layer from highest to lowest (`set`, `cleared`, or `inherited`):
 }
 ```
 
-Here, clearing `agent` on `platform/sync` leaves a `cleared` tombstone that
-falls through to `.lf/config.yaml`'s `"claude"` instead of setting the value to
-`null`. For Machine-local keys, text output names `~/.lf/config.yaml` beside the
-global layer.
+From inside a repository, `--work sync` selects a top-level `sync` or a unique
+nested match, and `--work platform/sync` selects the nested Work explicitly
+(both ignore ASCII case). From any directory — including outside a checkout —
+`--work` on `lf config explain`, `set`, `unset`, and `get` also resolves
+`My Work`, Org Areas (`studio`, `studio/platform`), tracker identifiers or
+unique prefixes (`LOO-14`), and exact Work IDs across registered repositories
+(an Area in another repository is addressed from outside by its Work ID).
 
-From the repository, `--work sync` selects a top-level `sync` or a unique
-nested match. Use `--work platform/sync` to select the nested Work explicitly.
-Both forms ignore ASCII case. `lf config get` reads the declaration at the
-selected Work. `lf config settings` shows the effective values, including those
-it inherits.
+When `lf config explain` targets Work in another registered repository, it reads
+`.lf/config.yaml` from that repository's registered checkout on this Machine. If
+the repository has no checkout here, the `.lf/config.yaml` layer is omitted and
+stderr prints `repository <name> has no checkout on this Machine`.
+
+`lf config get` reads the declaration at the selected Work. `lf config settings`
+shows the effective values, including those it inherits.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
 Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.

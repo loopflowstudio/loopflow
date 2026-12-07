@@ -462,18 +462,21 @@ struct SessionPaneChatTests {
         func timeline(in host: NSWindow) -> NSScrollView? {
             chat.transcriptScroll.scrollView(in: host)
         }
-        // A Session reading can feed more than one host. Paging uses the event's window.
-        let other = KeyWindow(contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
-        other.contentView = NSHostingView(rootView: chatView)
-        defer { other.contentView = nil }
-        try await other.settle { timeline(in: other) != nil }
-        let otherScroll = try #require(timeline(in: other))
-        let otherOffset = otherScroll.contentView.bounds.origin.y
         let scroll = try #require(timeline(in: window))
         let latest = scroll.contentView.bounds.origin.y
-        #expect(try press("\u{F72C}", 116))
-        #expect(scroll.contentView.bounds.origin.y != latest)
-        #expect(otherScroll.contentView.bounds.origin.y == otherOffset)
+        do {
+            // Both hosts observe the same model. Limit the second host to paging so
+            // it cannot also try to focus its composer or Find field later.
+            let other = KeyWindow(contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
+            other.contentView = NSHostingView(rootView: chatView)
+            defer { other.contentView = nil }
+            try await other.settle { timeline(in: other) != nil }
+            let otherScroll = try #require(timeline(in: other))
+            let otherOffset = otherScroll.contentView.bounds.origin.y
+            #expect(try press("\u{F72C}", 116))
+            #expect(scroll.contentView.bounds.origin.y != latest)
+            #expect(otherScroll.contentView.bounds.origin.y == otherOffset)
+        }
         #expect(!chat.isFollowingLatest)
         #expect(try press("\u{F729}", 115))
         let oldest = scroll.contentView.bounds.origin.y
@@ -536,10 +539,11 @@ struct SessionPaneChatTests {
         #expect(try press("\u{1B}", 53))
         #expect(chat.citation == nil)
 
+        let terminalWindow = KeyWindow(contentRect: window.frame, styleMask: .titled, backing: .buffered, defer: false)
         let terminal = GhosttyMetalView(terminal: .session("other", machineId: location.machineId))
-        other.contentView?.addSubview(terminal)
-        try #require(other.makeFirstResponder(terminal))
-        #expect(try !monitor.handle(terminalKeyEvent("v", 9), in: other))
+        try #require(terminalWindow.contentView).addSubview(terminal)
+        try #require(terminalWindow.makeFirstResponder(terminal))
+        #expect(try !monitor.handle(terminalKeyEvent("v", 9), in: terminalWindow))
         #expect(chat.density == .zen)
         try workspace.toggleShell()
         #expect(workspace.multiplexer.focusedPane.content.kind == .shell)

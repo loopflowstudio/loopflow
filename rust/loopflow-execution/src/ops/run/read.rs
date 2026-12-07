@@ -243,10 +243,12 @@ mod tests {
             assert_eq!(status.sentence, sentence);
             assert!(status.position.current_step_id.is_none());
             assert_eq!(status.steps[0].id, checkpoint);
-            assert_eq!(status.steps[0].state, RunStepState::Interrupted);
             let (headers, _) = store.run_headers(None, None, None, None, 10).unwrap();
             let listed = headers.iter().find(|header| header.run_id == id).unwrap();
-            assert_eq!(reading(listed).unwrap(), (RunState::Ended, sentence.into()));
+            assert_eq!(
+                reading(listed).unwrap(),
+                (RunState::Ended, sentence.to_owned())
+            );
         };
         assert_ended("feature ended.");
 

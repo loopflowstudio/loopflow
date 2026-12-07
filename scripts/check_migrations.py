@@ -12,6 +12,8 @@ forward migration.
   edits it in place until it merges (`scripts/new_migration.py`).
 - Runtime SQL names its columns, so an older lf can write a store a newer one
   extended.
+- The supported Session capture lookup resolves the same owner and current
+  capture before and after each candidate migration.
 - Destructive change is staged (Jack Heart, 2026-10-27): a new slug is additive
   against origin/main's schema, or it is a contract that drops only what an
   expand migration merged at least `STAGING_DAYS` ago left behind and exports
@@ -24,7 +26,7 @@ forward migration.
   since merged migrations never change; marking the member again restarts its
   clock.
 
-    uv run python scripts/check_migrations.py
+    uv run --managed-python python scripts/check_migrations.py
 
 Stdlib only, so CI can run it without a Python environment.
 """
@@ -65,6 +67,38 @@ MARK = re.compile(
 # drop what it left behind: the window in which lf processes on older builds
 # exit. The one place this number lives.
 STAGING_DAYS = 30
+
+
+@dataclass(frozen=True)
+class CaptureLookup:
+    name: str
+    seed_sql: str
+    query: str
+
+
+PROBE_SESSION_ID = "session_0123456789abcdef0123456789abcdef"
+PROBE_RECEIPT_KEY = "migration-probe-capture"
+PROBE_SEQ = 42
+
+# Keep the receipt-key lookup in step with session_for_artifact in
+# rust/loopflow-storage/src/sqlite/sessions.rs. Repin it when a staged contract
+# drops the old relation.
+SUPPORTED_CAPTURE_LOOKUP = CaptureLookup(
+    name="session_inputs by receipt_key",
+    seed_sql=f"""
+        INSERT INTO agent_sessions(id, title, title_source, input_published, cwd, created_at)
+        VALUES ('{PROBE_SESSION_ID}', 'Migration probe', 'generated', 1, '/', 1);
+        INSERT INTO session_inputs(seq, session_id, receipt_key, observed_at, payload)
+        VALUES ({PROBE_SEQ}, '{PROBE_SESSION_ID}', '{PROBE_RECEIPT_KEY}', 1,
+                '{{"artifact_key":"{PROBE_RECEIPT_KEY}"}}');
+        UPDATE agent_sessions SET current_capture = {PROBE_SEQ} WHERE id = '{PROBE_SESSION_ID}';
+    """,
+    query="""
+        SELECT c.session_id, c.seq, s.id, s.current_capture
+        FROM session_inputs c LEFT JOIN agent_sessions s ON s.id = c.session_id
+        WHERE c.receipt_key = ?1
+    """,
+)
 
 
 @dataclass(frozen=True)
@@ -383,12 +417,43 @@ class Catalog:
 
 def _apply(conn: sqlite3.Connection, name: str, sql: str) -> None:
     try:
+        # Like the storage runner, allow table rebuilds and then check for
+        # dangling references. SQLite only changes enforcement outside a transaction.
+        conn.commit()
+        (foreign_keys,) = conn.execute("PRAGMA foreign_keys").fetchone()
+        conn.execute("PRAGMA foreign_keys = OFF")
         conn.executescript(sql)
+        violation = conn.execute("PRAGMA foreign_key_check").fetchone()
+        if violation is not None:
+            table, rowid, parent, _ = violation
+            _fail(f"{name} produced an invalid foreign key in {table} (rowid {rowid}) to {parent}")
+        if foreign_keys:
+            conn.execute("PRAGMA foreign_keys = ON")
     except sqlite3.Error as error:
         _fail(
             f"{name} does not apply over the schema before it"
             f" (SQLite {sqlite3.sqlite_version}): {error}"
         )
+
+
+def _verify_capture(conn: sqlite3.Connection, lookup: CaptureLookup, migration: str) -> None:
+    failure = f"{migration} broke capture lookup {lookup.name!r}:"
+    try:
+        rows = conn.execute(lookup.query, (PROBE_RECEIPT_KEY,)).fetchmany(2)
+    except sqlite3.Error as error:
+        _fail(f"{failure} the lookup no longer runs: {error}")
+    if not rows:
+        _fail(f"{failure} returned no owner row")
+    if len(rows) > 1:
+        _fail(f"{failure} returned duplicate owner rows")
+    session_id, seq, owner, current_capture = rows[0]
+    if (session_id, seq) != (PROBE_SESSION_ID, PROBE_SEQ):
+        _fail(
+            f"{failure} expected owner and sequence {(PROBE_SESSION_ID, PROBE_SEQ)!r},"
+            f" got {(session_id, seq)!r}"
+        )
+    if owner is None or current_capture != seq:
+        _fail(f"{failure} broken current_capture: owner {owner!r} points to {current_capture!r}")
 
 
 def _schema(conn: sqlite3.Connection) -> Schema:
@@ -484,10 +549,20 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
     """A new slug is additive, or a dated contract that exports what it drops."""
     catalog = Catalog.of_origin_main(main)
     conn = catalog.replay()
+    before = _schema(conn)
+    lookup = SUPPORTED_CAPTURE_LOOKUP
+    probe_capture = "agent_sessions" in before.tables
+    if probe_capture:
+        try:
+            conn.executescript(lookup.seed_sql)
+        except sqlite3.Error as error:
+            _fail(f"origin/main could not seed capture lookup {lookup.name!r}: {error}")
+        _verify_capture(conn, lookup, "origin/main")
+        print(f"capture lookup ok: {lookup.name}")
+
     active = active_leaving_marks(catalog)
     for name in unmerged:
         sql = local[name].decode()
-        before = _schema(conn)
         _apply(conn, name, sql)
         after = _schema(conn)
         marks = _marks(name, sql)
@@ -508,6 +583,9 @@ def _check_staging(local: dict[str, bytes], main: dict[str, bytes], unmerged: li
             )
         if drops:
             _check_contract(name, sql, drops, catalog, active)
+        if probe_capture:
+            _verify_capture(conn, lookup, name)
+        before = after
 
 
 def _check_contract(
@@ -577,7 +655,7 @@ def main() -> None:
             _fail(f"{name} reuses the released migration name {slug.group(1)!r}")
     main_migrations = _migrations_at("origin/main")
     unmerged = _check_against_main(local, main_migrations)
-    if main_migrations is not None and unmerged:
+    if main_migrations is not None:
         _check_staging(local, main_migrations, unmerged)
     _check_runtime_sql()
     if args.write_package_order:

@@ -470,8 +470,9 @@ The hub carries that PR line for Tasks in the shared plan. The line stays
 visible when new work starts and changes when the Task next publishes.
 
 Use `lf work tree --json` to inspect the saved planning tree from `My Work`
-down (open Work by default, pruning ended subtrees). Scope it with `--root`,
-`--depth`, `--include-ended`, or `--subscribe`:
+down. The tree prunes ended subtrees by default and includes an explicitly
+requested root even if it has ended. Use `--root` with a Work ID and `--depth`
+to limit the number of levels below it. The default and maximum depth are 64.
 
 ```bash
 lf work tree --root <work-id> --depth 1 --json          # one Work and its open direct children

@@ -623,6 +623,33 @@
       ],
       "type": "object"
     },
+    "ChatBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "external_id",
+        "url"
+      ],
+      "type": "object"
+    },
     "ChatLifecycle": {
       "description": "Lifecycle of a turn or item, shared across the wire and the harness.",
       "enum": [
@@ -2855,6 +2882,33 @@
           "type": "object"
         }
       ]
+    },
+    "DocBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "external_id",
+        "url"
+      ],
+      "type": "object"
     },
     "DoctorReport": {
       "description": "Exits non-zero when any check fails, so a caller can gate on it.\nWhat `lf doctor --json` prints.",
@@ -8393,15 +8447,39 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work tree --json`: the saved Personal Work tree.",
+          "description": "`lf work tree --json`: a scoped, subscribable planning tree.",
           "properties": {
+            "depth": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "include_ended": {
+              "type": "boolean"
+            },
             "kind": {
-              "const": "work.list",
+              "const": "work.tree",
               "type": "string"
+            },
+            "root": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "root",
+            "depth",
+            "include_ended"
           ],
           "type": "object",
           "x-result": {
@@ -11084,6 +11162,21 @@
         "app",
         "title",
         "msg"
+      ],
+      "type": "object"
+    },
+    "Repository": {
+      "additionalProperties": false,
+      "properties": {
+        "remote_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "remote_url"
       ],
       "type": "object"
     },
@@ -20268,6 +20361,40 @@
       ],
       "type": "object"
     },
+    "TrackerBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "external_id": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "kind",
+        "external_id",
+        "identifier",
+        "url"
+      ],
+      "type": "object"
+    },
     "TrackerKind": {
       "description": "The tracker a queued planning change goes to.",
       "enum": [
@@ -21963,8 +22090,48 @@
       "additionalProperties": false,
       "description": "Planning only. A Workspace or Run can make a node a Task in a client\nwithout changing the node itself.",
       "properties": {
+        "chat": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "doc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkEnd"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "$ref": "#/$defs/WorkId"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkOwner"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "parent_id": {
           "anyOf": [
@@ -21976,18 +22143,19 @@
             }
           ]
         },
-        "remote_url": {
-          "description": "Optional remote metadata, including on Repository Work.",
-          "type": [
-            "string",
-            "null"
-          ]
+        "rank": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
-        "repository_id": {
-          "description": "Present only when this Work is the Repository itself, not on its descendants.",
-          "type": [
-            "string",
-            "null"
+        "repository": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Repository"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "short_name": {
@@ -21998,6 +22166,16 @@
         },
         "title": {
           "type": "string"
+        },
+        "tracker": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackerBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -22005,8 +22183,13 @@
         "parent_id",
         "short_name",
         "title",
-        "repository_id",
-        "remote_url"
+        "repository",
+        "tracker",
+        "doc",
+        "chat",
+        "ended",
+        "rank",
+        "owner"
       ],
       "type": "object"
     },
@@ -22248,6 +22431,31 @@
       ],
       "type": "object"
     },
+    "WorkEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "reason": {
+          "$ref": "#/$defs/WorkEndReason"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorkEndReason": {
+      "enum": [
+        "completed",
+        "abandoned",
+        "superseded"
+      ],
+      "type": "string"
+    },
     "WorkId": {
       "type": "string"
     },
@@ -22414,6 +22622,42 @@
       "required": [
         "works",
         "revisions"
+      ],
+      "type": "object"
+    },
+    "WorkOwner": {
+      "additionalProperties": false,
+      "properties": {
+        "machine_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "person",
+        "person_key",
+        "person_id",
+        "machine_id"
       ],
       "type": "object"
     },

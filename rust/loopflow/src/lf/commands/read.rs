@@ -38,7 +38,7 @@ use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::SessionContinuity;
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::id::{LfSessionId, SteerId};
+use loopflow_model::id::{LfSessionId, SteerId, WorkId};
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
@@ -192,10 +192,16 @@ pub enum Read {
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkDetail>()))]
     WorkGet { directory: PathBuf, work: String },
 
-    /// `lf work tree --json`: the saved Personal Work tree.
-    #[serde(rename = "work.list")]
+    /// `lf work tree --json`: a scoped, subscribable planning tree.
+    #[serde(rename = "work.tree")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::WorkList>()))]
-    WorkList,
+    WorkTree {
+        #[serde(deserialize_with = "Option::deserialize")]
+        root: Option<WorkId>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        depth: Option<u32>,
+        include_ended: bool,
+    },
     /// `lf work sync-status --json`: delivery for the Personal and repository channels.
     #[serde(rename = "sync.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::SyncStatus>()))]
@@ -588,7 +594,19 @@ impl Read {
             }
             Self::TaskGet { directory, issue } => at(directory, &["task", "pane", issue, "--json"]),
             Self::WorkGet { directory, work } => at(directory, &["work", "show", work, "--json"]),
-            Self::WorkList => words(&["work", "tree", "--json"]),
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => {
+                let mut argv = words(&["work", "tree", "--json"]);
+                argv.extend(optional("--root", root.as_ref()));
+                argv.extend(optional("--depth", *depth));
+                if *include_ended {
+                    argv.push("--include-ended".into());
+                }
+                argv
+            }
             Self::SyncStatus => words(&["work", "sync-status", "--json"]),
             Self::TaskStatus { directory, issue } => {
                 at(directory, &["task", "status", issue, "--json"])
@@ -1100,7 +1118,15 @@ impl Read {
                 value(&super::desktop::read_task_pane(directory, issue)?)
             }
             Self::WorkGet { directory, work } => value(&super::work::detail(directory, work)?),
-            Self::WorkList => value(&loopflow_execution::ops::work::list()?),
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => value(&loopflow_execution::ops::work::tree(
+                root.as_ref(),
+                *depth,
+                *include_ended,
+            )?),
             Self::SyncStatus => value(&loopflow_execution::ops::work::sync_status()?),
             Self::TaskStatus { directory, issue } => {
                 value(&super::waves::read_task_detail(directory, issue, false)?)
@@ -1413,7 +1439,7 @@ impl Read {
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
             | Self::UsageReport { .. }
-            | Self::WorkList
+            | Self::WorkTree { .. }
             | Self::SyncStatus
             | Self::GraphRunGet { .. }
             | Self::SessionUsage { .. }
@@ -1482,6 +1508,11 @@ impl Read {
             Self::TaskGet { directory, issue } => {
                 super::desktop::subscribe_task_pane(&directory, &issue, transport)
             }
+            Self::WorkTree {
+                root,
+                depth,
+                include_ended,
+            } => super::work::subscribe_tree(root, depth, include_ended, transport),
             Self::WorkGet { directory, work } => {
                 super::work::subscribe_detail(directory, work, transport)
             }

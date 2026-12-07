@@ -555,7 +555,7 @@ extension AtlasFixtureTransport {
             let source = ConfigLayerSource.workSetting(workId: node.id)
             sources.append((source, personal(node.id)))
         }
-        if let repository = chain.compactMap(\.repositoryId).first {
+        if let repository = chain.first(where: \.isRepository)?.id.rawValue {
             let source = ConfigLayerSource.repoGitConfig(repositoryId: repository)
             // Use the wire fixture's Git example for the Implement row of the matrix.
             sources.append((source, key == "agents.implement" ? declared(source) : .inherited))

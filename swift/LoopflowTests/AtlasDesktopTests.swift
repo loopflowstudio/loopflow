@@ -273,7 +273,8 @@ struct AtlasDesktopTests {
         try await withFixture { store, _ in
             let task = try #require(store.projection.ready.keys.first)
             let ancestors = store.projection.ancestors(of: task)
-            let repo = try #require(ancestors.first { $0.repositoryId != nil })
+            let repository = ancestors.first(where: \.isRepository)
+            let repo = try #require(repository)
             let root = try #require(ancestors.last)
             let key = "agents.implement"
 

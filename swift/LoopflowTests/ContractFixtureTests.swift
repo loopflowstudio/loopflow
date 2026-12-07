@@ -10,10 +10,13 @@ struct ContractFixtureTests {
         let root = try #require(work.list.works.first)
         #expect(root.title == "My Work")
         #expect(root.parentId == nil)
-        #expect(work.list.works[1].remoteUrl == "https://example.com/studio.git")
+        #expect(work.list.works[1].repository?.remoteUrl == "https://example.com/studio.git")
         #expect(work.list.revisions.domains["planning"] == 27)
         #expect(work.detail.lineage == work.list.works)
         #expect(work.detail.lineage.last == work.detail.work)
+        #expect(work.detail.work.tracker?.identifier == "LOO-12")
+        #expect(work.detail.work.chat?.kind == "thread")
+        #expect(work.detail.work.owner?.person == "Maya")
         #expect(work.detail.memory.first?.workId == work.list.works[1].id)
         let tombstone = try #require(work.detail.settings.last)
         #expect(tombstone.workId == work.detail.work.id)
@@ -35,12 +38,17 @@ struct ContractFixtureTests {
           "parent_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769",
           "short_name": null,
           "title": "local-only",
-          "repository_id": "repo_00000000000000000000000000000002",
-          "remote_url": null
+          "repository": { "remote_url": null },
+          "tracker": null,
+          "doc": null,
+          "chat": null,
+          "ended": null,
+          "rank": 0,
+          "owner": null
         }
         """.utf8))
         #expect(work.isRepository)
-        #expect(work.remoteUrl == nil)
+        #expect(work.repository?.remoteUrl == nil)
     }
 
     @Test func workspaceDistinguishesAReservationFromAnOpenPR() throws {

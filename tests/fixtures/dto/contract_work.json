@@ -6,32 +6,75 @@
         "parent_id": null,
         "short_name": null,
         "title": "My Work",
-        "repository_id": null,
-        "remote_url": null
+        "repository": null,
+        "tracker": null,
+        "doc": null,
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
       },
       {
-        "id": "00000000-0000-4000-8000-000000000002",
+        "id": "repo_00000000000000000000000000000002",
         "parent_id": "00000000-0000-4000-8000-000000000001",
         "short_name": "studio",
         "title": "Studio",
-        "repository_id": "repo_00000000000000000000000000000002",
-        "remote_url": "https://example.com/studio.git"
+        "repository": {
+          "remote_url": "https://example.com/studio.git"
+        },
+        "tracker": null,
+        "doc": {
+          "provider": "notion",
+          "kind": "page",
+          "external_id": "repository-guide",
+          "url": null
+        },
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000003",
-        "parent_id": "00000000-0000-4000-8000-000000000002",
+        "parent_id": "repo_00000000000000000000000000000002",
         "short_name": "delivery",
         "title": "Delivery",
-        "repository_id": null,
-        "remote_url": null
+        "repository": null,
+        "tracker": null,
+        "doc": null,
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000004",
         "parent_id": "00000000-0000-4000-8000-000000000003",
         "short_name": "record-run",
         "title": "Record one Run",
-        "repository_id": null,
-        "remote_url": null
+        "repository": null,
+        "tracker": {
+          "provider": "linear",
+          "kind": "issue",
+          "external_id": "issue-12",
+          "identifier": "LOO-12",
+          "url": null
+        },
+        "doc": null,
+        "chat": {
+          "provider": "slack",
+          "kind": "thread",
+          "external_id": "thread-12",
+          "url": null
+        },
+        "ended": null,
+        "rank": 12,
+        "owner": {
+          "person": "Maya",
+          "person_key": null,
+          "person_id": null,
+          "machine_id": null
+        }
       }
     ],
     "revisions": {
@@ -45,8 +88,29 @@
       "parent_id": "00000000-0000-4000-8000-000000000003",
       "short_name": "record-run",
       "title": "Record one Run",
-      "repository_id": null,
-      "remote_url": null
+      "repository": null,
+      "tracker": {
+        "provider": "linear",
+        "kind": "issue",
+        "external_id": "issue-12",
+        "identifier": "LOO-12",
+        "url": null
+      },
+      "doc": null,
+      "chat": {
+        "provider": "slack",
+        "kind": "thread",
+        "external_id": "thread-12",
+        "url": null
+      },
+      "ended": null,
+      "rank": 12,
+      "owner": {
+        "person": "Maya",
+        "person_key": null,
+        "person_id": null,
+        "machine_id": null
+      }
     },
     "lineage": [
       {
@@ -54,39 +118,82 @@
         "parent_id": null,
         "short_name": null,
         "title": "My Work",
-        "repository_id": null,
-        "remote_url": null
+        "repository": null,
+        "tracker": null,
+        "doc": null,
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
       },
       {
-        "id": "00000000-0000-4000-8000-000000000002",
+        "id": "repo_00000000000000000000000000000002",
         "parent_id": "00000000-0000-4000-8000-000000000001",
         "short_name": "studio",
         "title": "Studio",
-        "repository_id": "repo_00000000000000000000000000000002",
-        "remote_url": "https://example.com/studio.git"
+        "repository": {
+          "remote_url": "https://example.com/studio.git"
+        },
+        "tracker": null,
+        "doc": {
+          "provider": "notion",
+          "kind": "page",
+          "external_id": "repository-guide",
+          "url": null
+        },
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000003",
-        "parent_id": "00000000-0000-4000-8000-000000000002",
+        "parent_id": "repo_00000000000000000000000000000002",
         "short_name": "delivery",
         "title": "Delivery",
-        "repository_id": null,
-        "remote_url": null
+        "repository": null,
+        "tracker": null,
+        "doc": null,
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
       },
       {
         "id": "00000000-0000-4000-8000-000000000004",
         "parent_id": "00000000-0000-4000-8000-000000000003",
         "short_name": "record-run",
         "title": "Record one Run",
-        "repository_id": null,
-        "remote_url": null
+        "repository": null,
+        "tracker": {
+          "provider": "linear",
+          "kind": "issue",
+          "external_id": "issue-12",
+          "identifier": "LOO-12",
+          "url": null
+        },
+        "doc": null,
+        "chat": {
+          "provider": "slack",
+          "kind": "thread",
+          "external_id": "thread-12",
+          "url": null
+        },
+        "ended": null,
+        "rank": 12,
+        "owner": {
+          "person": "Maya",
+          "person_key": null,
+          "person_id": null,
+          "machine_id": null
+        }
       }
     ],
     "brief": "Keep one recorded Run across Machines.",
     "memory": [
       {
         "id": "mem_00000000000000000000000000000001",
-        "work_id": "00000000-0000-4000-8000-000000000002",
+        "work_id": "repo_00000000000000000000000000000002",
         "body": "Review from the exact stored head."
       },
       {
@@ -97,7 +204,7 @@
     ],
     "settings": [
       {
-        "work_id": "00000000-0000-4000-8000-000000000002",
+        "work_id": "repo_00000000000000000000000000000002",
         "key": "agents.implement",
         "value": "codex:sol"
       },

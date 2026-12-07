@@ -602,10 +602,10 @@ mod tests {
             .filter_map(|work| work.repository_id.as_ref())
             .collect();
         assert_eq!(repositories, [&first]);
-        let tree = store.planning_tree().unwrap();
+        let tree = store.planning_tree(None, None, false).unwrap();
         let retained = tree.works.iter().find(|work| work.id == root).unwrap();
         assert!(retained.is_repository());
-        assert_eq!(retained.remote_url, None);
+        assert_eq!(retained.repository.as_ref().unwrap().remote_url, None);
     }
 
     #[test]

@@ -86,7 +86,7 @@ struct AtlasWorkDetailView: View {
     }
 
     @ViewBuilder private func workFacets(_ work: Work) -> some View {
-        heading(work.title, work.shortName ?? work.remoteUrl)
+        heading(work.title, work.shortName ?? work.repository?.remoteUrl)
         if let detailError {
             Text("Page details unavailable · \(detailError)").foregroundStyle(palette.textSecondary)
         }

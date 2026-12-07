@@ -83,6 +83,20 @@ pub struct WorkLink {
     pub url: Option<String>,
 }
 
+impl WorkLink {
+    pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            work_id: row.get("work_id")?,
+            domain: row.get("domain")?,
+            provider: row.get("provider")?,
+            kind: row.get("external_kind")?,
+            external_id: row.get("external_id")?,
+            identifier: row.get("external_identifier")?,
+            url: row.get("external_url")?,
+        })
+    }
+}
+
 const LIST_COLUMNS: &str = "COALESCE(w.issue_identifier,w.id),
     w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
@@ -605,20 +619,7 @@ pub(super) fn work_links_in(
          ) SELECT root,work_id,domain,provider,external_kind,external_id,external_identifier,external_url
            FROM links WHERE nearest=1 ORDER BY root,depth,domain,provider,external_kind",
     )?;
-    let rows = statement.query_map([ids], |row| {
-        Ok((
-            row.get(0)?,
-            WorkLink {
-                work_id: row.get(1)?,
-                domain: row.get(2)?,
-                provider: row.get(3)?,
-                kind: row.get(4)?,
-                external_id: row.get(5)?,
-                identifier: row.get(6)?,
-                url: row.get(7)?,
-            },
-        ))
-    })?;
+    let rows = statement.query_map([ids], |row| Ok((row.get(0)?, WorkLink::read(row)?)))?;
     let mut links = HashMap::<_, Vec<_>>::new();
     for row in rows {
         let (id, link) = row?;

@@ -104,6 +104,50 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
     Ok(())
 }
 
+pub fn tree(
+    root: Option<WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+    subscribe: bool,
+) -> Result<()> {
+    if subscribe {
+        return subscribe_tree(
+            root,
+            depth,
+            include_ended,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    super::screens::print(super::read::Read::WorkTree {
+        root,
+        depth,
+        include_ended,
+    })
+}
+
+pub(crate) fn subscribe_tree(
+    root: Option<WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    use loopflow_execution::read_stream::{start, Watch};
+    start(
+        Watch::Planning,
+        (root, depth, include_ended),
+        |store, (root, depth, include_ended)| async move {
+            work::tree_in(
+                store.as_deref().map(|store| &store.sqlite),
+                root.as_ref(),
+                depth,
+                include_ended,
+            )
+        },
+        transport,
+    )
+}
+
 pub(crate) fn subscribe_detail(
     directory: std::path::PathBuf,
     work: String,

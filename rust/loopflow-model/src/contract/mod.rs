@@ -36,8 +36,9 @@ pub use system::{
 };
 pub use usage::{SkillUsage, TaskSpend, UsageReport};
 pub use work::{
-    Comment, MachineSpend, MemoryNote, Setting, SpendCompleteness, Work, WorkDetail, WorkList,
-    WorkSpend,
+    ChatBinding, Comment, DocBinding, MachineSpend, MemoryNote, Repository, Setting,
+    SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,
+    WorkOwner, WorkSpend,
 };
 pub use workspace::{CiIncident, Landing, PullRequest, Workspace, WorkspaceList};
 

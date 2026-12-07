@@ -69,9 +69,27 @@ fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
     )?))
 }
 
-pub fn list() -> anyhow::Result<WorkList> {
-    match open_existing_validated()? {
-        Some(store) => Ok(store.planning_tree()?),
+pub fn tree(
+    root: Option<&WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+) -> anyhow::Result<WorkList> {
+    tree_in(
+        open_existing_validated()?.as_ref(),
+        root,
+        depth,
+        include_ended,
+    )
+}
+
+pub fn tree_in(
+    store: Option<&SqliteStore>,
+    root: Option<&WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+) -> anyhow::Result<WorkList> {
+    match store {
+        Some(store) => Ok(store.planning_tree(root, depth, include_ended)?),
         None => Ok(WorkList {
             works: Vec::new(),
             revisions: Default::default(),

@@ -2028,6 +2028,11 @@ fn server_operations_match_their_lf_commands() {
             retired: false,
         },
     };
+    let scoped_tree = || Read::WorkTree {
+        root: Some(serde_json::from_value(repository["id"].clone()).unwrap()),
+        depth: Some(1),
+        include_ended: true,
+    };
     // A new Read fails to compile here until it is compared too.
     let (reads, subscriptions) = match task_diff(None, None) {
         // The transcript's stateful CLI comparison is above.
@@ -2039,7 +2044,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::SessionList { .. }
         | Read::TaskGet { .. }
         | Read::WorkGet { .. }
-        | Read::WorkList
+        | Read::WorkTree { .. }
         | Read::SyncStatus
         | Read::TaskStatus { .. }
         | Read::TaskDetail { .. }
@@ -2094,7 +2099,7 @@ fn server_operations_match_their_lf_commands() {
                 memory(),
                 sessions(true),
                 task_pane(),
-                Read::WorkList,
+                Read::WorkTree { root: None, depth: None, include_ended: false },
                 Read::WorkspaceList,
                 Read::SyncStatus,
                 Read::WorkGet {
@@ -2232,6 +2237,7 @@ fn server_operations_match_their_lf_commands() {
                     closed: true,
                 },
                 Read::MachineList,
+                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::PlanList {
@@ -2282,6 +2288,7 @@ fn server_operations_match_their_lf_commands() {
                 },
             ],
             [
+                scoped_tree(),
                 history(),
                 all_plans(),
                 Read::ViewSelect {

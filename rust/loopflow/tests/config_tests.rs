@@ -469,8 +469,19 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(tree.works[0].title, "My Work");
     let saved_repo = tree.works.iter().find(|node| node.id == repo_work).unwrap();
     assert_eq!(saved_repo.parent_id.as_ref(), Some(&org));
-    assert_eq!(saved_repo.remote_url.as_deref(), Some(upstream));
-    assert_eq!(tree.works, hub.planning_tree().unwrap().works);
+    assert_eq!(
+        saved_repo
+            .repository
+            .as_ref()
+            .unwrap()
+            .remote_url
+            .as_deref(),
+        Some(upstream)
+    );
+    assert_eq!(
+        tree.works,
+        hub.planning_tree(None, None, false).unwrap().works
+    );
     let note = hub.show_memory(personal, memory.as_str()).unwrap();
     assert_eq!(note.owner, org);
     assert_eq!(note.body, edited);
@@ -674,7 +685,11 @@ fn work_step2_single_writer_acceptance() {
             serde_json::to_value(&report).unwrap(),
         ),
         (
-            Read::WorkList,
+            Read::WorkTree {
+                root: None,
+                depth: None,
+                include_ended: false,
+            },
             serde_json::to_value(
                 serde_json::from_str::<WorkList>(&run(&["work", "tree", "--json"])).unwrap(),
             )

@@ -53,6 +53,51 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.catchUpDigest?.activity == .outsideWindow)
     }
 
+    @Test(arguments: [false, true])
+    func coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost: Bool) async throws {
+        let (wire, frames) = AsyncStream<Data>.makeStream()
+        let pulls = Mutex(0)
+        let subscriptions = Mutex(0)
+        let store = makeStore(registry(subscribe: { _ in
+            subscriptions.withLock { $0 += 1 }
+            let lines = AsyncThrowingStream<Data, any Error>(unfolding: {
+                pulls.withLock { $0 += 1 }
+                return await wire.first { _ in true }
+            })
+            return LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let primary = UUID(), second = UUID()
+        store.activate(primary)
+        store.activate(second, visible: false)
+        defer { store.deactivate(primary); store.deactivate(second); frames.finish() }
+
+        frames.yield(try frame(page(items: [message(1, "Visible despite the covered second host")])))
+        try await eventually { store.model.latestKey == key(1) }
+        store.model.setFollowingLatest(false)
+        store.activate(primary, visible: false)
+        frames.yield(try frame(page(items: [message(1, "Read"), message(2, "Intermediate")])))
+        frames.yield(try frame(page(items: [message(1, "Read"), message(3, "Newest")])))
+        if linkLost {
+            frames.yield(Data(#"{"answers":null,"unavailable":"Machine unreachable","body":null,"read_at":null}"#.utf8))
+        }
+        // The stream asks for another line only after applying or parking each
+        // preceding frame. No timing assumption about transcript decoding.
+        try await eventually { pulls.withLock { $0 } == (linkLost ? 5 : 4) }
+        #expect(store.model.latestKey == key(1))
+        #expect(store.model.lastSeenKey == key(1))
+
+        store.activate(second)
+        #expect(store.model.latestKey == key(3))
+        #expect(store.model.lastSeenKey == key(1))
+        #expect(store.model.reading.failure == (linkLost ? "Machine unreachable" : nil))
+        #expect(subscriptions.withLock { $0 } == 1)
+
+        frames.yield(try frame(page(items: [message(1, "Read"), message(4, "Live again")])))
+        try await eventually { store.model.latestKey == key(4) }
+        #expect(store.model.reading.current != nil)
+        #expect(subscriptions.withLock { $0 } == 1)
+    }
+
     @Test func tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() async throws {
         let (stream, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let cancellations = Mutex(0)

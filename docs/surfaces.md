@@ -224,7 +224,8 @@ keystrokes or resizes.
   loaded tail, Chat opens detached with **Latest**). Headless Sessions always
   open in Chat and still restore their reading place. Expanded rows, transcript
   detail, draft, attachments, stash, and steer receipts also survive pane zoom,
-  hide, and Work switches.
+  hide, and Work switches. If every Desktop window showing a Chat is minimized
+  or covered, Chat stays connected and draws the newest transcript when you return.
 - Switch transcript detail between **All**, **Compact**, and **Zen** (**⌘⇧D**,
   or `v` while reading). **All**
   shows expanded thoughts and every tool call as its own row. **Compact** (the

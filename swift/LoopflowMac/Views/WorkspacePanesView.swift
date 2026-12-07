@@ -58,6 +58,7 @@ struct WorkspacePanesView: View {
 /// content and recovery actions, so Atlas does not prepare legacy records.
 struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
     @Environment(\.palette) private var palette
+    @State private var windowVisible = true
     let workspace: SessionsWorkspace
     let isFocused: Bool
     var face: PaneState? = nil
@@ -81,6 +82,8 @@ struct WorkspacePaneLayout<Pane: View, Recovery: View>: View {
             }
         }
         .environment(workspace)
+        .environment(\.paneWindowVisible, windowVisible)
+        .background { PaneWindowVisibility(visible: $windowVisible) }
         .onChange(of: store.zoomedPaneId) { _, _ in endWorkspaceAction() }
         .onChange(of: store.collapsedPaneIds) { _, _ in endWorkspaceAction() }
     }
@@ -161,6 +164,7 @@ struct ConversationPlaceholder: View {
 /// An empty pane delays its centered spinner briefly so fast opens never flash;
 /// retained output stays clear of overlays while the pane strip shows progress.
 struct SessionOpeningView: View {
+    @Environment(\.paneWindowVisible) private var windowVisible
     let screen: String?
     var spinnerDelay: Duration = .milliseconds(180)
     @Environment(\.palette) private var palette
@@ -185,7 +189,7 @@ struct SessionOpeningView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ZStack {
-                    if showsSpinner {
+                    if showsSpinner && windowVisible {
                         ProgressView()
                             .accessibilityLabel("Opening session")
                     }
@@ -361,6 +365,7 @@ struct SplitDivider: View {
 }
 
 struct SessionPaneView: View {
+    @Environment(\.paneWindowVisible) private var windowVisible
     @Environment(\.theme) private var theme
     private let transcripts = SessionTranscriptRegistry.shared
     @State private var changingSession = false
@@ -426,14 +431,14 @@ struct SessionPaneView: View {
         .overlay {
             RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
                 .strokeBorder(isFocused ? theme.palette.borderStrong : theme.palette.border, lineWidth: 1)
-                .animation(DesignAnimation.standard(reduceMotion), value: isFocused)
+                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
                 .allowsHitTesting(false)
         }
         .background {
             RoundedRectangle(cornerRadius: PaneGeometry.cornerRadius)
                 .fill(theme.terminal.background.color)
                 .shadow(color: theme.palette.shadow.opacity(isFocused ? 0.08 : 0), radius: 2, y: 1)
-                .animation(DesignAnimation.standard(reduceMotion), value: isFocused)
+                .animation(DesignAnimation.standard(reduceMotion || !windowVisible), value: isFocused)
         }
         .renderFlash()
         .accessibilityElement(children: .contain)
@@ -502,7 +507,7 @@ struct SessionPaneView: View {
                     }
                 } label: {
                     Group {
-                        if showsStripSpinner {
+                        if showsStripSpinner && windowVisible {
                             ProgressView()
                                 .controlSize(.mini)
                         } else {
@@ -885,12 +890,12 @@ struct SessionPaneView: View {
                     .disabled(!showsChat)
                     .allowsHitTesting(showsChat)
                     .accessibilityHidden(!showsChat)
-                    .onChange(of: mode, initial: true) { _, mode in
-                        if mode == .chat { transcript.activate(chatHost) }
+                    .onChange(of: mode == .chat ? windowVisible : nil, initial: true) { _, visible in
+                        if let visible { transcript.activate(chatHost, visible: visible) }
                         else { transcript.deactivate(chatHost) }
                     }
                     .onDisappear { transcript.deactivate(chatHost) }
-            } else if showsChat {
+            } else if showsChat && windowVisible {
                 ProgressView().accessibilityLabel("Reading transcript")
             }
             if !showsChat, let item {

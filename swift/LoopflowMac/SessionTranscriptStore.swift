@@ -73,8 +73,17 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
     // of the same Session, for example when zooming a pane.
-    @ObservationIgnored private var hosts: Set<UUID> = []
-    @ObservationIgnored private var visibility = 0
+    @ObservationIgnored private var hosts: [UUID: Bool] = [:]
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var pendingTail: Tail?
+
+    private struct Tail {
+        let page: SessionTranscriptPage
+        let readAt: Revisions?
+        let receivedAt = Date()
+        var failure: String?
+    }
+
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
     @ObservationIgnored private var checkpoint: (@Sendable (Int) -> Void)?
@@ -99,19 +108,25 @@ final class SessionTranscriptStore {
         readingTask?.cancel()
     }
 
-    private var visible: Bool { !hosts.isEmpty }
+    private var mounted: Bool { !hosts.isEmpty }
+    private var drawable: Bool { hosts.values.contains(true) }
 
-    func activate(_ host: UUID) {
-        let wasVisible = visible
-        hosts.insert(host)
-        guard !wasVisible else { return }
-        continuity.start()
-        follow()
-        delivery = SteerDeliverySubscriptions(model: model, query: query)
+    func activate(_ host: UUID, visible: Bool = true) {
+        let wasMounted = mounted
+        hosts[host] = visible
+        if !wasMounted {
+            continuity.start()
+            follow()
+            delivery = SteerDeliverySubscriptions(model: model, query: query)
+        }
+        if visible, let pendingTail {
+            self.pendingTail = nil
+            project(pendingTail)
+        }
     }
 
     func deactivate(_ host: UUID) {
-        guard hosts.remove(host) != nil, !visible else { return }
+        guard hosts.removeValue(forKey: host) != nil, !mounted else { return }
         stopReading()
         sleeping = false
         delivery = nil
@@ -123,7 +138,7 @@ final class SessionTranscriptStore {
     }
 
     func retry() {
-        guard visible, !sleeping else { return }
+        guard mounted, !sleeping else { return }
         stopReading()
         failed("Waiting for a fresh transcript")
         continuity.start()
@@ -132,7 +147,7 @@ final class SessionTranscriptStore {
     }
 
     func sleep() {
-        guard visible, !sleeping else { return }
+        guard mounted, !sleeping else { return }
         sleeping = true
         stopReading()
         failed("Waiting for a fresh transcript")
@@ -145,7 +160,8 @@ final class SessionTranscriptStore {
     }
 
     private func stopReading() {
-        visibility += 1
+        generation += 1
+        pendingTail = nil
         paging = false
         readingTask?.cancel()
         readingTask = nil
@@ -154,8 +170,8 @@ final class SessionTranscriptStore {
         continuity.stop()
     }
 
-    private func reconnecting(visibility generation: Int) {
-        guard visibility == generation else { return }
+    private func reconnecting(generation: Int) {
+        guard self.generation == generation else { return }
         failed("Reconnecting for a fresh transcript")
         continuity.stop()
         continuity.start()
@@ -165,7 +181,7 @@ final class SessionTranscriptStore {
     }
 
     private func follow() {
-        readingTask = Task { [weak self, query, sessionID, task, visibility] in
+        readingTask = Task { [weak self, query, sessionID, task, generation] in
             guard !Task.isCancelled else { return }
             // RegistryQuery only throws here when live reads aren't implemented
             // by this transport. A failed live link never chooses a new route.
@@ -181,7 +197,7 @@ final class SessionTranscriptStore {
             self?.checkpoint = stream.checkpoint
             stream.onReconnect { [weak self] in
                 guard !Task.isCancelled else { return }
-                await self?.reconnecting(visibility: visibility)
+                await self?.reconnecting(generation: generation)
             }
             do {
                 for try await bytes in stream.lines {
@@ -212,21 +228,39 @@ final class SessionTranscriptStore {
 
     private func acceptTail(_ page: SessionTranscriptPage, readAt: Revisions?) {
         tailRevision += 1
-        if case .unreadable(let reason, _) = page.conversation?.content {
-            model.apply(.available(ChatTranscript(source: .unreadable(reason: reason), session: page.session), readAt: readAt))
+        let tail = Tail(page: page, readAt: readAt)
+        if drawable {
+            project(tail)
         } else {
-            window.replaceTail(page)
-            publish(readAt: readAt, receivedAt: Date())
+            // Frames replace the entire tail. A covered window needs only the
+            // newest reading, not the projections it would have skipped.
+            pendingTail = tail
         }
     }
 
-    private func publish(readAt: Revisions?, receivedAt: Date? = nil) {
+    private func project(_ tail: Tail) {
+        let page = tail.page
+        if case .unreadable(let reason, _) = page.conversation?.content {
+            model.apply(.available(ChatTranscript(source: .unreadable(reason: reason), session: page.session),
+                                   readAt: tail.readAt))
+            if let reason = tail.failure { model.apply(model.reading.failed(reason)) }
+        } else {
+            window.replaceTail(page)
+            publish(readAt: tail.readAt, receivedAt: tail.receivedAt, failure: tail.failure)
+        }
+    }
+
+    private func publish(readAt: Revisions?, receivedAt: Date? = nil, failure: String? = nil) {
         guard let transcript = window.transcript else { return }
-        model.apply(.available(transcript, readAt: readAt), receivedAt: receivedAt)
+        let reading = Reading.available(transcript, readAt: readAt)
+        model.apply(failure.map(reading.failed) ?? reading, receivedAt: receivedAt)
     }
 
     private func failed(_ reason: String) {
         tailRevision += 1
+        // A good page received before a broken link is still useful on reveal,
+        // but it must arrive as stale rather than clearing the failure.
+        pendingTail?.failure = reason
         model.apply(model.reading.failed(reason))
     }
 
@@ -254,24 +288,24 @@ final class SessionTranscriptStore {
 
     private func loadPage<Cursor: Equatable, Page>(cursor currentCursor: () -> Cursor?, read: (Cursor) async throws -> Page,
                                                    apply: (Page, Cursor) -> Void) async {
-        guard visible, !paging, model.reading.current != nil, let cursor = currentCursor() else { return }
-        let generation = visibility
+        guard mounted, !paging, model.reading.current != nil, let cursor = currentCursor() else { return }
+        let generation = self.generation
         func stillCurrent() -> Bool {
-            visibility == generation && !Task.isCancelled && model.reading.current != nil && currentCursor() == cursor
+            self.generation == generation && !Task.isCancelled && model.reading.current != nil && currentCursor() == cursor
         }
 
         paging = true
         pagingFailure = nil
-        defer { if visibility == generation { paging = false } }
+        defer { if self.generation == generation { paging = false } }
         do {
             let page = try await read(cursor)
             if stillCurrent() { apply(page, cursor) }
         } catch {
-            if stillCurrent() { await pagingFailed(error, visibility: generation) }
+            if stillCurrent() { await pagingFailed(error, generation: generation) }
         }
     }
 
-    private func pagingFailed(_ error: any Error, visibility generation: Int) async {
+    private func pagingFailed(_ error: any Error, generation: Int) async {
         guard let error = error as? ServerError, error.code == .invalid, error.message == "cursor_expired" else {
             pagingFailure = error.localizedDescription
             return
@@ -280,10 +314,10 @@ final class SessionTranscriptStore {
         let revision = tailRevision
         do {
             let page = try await query.sessionTranscript(id: sessionID, task: task)
-            guard visibility == generation, tailRevision == revision, !Task.isCancelled else { return }
+            guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
             acceptTail(page, readAt: nil)
         } catch {
-            guard visibility == generation, tailRevision == revision, !Task.isCancelled else { return }
+            guard self.generation == generation, tailRevision == revision, !Task.isCancelled else { return }
             failed(error.localizedDescription)
         }
     }

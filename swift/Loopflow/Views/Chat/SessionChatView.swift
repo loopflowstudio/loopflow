@@ -359,7 +359,11 @@ public struct SessionChatView: View {
             // Scroll after that update, not from its synchronous change callback.
             guard let target, !Task.isCancelled, target == model.continuityScrollTarget else { return }
             model.followContinuity(to: target)
-            position.scrollTo(id: target, anchor: .top)
+            let anchor: UnitPoint = switch target {
+            case .item, .reads: .bottom
+            default: .top
+            }
+            position.scrollTo(id: target, anchor: anchor)
         }
         .onScrollPhaseChange { _, phase, context in
             switch phase {

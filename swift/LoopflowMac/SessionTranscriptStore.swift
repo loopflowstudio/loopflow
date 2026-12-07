@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Loopflow
 import Observation
@@ -19,41 +20,51 @@ struct SessionTranscriptKey: Hashable {
     }
 }
 
-enum SessionPaneMode: String, CaseIterable {
-    case chat = "Chat"
-    case tui = "TUI"
-}
-
 @MainActor
 @Observable
 final class SessionTranscriptRegistry {
-    static let shared = SessionTranscriptRegistry()
+    static let shared: SessionTranscriptRegistry = {
+        let directory = WorkCache.homeDirectory.appendingPathComponent("session-chat-state", isDirectory: true)
+        let registry = SessionTranscriptRegistry(directory: directory)
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
+                                               queue: .main) { [weak registry] _ in
+            MainActor.assumeIsolated { registry?.states.values.forEach { $0.flush() } }
+        }
+        return registry
+    }()
 
-    private struct Entry {
-        var mode: SessionPaneMode = .tui
-        var store: SessionTranscriptStore?
-    }
+    private let directory: URL
+    @ObservationIgnored private var states: [SessionTranscriptKey: SessionChatStateStore] = [:]
+    private var stores: [SessionTranscriptKey: SessionTranscriptStore] = [:]
 
-    private var entries: [SessionTranscriptKey: Entry] = [:]
+    init(directory: URL) { self.directory = directory }
 
-    func mode(for key: SessionTranscriptKey) -> SessionPaneMode { entries[key]?.mode ?? .tui }
+    func mode(for key: SessionTranscriptKey) -> SessionChatStateStore.Mode { state(for: key).mode }
 
-    func setMode(_ mode: SessionPaneMode, for key: SessionTranscriptKey) {
-        entries[key, default: Entry()].mode = mode
+    func setMode(_ mode: SessionChatStateStore.Mode, for key: SessionTranscriptKey) {
+        state(for: key).setMode(mode)
     }
 
     func toggle(_ key: SessionTranscriptKey) {
         setMode(mode(for: key) == .chat ? .tui : .chat, for: key)
     }
 
-    func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { entries[key]?.store }
+    private func state(for key: SessionTranscriptKey, headless: Bool = false) -> SessionChatStateStore {
+        if let state = states[key] { return state }
+        let state = SessionChatStateStore(directory: directory, key: key, headless: headless)
+        states[key] = state
+        return state
+    }
+
+    func store(for key: SessionTranscriptKey) -> SessionTranscriptStore? { stores[key] }
 
     @discardableResult
-    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore) -> SessionTranscriptStore {
+    func open(_ key: SessionTranscriptKey, in sessions: SessionsStore, headless: Bool = false) -> SessionTranscriptStore {
         if let existing = store(for: key) { return existing }
         let store = SessionTranscriptStore(sessionID: key.sessionId, task: key.task,
-                                           directory: sessions.repoPath, query: sessions.query)
-        entries[key, default: Entry()].store = store
+                                           directory: sessions.repoPath, query: sessions.query,
+                                           state: state(for: key, headless: headless))
+        stores[key] = store
         return store
     }
 }
@@ -69,6 +80,7 @@ final class SessionTranscriptStore {
     private let directory: String
     private let query: RegistryQuery
     @ObservationIgnored private let continuity: SessionContinuityController
+    @ObservationIgnored private let state: SessionChatStateStore?
 
     @ObservationIgnored private var window = SessionTranscriptWindow()
     // SwiftUI can mount a replacement before dismantling the previous host
@@ -93,15 +105,23 @@ final class SessionTranscriptStore {
     @ObservationIgnored private var paging = false
     @ObservationIgnored private var delivery: SteerDeliverySubscriptions?
 
-    init(sessionID: String, task: String?, directory: String, query: RegistryQuery) {
+    init(sessionID: String, task: String?, directory: String, query: RegistryQuery,
+         state: SessionChatStateStore? = nil) {
         let model = SessionChatModel()
         self.model = model
         self.sessionID = sessionID
         self.task = task
         self.directory = directory
         self.query = query
+        self.state = state
         self.continuity = SessionContinuityController(model: model, query: query, session: sessionID,
                                                       task: task, device: "Mac")
+        if let state {
+            model.restoreReadingPlace(state.place, savedAt: state.savedAt) { [weak self] place in
+                guard self?.drawable == true else { return }
+                state.setPlace(place)
+            }
+        }
     }
 
     deinit {
@@ -127,6 +147,7 @@ final class SessionTranscriptStore {
 
     func deactivate(_ host: UUID) {
         guard hosts.removeValue(forKey: host) != nil, !mounted else { return }
+        state?.flush()
         stopReading()
         sleeping = false
         delivery = nil

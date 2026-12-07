@@ -8,6 +8,75 @@ import Testing
 
 @MainActor
 struct SessionTranscriptStoreTests {
+    @Test func chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: Self.task),
+                                          title: "Task", location: nil, localMachineId: "local")
+        let pane = PaneState(content: .session(id: Self.session, location: nil))
+        let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let first = SessionTranscriptRegistry(directory: directory)
+        #expect(first.mode(for: identity) == .tui)
+        first.toggle(identity)
+        let (lines, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
+        defer { frames.finish() }
+        let sessions = workspace.sessionStore(repoPath: "/checkout", query: registry(subscribe: { _ in
+            LineSubscription(lines: lines, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+        }))
+        let store = first.open(identity, in: sessions)
+        let host = UUID()
+        store.activate(host)
+        frames.yield(try frame(page(items: [message(1, "Stop here"), message(2, "Later")])))
+        try await eventually { store.model.latestKey == key(2) }
+        store.model.lastVisibleKey = key(1)
+        store.model.setFollowingLatest(false)
+        store.deactivate(host)
+
+        let reopened = SessionTranscriptRegistry(directory: directory)
+        #expect(reopened.mode(for: identity) == .chat)
+        let model = reopened.open(identity, in: sessions).model
+        model.apply(store.model.reading.value.map { .available($0) } ?? .loading)
+        #expect(model.continuityScrollTarget == .item(key(1)))
+        model.followContinuity(to: .item(key(1)))
+        #expect(!model.isFollowingLatest)
+        #expect(model.lastSeenKey == key(1))
+        #expect(model.latestLabel == "Latest (1 new)")
+    }
+
+    @Test func missingPlaceAndCorruptFileHaveDifferentRecovery() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workspace = SessionsWorkspace(key: .init(repository: "repo", kind: .task, id: "../task"),
+                                          title: "Task", location: nil, localMachineId: "local")
+        let pane = PaneState(content: .session(id: "../session", location: nil))
+        let identity = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
+        let state = SessionChatStateStore(directory: directory, key: identity, headless: true)
+        #expect(state.mode == .chat)
+        state.setPlace(key(1))
+        state.flush()
+        let saved = SessionChatStateStore(directory: directory, key: identity, headless: true)
+        #expect(saved.mode == .chat)
+        #expect(saved.place == key(1))
+
+        let model = SessionChatModel()
+        model.restoreReadingPlace(saved.place, savedAt: saved.savedAt) { _ in }
+        let page = try JSONDecoder().decode(SessionTranscriptPage.self, from: page(items: [message(3, "Latest")]))
+        var window = SessionTranscriptWindow()
+        window.replaceTail(page)
+        model.apply(.available(try #require(window.transcript)))
+        #expect(model.continuityScrollTarget == nil)
+        #expect(model.latestLabel == "Latest")
+        #expect(model.unreadCount == nil)
+
+        let route = try #require(FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).first)
+        let file = try #require(FileManager.default.contentsOfDirectory(at: route, includingPropertiesForKeys: nil).first)
+        try Data("not JSON".utf8).write(to: file)
+        let recovered = SessionChatStateStore(directory: directory, key: identity, headless: false)
+        #expect(recovered.mode == .tui)
+        #expect(recovered.place == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test func onlyUnavailableChatCatchesUpAfterReconnectOrSleep() async throws {
         let (live, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (waking, afterWake) = AsyncThrowingStream<Data, any Error>.makeStream()

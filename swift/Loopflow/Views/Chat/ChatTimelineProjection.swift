@@ -112,6 +112,16 @@ struct ChatTimelineProjection {
         turnAnchors.first { $0.itemKey == key }
     }
 
+    func rowContaining(_ key: ChatItemKey) -> Row? {
+        if let index = indexByID[.item(key)] { return rows[index] }
+        if let clusterRow = rows.first(where: { row in
+            if case .reads(let cluster) = row.content { return cluster.items.contains { $0.key == key } }
+            return false
+        }) { return clusterRow }
+        guard let turn = turns.firstIndex(where: { $0.items.contains { $0.key == key } }) else { return nil }
+        return rows.last { $0.turnIndex <= turn && $0.itemKey != nil }
+    }
+
     init(
         turns: [ChatTurn] = [], density: ChatDensity = .compact,
         handoff: SessionReadingHandoff? = nil, digest: ChatCatchUpDigest? = nil

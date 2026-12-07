@@ -6,6 +6,29 @@ import ViewInspector
 
 @MainActor
 struct SessionChatViewTests {
+    @Test(arguments: [false, true])
+    func savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff: Bool) async throws {
+        let model = SessionChatModel()
+        let rows = (1...45).map { item($0, .message(body: ChatText("Message \($0)"))) }
+        let place = rows[12].key, remotePlace = rows[26].key
+        model.restoreReadingPlace(place, savedAt: Date(timeIntervalSince1970: 100)) { _ in }
+        let handoff = try JSONDecoder().decode(SessionReadingHandoff.self, from: JSONSerialization.data(withJSONObject: [
+            "from": ["id": "phone", "device": "iPhone"],
+            "last_read_key": JSONSerialization.jsonObject(with: JSONEncoder().encode(remotePlace)),
+            "handed_off_at": newerHandoff ? 101_000 : 99_000,
+        ]))
+        model.applyReadingHandoff(handoff, follow: true)
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        model.apply(.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) })))
+        let expected = newerHandoff ? remotePlace : place
+        try await settle(window, "saved reading place") {
+            model.continuityScrollTarget == nil && model.lastSeenKey == expected
+                && model.lastVisibleKey != rows.last?.key && model.lastVisibleKey != nil
+        }
+        #expect(!model.isFollowingLatest)
+    }
+
     @Test func loadingEmptyFactsAndReadFailureSayDifferentThings() throws {
         let model = SessionChatModel()
         var retries = 0

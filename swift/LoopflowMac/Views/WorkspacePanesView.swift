@@ -558,7 +558,7 @@ struct SessionPaneView: View {
                         focusPane()
                     }
                 )) {
-                    ForEach(SessionPaneMode.allCases, id: \.self) { mode in
+                    ForEach(SessionChatStateStore.Mode.allCases, id: \.self) { mode in
                         Text(verbatim: mode.rawValue).tag(mode)
                     }
                 }
@@ -928,7 +928,7 @@ struct SessionPaneView: View {
         }
         .onChange(of: mode == .chat ? key : nil, initial: true) { _, visibleKey in
             peeking = nil
-            if let visibleKey { transcripts.open(visibleKey, in: sessions) }
+            if let visibleKey { transcripts.open(visibleKey, in: sessions, headless: headless != nil) }
         }
         .onChange(of: isFocused) { _, focused in
             if !focused { peeking = nil }

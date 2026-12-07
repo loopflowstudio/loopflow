@@ -96,8 +96,7 @@ struct SessionPaneChatTests {
         let transcripts = SessionTranscriptRegistry.shared
         for pane in workspace.multiplexer.layout.allPanes {
             let key = try #require(SessionTranscriptKey(pane: pane, workspace: workspace))
-            #expect(transcripts.mode(for: key) == .tui) // Headless Chat does not depend on the toggle.
-            let model = transcripts.open(key, in: sessions).model
+            let model = transcripts.open(key, in: sessions, headless: true).model
             let view = SessionPaneView(pane: pane, isFocused: true, sessions: sessions, workspace: workspace,
                                        context: context, onFocus: { _, _ in })
             let inspected = try view.inspect()

@@ -95,7 +95,12 @@ public final class SessionChatModel {
     public private(set) var catchUpDigest: ChatCatchUpDigest?
     @ObservationIgnored private var away: AwayCursor?
     private(set) var continuityNotice: String?
-    var lastVisibleKey: ChatItemKey?
+    var lastVisibleKey: ChatItemKey? {
+        didSet { if oldValue != lastVisibleKey { reportReadingPlace() } }
+    }
+    private var restoringPlace: ChatItemKey?
+    @ObservationIgnored private var localReadingSavedAt: Date?
+    @ObservationIgnored private var readingPlaceChanged: ((ChatItemKey?) -> Void)?
     private var followHandoff = false
     private var followDigest = false
 
@@ -217,10 +222,34 @@ public final class SessionChatModel {
 
     func dismissContinuityNotice() { continuityNotice = nil }
 
+    /// A detached place is the same item key a handoff would carry.
+    public func restoreReadingPlace(_ place: ChatItemKey?, savedAt: Date,
+                                    onChange: @escaping (ChatItemKey?) -> Void) {
+        readingPlaceChanged = onChange
+        localReadingSavedAt = savedAt
+        restoringPlace = place
+        if let place {
+            lastSeenKey = place
+            isFollowingLatest = false
+        }
+    }
+
+    private func reportReadingPlace() {
+        if isFollowingLatest {
+            readingPlaceChanged?(nil)
+        } else if let key = restoringPlace ?? lastVisibleKey ?? lastSeenKey {
+            readingPlaceChanged?(key)
+        }
+    }
+
     func applyReadingHandoff(_ handoff: SessionReadingHandoff?, follow: Bool) {
         guard handoff != readingHandoff else { return }
         readingHandoff = handoff
-        followHandoff = handoff != nil && follow
+        followHandoff = follow && handoff.map { $0.recordedAt > (localReadingSavedAt ?? .distantPast) } == true
+        if followHandoff, restoringPlace != nil {
+            restoringPlace = handoff?.lastReadKey
+            lastSeenKey = restoringPlace
+        }
         projectTimeline()
     }
 
@@ -238,6 +267,9 @@ public final class SessionChatModel {
         if followHandoff, let key = readingHandoff?.lastReadKey, timeline.indexByID[.handoffRule(key)] != nil {
             return .handoffRule(key)
         }
+        if let restoringPlace {
+            return timeline.rowContaining(restoringPlace)?.id
+        }
         if followDigest, let key = catchUpDigest?.anchor, timeline.indexByID[.catchUpDigest(key)] != nil {
             return .catchUpDigest(key)
         }
@@ -252,10 +284,17 @@ public final class SessionChatModel {
             lastSeenKey = key
         case .catchUpDigest(let key):
             lastSeenKey = presentKeys.contains(key) ? key : nil
+        case .item, .reads:
+            guard let restoringPlace else { return }
+            lastSeenKey = restoringPlace
         default: return
         }
+        // Persist the target until the scroll view reports its new visible rows.
+        lastVisibleKey = lastSeenKey
+        restoringPlace = nil
         followDigest = false
-        setFollowingLatest(false)
+        isFollowingLatest = false
+        reportReadingPlace()
     }
 
     private func projectTimeline() {
@@ -478,8 +517,10 @@ public final class SessionChatModel {
     public func dismissReadingLayer() -> Bool { handleEscape() }
 
     public func setFollowingLatest(_ following: Bool) {
+        restoringPlace = nil
         isFollowingLatest = following
         if following { lastSeenKey = latestKey }
+        reportReadingPlace()
     }
 
     /// Nil when the old anchor is outside the loaded window. We can't know the

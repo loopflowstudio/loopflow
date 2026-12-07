@@ -59,6 +59,7 @@ struct ChatCommandList: View {
     @State private var index = 0
     @FocusState private var focused: Bool
     @Environment(\.palette) private var palette
+    @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
 
     private var filtered: [SessionChatCommand] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,7 +95,9 @@ struct ChatCommandList: View {
                                     HStack(spacing: Spacing.md) {
                                         Text(verbatim: command.title)
                                         Spacer()
-                                        Text(verbatim: command.keys).foregroundStyle(palette.textSecondary)
+                                        if hardwareKeyboardConnected {
+                                            Text(verbatim: command.keys).foregroundStyle(palette.textSecondary)
+                                        }
                                     }
                                     .padding(.horizontal, Spacing.sm)
                                     .frame(minHeight: HitTarget.control)

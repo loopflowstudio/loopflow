@@ -23,6 +23,12 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     private let endpoint: ServerEndpoint
     private let openTerminal: @MainActor (URL, String) async throws -> any TerminalCarrier
     private var opening: Task<ServerLink, any Error>?
+    private var connectionID: UUID?
+    private weak var linkObserver: PendingChanges?
+
+    public func reportControlLink(to observer: PendingChanges) {
+        linkObserver = observer
+    }
 
     public convenience init(savedMachine: SavedMachine) {
         self.init(savedMachine: savedMachine, endpoint: .machine(savedMachine.endpoint))
@@ -104,6 +110,10 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// The Machine's Waves that are still in use.
     public func waves() async throws -> [Wave] {
         try await query.allWaves().filter { $0.status != .abandoned }
+    }
+
+    public func machines() async throws -> [Machine] {
+        try await query.machines()
     }
 
     /// The Machine's `theme:` text; nil when it names none.
@@ -243,12 +253,29 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         while let cached = opening {
             let link = try await cached.value
             if await !link.isClosed { return link }
-            if opening == cached { opening = nil }
+            if opening == cached {
+                linkObserver?.linkLost()
+                opening = nil
+            }
         }
+        let id = UUID()
+        connectionID = id
         let task = Task {
-            do { return try await openPairedLink() } catch {
+            do {
+                let link = try await openPairedLink()
+                try await link.onClose { [weak self] in
+                    Task { @MainActor in
+                        guard let self, self.connectionID == id else { return }
+                        self.connectionID = nil
+                        self.linkObserver?.linkLost()
+                    }
+                }
+                if connectionID == id { linkObserver?.linkReturned() }
+                return link
+            } catch {
                 // Clear the failed opening before any waiter receives its error.
                 opening = nil
+                if ServerLink.lostLink(error) { linkObserver?.linkLost() }
                 throw error
             }
         }

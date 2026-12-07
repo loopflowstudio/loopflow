@@ -6,6 +6,32 @@ import Testing
 
 @MainActor
 struct MobileControlConnectionTests {
+    @Test func idleControlLossAndReturnDoNotNeedATaskListReading() async throws {
+        let first = PhoneControlPeer(machine: "paired-machine")
+        let next = PhoneControlPeer(machine: "paired-machine")
+        defer { first.close(); next.close() }
+        let peers = Mutex([first, next])
+        let endpoint = ServerEndpoint(
+            client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+            control: { try peers.withLock {
+                guard !$0.isEmpty else { throw RegistryQueryError("Unexpected hello") }
+                return $0.removeFirst()
+            } },
+            ticketed: { throw RegistryQueryError("Unexpected ticket") })
+        let client = RemoteMobileClient(
+            savedMachine: SavedMachine(endpoint: try #require(URL(string: "https://machine.invalid")), machineID: "paired-machine"),
+            endpoint: endpoint)
+        let changes = PendingChanges(send: { _, _ in nil }, transportReportsLink: true)
+        client.reportControlLink(to: changes)
+        #expect(try await client.themeChoice() == "fixture-theme")
+        #expect(changes.link == .connected)
+
+        first.close()
+        try await eventually("control closes even with no subscriptions", timeout: .seconds(2)) { changes.link == .blip }
+        #expect(try await client.themeChoice() == "fixture-theme")
+        #expect(changes.link == .connected)
+    }
+
     @Test(arguments: [nil, "other-machine"] as [String?])
     func aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine: String?) async throws {
         let rejected = PhoneControlPeer(machine: machine)

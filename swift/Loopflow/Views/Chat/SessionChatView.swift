@@ -68,7 +68,9 @@ public struct SessionChatView: View {
     let waitingInTerminal: String?
     let referencePrefixes: Set<String>
     let hostSession: TranscriptSession?
+    let link: PendingChanges.Link
 
+    @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.copyText) private var copyText
@@ -83,13 +85,15 @@ public struct SessionChatView: View {
         actions: SessionChatActions,
         session: TranscriptSession? = nil,
         waitingInTerminal: String? = nil,
-        referencePrefixes: Set<String> = []
+        referencePrefixes: Set<String> = [],
+        link: PendingChanges.Link = .connected
     ) {
         self.model = model
         self.actions = actions
         self.hostSession = session
         self.waitingInTerminal = waitingInTerminal
         self.referencePrefixes = referencePrefixes
+        self.link = link
     }
 
     public var body: some View {
@@ -100,8 +104,8 @@ public struct SessionChatView: View {
                 ChatFindBar(model: model, label: find.label)
                 Divider()
             }
-            if let reason = model.reading.failure, model.reading.value != nil {
-                banner(staleTitle, sentence: reason) { retry }
+            if link == .connected, let reason = model.reading.failure, model.reading.value != nil {
+                banner(Self.staleTitle(for: model, session: session), sentence: reason) { retry }
             }
             if let waitingInTerminal, let openTerminal = actions.openTerminal,
                model.lastReadSucceeded, session?.isHeadless != true {
@@ -119,14 +123,29 @@ public struct SessionChatView: View {
             transcript
             Divider()
             ChatComposerView(model: model, isReadOnly: session?.isEndedHeadless == true,
-                             actions: actions, jumpToQuote: jumpToQuote)
+                             actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected)
         }
         .overlay(alignment: .top) {
             if model.commandListOpen {
-                ChatCommandList(commands: actions.commands(), close: model.closeCommandList)
+                ChatCommandList(commands: chatCommands, close: model.closeCommandList)
                     .padding(Spacing.md)
             }
         }
+        #if os(iOS)
+        .background {
+            if hardwareKeyboardConnected {
+                Group {
+                    ForEach(mobileCommands, id: \.command.id) { action in
+                        Button(action.command.title, action: action.command.perform).keyboardShortcut(action.shortcut)
+                    }
+                    Button("Chat commands", action: model.openCommandList).keyboardShortcut("k")
+                }
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        #endif
         .task(id: FindScan(query: model.find?.query, revision: model.timelineRevision, prefixes: referencePrefixes)) {
             await model.refreshFind(referencePrefixes: referencePrefixes)
         }
@@ -143,7 +162,7 @@ public struct SessionChatView: View {
             if following { position.scrollTo(edge: .bottom) }
         }
         .onKeyPress(.escape) {
-            model.dismissReadingLayer() ? .handled : .ignored
+            hardwareKeyboardConnected && model.dismissReadingLayer() ? .handled : .ignored
         }
         .task(id: model.flashedQuote) {
             guard model.flashedQuote != nil else { return }
@@ -173,6 +192,25 @@ public struct SessionChatView: View {
     }
 
     private var session: TranscriptSession? { model.session ?? hostSession }
+
+    private var chatCommands: [SessionChatCommand] {
+        #if os(iOS)
+        mobileCommands.map(\.command) + actions.commands()
+        #else
+        actions.commands()
+        #endif
+    }
+
+    #if os(iOS)
+    private var mobileCommands: [(command: SessionChatCommand, shortcut: KeyboardShortcut)] {
+        [
+            (.init(id: "find", title: "Find in transcript", keys: "⌘F", perform: model.openFind), .init("f")),
+            (.init(id: "detail", title: "Cycle transcript detail", keys: "⌘⇧D", perform: model.cycleDensity),
+             .init("d", modifiers: [.command, .shift])),
+            (.init(id: "stash", title: "Stash or restore draft", keys: "⌘S", perform: model.toggleStash), .init("s")),
+        ]
+    }
+    #endif
 
     private var toolbar: some View {
         @Bindable var model = model
@@ -273,7 +311,7 @@ public struct SessionChatView: View {
             } else {
                 timeline(hasOlder: value.hasOlder)
             }
-        } else if let reason = model.reading.failure {
+        } else if link == .connected, let reason = model.reading.failure {
             StateView("Transcript unreadable", sentence: reason) { retry }
         } else {
             StateView("Reading transcript")
@@ -303,6 +341,9 @@ public struct SessionChatView: View {
             .padding(.horizontal, Spacing.lg)
             .padding(.vertical, Spacing.md)
         }
+        #if os(iOS)
+        .scrollDismissesKeyboard(.interactively)
+        #endif
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($position, anchor: .top)
         .onScrollTargetVisibilityChange(idType: ChatTimelineProjection.Row.ID.self, threshold: 0.01) {
@@ -436,9 +477,10 @@ public struct SessionChatView: View {
             .buttonStyle(LoopflowButtonStyle())
     }
 
-    private var staleTitle: String {
+    @MainActor
+    public static func staleTitle(for model: SessionChatModel, session: TranscriptSession? = nil) -> String {
         let time = model.receivedAt?.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
-        if session?.isEndedHeadless == true {
+        if (model.session ?? session)?.isEndedHeadless == true {
             return time.map { "As of \($0)" } ?? "Last good reading"
         }
         if model.reading.value?.turns.last?.state == .running {

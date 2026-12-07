@@ -1,0 +1,49 @@
+import LoopflowMobile
+import Testing
+
+struct MobilePanelDeckTests {
+    @Test func aTaskOpensItsConversationOrCheckoutAndWithoutOneTheTrackCannotMove() {
+        var deck = MobilePanelDeck()
+        deck.drag(deltaX: -300, width: 300)
+        deck.step(1)
+        #expect(deck.position == -1)
+        #expect(deck.resting == .list)
+        #expect(!deck.isDragging)
+
+        deck.selectTask(hasConversation: false)
+        #expect(deck.resting == .checkout)
+        deck.selectTask(hasConversation: true)
+        #expect(deck.resting == .chat)
+        deck.clearTask()
+        #expect(deck.resting == .list)
+    }
+
+    @Test func resizingDuringADragPreservesTravelAlreadyMade() {
+        var deck = MobilePanelDeck()
+        deck.selectTask(hasConversation: true)
+        deck.drag(deltaX: -100, width: 400)
+        #expect(deck.position == 0.25)
+        deck.drag(deltaX: -40, width: 800)
+        #expect(abs(deck.position - 0.30) < 0.0001)
+        #expect(deck.isVisible(.checkout))
+        #expect(deck.isVisible(.chat))
+        #expect(!deck.allowsHitTesting(.chat))
+        deck.endDrag(predictedRemainingX: -100, width: 800)
+        #expect(deck.resting == .checkout)
+        #expect(deck.allowsHitTesting(.checkout))
+    }
+
+    @Test func dragClampsAndPredictionCannotSkipAPanel() {
+        var deck = MobilePanelDeck()
+        deck.selectTask(hasConversation: true)
+        deck.rest(on: .list)
+        deck.drag(deltaX: -1500, width: 300)
+        #expect(deck.position == 1)
+        deck.endDrag(predictedRemainingX: -500, width: 300)
+        #expect(deck.resting == .chat)
+        deck.drag(deltaX: 30, width: 300)
+        deck.endDrag(predictedRemainingX: 0, width: 300)
+        #expect(deck.resting == .chat)
+        #expect(!MobilePanelDeck.isHorizontal(x: 60, y: 50))
+    }
+}

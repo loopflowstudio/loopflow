@@ -117,7 +117,7 @@ struct TaskWorkspaceView: View {
         }
         // A file pushed over Chat doesn't change the selected pane.
         .onChange(of: chat?.sessionID, initial: true) {
-            feed.sessionChats.select(chat)
+            feed.sessionChats.show(deck: chat, sheet: nil)
         }
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }

@@ -27,6 +27,8 @@ final class TaskFeed {
         }
     }
     private(set) var waves: [Wave] = []
+    private(set) var machineLabels: [String: String]?
+    private(set) var receivedAt: Date?
     /// This Machine's changes shown before the reading that shows them.
     let pendingChanges: PendingChanges
     /// The app's one Notice.
@@ -57,7 +59,7 @@ final class TaskFeed {
         sessionChats = SessionChats(client: client)
         saved = SavedReadings(machine: client.savedMachine.machineID)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
-                                        describe: machineConnectionMessage)
+                                        describe: machineConnectionMessage, transportReportsLink: true)
         pendingChanges.report(to: notices)
     }
 
@@ -132,21 +134,25 @@ final class TaskFeed {
     private var subscription: String { "tasks-\(filter.rawValue)\(wave.map { "-\($0)" } ?? "")" }
 
     func start() async {
+        client.reportControlLink(to: pendingChanges)
         stop()
         let current = generation
         waiting = requested ?? Perf.begin("find_work", scenario: filter.rawValue)
         requested = nil
         // The last reading under each filter, shown at once while the Machine answers.
         let (subscription, saved) = (subscription, saved)
-        let restored = await Task.detached(priority: .userInitiated) {
-            saved.load(subscription).flatMap { try? RemoteTaskObservation.decode(frame: RawJSON($0)).reading }
+        let (restored, savedAt) = await Task.detached(priority: .userInitiated) {
+            (saved.load(subscription).flatMap { try? RemoteTaskObservation.decode(frame: RawJSON($0)).reading },
+             saved.savedAt(subscription))
         }.value
         guard current == generation else { return }
         if let restored, restored.failure == nil {
             tasks = restored
+            receivedAt = savedAt
             Perf.launch("tasks_saved")
         } else {
             tasks = .loading
+            receivedAt = nil
         }
         let observation = InteractionTrace.$current.withValue(waiting) {
             client.observeTasks(expression: filter.expression(wave: wave), saved: saved, subscription: subscription)
@@ -156,7 +162,6 @@ final class TaskFeed {
             do {
                 for try await update in observation.readings {
                     guard let self, current == self.generation else { return }
-                    self.pendingChanges.linkReturned()
                     self.pendingChanges.read("tasks", update)
                     if let reason = update.failure {
                         self.waiting?.finish(.failed)
@@ -166,16 +171,20 @@ final class TaskFeed {
                     }
                     guard self.tasks.yields(to: update) else { continue }
                     if update != self.tasks { self.tasks = update }
+                    self.receivedAt = .now
                     Perf.launch("tasks_current")
                     self.reading += 1
                     if self.waves.isEmpty, let found = try? await self.client.waves() { self.waves = found }
+                    if self.machineLabels == nil, let machines = try? await self.client.machines() {
+                        self.machineLabels = Dictionary(machines.map { ($0.id, $0.label ?? $0.id) },
+                                                        uniquingKeysWith: { first, _ in first })
+                    }
                 }
                 throw RegistryQueryError("Task updates ended.")
             } catch {
                 guard let self, current == self.generation else { return }
                 self.waiting?.finish(.failed)
                 self.stop()
-                if ServerLink.lostLink(error) { self.pendingChanges.linkLost() }
                 self.failed(machineConnectionMessage(error))
             }
         } }
@@ -436,7 +445,7 @@ struct TaskListView: View {
         .tint(theme.palette.accentInk)
         .onChange(of: repository) { feed.wave = nil }
         .onChange(of: selectedTask != nil || showingCreated) { _, hasWorkspace in
-            if !hasWorkspace { feed.sessionChats.select(nil) }
+            if !hasWorkspace { feed.sessionChats.show(deck: nil, sheet: nil) }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             // The stack stays present while a transcript file covers the workspace.

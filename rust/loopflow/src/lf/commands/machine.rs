@@ -17,7 +17,6 @@ use loopflow_execution::read_stream::{Subscription, Transport, Watch};
 use loopflow_execution::store::Store;
 use loopflow_model::contract::ReadyItemKind;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
-use loopflow_model::id::RunId;
 
 pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
@@ -301,7 +300,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             return Ok(());
         }
         MachineCommand::Run { run_id, json } => {
-            let run = loopflow_execution::ops::machine_state::run(&RunId::from_raw(run_id))?;
+            let run = loopflow_execution::ops::run::status_for_selector(run_id)?;
             if *json {
                 println!("{}", serde_json::to_string(&run)?);
             } else {
@@ -314,6 +313,14 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 }
             }
             return Ok(());
+        }
+        MachineCommand::Runs { issue, after, json } => {
+            return super::graph_inventory::list_runs(
+                &std::env::current_dir()?,
+                issue.as_deref(),
+                after.as_deref(),
+                *json,
+            );
         }
         MachineCommand::Self_ { json } => {
             let machine = local_machine().await?;
@@ -543,6 +550,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
         | MachineCommand::Self_ { .. }
         | MachineCommand::Ready { .. }
         | MachineCommand::Run { .. }
+        | MachineCommand::Runs { .. }
         | MachineCommand::State { .. }
         | MachineCommand::Doctor { .. } => {
             unreachable!(

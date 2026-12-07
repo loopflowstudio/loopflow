@@ -486,7 +486,7 @@ async fn run_async(command: &SessionCommand, cli: &crate::lf::Cli) -> anyhow::Re
                 if *json {
                     println!("{}", serde_json::json!({ "task": task }));
                 } else {
-                    println!("Task {task} is here; `lf task run {task}` continues it");
+                    println!("Task {task} is here; `lf run {task}` continues it");
                 }
                 return Ok(());
             };

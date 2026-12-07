@@ -1108,7 +1108,7 @@ impl Read {
             Self::ReadyList => value(&loopflow_execution::ops::machine_state::ready()?),
             Self::MachineStateGet => value(&loopflow_execution::ops::machine_state::machine()?),
             Self::WorkspaceList => value(&loopflow_execution::ops::workspace::list()?),
-            Self::RunGet { run_id } => value(&loopflow_execution::ops::machine_state::run(run_id)?),
+            Self::RunGet { run_id } => value(&loopflow_execution::ops::run::status(run_id)?),
             Self::DesktopPortfolio => value(&loopflow_execution::portfolio::read()?),
             Self::ConfigSettings {
                 directory,

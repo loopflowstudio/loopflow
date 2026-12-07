@@ -20,7 +20,7 @@ use crate::ops::task_ownership::OwnershipChange;
 use crate::read_stream::{Subscription, Transport};
 use loopflow_model::comment::TaskComments;
 use loopflow_model::durable::TaskOwnership;
-use loopflow_model::id::LfProcessId;
+use loopflow_model::id::{LfProcessId, RunId};
 
 /// What `task.run` started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -34,6 +34,7 @@ pub enum TaskRun {
         /// The run can reach a merging step before stopping, and nobody turned
         /// auto off.
         merges: bool,
+        run_id: RunId,
         graph_process: LfProcessId,
         /// Where the run's output goes once its launcher lets go; null while a
         /// terminal (`-b`, `-i`) keeps it.
@@ -53,12 +54,13 @@ impl TaskRun {
                 issue,
                 run,
                 merges,
-                graph_process,
+                run_id,
                 log: Some(log),
+                ..
             } => Some(format!(
-                "{issue} · {run} running as Graph run {graph_process}{}\n  follow: lf task status {issue}\n  log:    {}",
+                "{issue} · {run} running as Run {run_id}{}\n  follow: lf run status {run_id}\n  log:    {}",
                 if *merges {
-                    format!("\n  merges: this run may merge the PR; `lf task auto off {issue}` stops it")
+                    format!("\n  merges: this run may merge the PR; `lf work auto off {issue}` stops it")
                 } else {
                     String::new()
                 },
@@ -66,7 +68,7 @@ impl TaskRun {
             )),
             Self::Running { log: None, .. } => None,
             Self::Waiting { issue, step } => Some(format!("Task {issue} waits at {step}")),
-            Self::Ended { issue } => Some(format!("Task {issue} reached the end of its graph")),
+            Self::Ended { issue } => Some(format!("Task {issue} reached the end of its Flow")),
         }
     }
 }
@@ -412,12 +414,14 @@ mod tests {
             "../../tests/fixtures/dto/server/task_running.json"
         ));
         let text = running.render().unwrap();
-        assert!(text.contains("running as Graph run"));
+        assert!(text.contains("running as Run run_"));
+        assert!(text.contains("follow: lf run status run_"));
         assert!(!text.contains("may merge the PR"));
         let TaskRun::Running {
             issue,
             run,
             graph_process,
+            run_id,
             log,
             ..
         } = running
@@ -429,12 +433,13 @@ mod tests {
             run,
             merges: true,
             graph_process,
+            run_id,
             log,
         };
         assert!(merging
             .render()
             .unwrap()
-            .contains("this run may merge the PR; `lf task auto off LOO-1` stops it"));
+            .contains("this run may merge the PR; `lf work auto off LOO-1` stops it"));
         let off: AutoOff = result(include_str!(
             "../../tests/fixtures/dto/server/task_auto_off_answer.json"
         ));
@@ -450,7 +455,7 @@ mod tests {
         );
         assert_eq!(
             ended.render().unwrap(),
-            "Task LOO-1 reached the end of its graph"
+            "Task LOO-1 reached the end of its Flow"
         );
     }
 }

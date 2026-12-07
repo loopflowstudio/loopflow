@@ -160,7 +160,7 @@ approver needs no terminal, so unattended sign-ins use one.
 ```bash
 lf ondemand add code --provider daytona --vcpus 4 --memory-gb 8 --max 2 \
   --max-usd-per-hour 0.40 --logins codex,github
-lf work run LOO-570 --rent code
+lf run LOO-570 --rent code
 ```
 
 Task placement signs in to the template's `--logins` or, when unset, to the

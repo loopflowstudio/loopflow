@@ -319,8 +319,8 @@ state when at least two can be grouped, for example `2 other Sessions: 1
 received it, 1 set to wake`. The run and Task conversation always appear by name.
 
 Pass `--json` for the same text in `delivery.sentence` and each reader's ID
-in `delivery.sessions[].session`. `lf session list` shows IDs alongside
-conversation titles. `lf session list --headless` includes running workers.
+in `delivery.sessions[].session`. `lf session ls` shows IDs alongside
+conversation titles. `lf session ls --headless` includes running workers.
 Use the ID with `lf session steers` to see what's holding up pending steers.
 Its JSON field `waiting` is `null` when none are pending. A steer stays
 pending until delivery is recorded.

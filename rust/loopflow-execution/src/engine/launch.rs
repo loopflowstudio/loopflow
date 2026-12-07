@@ -269,7 +269,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error.message.contains("lf work run LOO-804"));
+        assert!(error.message.contains("lf run LOO-804"));
         assert!(error.message.contains("liveness could not be determined"));
         assert!(error
             .message

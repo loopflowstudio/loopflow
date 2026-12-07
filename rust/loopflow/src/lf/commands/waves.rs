@@ -2197,7 +2197,7 @@ async fn snapshot_task_detail(
     } else if unassigned(&runtime) {
         NextMove {
             owner: NextMoveOwner::User,
-            reason: "Unassigned; nothing moves it until `lf work claim` or `lf work run`".into(),
+            reason: "Unassigned; nothing moves it until `lf work claim` or `lf run`".into(),
         }
     } else if let Some((_, review)) = &breakpoint {
         NextMove {

@@ -347,7 +347,10 @@ a checkpoint (prefer the two-line `- explore` / `- checkpoint` form in new
 Flows). A Run already in progress finishes in the Flow captured when it
 started; its recorded step numbers stay the same in history.
 
-Inspect and manage Runs with `lf run`:
+Inspect and manage Runs with `lf run`. The list shows one row per Run, newest
+admission first. Its IDs work with `lf run status`, even after a Run continues
+past a checkpoint. Pass the last ID as `--after <run-id>` to read the next
+page with the same filters.
 
 ```bash
 lf run ls                                 # recent and active Runs
@@ -389,10 +392,12 @@ an existing YAML file path or parses inline YAML directly through the same Flow
 compiler, resolves its Skills in the Workspace checkout, and freezes the
 compiled definition onto the Run at admission — so recovery and Machine moves
 never re-read `.lf/scratch/migrate-flow.yaml`. `lf run status <run-id> --json`
-(`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. A Flow with no
-checkpoint runs straight to `ended`. Pass `--request-id` if you need to retry
-the admission and recover the same Run ID. A second answer for an already
-answered checkpoint returns `already_answered` with the winning answer.
+(`run.get`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
+of an ephemeral Flow finishes the Run without completing the Work. A primary
+Run of a named Flow still requests Work completion when it reaches the end.
+Pass `--request-id` to retry admission and recover the same Run ID. A second
+answer for an already answered checkpoint returns `already_answered` with the
+winning answer.
 
 At most one live primary Run holds a Workspace at a time — including while
 waiting at a checkpoint or recovering after a carrier exit — until it ends,
@@ -400,7 +405,8 @@ fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Non-primary
 Runs started with `lf run standalone <flow>` run beside the primary Run
 without moving its cursor. Continue a parked standalone Run with
-`lf run continue <process-id>`.
+`lf run continue <process-id>`, using the exact handle printed at the checkpoint.
+`lf run status` accepts that handle as well as the stable Run ID.
 
 ### Build and customize review pages
 

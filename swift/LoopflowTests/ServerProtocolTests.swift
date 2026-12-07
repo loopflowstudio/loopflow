@@ -397,6 +397,7 @@ struct ServerProtocolTests {
             Issue.record("Missing task.run result"); return
         }
         #expect(running["state"] == .string("running"))
+        #expect(running["run_id"] == .string("run_12345678901234567890123456789012"))
         #expect(running["graph_process"] == .string("85c31c1e-850c-4821-878d-55527b6dba46"))
         guard case .response(_, _, .object(let autoOn)) = try answer("task_auto_on_answer") else {
             Issue.record("Missing task.auto.on result"); return

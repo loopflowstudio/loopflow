@@ -51,7 +51,7 @@ fn session_task_in(conn: &rusqlite::Connection, session: &str) -> StoreResult<Op
 }
 
 /// SQL for the Task whose checkout is exactly `root`, lower id on a shared root.
-pub(super) fn checkout_at(root: &str) -> String {
+fn checkout_at(root: &str) -> String {
     format!(
         "(SELECT c.work_id FROM workspaces c INDEXED BY workspaces_live_root
           WHERE c.ended_at IS NULL AND c.work_id IS NOT NULL
@@ -424,8 +424,7 @@ pub(super) fn set_task_auto_in(
 
 /// The run `carrier` started stopped at `step`, or reached `end`: put the
 /// Task there. A Task another run or a person moved meanwhile stays put.
-/// Returns whether this put the Task at `end`, which requests completion
-/// unless the Task is paused.
+/// Returns whether this put the Run at `end`.
 fn arrive_in(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
@@ -464,8 +463,8 @@ fn arrive_in(
         )?;
     }
     let ended = arrived && step == END;
-    if ended && !super::task_pause::is_paused_in(tx, task)? {
-        super::children::request_completion_in(tx, task, None)?;
+    if ended {
+        super::runs::complete_work_at_end(tx, task)?;
     }
     Ok(ended)
 }
@@ -919,7 +918,7 @@ impl SqliteStore {
     }
 
     /// The run `carrier` carries stopped at `step` (or reached `end`): put the
-    /// Task there. Returns whether it reached `end`, requesting completion.
+    /// Task there. Returns whether the Run reached `end`.
     pub fn arrive_task_graph(
         &self,
         task: &TaskId,
@@ -963,7 +962,7 @@ impl SqliteStore {
             )? > 0;
             if ended {
                 super::runs::close_stop_in(&tx, task)?;
-                super::children::request_completion_in(&tx, task, None)?;
+                super::runs::complete_work_at_end(&tx, task)?;
             }
             ended
         };

@@ -493,7 +493,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
             assert!(reason.starts_with("Setup stopped"), "{text}");
             assert!(
                 reason.ends_with(&format!(
-                    "Reopen the conversation or run `lf work run {issue}` to retry."
+                    "Reopen the conversation or run `lf run {issue}` to retry."
                 )),
                 "{text}"
             );

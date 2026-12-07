@@ -550,7 +550,7 @@ fn desktop_rejects_linux_before_machine_routing_or_work_preparation() {
         assert!(!output.status.success());
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(error.contains("require macOS"), "{error}");
-        assert!(error.contains("lf task status"), "{error}");
+        assert!(error.contains("lf work show"), "{error}");
         assert!(!home.path().join(".lf/loopflow.db").exists());
     }
 }

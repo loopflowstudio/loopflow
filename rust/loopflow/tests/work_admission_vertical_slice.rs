@@ -441,7 +441,7 @@ fn run_admission_recovers_a_dropped_reply_across_cli_and_server() {
         assert_eq!(refusal.code, ErrorCode::Conflict);
         if id == "req-fresh" {
             assert!(refusal.message.contains(&run_id));
-            assert!(refusal.message.contains("lf work run"));
+            assert!(refusal.message.contains("lf run"));
         }
     }
     assert_eq!(

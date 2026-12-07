@@ -18677,6 +18677,9 @@
               "description": "The graph and where the run set out: `code from implement`.",
               "type": "string"
             },
+            "run_id": {
+              "type": "string"
+            },
             "state": {
               "const": "running",
               "type": "string"
@@ -18687,6 +18690,7 @@
             "issue",
             "run",
             "merges",
+            "run_id",
             "graph_process",
             "log"
           ],
@@ -22828,6 +22832,7 @@
             "log": "/Users/maya/.lf/logs/graph-85c31c1e-850c-4821-878d-55527b6dba46.log",
             "merges": false,
             "run": "code from implement",
+            "run_id": "run_12345678901234567890123456789012",
             "state": "running"
           }
         },
@@ -22868,6 +22873,7 @@
             "log": "/Users/maya/.lf/logs/graph-85c31c1e-850c-4821-878d-55527b6dba46.log",
             "merges": true,
             "run": "code from ship-review",
+            "run_id": "run_12345678901234567890123456789012",
             "state": "running"
           }
         },

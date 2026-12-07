@@ -25,7 +25,7 @@ where the repository or request calls for it.
 ## Land the notes
 
 Before any final, create a separate checkout from the remote default branch
-with `lf wt create`. Use the candidate's commit for promotion or pin the
+with `lf ws place`. Use the candidate's commit for promotion or pin the
 source commit for a direct final. Confirm existing notes cover that commit.
 To draft or update them, run `lf release-notes VERSION SHA`, preserve edits,
 and check that the reported range ends at the selected SHA.

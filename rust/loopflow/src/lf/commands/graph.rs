@@ -74,19 +74,19 @@ pub fn run(
 /// at its breakpoint or at `end`.
 pub fn run_task_graph(cli: &Cli, repo: &Path, binding: Option<&WorkBinding>) -> Result<()> {
     let Some(WorkRef::Task(task)) = binding.map(|binding| &binding.work) else {
-        anyhow::bail!("`lf graph run` carries a Task's Graph; `lf task run` starts it");
+        anyhow::bail!("`lf graph run` carries a Task's Graph; `lf run` starts it");
     };
     let store = block_on(open_graph_store())?;
     store.sqlite.require_task_launch(task)?;
     let row = loopflow_execution::store::task_work::task_graph_row(&store.sqlite, task)?;
     let Some((graph, (start, carrier))) = row.and_then(|row| row.run.map(|run| (row.graph, run)))
     else {
-        anyhow::bail!("the Task is not on a run; `lf task run` starts one");
+        anyhow::bail!("the Task is not on a run; `lf run` starts one");
     };
     let parent = journal::current_parent_lf_process_id();
     anyhow::ensure!(
         parent.as_ref() == Some(&carrier.id),
-        "the Task's run is carried by another `lf task run`; read `lf task status`"
+        "the Task's run is carried by another `lf run`; read `lf work show {task}`"
     );
     print_pipeline_header(&graph.name, &graph.steps);
     execute(
@@ -126,7 +126,7 @@ impl StandaloneContinuation {
         let parked = block_on(open_graph_store())?
             .sqlite
             .parked_graph(run)?
-            .with_context(|| format!("Graph run {run} is not parked at a breakpoint"))?;
+            .with_context(|| format!("Run {run} is not parked at a checkpoint"))?;
         if let Some(next) = parked.continued_by {
             anyhow::bail!("Graph run {run} has already been continued by {next}");
         }
@@ -578,6 +578,21 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
         }
         Ok(())
     };
+    let announce_running = |run, merges, graph_process: LfProcessId, log| {
+        let store = block_on(open_graph_store())?;
+        let run_id = store
+            .sqlite
+            .run_id_for_attempt(&graph_process)?
+            .context("the registered attempt must belong to a Run")?;
+        announce(&TaskRun::Running {
+            issue: issue.clone(),
+            run,
+            merges,
+            run_id,
+            graph_process,
+            log,
+        })
+    };
     let (step, merges, cursor) = match start {
         TaskRunStart::Run {
             step,
@@ -590,28 +605,21 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
             merges,
             graph_process,
         } => {
-            return announce(&TaskRun::Running {
-                log: Some(loopflow_execution::process::launch_log::graph_log_path(
-                    graph_process.as_str(),
-                )),
-                issue,
-                run,
-                merges,
-                graph_process,
-            })
+            let log =
+                loopflow_execution::process::launch_log::graph_log_path(graph_process.as_str());
+            return announce_running(run, merges, graph_process, Some(log));
         }
         TaskRunStart::Ended => return announce(&TaskRun::Ended { issue }),
     };
     // This process carries the run; its Graph process writes where the
     // Task stopped. A run that never arrives leaves the Task to start it again.
     run_task_graph_for(cli, &task, &step, cursor, &mut |graph, log| {
-        announce(&TaskRun::Running {
-            issue: issue.clone(),
-            run: step.clone(),
+        announce_running(
+            step.clone(),
             merges,
-            graph_process: graph.clone(),
-            log: log.map(Path::to_path_buf),
-        })
+            graph.clone(),
+            log.map(Path::to_path_buf),
+        )
     })?;
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
 }

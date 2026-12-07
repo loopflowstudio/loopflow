@@ -202,7 +202,7 @@ conversation, or launch with `--yolo`:
 lf -a agy --yolo implement
 ```
 
-Headless steps (`lf work run`, `lf -b`) are not sandboxed.
+Headless steps (`lf run`, `lf -b`) are not sandboxed.
 
 ## Claude refuses to skip permissions
 

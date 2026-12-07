@@ -109,7 +109,7 @@
                   <code>LOO-1199</code>
                   <span class="arch-badge is-external">Connection: Linear Issue</span>
                   <span class="arch-badge is-local">Lazy Workspace + Graph</span>
-                  <span class="arch-node-meta">Acquired a sibling Git worktree, branch, and frozen Graph cursor when started via <code>lf work run</code></span>
+                  <span class="arch-node-meta">Acquired a sibling Git worktree, branch, and frozen Graph cursor when started via <code>lf run</code></span>
                 </div>
               </li>
             </ul>
@@ -396,7 +396,7 @@ lf run LOO-1199</code></pre>
     <p>One running Graph process holding compiled steps and cursor in memory while spawning plain step commands.</p>
     <ul>
       <li>Mechanical steps create no <code>Session</code>; routing steps read structured answers from their step <code>Session</code>.</li>
-      <li>A stopped Graph is history; nothing resumes it, and <code>lf work run</code> starts a fresh one from the saved cursor.</li>
+      <li>A stopped Graph is history; nothing resumes it, and <code>lf run</code> starts a fresh one from the saved cursor.</li>
     </ul>
   </div>
 </div>
@@ -471,7 +471,7 @@ lf run LOO-1199</code></pre>
     <!-- Row 3: Graph runner -> Worker -->
     <rect x="14" y="218" width="152" height="54" rx="6" class="svg-box-muted"></rect>
     <text x="26" y="240" class="svg-title">Trigger command</text>
-    <text x="26" y="258" class="svg-mono">lf work run</text>
+    <text x="26" y="258" class="svg-mono">lf run</text>
 
     <line x1="166" y1="245" x2="210" y2="245" class="svg-edge-dashed" marker-end="url(#topo-arrow)"></line>
 
@@ -520,7 +520,7 @@ lf run LOO-1199</code></pre>
       <div><span class="arch-badge">Headless</span> <span class="arch-badge is-accent">Managed</span></div>
     </div>
     <div class="arch-boundary-body">
-      <p><strong>Where:</strong> Headless process bound to its Graph step or caller (<code>lf work run</code>, <code>lf work auto on</code>, landing <code>ci-fix</code>).</p>
+      <p><strong>Where:</strong> Headless process bound to its Graph step or caller (<code>lf run</code>, <code>lf work auto on</code>, landing <code>ci-fix</code>).</p>
       <p><strong>Server role:</strong> Reports turn boundaries and reads steers; keeps running if the server stops.</p>
     </div>
   </div>
@@ -636,7 +636,7 @@ lf run LOO-1199</code></pre>
       <h3>Graphs &amp; Steers</h3>
       <span class="arch-badge">Orchestration</span>
     </div>
-    <p>Taking up a Graph freezes its compiled steps on the <code>Work</code>. <code>lf work run</code> advances from the saved cursor to the next <code>interactive:</code> step (such as <code>ship-review</code>) unless <code>auto</code> is enabled.</p>
+    <p>Taking up a Graph freezes its compiled steps on the <code>Work</code>. <code>lf run</code> advances from the saved cursor to the next <code>interactive:</code> step (such as <code>ship-review</code>) unless <code>auto</code> is enabled.</p>
     <p><code>lf steer &lt;work&gt; "…"</code> appends Machine-local ordered imperatives delivered to active workers and conversations after a tool call or before the next turn, waking idle sessions. Receipts report exact reach: <code>owner</code>, <code>shared</code>, or <code>here</code>.</p>
   </div>
 

@@ -17,7 +17,7 @@ Match the recorded owner against `lf config user`:
 
 For each remaining Task of yours:
 - Leave live Graphs (`running: true`) alone.
-- On a stopped Graph, read the failed step's log, fix the cause if you can, and relaunch remaining work with `lf work run <issue> --reason '<what changed>'`. Report unchanged failures.
+- On a stopped Graph, read the failed step's log, fix the cause if you can, and relaunch remaining work with `lf run <issue> --reason '<what changed>'`. Report unchanged failures.
 - Never continue past an interactive step, approve a review, change direction, or arm a merge that wasn't asked for.
 - For merged PRs with no live Graph, verify the outcome holds, run `lf work complete <issue>`, and reread status.
 

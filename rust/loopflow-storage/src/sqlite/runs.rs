@@ -33,6 +33,21 @@ pub(super) fn close_stop_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
     Ok(())
 }
 
+/// An ephemeral Flow ends its Run, not its Work. Request completion only
+/// for a named Flow at end, in the same transaction as the arrival.
+pub(super) fn complete_work_at_end(tx: &Transaction<'_>, task: &TaskId) -> StoreResult<()> {
+    let named = tx
+        .prepare_cached(
+            "SELECT 1 FROM standing_runs WHERE task_id=?1 AND step='end'
+         AND NOT coalesce(json_extract(graph,'$.ephemeral'),0)",
+        )?
+        .exists([task.as_str()])?;
+    if named && !super::task_pause::is_paused_in(tx, task)? {
+        super::children::request_completion_in(tx, task, None)?;
+    }
+    Ok(())
+}
+
 pub(super) fn admit_in(
     tx: &Connection,
     task: &TaskId,
@@ -148,8 +163,8 @@ impl SqliteStore {
             let text = format!(
                 "{identifier} {title:?}, which this conversation conducts, waits at checkpoint \
                  {:?} and is closed, so it is yours to answer. Read it with \
-                 lf task status {identifier}, then answer: lf task reply --generation={} {} continue",
-                checkpoint.question, checkpoint.generation, checkpoint.run_step_id,
+                 lf work show {identifier}, then answer: lf run answer {} --generation={} continue",
+                checkpoint.question, checkpoint.run_step_id, checkpoint.generation,
             );
             super::steers::save_in(
                 &tx,
@@ -219,17 +234,32 @@ pub(super) fn waiting_checkpoints_in(conn: &Connection) -> StoreResult<Vec<Waiti
         .collect()
 }
 
-/// One Run as recorded: its standing position while it is still its Work's
-/// primary, and every step it took or stopped at, in order.
+/// One Run and every step it took or stopped at, in order.
 #[derive(Debug)]
 pub struct RunRecord {
+    pub header: RunHeader,
+    pub steps: Vec<RunStepRecord>,
+}
+
+/// The persisted definition and current position, without step history.
+#[derive(Debug)]
+pub struct RunHeader {
     pub run_id: RunId,
     pub work: Option<TaskId>,
     pub workspace_id: Option<WorkspaceId>,
     pub is_primary: bool,
     pub graph: String,
-    pub standing: Option<StandingPosition>,
-    pub steps: Vec<RunStepRecord>,
+    pub position: RunPosition,
+}
+
+#[derive(Debug)]
+pub enum RunPosition {
+    Standing(Box<StandingPosition>),
+    Replaced,
+    Standalone {
+        attempt: crate::graph_process::Execution,
+        waiting: bool,
+    },
 }
 
 /// A standing primary's saved position and the newest attempt carrying it.
@@ -290,12 +320,86 @@ impl SqliteStore {
         let tx = conn.savepoint()?;
         run_in(&tx, run_id)
     }
+
+    /// One page in admission order. Read the cursor and headers in the same snapshot.
+    pub fn run_headers(
+        &self,
+        repo: Option<&str>,
+        checkout: Option<&std::path::Path>,
+        work: Option<&str>,
+        after: Option<&RunId>,
+        limit: u32,
+    ) -> StoreResult<(Vec<RunHeader>, Option<RunId>)> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        let before = after
+            .map(|after| {
+                conn.query_row(
+                    "SELECT rowid FROM runs WHERE run_id=?1",
+                    [after.as_str()],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional()?
+                .ok_or_else(|| StoreError::InvalidData(format!("Unknown Run cursor {after}")))
+            })
+            .transpose()?
+            .unwrap_or(i64::MAX);
+        let work = work
+            .map(|address| {
+                let id = match repo {
+                    Some(repo) => super::work_detail::work_id_in(&conn, repo, checkout, address)?
+                        .map(|id| TaskId::from_raw(id.as_str())),
+                    None => super::children::resolve_task_id_in(&conn, address, None, None)?,
+                };
+                id.ok_or_else(|| StoreError::InvalidData(format!("Work {address:?} was not found")))
+            })
+            .transpose()?;
+        let ids = match (work, repo) {
+            (Some(work), _) => conn.prepare_cached(
+                "SELECT run_id FROM runs WHERE task_id=?1 AND rowid<?2 ORDER BY rowid DESC LIMIT ?3",
+            )?.query_map(params![work.as_str(), before, limit + 1], |row| row.get::<_, String>(0))?
+              .collect::<rusqlite::Result<Vec<_>>>()?,
+            (None, Some(repo)) => conn.prepare_cached(
+                "SELECT r.run_id FROM runs r WHERE r.rowid<?1 AND (
+                    EXISTS(SELECT 1 FROM tasks t WHERE t.id=r.task_id AND t.repository_id=?2)
+                    OR EXISTS(SELECT 1 FROM run_attempts a WHERE a.run_id=r.run_id AND a.repo=?3)
+                 ) ORDER BY r.rowid DESC LIMIT ?4",
+            )?.query_map(params![before, super::repositories::repository_id_in(&conn, repo)?.map(|id| id.to_string()), repo, limit + 1], |row| row.get::<_, String>(0))?
+              .collect::<rusqlite::Result<Vec<_>>>()?,
+            (None, None) => conn.prepare_cached(
+                "SELECT run_id FROM runs WHERE rowid<?1 ORDER BY rowid DESC LIMIT ?2",
+            )?.query_map(params![before, limit + 1], |row| row.get::<_, String>(0))?
+              .collect::<rusqlite::Result<Vec<_>>>()?,
+        };
+        let mut headers = Vec::with_capacity(ids.len().min(limit as usize));
+        for id in ids.iter().take(limit as usize) {
+            headers.extend(run_header_in(&conn, &RunId::from_raw(id))?);
+        }
+        let next = (ids.len() > limit as usize)
+            .then(|| headers.last().map(|header| header.run_id.clone()))
+            .flatten();
+        Ok((headers, next))
+    }
+
+    /// Registration associates an attempt with exactly one Run.
+    pub fn run_id_for_attempt(&self, attempt: &LfProcessId) -> StoreResult<Option<RunId>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query =
+            conn.prepare_cached("SELECT run_id FROM run_attempts WHERE lf_process_id=?1")?;
+        Ok(query
+            .query_row([attempt], |row| {
+                Ok(RunId::from_raw(row.get::<_, String>(0)?))
+            })
+            .optional()?)
+    }
 }
 
-fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
-    let Some((work, workspace_id, graph, standing, is_primary)) = conn
+fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
+    use super::graph_inventory::{read_run, run_columns};
+
+    let Some((work, workspace_id, graph, replaced, is_primary)) = conn
         .prepare_cached(
-            "SELECT task_id,workspace_id,graph,is_primary=1 AND replaced_at IS NULL,is_primary=1
+            "SELECT task_id,workspace_id,graph,replaced_at IS NOT NULL,is_primary=1
              FROM runs WHERE run_id=?1",
         )?
         .query_row([run_id.as_str()], |row| {
@@ -311,16 +415,41 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
     else {
         return Ok(None);
     };
-    let standing = match work.as_ref().filter(|_| standing) {
-        Some(work) => task_work::task_graph_row(conn, work)?
-            .map(|saved| -> StoreResult<_> {
-                Ok(StandingPosition {
-                    latest_attempt: super::run_admission::latest_attempt_in(conn, work, &saved)?,
-                    saved,
-                })
-            })
-            .transpose()?,
-        None => None,
+    let position = if is_primary {
+        if replaced {
+            RunPosition::Replaced
+        } else {
+            let work = work.as_ref().ok_or(StoreError::NotFound)?;
+            let saved = task_work::task_graph_row(conn, work)?.ok_or(StoreError::NotFound)?;
+            let latest_attempt = super::run_admission::latest_attempt_in(conn, work, &saved)?;
+            RunPosition::Standing(Box::new(StandingPosition {
+                saved,
+                latest_attempt,
+            }))
+        }
+    } else {
+        let (attempt, waiting) = conn
+            .prepare_cached(&format!(
+                "SELECT {},json_type(a.parked,'$.graph') IS NOT NULL AND a.continued_by IS NULL
+             FROM run_attempts a WHERE a.run_id=?1 ORDER BY a.rowid DESC LIMIT 1",
+                run_columns("a"),
+            ))?
+            .query_row([run_id.as_str()], |row| Ok((read_run(row)?, row.get(7)?)))?;
+        RunPosition::Standalone { attempt, waiting }
+    };
+    Ok(Some(RunHeader {
+        run_id: run_id.clone(),
+        work,
+        workspace_id,
+        is_primary,
+        graph,
+        position,
+    }))
+}
+
+fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
+    let Some(header) = run_header_in(conn, run_id)? else {
+        return Ok(None);
     };
     let rows = conn
         .prepare_cached(
@@ -360,7 +489,7 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
     for (id, node, session_id, ended, exit_code, error, stop) in rows {
         let stop = match stop {
             Some((payload, generation, answer)) => Some(RecordedStop {
-                addressee: match work.as_ref().filter(|_| !ended) {
+                addressee: match header.work.as_ref().filter(|_| !ended) {
                     Some(work) => addressee_in(conn, work)?,
                     None => CheckpointParty::Person,
                 },
@@ -380,15 +509,7 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
             stop,
         });
     }
-    Ok(Some(RunRecord {
-        run_id: run_id.clone(),
-        work,
-        workspace_id,
-        is_primary,
-        graph,
-        standing,
-        steps,
-    }))
+    Ok(Some(RunRecord { header, steps }))
 }
 
 /// The reply that accepts a step's own proposal at a checkpoint.
@@ -528,8 +649,8 @@ fn answer_in(
         )?,
         InitialRun::At(step) => {
             let advanced = task_work::set_step_in(tx, &task, step)?;
-            if advanced && step == END && !super::task_pause::is_paused_in(tx, &task)? {
-                super::children::request_completion_in(tx, &task, None)?;
+            if advanced && step == END {
+                complete_work_at_end(tx, &task)?;
             }
             advanced
         }

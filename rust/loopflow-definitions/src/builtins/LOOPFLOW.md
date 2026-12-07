@@ -53,7 +53,9 @@ lf open --work <ID> --link --format markdown
 In a conversation with no Task, handle questions, reading, and small fixes directly; turn larger multi-file changes into a Task and return its link.
 
 For a Task that needs a one-off sequence, write a YAML list of steps to
-`.lf/scratch/flow.yaml` and start it with `lf run <ID> --flow .lf/scratch/flow.yaml`.
+`.lf/scratch/flow.yaml` and start it with `lf run <ID> --flow .lf/scratch/flow.yaml`. Reaching the end
+of that draft ends the Run and leaves the Work open. A named primary Flow
+still requests Work completion when it reaches the end.
 The Run captures the definition at admission, so there is no need to commit
 the file. Put `- checkpoint` after a step when its result needs review.
 `- checkpoint: approve` names a stop and runs no Skill. To reply, use the exact

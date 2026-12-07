@@ -362,7 +362,7 @@ fn routed_task_session(
     if row.reference.workspace.is_none() {
         anyhow::ensure!(
             row.lifecycle != loopflow_execution::durable::TaskState::Unstarted,
-            "Not started; run lf task run {}",
+            "Not started; run lf run {}",
             row.task.identifier
         );
         anyhow::bail!(

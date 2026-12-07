@@ -199,6 +199,7 @@ fn contract_workspace_round_trips_and_requires_keys() {
 fn contract_run_round_trips_and_requires_keys() {
     let fixture = fixture("run");
     assert_contract::<Vec<Run>>(&fixture["runs"]);
+    assert_contract::<RunList>(&fixture["page"]);
     assert_contract::<CheckpointReplyRequest>(&fixture["answer_request"]);
     assert_contract::<Vec<CheckpointReplyResult>>(&fixture["answer_responses"]);
 }

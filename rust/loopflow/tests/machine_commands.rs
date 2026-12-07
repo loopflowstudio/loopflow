@@ -5833,7 +5833,7 @@ fn task_move_leaves_a_live_graph_running_on_mini() {
         "at `",
         "Committed and pushed",
         "Arrived on mini",
-        "Running on mini as Graph run",
+        "Running on mini as Run",
     ] {
         assert!(stderr.contains(stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -6026,7 +6026,7 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     for stage in [
         "Carrying on".to_string(),
         format!("Arrived on mini (Graph at `{step}`)"),
-        "Running on mini as Graph run".into(),
+        "Running on mini as Run".into(),
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -6201,7 +6201,7 @@ fn a_moved_task_comes_back_with_the_same_command() {
         format!("Stopped {identifier} at `{step}`"),
         "Committed and pushed".into(),
         format!("Arrived on {laptop} (this Machine) (Graph at `{step}`)"),
-        format!("Running on {laptop} (this Machine) as Graph run"),
+        format!("Running on {laptop} (this Machine) as Run"),
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -8329,13 +8329,13 @@ fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
     assert_success(&status);
     let status: Value = serde_json::from_slice(&status.stdout).unwrap();
     let issue = status["task"]["identifier"].as_str().unwrap();
-    let held = format!("Task is paused. `lf task run {issue}` continues it.");
+    let held = format!("Task is paused. `lf run {issue}` continues it.");
     assert_eq!(receipt, format!("{issue} paused"));
     assert_eq!(status["lifecycle"], "idle");
     assert_eq!(status["reason"], held);
     assert_eq!(
         status["graph"]["sentence"],
-        "Paused in build at implement. `lf task run` continues it."
+        "Paused in build at implement. `lf run` continues it."
     );
     assert_eq!(status["graph"]["position"]["at"], "implement");
 

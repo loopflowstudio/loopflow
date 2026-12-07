@@ -818,6 +818,25 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     );
     assert!(!first.contains("op: graph show repo-proof"), "{first}");
     let first_id = continuation_id(&first);
+    let status = |id: &str| {
+        lf_json(
+            elsewhere.path(),
+            home.path(),
+            &["run", "status", id, "--json"],
+        )
+    };
+    let listed_run = || {
+        let list = lf_json(repo.path(), home.path(), &["run", "ls", "--json"]);
+        let entries = list["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1, "{list}");
+        entries[0].clone()
+    };
+    let listed = listed_run();
+    let run_id = listed["run_id"].as_str().unwrap();
+    assert_ne!(run_id, first_id);
+    assert_eq!(status(first_id), status(run_id));
+    assert_eq!(status(run_id)["position"]["state"], "waiting");
+    assert_eq!(listed["sentence"], status(run_id)["sentence"]);
     let show = |id: &str| {
         let output = run_lf(elsewhere.path(), home.path(), &["graph", "show", id], None);
         assert!(output.status.success(), "{output:?}");
@@ -920,6 +939,9 @@ fn standalone_graph_continues_its_capture_once_from_another_directory() {
     assert!(end.contains("op: graph show code"), "{end}");
     assert!(!end.contains("Continue with"), "{end}");
     assert!(waiting()["entries"].as_array().unwrap().is_empty());
+    assert_eq!(status(second_id), status(run_id));
+    assert_eq!(status(run_id)["position"]["state"], "ended");
+    assert_eq!(listed_run()["run_id"], run_id);
 }
 
 #[test]

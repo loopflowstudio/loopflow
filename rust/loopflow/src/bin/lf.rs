@@ -1121,15 +1121,14 @@ fn run_task_command(cli: &Cli, repo: &Path, command: &TaskCommand) -> anyhow::Re
         TaskCommand::Context { issue, json } => {
             loopflow::lf::commands::usage::task_context(issue, *json)
         }
-        TaskCommand::Runs { issue, after, json } => loopflow::lf::commands::graph_inventory::list(
-            &loopflow::lf::commands::graph_inventory::GraphProcessInventoryArgs {
-                runs: true,
-                for_task: Some(issue.clone()),
-                after: after.clone(),
-                ..Default::default()
-            },
-            *json,
-        ),
+        TaskCommand::Runs { issue, after, json } => {
+            loopflow::lf::commands::graph_inventory::list_runs(
+                repo,
+                Some(issue),
+                after.as_deref(),
+                *json || cli.json,
+            )
+        }
         TaskCommand::Reopen { .. } | TaskCommand::Complete { .. } => {
             unreachable!("shared mutation dispatch precedes this command")
         }

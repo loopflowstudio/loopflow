@@ -16,7 +16,7 @@ Skip routine CRUD and toy tasks. Focus on the real mistakes and systems-design f
 ## 1. Mine what matters and what broke
 
 Read across all three sources (whatever exists in this repo):
-- **Session history:** `lf session list --json` and recent transcripts/steers — look for Sessions where a person had to redirect repeatedly, undo a bad abstraction, or rescue a stuck run.
+- **Session history:** `lf session ls --json` and recent transcripts/steers — look for Sessions where a person had to redirect repeatedly, undo a bad abstraction, or rescue a stuck run.
 - **Git & PR history:** `git log` for multi-commit fix chains, reverts, performance/contention fixes, post-`concept-review` consolidations, big net-negative `compress` commits, and closed-unmerged PRs (`gh pr list --state closed`).
 - **Open Work:** `lf work list --named --json`, `lf work show <area> --json`, and `lf memory list --work <area>` — anchor on the problems and architectures this repo actually cares about right now.
 

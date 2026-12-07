@@ -94,7 +94,7 @@ impl DiedRun {
             }
             ServerStart::Left(left) => {
                 let reason = left_reason(left, self.restarts.count, true);
-                let command = format!("lf work run {issue}");
+                let command = format!("lf run {issue}");
                 let why = reason
                     .as_deref()
                     .map_or(String::new(), |reason| format!(" · {reason}"));
@@ -281,7 +281,7 @@ mod tests {
             read(&died(5, Some(100), None), 100, true),
             (
                 WaitingForYou,
-                "Run died at implement · started 5 times; `lf work run LOO-1` starts it again"
+                "Run died at implement · started 5 times; `lf run LOO-1` starts it again"
                     .to_string()
             )
         );
@@ -295,7 +295,7 @@ mod tests {
             read(&run, 100, false),
             (
                 WaitingForYou,
-                "Run died at implement · no server runs here to start it; `lf work run LOO-1` starts it again"
+                "Run died at implement · no server runs here to start it; `lf run LOO-1` starts it again"
                     .to_string()
             )
         );

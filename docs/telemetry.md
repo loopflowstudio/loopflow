@@ -86,7 +86,7 @@ targets with `lf context` ([Context budgets](config.md#context-budgets-and-assem
 ## Finished work
 
 `lf work ls --closed --json` lists completed and abandoned Tasks with their saved
-end time and reason. Use `lf run ls <ID> --json` for the attempts and
+end time and reason. Use `lf run ls <ID> --json` for the saved Runs and
 `lf session usage --work <ID> --json` for recorded usage. Each run in Session usage
 also carries `skill_version` (SHA-256 of the skill text).
 
@@ -208,11 +208,11 @@ lf replay <run-id>
 ## Live runs and health
 
 ```bash
-lf session list                           # live Sessions on this Machine (OS-confirmed PIDs)
-lf graph list --runs --state current      # live Graph runs
-lf graph show <RUN_ID>                    # step-by-step results for any Graph run
-lf machine doctor                         # installation, store, lock contention, PTYs, and stray processes
-lf machine doctor --plan                  # read-only check of repository planning
+lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
+lf run ls                # active and recent Runs
+lf run status <RUN_ID>   # step-by-step results for one Run
+lf machine doctor        # installation, store, lock contention, PTYs, and stray processes
+lf machine doctor --plan # read-only check of repository planning
 ```
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
@@ -231,11 +231,11 @@ can inspect and stop them by PID.
 | `lf session history show ID` | Inspect one Session (`--final`, `--context`, `--transcript`, `--events`, `--instructions`) |
 | `lf session history search TEXT` / `lf session retention` | Search conversations / check provider retention |
 | `lf replay ID` | Re-run a captured request as new work |
-| `lf session list`, `lf graph list` | Live Sessions and Graph runs |
+| `lf session ls`, `lf run ls` | Live Sessions and recent Runs |
 | `lf machine doctor [--plan]`, `lf machine prune` | Health audit / prune expired history and compact DBs |
 
 `lf usage`, `lf history`, and `lf doctor` resolve to the same commands. Full
 flags: [`lf session`](lf-reference.md#lf-session).
 
-Next: [Orchestration](orchestration.md): customize Skills, compose Graphs,
+Next: [Orchestration](orchestration.md): customize Skills, compose Flows,
 loops, and human review checkpoints.

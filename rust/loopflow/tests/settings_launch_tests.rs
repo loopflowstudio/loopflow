@@ -865,7 +865,7 @@ def run(*args):
 
 def worker(task):
     text = run('task', 'run', task, 'proof', '--from', 'implement')
-    graph = text.split('running as Graph run ')[1].split()[0]
+    graph = Path(text.split('log:    ')[1].splitlines()[0]).stem.removeprefix('graph-')
     deadline = time.monotonic() + 90
     while True:
         done, code = db.execute('SELECT ended_at, exit_code FROM run_attempts WHERE lf_process_id=?', (graph,)).fetchone()

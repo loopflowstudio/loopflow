@@ -221,7 +221,7 @@ in its agent guide.
   `WorkId` (`"repo_…"`, a Wave UUID, or `"task_…"`).
   `selected` is null for a repository-wide list.
   `lf memory show --json` uses the same ID for `owner`, as does `work` in
-  `lf session list --json`. Entries sync across Machines
+  `lf session ls --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
   (run `lf work sync` to exchange now). See [Memory](work.md#memory).
 - **Deleting Tasks:** `lf work delete ISSUE` cancels unfinished placed work or

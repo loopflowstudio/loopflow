@@ -1629,6 +1629,7 @@ impl MachineCommand {
             Self::Self_ { .. }
             | Self::Ready { .. }
             | Self::Run { .. }
+            | Self::Runs { .. }
             | Self::State { .. }
             | Self::Doctor { .. }
             | Self::List { .. }
@@ -1798,7 +1799,7 @@ pub enum GraphCommand {
     /// Start a fresh Graph run past a standalone run's breakpoint
     Continue {
         run: loopflow_model::id::LfProcessId,
-        /// Choose the loop's next move at this breakpoint
+        /// Choose the loop's next move at this checkpoint
         #[arg(long, value_enum)]
         decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
         /// Pass direction to the next step or loop pass
@@ -2173,7 +2174,7 @@ pub struct SyncArgs {
 pub enum AutoCommand {
     /// Run the Task with nobody waited for: continue through breakpoints, and merge
     #[command(
-        after_help = "Prints what `lf task run` prints and returns once the run registers (`-b` \
+        after_help = "Prints what `lf run` prints and returns once the run registers (`-b` \
 waits for it). A Task parked at a breakpoint continues on its worker's proposed path; a Task already \
 running carries on through its next breakpoints. With no ISSUE, the checkout's Task, or a new one \
 for its branch."
@@ -2290,25 +2291,9 @@ impl RunArgs {
                     TaskCommand::Pause { issue, json }
                 }
             }
-            Some(RunCommand::Ls {
-                issue: Some(issue),
-                after,
-                json,
-            }) => TaskCommand::Runs { issue, after, json },
-            Some(RunCommand::Ls {
-                issue: None,
-                after,
-                json,
-            }) => {
-                return Commands::Graph {
-                    cmd: GraphCommand::List {
-                        json,
-                        inventory: commands::graph_inventory::GraphProcessInventoryArgs {
-                            runs: true,
-                            after,
-                            ..Default::default()
-                        },
-                    },
+            Some(RunCommand::Ls { issue, after, json }) => {
+                return Commands::Machine {
+                    cmd: MachineCommand::Runs { issue, after, json },
                 }
             }
             Some(RunCommand::Status { run_id, json }) => {
@@ -2369,13 +2354,13 @@ pub struct TaskRunArgs {
     /// Admit a new Run, or recover one by retrying the same request
     #[arg(long, conflicts_with_all = ["at_arrival", "decision", "name", "stack_on", "directive", "reason", "pool", "rent", "quote", "open"])]
     pub request_id: Option<String>,
-    /// Start at this step instead: to go back, skip ahead, or stop at a named breakpoint
+    /// Start at this step instead: to go back, skip ahead, or stop at a named checkpoint
     #[arg(long, value_name = "STEP")]
     pub from: Option<String>,
-    /// Continue only the breakpoint visit this conversation reviewed
+    /// Continue only the checkpoint visit this conversation reviewed
     #[arg(long)]
     pub at_arrival: Option<loopflow_model::id::LfProcessId>,
-    /// Choose the loop's next move at this breakpoint
+    /// Choose the loop's next move at this checkpoint
     #[arg(long, value_enum, conflicts_with = "from")]
     pub decision: Option<loopflow_execution::graph::transitions::GraphDecision>,
     #[arg(long)]
@@ -2441,7 +2426,7 @@ pub struct TaskCreateArgs {
     /// Markdown description. Use `-` to read stdin.
     #[arg(long = "description", alias = "notes")]
     pub notes: Option<String>,
-    /// Start it as `lf work run` does, then open its conversation here
+    /// Start it as `lf run` does, then open its conversation here
     #[arg(long)]
     pub run: bool,
     /// The graph it takes up in place of the default
@@ -2666,7 +2651,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
     },
     /// Create Work; with --run, also start its Graph
     #[command(
-        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the new Work. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session list --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Work. Shared checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
+        after_help = "Plain creation files new top-level work and never adopts the current checkout or invoking Session. Pass --parent WORK to file under any Work. --run starts the new Work. Pass --session SESSION or --worktree PATH to adopt existing work, with or without --run. Find Loopflow Session IDs with `lf session ls --json`; an agent keeping its chat passes its own ID explicitly. Explicit-source retries return the same Work. Shared checkouts stay shared. Adoption preserves files, branch, history and live attachment; creation alone starts no Graph and turns no auto on. Remote calls use sources on the selected Machine."
     )]
     Create(TaskCreateArgs),
     /// Claim the Work for you on this Machine
@@ -3445,6 +3430,15 @@ pub enum MachineCommand {
     #[command(hide = true)]
     Run {
         run_id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List Runs recorded on this Machine
+    #[command(hide = true)]
+    Runs {
+        issue: Option<String>,
+        #[arg(long)]
+        after: Option<String>,
         #[arg(long)]
         json: bool,
     },

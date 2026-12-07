@@ -1,0 +1,197 @@
+use std::{collections::HashMap, path::Path};
+
+use loopflow_model::contract::{
+    FlowSource, ListedRun, Run, RunList, RunState, RunStatus, RunStep, RunStepState,
+};
+use loopflow_model::id::{LfProcessId, RunId, WorkId};
+use loopflow_storage::graph::{CompiledGraph, GraphNode};
+use loopflow_storage::graph_process::ExecutionResult;
+use loopflow_storage::sqlite::runs::{RunHeader, RunPosition};
+use loopflow_storage::sqlite::SqliteStore;
+
+use crate::engine::{Error, ErrorCode};
+use crate::store::task_work::{decode_row, BreakpointArrival};
+use crate::task_graph::CapturedGraph;
+
+/// The CLI lists a bounded page of positions without reading any step history.
+pub fn list(
+    directory: &Path,
+    work: Option<&str>,
+    after: Option<&RunId>,
+) -> anyhow::Result<RunList> {
+    let store = super::super::machine_state::local_store()?;
+    let repo = crate::repository::containing(directory)?.map(|repo| repo.to_string());
+    let checkout = crate::git::worktree_root(directory).ok();
+    let (headers, next) =
+        store.run_headers(repo.as_deref(), checkout.as_deref(), work, after, 100)?;
+    let entries = headers
+        .into_iter()
+        .map(|header| {
+            let (state, sentence) = reading(&header)?;
+            Ok(ListedRun {
+                run_id: header.run_id,
+                state,
+                sentence,
+            })
+        })
+        .collect::<anyhow::Result<_>>()?;
+    Ok(RunList { entries, next })
+}
+
+fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
+    if let RunPosition::Standing(standing) = &header.position {
+        let row = decode_row(standing.saved.clone())?;
+        return Ok(super::standing_state(
+            &row,
+            standing.latest_attempt.as_ref(),
+        ));
+    }
+    #[derive(serde::Deserialize)]
+    struct Name {
+        name: String,
+    }
+    let Name { name } = serde_json::from_str(&header.graph)?;
+    Ok(match &header.position {
+        RunPosition::Standing(_) => unreachable!("standing Run returned its saved position"),
+        RunPosition::Replaced => (RunState::Ended, format!("A later Run replaced {name}.")),
+        RunPosition::Standalone { waiting: true, .. } => (
+            RunState::Waiting,
+            format!("Waiting at a checkpoint on {name}."),
+        ),
+        RunPosition::Standalone { attempt, .. } => match attempt.result() {
+            ExecutionResult::Running
+                if crate::process::RecordedProcess::from(attempt).evidence()
+                    == crate::store::ProcessIdentityEvidence::Live =>
+            {
+                (RunState::Running, format!("Running {name}."))
+            }
+            ExecutionResult::Succeeded => (RunState::Ended, format!("Reached the end of {name}.")),
+            ExecutionResult::Failed => (RunState::Failed, format!("{name} failed.")),
+            _ => (RunState::Interrupted, format!("{name} stopped.")),
+        },
+    })
+}
+
+/// `run_id` as this Machine recorded it.
+pub fn status(run_id: &RunId) -> anyhow::Result<Run> {
+    run_in(&super::super::machine_state::local_store()?, run_id)?
+        .ok_or_else(|| not_found(run_id.as_str()))
+}
+
+/// Briefly accept the attempt ID printed by released standalone Runs.
+pub fn status_for_selector(selector: &str) -> anyhow::Result<Run> {
+    let store = super::super::machine_state::local_store()?;
+    let id = match RunId::parse(selector) {
+        Ok(id) => Some(id),
+        Err(_) => match LfProcessId::parse(selector) {
+            Ok(attempt) => store.run_id_for_attempt(&attempt)?,
+            Err(_) => None,
+        },
+    };
+    match id {
+        Some(id) => run_in(&store, &id)?,
+        None => None,
+    }
+    .ok_or_else(|| not_found(selector))
+}
+
+fn not_found(selector: &str) -> anyhow::Error {
+    Error::new(ErrorCode::NotFound, format!("Run {selector} was not found")).into()
+}
+
+/// One Run, with the steps named by its frozen Flow.
+fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
+    let Some(record) = store.run(run_id)? else {
+        return Ok(None);
+    };
+    let header = record.header;
+    let (state, sentence) = reading(&header)?;
+    let captured = header
+        .is_primary
+        .then(|| serde_json::from_str::<CapturedGraph>(&header.graph))
+        .transpose()?;
+    let compiled = match &captured {
+        Some(graph) => crate::graph::compiled::compile(&graph.name, &graph.steps),
+        None => serde_json::from_str::<CompiledGraph>(&header.graph)?,
+    };
+    let mut labels = HashMap::new();
+    label_nodes(&compiled.steps, &mut labels);
+    let steps = record
+        .steps
+        .into_iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let (name, stop) = match &step.stop {
+                Some(stop) => {
+                    let arrival: Option<BreakpointArrival> =
+                        serde_json::from_str(&stop.payload).ok();
+                    let name = arrival
+                        .and_then(|arrival| captured.as_ref()?.step_name_of(&arrival.cursor))
+                        .unwrap_or_else(|| "checkpoint".into());
+                    (name.clone(), Some(stop.checkpoint(&step.id, name)))
+                }
+                None => (
+                    step.node
+                        .and_then(|node| labels.get(&node).cloned())
+                        .unwrap_or_else(|| "step".into()),
+                    None,
+                ),
+            };
+            let step_state = match (&stop, step.ended, step.exit_code) {
+                (Some(_), false, _) => RunStepState::Waiting,
+                (Some(_), true, _) | (None, true, Some(0)) => RunStepState::Succeeded,
+                (None, true, Some(_)) => RunStepState::Failed,
+                (None, true, None) if step.error.is_some() => RunStepState::Failed,
+                (None, true, None) => RunStepState::Interrupted,
+                (None, false, _) if state == RunState::Running => RunStepState::Running,
+                (None, false, _) => RunStepState::Interrupted,
+            };
+            RunStep {
+                id: step.id,
+                execution_ordinal: index as u64 + 1,
+                name,
+                state: step_state,
+                session_id: step.session_id,
+                stop,
+            }
+        })
+        .collect::<Vec<_>>();
+    let current_step_id = steps
+        .iter()
+        .rev()
+        .find(|step| matches!(step.state, RunStepState::Running | RunStepState::Waiting))
+        .map(|step| step.id.clone());
+    Ok(Some(Run {
+        position: RunStatus {
+            id: header.run_id,
+            state,
+            current_step_id,
+        },
+        work_id: header
+            .work
+            .map(|work| WorkId::parse(work.as_str()))
+            .transpose()?,
+        workspace_id: header.workspace_id,
+        is_primary: header.is_primary,
+        flow: if captured.is_some_and(|graph| graph.ephemeral) {
+            FlowSource::Ephemeral {
+                compiled: serde_json::from_str(&header.graph)?,
+            }
+        } else {
+            FlowSource::Named {
+                name: compiled.name,
+            }
+        },
+        steps,
+        sentence,
+    }))
+}
+
+fn label_nodes(nodes: &[GraphNode], labels: &mut HashMap<u32, String>) {
+    for node in nodes {
+        labels.insert(node.key, node.label.clone());
+        for path in &node.paths {
+            label_nodes(&path.steps, labels);
+        }
+    }
+}

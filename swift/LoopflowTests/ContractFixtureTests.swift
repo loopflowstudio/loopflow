@@ -60,6 +60,7 @@ struct ContractFixtureTests {
 
     @Test func runKeepsTheWaitingGenerationAndWinningAnswer() throws {
         let fixture = try check(RunFixture.self, "run", openObjects: ["/runs/1/flow/compiled"])
+        #expect(fixture.page.entries.first?.runId == fixture.runs.first?.position.id)
         let run = try #require(fixture.runs.first)
         let stop = try #require(run.steps.last?.stop)
         #expect(run.flow == .named(name: "deliver"))
@@ -290,12 +291,13 @@ struct ContractFixtureTests {
     }
 
     private struct RunFixture: Codable {
+        let page: RunList
         let runs: [Run]
         let answerRequest: CheckpointReplyRequest
         let answerResponses: [CheckpointReplyResult]
 
         enum CodingKeys: String, CodingKey {
-            case runs
+            case page, runs
             case answerRequest = "answer_request"
             case answerResponses = "answer_responses"
         }

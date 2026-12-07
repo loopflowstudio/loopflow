@@ -84,36 +84,40 @@ fn read_work<T>(
     }
     let mut conn = super::open_unmigrated(path)?;
     let snapshot = conn.savepoint()?;
-    let id = match WorkId::parse(address).ok() {
+    let id = work_id_in(&snapshot, repo, checkout, address)?;
+    id.map(|id| read(&snapshot, &id)).transpose()
+}
+
+pub(super) fn work_id_in(
+    conn: &Connection,
+    repo: &str,
+    checkout: Option<&Path>,
+    address: &str,
+) -> StoreResult<Option<WorkId>> {
+    Ok(match WorkId::parse(address).ok() {
         Some(id)
-            if snapshot
+            if conn
                 .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS NULL")?
                 .exists([&id])? =>
         {
             Some(id)
         }
-        _ => match super::repositories::repository_id_in(&snapshot, repo)? {
+        _ => match super::repositories::repository_id_in(conn, repo)? {
             Some(repository) => {
                 let scope = checkout
-                    .map(|root| {
-                        let sql = format!("SELECT {}", super::task_work::checkout_at("?1"));
-                        snapshot.query_row(&sql, [root.to_string_lossy()], |row| {
-                            row.get::<_, Option<String>>(0)
-                        })
-                    })
+                    .map(|root| super::task_work::checkout_owner_in(conn, root, Some(&repository)))
                     .transpose()?
                     .flatten();
                 select_in_scope(
-                    &snapshot,
+                    conn,
                     &repository,
                     &WorkSelector::parse(address),
-                    scope.as_deref(),
+                    scope.as_ref().map(|id| id.as_str()),
                 )?
             }
             None => None,
         },
-    };
-    id.map(|id| read(&snapshot, &id)).transpose()
+    })
 }
 
 /// The stable planning fields in both the full tree and repository list.

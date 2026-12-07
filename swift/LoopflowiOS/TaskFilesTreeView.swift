@@ -5,10 +5,10 @@ import SwiftUI
 /// One directory of the Task's checkout: folders open the next level, files
 /// open as they stand, changed or not.
 struct TaskFilesTreeView: View {
-    let client: RemoteMobileClient
-    let task: MobileTask
     let tree: TaskFilesTree
     let path: String
+    let link: PendingChanges.Link
+    let open: (MobileSheetStack.Page) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -19,10 +19,12 @@ struct TaskFilesTreeView: View {
                 switch tree.listings[path] {
                 case nil: ProgressView()
                 case .loading: ProgressView()
-                case .failed(let message):
+                case .failed(let message) where link == .connected:
                     StateView("Couldn’t load", sentence: message) {
                         Button("Try again") { Task { await tree.load(path) } }.buttonStyle(LoopflowButtonStyle(.accent))
                     }
+                case .failed:
+                    EmptyView()
                 case .value(let listing) where listing.entries.isEmpty:
                     StateView("Empty folder")
                 case .value(let listing):
@@ -37,21 +39,15 @@ struct TaskFilesTreeView: View {
 
     private func list(_ listing: TaskFilesTree.Listing) -> some View {
         List {
-            if let unavailable = tree.unavailable {
+            if link == .connected, let unavailable = tree.unavailable {
                 Text(unavailable)
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.warning)
                     .listRowBackground(theme.palette.background)
             }
             ForEach(listing.entries) { entry in
-                NavigationLink {
-                    if entry.kind == .directory {
-                        TaskFilesTreeView(client: client, task: task, tree: tree, path: entry.path)
-                            .navigationTitle((entry.path as NSString).lastPathComponent)
-                            .navigationBarTitleDisplayMode(.inline)
-                    } else {
-                        TaskFileView(client: client, task: task, path: entry.path)
-                    }
+                Button {
+                    open(entry.kind == .directory ? .directory(path: entry.path) : .file(path: entry.path))
                 } label: {
                     Label((entry.path as NSString).lastPathComponent,
                           systemImage: entry.kind == .directory ? "folder" : "doc")

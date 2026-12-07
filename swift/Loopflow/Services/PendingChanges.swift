@@ -76,7 +76,7 @@ public final class PendingChanges {
 
     public static let awayAfter = Duration.seconds(10)
     public static let awayNotice = "machine-away"
-    public static let awayText = "The Machine is away; showing what was last read"
+    public nonisolated static let awayText = "The Machine is away; showing what was last read"
 
     public private(set) var changes: [Change] = []
     public private(set) var link = Link.connected
@@ -87,15 +87,17 @@ public final class PendingChanges {
     @ObservationIgnored private var orderWrites: [WorkingTaskOrder: (id: String, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private let send: Send
     @ObservationIgnored private let describe: ((any Error) -> String)?
+    @ObservationIgnored private let transportReportsLink: Bool
     /// Each live subscription's last `read_at`; nil when it had no store.
     @ObservationIgnored private var readings: [String: Revisions?] = [:]
     @ObservationIgnored private var centers: [WeakNoticeCenter] = []
     @ObservationIgnored private var away: Task<Void, Never>?
 
     /// `describe` words a failure that is not the Machine's; by default its description.
-    public init(send: @escaping Send, describe: ((any Error) -> String)? = nil) {
+    public init(send: @escaping Send, describe: ((any Error) -> String)? = nil, transportReportsLink: Bool = false) {
         self.send = send
         self.describe = describe
+        self.transportReportsLink = transportReportsLink
     }
 
     // MARK: Making changes
@@ -207,13 +209,13 @@ public final class PendingChanges {
         while true {
             do {
                 let revisions = try await send(write, requestID)
-                linkReturned()
+                if !transportReportsLink { linkReturned() }
                 return revisions
             } catch let error as ServerError {
-                linkReturned()
+                if !transportReportsLink { linkReturned() }
                 throw error
             } catch where ServerLink.lostLink(error) && !Task.isCancelled {
-                linkLost()
+                if !transportReportsLink { linkLost() }
                 try? await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }

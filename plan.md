@@ -70,10 +70,7 @@ What the concept review established; any consume design starts from these:
 
 ## Passes
 
-### Pass 1: Protocol core and emitter helper
-- `rust/loopflow-model/src/program_resume.rs`: `Report`, encode/decode/verify, ignore-vs-reject outcomes, spec rev 0.6 valid vectors (token `dummy-token-replace-me`) and each invalid row of the spec table.
-- `rust/loopflow-execution/src/transport/program_resume.rs`: `Emitter` (report, clear), suppression rules, redacted token.
-- Unit tests: spec vectors, tampered/missing/reordered MAC, stale/future/non-monotonic and equal timestamps, a 2000-byte single-element report accepted, emitter round-trips through the verifier.
+### Pass 1 complete (`0ecdf2e07`) — rev 0.6 codec and TTY emitter pass five model and two execution tests; partial Base64 padding is rejected, and child environment scrubbing must be independent of token validity.
 
 ### Pass 2: `lf` emission across interactive paths, with docs
 - Add `"OSC7577_TOKEN"` to `HOST_CONTEXT`; strip it from `relay_over` and `native_session::run_provider` children; preserve across self-`exec()` (`relay_with_preview`, `replace_view`).

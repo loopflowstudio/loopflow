@@ -15,7 +15,7 @@ struct MobileSheetContainerView<Content: View>: View {
                 header(page)
                 Divider()
                 content(page)
-                    .id(stack.pages.count)
+                    .id(page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }

@@ -12,12 +12,10 @@ struct TaskWorkspaceView: View {
     let sheet: MobileSheetStack
     let terminal: MobileTerminal
     let showPanel: (MobilePanelDeck.Panel) -> Void
-    let openOverview: (() -> Void)?
-    let coveredByOverview: Bool
+    let openOverview: () -> Void
     let connectionRetry: Int
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
     @State private var confirmingAbandon = false
     @State private var selectedSession: TaskSession?
     @State private var terminalDrafts: [String: String] = [:]
@@ -34,7 +32,7 @@ struct TaskWorkspaceView: View {
 
     init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
-         openOverview: (() -> Void)? = nil, coveredByOverview: Bool = false, connectionRetry: Int = 0) {
+         openOverview: @escaping () -> Void, connectionRetry: Int) {
         self.client = client
         self.feed = feed
         self.task = task
@@ -44,7 +42,6 @@ struct TaskWorkspaceView: View {
         self.terminal = terminal
         self.showPanel = showPanel
         self.openOverview = openOverview
-        self.coveredByOverview = coveredByOverview
         self.connectionRetry = connectionRetry
         _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
     }
@@ -168,7 +165,7 @@ struct TaskWorkspaceView: View {
                     Image(systemName: "chevron.left").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
                 }
                 .accessibilityLabel(panel == .chat ? "Task list" : "Chat")
-                if panel == .chat, let openOverview {
+                if panel == .chat {
                     Button(action: openOverview) {
                         HStack(spacing: Spacing.xs) {
                             title
@@ -432,12 +429,8 @@ struct TaskWorkspaceView: View {
                     StateView("No conversation yet", sentence: "Run the Task to start one.")
                 }
             }
-            .opacity(raw == nil ? 1 : 0)
-            .allowsHitTesting(raw == nil)
-            .accessibilityHidden(raw != nil)
-            .disabled(raw != nil || inSheet || coveredByOverview || deck.resting != .chat)
-            .environment(\.hardwareKeyboardConnected, keyboardConnected && raw == nil && !inSheet
-                         && !coveredByOverview && deck.resting == .chat)
+            .visiblePane(raw == nil)
+            .disabled(raw != nil || inSheet || deck.showingOverview || deck.resting != .chat)
 
             if let raw, case .session(let session) = raw.target {
                 VStack(spacing: 0) {
@@ -478,13 +471,13 @@ struct TaskWorkspaceView: View {
                 TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet,
                                 link: link, reportsAsOf: reportsAsOf && checkoutSelection == .changes,
                                 connectionRetry: connectionRetry)
-                    .visibleCheckoutPane(checkoutSelection == .changes)
+                    .visiblePane(checkoutSelection == .changes)
                 if openedFiles {
                     TaskFilesTreeView(tree: files, path: "", link: link, open: sheet.present)
                         .preference(key: MobilePanelAsOf.self, value: reportsAsOf && checkoutSelection == .files
                                     ? MobileConnectionLine.asOf(filesAsOf) : nil)
                         .onChange(of: connectionRetry) { Task { await files.reload() } }
-                        .visibleCheckoutPane(checkoutSelection == .files)
+                        .visiblePane(checkoutSelection == .files)
                 }
                 if deck.resting == .checkout, let link = terminal.link, link.target == .shell {
                     TerminalView(link: link, draft: $shellDraft) {
@@ -528,7 +521,7 @@ struct TaskWorkspaceView: View {
 }
 
 private extension View {
-    func visibleCheckoutPane(_ visible: Bool) -> some View {
+    func visiblePane(_ visible: Bool) -> some View {
         opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
     }
 }

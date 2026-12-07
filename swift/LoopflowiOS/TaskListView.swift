@@ -68,7 +68,8 @@ final class TaskFeed {
     var emptyTitle: String { "No \(filter.title.lowercased()) Tasks" }
 
     /// The Machine's Tasks with this phone's pending changes made.
-    var shownRepositories: [RepositoryTasks] {
+    func shownRepositories(in repository: String = "") -> [RepositoryTasks] {
+        let repositories = repository.isEmpty ? self.repositories : self.repositories.filter { $0.repository == repository }
         guard !pendingChanges.changes.isEmpty else { return repositories }
         return repositories.map { entry in
             RepositoryTasks(repository: entry.repository, path: entry.path,
@@ -175,7 +176,7 @@ final class TaskFeed {
                     Perf.launch("tasks_current")
                     self.reading += 1
                     if self.waves.isEmpty, let found = try? await self.client.waves() { self.waves = found }
-                    if self.machineLabels == nil, let machines = try? await self.client.machines() {
+                    if self.machineLabels == nil, let machines = try? await self.client.query.machines() {
                         self.machineLabels = Dictionary(machines.map { ($0.id, $0.label ?? $0.id) },
                                                         uniquingKeysWith: { first, _ in first })
                     }
@@ -251,8 +252,7 @@ struct TaskListView: View {
     private var sections: [TaskSectionRows] {
         feed.project()
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return feed.shownRepositories.flatMap { entry -> [TaskSectionRows] in
-            guard repository.isEmpty || entry.repository == repository else { return [] }
+        return feed.shownRepositories(in: repository).flatMap { entry -> [TaskSectionRows] in
             let tasks = term.isEmpty ? entry.tasks : entry.tasks.filter {
                 $0.title.localizedStandardContains(term) || $0.location?.cwd.localizedStandardContains(term) == true
             }

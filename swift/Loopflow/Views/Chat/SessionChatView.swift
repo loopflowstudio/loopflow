@@ -70,6 +70,7 @@ public struct SessionChatView: View {
     let hostSession: TranscriptSession?
     let link: PendingChanges.Link
 
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @Environment(\.palette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -133,7 +134,7 @@ public struct SessionChatView: View {
         }
         #if os(iOS)
         .background {
-            if hardwareKeyboardConnected {
+            if enabled && hardwareKeyboardConnected {
                 Group {
                     ForEach(mobileCommands, id: \.command.id) { action in
                         Button(action.command.title, action: action.command.perform).keyboardShortcut(action.shortcut)

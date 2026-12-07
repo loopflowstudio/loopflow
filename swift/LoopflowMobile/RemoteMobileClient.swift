@@ -112,10 +112,6 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         try await query.allWaves().filter { $0.status != .abandoned }
     }
 
-    public func machines() async throws -> [Machine] {
-        try await query.machines()
-    }
-
     /// The Machine's `theme:` text; nil when it names none.
     public func themeChoice() async throws -> String? {
         try await request(.config(.configTheme(value: nil))).decode(ConfigurationFileValue.self).text

@@ -419,7 +419,7 @@ public final class SessionChats {
     /// Overview is a read of already shown streams, never a reason to start one.
     public func liveSnippet(for sessionID: String) -> SessionOverviewCard.Snippet {
         guard let stream = shown.first(where: { $0.sessionID == sessionID }), stream.isLive,
-              let text = SessionOverviewProjection.snippet(in: stream.model.reading.current) else { return .none }
+              let text = stream.model.reading.current?.overviewSnippet else { return .none }
         return .live(text)
     }
 
@@ -429,7 +429,7 @@ public final class SessionChats {
             guard let saved = cache.loadTail(sessionID), saved.page.sessionId == sessionID else { return .none }
             var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
             window.replaceTail(saved.page)
-            guard let text = SessionOverviewProjection.snippet(in: window.transcript) else { return .none }
+            guard let text = window.transcript?.overviewSnippet else { return .none }
             return .cached(text, asOf: saved.receivedAt)
         }.value
     }

@@ -54,7 +54,7 @@ public enum ChatTranscriptSelection {
         if view.gestureRecognizers?.contains(where: {
             $0 is TranscriptLongPress && ($0.state == .began || $0.state == .changed)
         }) == true { return true }
-        if let text = view as? UITextView, !text.isEditable, selected(text) { return true }
+        if let text = view as? UITextView, selected(text) { return true }
         for case let display as UITextSelectionDisplayInteraction in view.interactions where display.isActivated {
             if let input = display.textInput, selected(input) { return true }
         }

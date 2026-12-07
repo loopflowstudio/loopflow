@@ -11,7 +11,7 @@ struct MobileDeckView: View {
     let onForget: () -> Void
     let onChangeAddress: () -> Void
     @State private var feed: TaskFeed
-    @State private var navigation = Navigation()
+    @State private var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
     @State private var connectionRetry = 0
     @State private var sheet = MobileSheetStack()
@@ -21,17 +21,6 @@ struct MobileDeckView: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
-
-    /// Keep the destination and the track that leads there in the same state.
-    @Observable fileprivate final class Navigation {
-        var task: MobileTask?
-        var deck = MobilePanelDeck()
-        var showingOverview = false
-    }
-
-    private var task: MobileTask? { navigation.task }
-    private var deck: MobilePanelDeck { navigation.deck }
-    private var showingOverview: Bool { navigation.showingOverview }
 
     init(client: RemoteMobileClient, machineTheme: MachineTheme, onForget: @escaping () -> Void, onChangeAddress: @escaping () -> Void) {
         self.client = client
@@ -54,10 +43,10 @@ struct MobileDeckView: View {
         GeometryReader { viewport in
             ZStack {
                 track(size: viewport.size)
-                    .allowsHitTesting(!showingOverview)
-                    .accessibilityHidden(showingOverview)
-                if showingOverview {
-                    SessionOverviewGridView(cards: overviewCards, active: task?.id, filterTitle: feed.filter.title,
+                    .allowsHitTesting(!deck.showingOverview)
+                    .accessibilityHidden(deck.showingOverview)
+                if deck.showingOverview {
+                    SessionOverviewGridView(cards: overviewCards, active: deck.task?.id, filterTitle: feed.filter.title,
                                             emptyTitle: feed.emptyTitle, chats: feed.sessionChats,
                                             link: feed.pendingChanges.link, open: open, close: closeOverview)
                 }
@@ -65,7 +54,7 @@ struct MobileDeckView: View {
         }
         .background(theme.palette.background)
         .onPreferenceChange(MobilePanelAsOf.self) { asOf in
-            if panelAsOf != asOf { panelAsOf = asOf }
+            panelAsOf = asOf
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let connectionLine { connectionStatus(connectionLine) }
@@ -98,29 +87,29 @@ struct MobileDeckView: View {
     private func track(size: CGSize) -> some View {
         let width = size.width
         let pan = MobileDeckPan(admits: { view, start, travel in
-            task != nil && terminal.link == nil && sheet.top == nil
+            deck.task != nil && terminal.link == nil && sheet.top == nil
                 && MobilePanelDeck.admitsSwipe(from: deck.resting, startX: start, width: width, x: travel.x, y: travel.y)
                 && (deck.resting != .chat || !ChatTranscriptSelection.isActive(in: view.window))
         }, moved: { delta in
-            navigation.deck.drag(deltaX: delta, width: width)
+            deck.drag(deltaX: delta, width: width)
         }, ended: { prediction in
             withAnimation(snapAnimation) {
-                if let prediction { navigation.deck.endDrag(predictedRemainingX: prediction, width: width) }
-                else { navigation.deck.rest(on: deck.resting) }
+                if let prediction { deck.endDrag(predictedRemainingX: prediction, width: width) }
+                else { deck.rest(on: deck.resting) }
             }
         })
         let pinch = MobileOverviewPinch(admits: { view in
-            deck.resting == .chat && !deck.isDragging && !showingOverview
+            deck.resting == .chat && !deck.isDragging && !deck.showingOverview
                 && terminal.link == nil && sheet.top == nil && !ChatTranscriptSelection.isActive(in: view.window)
         }, open: openOverview)
         return ZStack {
             TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
                          open: open, repository: repository)
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
-            if let task {
+            if let task = deck.task {
                 TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
-                                  coveredByOverview: showingOverview, connectionRetry: connectionRetry)
+                                  connectionRetry: connectionRetry)
                     .id(task.id)
             }
         }
@@ -132,12 +121,12 @@ struct MobileDeckView: View {
     }
 
     @ViewBuilder private var shortcuts: some View {
-        if keyboardConnected && task != nil && sheet.top == nil {
+        if keyboardConnected && deck.task != nil && sheet.top == nil {
             Group {
                 Button("Session Overview") {
-                    if showingOverview { closeOverview() } else { openOverview() }
+                    if deck.showingOverview { closeOverview() } else { openOverview() }
                 }.keyboardShortcut("o")
-                if !showingOverview {
+                if !deck.showingOverview {
                     Button("Previous panel") { step(-1) }.keyboardShortcut("[")
                     Button("Next panel") { step(1) }.keyboardShortcut("]")
                 }
@@ -151,12 +140,12 @@ struct MobileDeckView: View {
     private var snapAnimation: Animation? { reduceMotion ? nil : .snappy }
 
     private var overviewCards: [SessionOverviewCard] {
-        SessionOverviewProjection.cards(repositories: feed.shownRepositories, repository: repository.wrappedValue,
-                                        pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels ?? [:])
+        SessionOverviewCard.cards(in: feed.shownRepositories(in: repository.wrappedValue),
+                                  pairedMachine: client.savedMachine.machineID, labels: feed.machineLabels ?? [:])
     }
 
     private var connectionLine: MobileConnectionLine? {
-        let asOf = showingOverview || deck.resting == .list ? MobileConnectionLine.asOf(feed.receivedAt) : panelAsOf
+        let asOf = deck.showingOverview || deck.resting == .list ? MobileConnectionLine.asOf(feed.receivedAt) : panelAsOf
         return MobileConnectionLine(link: feed.pendingChanges.link, asOf: asOf)
     }
 
@@ -182,25 +171,23 @@ struct MobileDeckView: View {
     }
 
     private func openOverview() {
-        guard task != nil, sheet.top == nil else { return }
+        guard deck.task != nil, sheet.top == nil else { return }
         terminal.close()
-        navigation.deck.rest(on: deck.resting)
-        navigation.showingOverview = true
+        deck.rest(on: deck.resting)
+        deck.showingOverview = true
     }
 
-    private func closeOverview() { navigation.showingOverview = false }
+    private func closeOverview() { deck.showingOverview = false }
 
     private func open(_ task: MobileTask) {
-        closeOverview()
         terminal.close()
         sheet.dismissAll()
-        navigation.task = task
-        withAnimation(snapAnimation) { navigation.deck.selectTask(hasConversation: task.primarySession != nil) }
+        withAnimation(snapAnimation) { deck.select(task) }
     }
 
     private func rest(_ panel: MobilePanelDeck.Panel) {
         if panel != deck.resting { terminal.close() }
-        withAnimation(snapAnimation) { navigation.deck.rest(on: panel) }
+        withAnimation(snapAnimation) { deck.rest(on: panel) }
     }
 
     private func step(_ direction: Int) {

@@ -211,7 +211,7 @@ actor HeldServer: ServerCarrier {
 @MainActor
 final class TaskFeedTests: XCTestCase {
     private func identifiers(_ feed: TaskFeed) -> [String] {
-        feed.shownRepositories.flatMap(\.tasks).compactMap(\.identifier)
+        feed.shownRepositories().flatMap(\.tasks).compactMap(\.identifier)
     }
 
     private func until(_ condition: () async -> Bool) async throws {
@@ -237,10 +237,10 @@ final class TaskFeedTests: XCTestCase {
                                     approve: false, atArrival: nil, decision: nil, reason: nil))
         XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
-        XCTAssertTrue(feed.shownRepositories.first?.tasks[1].states.contains(.idle) == true)
+        XCTAssertTrue(feed.shownRepositories().first?.tasks[1].states.contains(.idle) == true)
         try await until { feed.notices.current != nil }
-        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].workingGroup, .active)
-        XCTAssertEqual(feed.shownRepositories.first?.tasks[1].status?.word, "Idle")
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].workingGroup, .active)
+        XCTAssertEqual(feed.shownRepositories().first?.tasks[1].status?.word, "Idle")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
     }
 
@@ -248,15 +248,16 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let root = MobileDeckView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let row = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
-        var deck = MobilePanelDeck()
-        deck.selectTask(hasConversation: true)
-        let workspace = TaskWorkspaceView(client: client, feed: feed, task: MobileTask(row), deck: deck, width: 390,
-                                          sheet: MobileSheetStack(), terminal: MobileTerminal(), showPanel: { _ in })
+        let row = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
+        XCTAssertEqual(feed.shownRepositories(in: row.work.repository), feed.shownRepositories())
+        XCTAssertTrue(feed.shownRepositories(in: "other-repository").isEmpty)
+        try root.inspect().find(button: row.title).tap()
+        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
 
@@ -292,7 +293,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        let task = try XCTUnwrap(feed.shownRepositories.first?.tasks.first)
+        let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
         let list = TaskListView(client: client, feed: feed, onForget: {}, onChangeAddress: {},
                                 open: { _ in }, repository: .constant(""))
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
@@ -305,7 +306,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        feed.complete(feed.shownRepositories[0].tasks[1]) {}
+        feed.complete(feed.shownRepositories()[0].tasks[1]) {}
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "gone in the swipe")
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 completed")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
@@ -322,7 +323,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        let parent = feed.shownRepositories[0].tasks[1]
+        let parent = feed.shownRepositories()[0].tasks[1]
         feed.complete(parent) {}
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren ?? 0),
@@ -354,7 +355,7 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        feed.complete(feed.shownRepositories[0].tasks[0]) {}
+        feed.complete(feed.shownRepositories()[0].tasks[0]) {}
         XCTAssertNil(feed.completing)
         try await until { await server.writes.count == 1 }
         let sent = await server.children
@@ -370,7 +371,7 @@ final class TaskFeedTests: XCTestCase {
         await feed.start()
         try await until { identifiers(feed).count == 3 }
         var shown = false
-        feed.complete(feed.shownRepositories[0].tasks[1]) { shown = true }
+        feed.complete(feed.shownRepositories()[0].tasks[1]) { shown = true }
         try await until { feed.notices.current?.text.contains("couldn't be completed") == true }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 couldn't be completed: its PR #12 is open")

@@ -1,35 +1,27 @@
-import Foundation
-import Loopflow
+@testable import Loopflow
 import Testing
 @testable import LoopflowMobile
 
 struct SessionOverviewTests {
-    @Test func usesTheListPopulationAndOnlyLabelsOtherMachines() throws {
+    @Test func onlyConversationsHaveCardsAndOnlyOtherMachinesHaveLabels() {
         let paired = "home_51cb3e82fe2448718f0dc552b17e63bd"
-        let local = try row("local", repository: "one", session: "s-local", machine: paired)
-        let remote = try row("remote", repository: "one", session: "s-remote", machine: "remote")
-        let notStarted = try row("no-chat", repository: "one", session: nil, machine: nil)
-        let unknown = try row("unknown", repository: "two", session: "s-unknown", machine: "unlabelled")
+        let local = row("local", repository: "one", session: "s-local", machine: paired)
+        let remote = row("remote", repository: "one", session: "s-remote", machine: "remote")
+        let notStarted = row("no-chat", repository: "one", session: nil, machine: nil)
+        let unknown = row("unknown", repository: "two", session: "s-unknown", machine: "unlabelled")
         let repositories = [
             RepositoryTasks(repository: "one", path: "/one", tasks: [local, notStarted, remote]),
             RepositoryTasks(repository: "two", path: "/two", tasks: [unknown]),
         ]
-        let cards = SessionOverviewProjection.cards(repositories: repositories, repository: "", pairedMachine: paired.uppercased(),
-            labels: ["remote": "Workshop"])
+        let cards = SessionOverviewCard.cards(in: repositories, pairedMachine: paired.uppercased(), labels: ["remote": "Workshop"])
         #expect(cards.map(\.row) == [local, remote, unknown])
         #expect(cards.map(\.sessionID) == ["s-local", "s-remote", "s-unknown"])
         #expect(cards.map(\.machine) == [nil, "Workshop", "unlabelled"])
-
-        let scoped = SessionOverviewProjection.cards(repositories: repositories, repository: "two", pairedMachine: paired, labels: [:])
-        #expect(scoped.map(\.row) == [unknown])
     }
 
-    private func row(_ id: String, repository: String, session: String?, machine: String?) throws -> WorkViewPlan.Content {
-        try JSONDecoder().decode(WorkViewPlan.Content.self, from: JSONSerialization.data(withJSONObject: [
-            "work": ["repository": repository, "kind": "task", "id": id], "title": id, "states": ["working"],
-            "identifier": NSNull(), "location": machine.map { ["machine_id": $0, "cwd": "/checkout"] as Any } ?? NSNull(),
-            "argv": NSNull(), "unavailable": [], "working_group": NSNull(), "graph_step": "review",
-            "primary_session": session as Any? ?? NSNull(), "open_children": NSNull(),
-        ]))
+    private func row(_ id: String, repository: String, session: String?, machine: String?) -> WorkViewPlan.Content {
+        WorkViewPlan.Content(work: .init(repository: repository, kind: .task, id: id), title: id,
+            states: [.working], identifier: nil, workingGroup: nil, graphStep: "review", primarySession: session,
+            location: machine.map { .init(machineID: $0, cwd: "/checkout") }, argv: nil, unavailable: [], openChildren: nil)
     }
 }

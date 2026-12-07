@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 public final class MobileSheetStack {
-    public enum Page: Equatable {
+    public enum Page: Hashable {
         case fileReference(path: String)
         case file(path: String)
         case diff(path: String)

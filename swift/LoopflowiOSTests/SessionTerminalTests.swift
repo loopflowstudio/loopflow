@@ -96,7 +96,7 @@ final class SessionTerminalTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
-        return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories.first?.tasks.first)))
+        return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
     }
 
     private func until(_ condition: () -> Bool) async throws {

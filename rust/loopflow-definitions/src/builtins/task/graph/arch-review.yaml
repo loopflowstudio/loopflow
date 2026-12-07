@@ -3,3 +3,4 @@ steps:
 - step: arch-map
 - checkpoint
 - step: arch-review
+- checkpoint

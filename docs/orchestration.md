@@ -572,9 +572,18 @@ stages: first map the changed seams and read the structural diff, then fan out
 parallel reviewers into one-by-one discussion topics.
 
 ```bash
-lf arch-map origin/main~38      # → .lf/scratch/arch-map.html + .lf/scratch/arch-diff.md
-lf run LOO-42 arch-review       # arch-map → checkpoint → parallel reviewers → arch-topics.html
-lf skill arch-review           # run just the discussion stage after arch-map
+lf run LOO-42 arch-review
+```
+
+The Run parks at a checkpoint with the map open, then parks again with the
+topics page open. Continuing past the final checkpoint ends the Flow and
+requests completion of the Work.
+
+Run the two Skills directly to review a Work without starting a Run.
+
+```bash
+lf arch-map origin/main~38
+lf skill arch-review
 ```
 
 - **Batch range (`<base>..HEAD`).** Because `<lf-file>` reads live files on
@@ -634,7 +643,7 @@ lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI 
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
-| `arch-review` | Build an architecture map and structural diff (`arch-map`), pause at a checkpoint, then run parallel reviewers into discussion topics (`arch-review`) |
+| `arch-review` | Park at the architecture map and structural diff (`arch-map`), then park again at the discussion topics (`arch-review`). Continuing past the final checkpoint requests Work completion. |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
 no checkpoint. Desktop's Start menu marks it **merges without asking**, and

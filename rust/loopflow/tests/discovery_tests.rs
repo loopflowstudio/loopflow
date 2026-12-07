@@ -310,10 +310,10 @@ fn arch_review_compiles_the_extended_map_before_the_checkpoint() {
 
     let graph = load_graph("arch-review", repo.path()).unwrap();
     let steps = compile_graph(&graph, repo.path()).unwrap();
-    let [ConcreteStep::Skill(map), ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review)] =
+    let [ConcreteStep::Skill(map), ConcreteStep::Breakpoint(_), ConcreteStep::Skill(review), ConcreteStep::Breakpoint(_)] =
         steps.as_slice()
     else {
-        panic!("expected map, checkpoint, review; got {steps:?}");
+        panic!("expected map, checkpoint, review, checkpoint; got {steps:?}");
     };
     let map_content = map.skill.content.as_deref().unwrap();
     assert_eq!(map.skill.name, "arch-map");

@@ -20,9 +20,11 @@ public struct Work: Codable, Equatable, Sendable {
     public let parentId: WorkId?
     public let shortName: String?
     public let title: String
-    /// A Repository node carries both repository identity and its selected remote.
+    /// Present only on Repository Work. Its remote URL may be absent.
     public let repositoryId: String?
     public let remoteUrl: String?
+
+    public var isRepository: Bool { repositoryId != nil }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case id, title

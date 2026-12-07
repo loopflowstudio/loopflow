@@ -70,7 +70,8 @@ const SCOPED_ENTRIES: &str = "WITH RECURSIVE scopes(position,id) AS (
     )
     SELECT m.id,m.body,m.source,m.created_at,m.updated_at,m.retired_at,s.position
     FROM sources s CROSS JOIN work_memories m
-    WHERE m.repo=?1 AND m.owner_id IS CASE WHEN s.id=?3 THEN NULL ELSE s.id END
+    WHERE m.repo=?1 AND m.owner_id IS CASE
+        WHEN s.id=(SELECT id FROM tasks WHERE id=?3 AND id=repository_id) THEN NULL ELSE s.id END
         AND (?4 OR m.retired_at IS NULL) AND (?5 IS NULL OR instr(lower(m.body),lower(?5))>0)
     ORDER BY s.position,m.updated_at DESC,m.id";
 
@@ -338,7 +339,7 @@ impl SqliteStore {
         if filter.local {
             chain.truncate(1);
         }
-        let root = chain.last().filter(|id| id.is_repository());
+        let root = chain.last();
         let mut query = snapshot.prepare_cached(SCOPED_ENTRIES)?;
         let mut rows = query.query(params![
             repo,
@@ -434,6 +435,91 @@ mod tests {
             ),
             "{plan:?}"
         );
+    }
+
+    #[test]
+    fn retained_repository_work_keeps_its_memory_lineage_without_joining_the_selected_plan() {
+        use loopflow_model::durable::{RepositoryId, TaskId};
+        use loopflow_model::plan::PlanField;
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("store.db")).unwrap();
+        let repo = "/repo";
+        let first = crate::test_fixture::repository(&store, repo);
+        let root = WorkId::parse(first.as_str()).unwrap();
+        let child = WorkId::new();
+        store
+            .save_work(repo, &child, &[PlanField::Parent(Some(root.clone()))], None)
+            .unwrap();
+        store
+            .add_memory(repo, &root, "Repository note", "cli")
+            .unwrap();
+        store.add_memory(repo, &child, "Child note", "cli").unwrap();
+
+        let memory = || store.context_memory(repo, &child).unwrap();
+        let page = || {
+            let scope = store.plan_scope(repo).unwrap().unwrap();
+            store
+                .plan_records_since(repo, &scope, 0, usize::MAX)
+                .unwrap()
+                .records
+        };
+        let before = (memory(), page());
+        assert_eq!(before.0.len(), 2);
+        assert_eq!(before.0[1].owner, root);
+        assert!(before.1.iter().any(|record| record.id == child.as_str()));
+
+        let second = RepositoryId::new();
+        assert!(store.locate_repository(repo, &second).unwrap());
+        assert_eq!((memory(), page()), before);
+
+        let registration = store.repository_registration(repo).unwrap();
+        assert!(store
+            .register_repository(repo, &registration, &second, true, None)
+            .unwrap());
+
+        assert_eq!(store.repository_id(repo).unwrap(), Some(second.clone()));
+        assert_eq!(
+            store.resolve_work(repo, &root).unwrap(),
+            Some(WorkId::parse(second.as_str()).unwrap())
+        );
+        assert_eq!(memory(), before.0);
+        let selected_records = page();
+        assert!(!selected_records
+            .iter()
+            .any(|record| record.id == child.as_str()));
+        let root_note = selected_records
+            .iter()
+            .find(|record| record.id == before.0[1].id.as_str())
+            .unwrap();
+        assert!(root_note.fields.contains(&PlanField::MemoryOwner(
+            WorkId::parse(second.as_str()).unwrap()
+        )));
+        assert_eq!(
+            store
+                .work_by_id(&root)
+                .unwrap()
+                .unwrap()
+                .repository_id
+                .as_ref(),
+            Some(&first)
+        );
+        assert_eq!(
+            store.work_by_id(&child).unwrap().unwrap().repository_id,
+            None
+        );
+
+        let child = TaskId::from_raw(child.as_str());
+        let settings = store.work_settings_for(&[&child]).unwrap();
+        let repositories: Vec<_> = settings[&child]
+            .iter()
+            .filter_map(|work| work.repository_id.as_ref())
+            .collect();
+        assert_eq!(repositories, [&first]);
+        let tree = store.planning_tree().unwrap();
+        let retained = tree.works.iter().find(|work| work.id == root).unwrap();
+        assert!(retained.is_repository());
+        assert_eq!(retained.remote_url, None);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::{StoreError, StoreResult};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkSettings {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub short_name: Option<String>,
     pub values: BTreeMap<String, Value>,
     pub cleared: Vec<String>,
@@ -23,9 +24,16 @@ pub struct WorkSettings {
     pub legacy_imported: bool,
 }
 
+impl WorkSettings {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
+}
+
 #[derive(Debug)]
 pub struct LocalWorkSetting {
     pub owner: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub key: String,
     pub value_json: String,
 }
@@ -302,11 +310,11 @@ fn settings_lineages(
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,s.cleared_at,{LEGACY_IMPORTED},
-                l.depth,0 AS machine_local
+                l.depth,0 AS machine_local,CASE WHEN l.id=l.repository THEN l.repository END
          FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
          UNION ALL
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,NULL,{LEGACY_IMPORTED},
-                l.depth,1
+                l.depth,1,CASE WHEN l.id=l.repository THEN l.repository END
          FROM named_lineage l CROSS JOIN local_work_settings s ON s.work_id=l.id
          ORDER BY 1,8 DESC,9,4"
     ))?;
@@ -325,6 +333,7 @@ fn settings_lineages(
                 cleared: Vec::new(),
                 local: BTreeMap::new(),
                 legacy_imported: row.get(6)?,
+                repository_id: row.get::<_, Option<String>>(9)?.map(RepositoryId::from_raw),
             });
         }
         if let Some(key) = row.get::<_, Option<String>>(3)? {
@@ -404,7 +413,8 @@ impl SqliteStore {
     ) -> StoreResult<Vec<LocalWorkSetting>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT s.work_id,s.key,s.value_json FROM local_work_settings s
+            "SELECT s.work_id,s.key,s.value_json,CASE WHEN t.id=t.repository_id THEN t.repository_id END
+             FROM local_work_settings s
              CROSS JOIN tasks t ON t.id=s.work_id WHERE t.repository_id=?1 ORDER BY s.work_id,s.key"
         )?;
         let mut rows = query.query([repo.as_str()])?;
@@ -414,6 +424,7 @@ impl SqliteStore {
                 owner: row.get(0)?,
                 key: row.get(1)?,
                 value_json: row.get(2)?,
+                repository_id: row.get::<_, Option<String>>(3)?.map(RepositoryId::from_raw),
             });
         }
         Ok(pending)
@@ -803,15 +814,18 @@ pub(super) fn apply_work(
     };
     let repository_id = repository.as_ref().map(|id| id.as_str());
     let created = before.is_empty();
-    if !created
-        && !conn
-            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS ?2")?
-            .exists(params![id, repository_id])?
-    {
-        return Err(StoreError::InvalidAuthority(
-            "Work belongs to another channel".into(),
-        ));
-    }
+    // Registration has already created any Repository Work. The selected
+    // identity authorizes this write, while the row determines its role.
+    let repo_root = if created {
+        false
+    } else {
+        conn.prepare_cached(
+            "SELECT id IS repository_id FROM tasks WHERE id=?1 AND repository_id IS ?2",
+        )?
+        .query_row(params![id, repository_id], |row| row.get::<_, bool>(0))
+        .optional()?
+        .ok_or_else(|| StoreError::InvalidAuthority("Work belongs to another channel".into()))?
+    };
     let parent = field!(fields, Parent)
         .or_else(|| field!(before, Parent))
         .ok_or_else(|| invalid("missing Work parent"))?;
@@ -819,8 +833,7 @@ pub(super) fn apply_work(
     if (id == personal_root.as_str()) != parent.is_none() {
         return Err(invalid("only My Work has no parent"));
     }
-    let repo_root = Some(id) == repository_id;
-    if !repo_root && id.starts_with("repo_") {
+    if !repo_root && RepositoryId::parse(id).is_ok() {
         return Err(invalid("a repository root belongs to its own channel"));
     }
     if !repo_root && field!(fields, RemoteUrl).is_some_and(Option::is_some) {

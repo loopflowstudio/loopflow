@@ -771,15 +771,12 @@ fn layers_for_work(
     remote: Option<&str>,
     work: &[loopflow_storage::sqlite::WorkSettings],
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
-    use loopflow_model::durable::RepositoryId;
     use serde_yaml_ng::Value;
     use settings::SettingScope;
 
     let mut layers = Vec::new();
-    let repo_index = work.iter().position(|item| item.id.is_repository());
-    let repo_id = repo_index.map(|index| {
-        RepositoryId::parse(work[index].id.as_str()).expect("Repository Work has a RepositoryId")
-    });
+    let repo_index = work.iter().position(|item| item.is_repository());
+    let repo_id = repo_index.and_then(|index| work[index].repository_id.clone());
     let repo_work = repo_index.map_or(&[][..], |index| &work[index..]);
     let named: Vec<_> = repo_work
         .iter()
@@ -965,7 +962,8 @@ fn personal_file_layers(
             if local
                 .as_ref()
                 .and_then(|(_, document)| {
-                    let owner = files::local_slot(document.as_ref()?, &item.id)?;
+                    let work = (!item.is_repository()).then_some(&item.id);
+                    let owner = files::local_slot(document.as_ref()?, work)?;
                     parts.iter().try_fold(owner, |node, key| node.get(*key))
                 })
                 .is_none()

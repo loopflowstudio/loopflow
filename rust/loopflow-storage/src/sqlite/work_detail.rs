@@ -47,7 +47,7 @@ pub fn work_detail(path: &Path, repo: &str, address: &str) -> StoreResult<Option
     let mut settings = Vec::new();
     let mut owner_channel = "personal";
     for owner in &lineage {
-        if owner.repository_id.is_some() {
+        if owner.is_repository() {
             owner_channel = repo;
         }
         memory.extend(memory_in(&snapshot, owner_channel, owner)?);
@@ -136,7 +136,7 @@ fn memory_in(conn: &Connection, repo: &str, owner: &Work) -> StoreResult<Vec<Mem
          AND retired_at IS NULL ORDER BY updated_at DESC,id",
     )?;
     // Released rows keep repository notes under a NULL owner ID.
-    let stored_owner = owner.repository_id.is_none().then_some(&owner.id);
+    let stored_owner = (!owner.is_repository()).then_some(&owner.id);
     let notes = query
         .query_map(params![repo, stored_owner], |row| {
             Ok(MemoryNote {

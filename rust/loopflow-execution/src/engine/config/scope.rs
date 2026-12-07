@@ -161,7 +161,11 @@ pub fn scope(
         };
         let mut documents = BTreeMap::new();
         let mut files = Vec::new();
-        let local = work_id.filter(|id| !id.starts_with("repo_")).or(wave);
+        let local = work
+            .as_ref()
+            .filter(|id| id.to_repository_id().is_none())
+            .map(|id| id.as_str())
+            .or(wave);
         for destination in destinations(repository.as_deref(), local)? {
             let address = destination.resolve()?;
             let (read_path, raw, normalized) = match documents.entry(address.path.clone()) {

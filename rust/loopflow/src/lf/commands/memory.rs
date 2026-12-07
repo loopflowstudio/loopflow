@@ -31,7 +31,7 @@ impl TargetArgs {
         if let Some(address) = self.work.as_deref().or(global_work) {
             let work = super::work::lookup(directory, address)?
                 .with_context(|| format!("unknown Work {address:?}"))?;
-            return Ok(if work.id.is_repository() {
+            return Ok(if work.is_repository() {
                 Target::Repository
             } else {
                 Target::Task(work.id.to_string())
@@ -142,19 +142,24 @@ async fn list(
         .target
         .resolve(&store, directory, repo, repository)
         .await?;
-    let (selected, entries) =
-        if args.target == Target::Ambient && !args.local && owner.is_repository() {
-            (
-                None,
-                store.sqlite.repository_memory(repo, None, args.retired)?,
-            )
-        } else {
-            let (selected, entries) =
-                store
-                    .sqlite
-                    .list_memory(repo, &owner, args.local, args.retired)?;
-            (Some(selected), entries)
-        };
+    let (selected, entries) = if args.target == Target::Ambient
+        && !args.local
+        && store
+            .sqlite
+            .work_by_id(&owner)?
+            .is_some_and(|work| work.is_repository())
+    {
+        (
+            None,
+            store.sqlite.repository_memory(repo, None, args.retired)?,
+        )
+    } else {
+        let (selected, entries) =
+            store
+                .sqlite
+                .list_memory(repo, &owner, args.local, args.retired)?;
+        (Some(selected), entries)
+    };
     let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
         Ok(hub) => (Some(hub), None),
         Err(error) => (None, Some(format!("{error:#}"))),

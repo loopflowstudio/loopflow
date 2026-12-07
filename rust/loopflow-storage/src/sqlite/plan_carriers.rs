@@ -385,10 +385,11 @@ fn needs(fields: &[PlanField]) -> impl DoubleEndedIterator<Item = &str> {
     fields
         .iter()
         .filter_map(work_records::reference)
-        .map(|id| id.as_str())
         .filter(|id| {
-            !id.starts_with("repo_") && *id != loopflow_model::id::WorkId::PERSONAL_ROOT_ID
+            id.to_repository_id().is_none()
+                && id.as_str() != loopflow_model::id::WorkId::PERSONAL_ROOT_ID
         })
+        .map(|id| id.as_str())
 }
 
 /// Add `table`/`id` to `page` after everything it needs, each record once,
@@ -1284,7 +1285,8 @@ fn incoming_fields(
     };
     let keep_record = matches!(import, ImportFields::KeepUnsent) && pending.contains("");
     let mut fields = Vec::new();
-    let repo_root = record.id().kind() == Work && target.starts_with("repo_");
+    let repo_root =
+        matches!(record.id(), PlanRecordId::Work(id) if id.to_repository_id().is_some());
     for field in record.fields() {
         work_records::validate(field)?;
         if let Some(id) = work_records::reference(field) {

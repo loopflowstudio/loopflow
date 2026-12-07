@@ -222,11 +222,17 @@ pub fn select_work(repo: &Path, address: &str) -> Result<WorkId> {
         .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered in this repository"))
 }
 
-fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<ResolvedDestination> {
+fn work_address(
+    repo: &Path,
+    saved: Option<&loopflow_storage::sqlite::WorkSettings>,
+    local: bool,
+) -> Result<ResolvedDestination> {
     use crate::config::files;
     use crate::config::settings::{work_locator, SettingScope};
     use crate::config::ConfigSource;
-    let work = id.filter(|id| !id.is_repository());
+    let work = saved
+        .filter(|work| !work.is_repository())
+        .map(|work| &work.id);
     Ok(ResolvedDestination {
         repository: Some(repo.to_owned()),
         wave: work.map(ToString::to_string),
@@ -245,7 +251,8 @@ fn work_address(repo: &Path, id: Option<&WorkId>, local: bool) -> Result<Resolve
         path: if local {
             files::private_path(repo)?
         } else {
-            id.map(work_locator)
+            saved
+                .map(|work| work_locator(&work.id))
                 .unwrap_or_else(|| PathBuf::from("work_settings"))
         },
     })
@@ -258,7 +265,7 @@ pub fn import_work_settings(repo: &Path, address: &str) -> Result<()> {
     let lineage = crate::config::settings::stored_lineage(repo, Some(address), &home)?;
     let names: Vec<_> = lineage
         .iter()
-        .skip_while(|work| !work.id.is_repository())
+        .skip_while(|work| !work.is_repository())
         .filter_map(|work| work.short_name.as_deref())
         .collect();
     let name = if names.is_empty() {
@@ -333,7 +340,7 @@ pub fn work_declaration(
         "Work {:?} is not registered in this repository",
         address.unwrap_or_default()
     );
-    let destination = work_address(repo, saved.as_ref().map(|work| &work.id), local)?;
+    let destination = work_address(repo, saved.as_ref(), local)?;
     if local {
         return file_declaration(destination, key, edit);
     }

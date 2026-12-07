@@ -1,6 +1,6 @@
 //! Resolve Work identities in a repository and walk their ancestors.
 
-use crate::sqlite::{plan_carriers::PERSONAL_CHANNEL, repositories::repository_id_in, SqliteStore};
+use crate::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
 use crate::StoreResult;
 use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::{WaveId, WorkId, WorkSelector};
@@ -436,23 +436,23 @@ impl<'a> WorkAncestry<'a> {
 
     /// The selected node first, followed by the ancestors of its Work row.
     pub fn ancestors(&self, selected: &WorkId) -> StoreResult<Vec<WorkId>> {
-        let root;
-        let id = if selected.is_repository() {
-            // Memory requested through a retained locator follows the selected root.
-            let known = self
-                .conn
-                .prepare_cached("SELECT 1 FROM repository_plans WHERE id=?1 AND repo=?2")?
-                .exists(params![selected, self.repo])?;
-            if !known {
-                return Ok(Vec::new());
-            }
-            let Some(id) = repository_id_in(self.conn, self.repo)? else {
-                return Ok(Vec::new());
-            };
-            root = id;
-            root.as_str()
-        } else {
-            selected.as_str()
+        // Only a request for the root itself follows the selected identity.
+        // Descendants under a retained identity keep their own ancestry.
+        let root = self
+            .conn
+            .prepare_cached(
+                "SELECT p.repo_id FROM repository_plans r
+             LEFT JOIN repo_paths p ON p.path=r.repo AND r.repo=?2
+             WHERE r.id=?1",
+            )?
+            .query_row(params![selected, self.repo], |row| {
+                row.get::<_, Option<String>>(0)
+            })
+            .optional()?;
+        let id = match &root {
+            Some(Some(root)) => root,
+            Some(None) => return Ok(Vec::new()),
+            None => selected.as_str(),
         };
         let mut query = self.conn.prepare_cached(&format!(
             "{}

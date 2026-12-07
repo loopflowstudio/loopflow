@@ -242,7 +242,7 @@ pub(crate) fn retire(
         let store = std::sync::Arc::new(planning_sync::planning_store().await?);
         let work = require_work(&store, &repo.to_string(), address)?;
         ensure!(
-            !work.id.is_repository(),
+            !work.is_repository(),
             "the repository root has no Work lifecycle"
         );
         let retired = loopflow_execution::ops::task::retire_work(

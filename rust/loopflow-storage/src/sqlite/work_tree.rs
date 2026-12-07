@@ -1,7 +1,7 @@
 //! Work selection and tree reads shared by the command surfaces.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -16,6 +16,7 @@ use crate::{StoreError, StoreResult};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkRow {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub parent_id: Option<WorkId>,
     pub short_name: Option<String>,
     pub area_id: Option<WorkId>,
@@ -26,6 +27,12 @@ pub struct WorkRow {
     pub ended_at: Option<i64>,
     pub end_reason: Option<String>,
     pub pinned: bool,
+}
+
+impl WorkRow {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -42,7 +49,8 @@ pub struct WorkLink {
 const COLUMNS: &str = "w.id,w.parent_task_id,w.short_name,
     COALESCE(w.issue_identifier,w.id),COALESCE(w.issue_title,w.issue_identifier,w.id),
     w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
-    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason";
+    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
+    CASE WHEN w.id=w.repository_id THEN w.repository_id END";
 
 fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
@@ -56,7 +64,10 @@ fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
         ended_at: row.get(7)?,
         pinned: row.get(8)?,
         end_reason: row.get(9)?,
-        area_id: row.get(10)?,
+        repository_id: row
+            .get::<_, Option<String>>(10)?
+            .map(RepositoryId::from_raw),
+        area_id: row.get(11)?,
     })
 }
 
@@ -131,6 +142,22 @@ pub(super) fn project_binding(
 }
 
 impl SqliteStore {
+    pub fn exclude_repository_works(&self, members: &mut HashSet<TaskId>) -> StoreResult<()> {
+        if members.is_empty() {
+            return Ok(());
+        }
+        let ids = super::children::ids_json(members.iter().map(TaskId::as_str));
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT t.id FROM json_each(?1) ids CROSS JOIN tasks t ON t.id=ids.value
+             WHERE t.id=t.repository_id",
+        )?;
+        for id in query.query_map([ids], |row| row.get::<_, String>(0))? {
+            members.remove(&TaskId::from_raw(id?));
+        }
+        Ok(())
+    }
+
     pub fn work_at(&self, repo: &str, address: &str) -> StoreResult<Option<WorkRow>> {
         self.work_at_from(repo, address, None)
     }
@@ -330,7 +357,7 @@ pub(super) fn work_rows_in(
     let rows = statement.query_map([ids], |record| {
         let mut work = row(record)?;
         work.identifier = record
-            .get::<_, Option<String>>(11)?
+            .get::<_, Option<String>>(12)?
             .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
         Ok((work.id.clone(), work))
     })?;

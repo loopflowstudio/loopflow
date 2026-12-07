@@ -51,6 +51,51 @@ fn change(repo: &Path, work: &str, id: &str, from: Option<&str>) -> Write {
 }
 
 #[test]
+fn machine_preference_explains_the_inherited_destination_by_id() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = TestRepo::new();
+    let read = |args: &[&str]| json_cli(repo.path(), home.path(), args);
+    fs::write(
+        home.path().join("config.yaml"),
+        "machines:\n  devbox:\n    id: home_example\n",
+    )
+    .unwrap();
+    let parent = read(&["work", "create", "--name", "infra", "--json"]);
+    read(&[
+        "work", "create", "--parent", "infra", "--name", "cron", "--json",
+    ]);
+    let explain = || {
+        read(&[
+            "--work",
+            "infra/cron",
+            "config",
+            "explain",
+            "machine.tasks",
+            "--json",
+        ])
+    };
+    assert_eq!(explain()["value"], Value::Null);
+    read(&[
+        "--work",
+        "infra",
+        "config",
+        "set",
+        "machine.tasks",
+        "devbox",
+        "--json",
+    ]);
+    let explanation = explain();
+    assert_eq!(explanation["value"], "home_example");
+    assert!(
+        explanation["layers"].as_array().unwrap().contains(&json!({
+            "source": {"kind": "work_setting", "work_id": parent["task"]["id"]},
+            "value": {"kind": "set", "value": "devbox"},
+        })),
+        "{explanation}"
+    );
+}
+
+#[test]
 fn work_show_matches_work_get_without_local_history() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));

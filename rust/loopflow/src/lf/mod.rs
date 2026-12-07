@@ -360,12 +360,6 @@ impl Cli {
                 ));
             }
         }
-        if matches!(self.command, Some(Commands::Wave { .. })) {
-            let Some(Commands::Wave { cmd }) = self.command.take() else {
-                unreachable!("matched the compatibility command");
-            };
-            self.command = Some(Commands::Task { cmd: cmd.into() });
-        }
         // Container reads and Session navigation accept the same selector in
         // either flag position. Keep the released checkout routing for callers
         // that explicitly supply both a Task and its Wave on older commands.
@@ -645,12 +639,6 @@ pub enum Commands {
     Memory {
         #[command(subcommand)]
         cmd: commands::memory::MemoryCommand,
-    },
-    /// Compatibility spelling for named Work. See `lf work --help`.
-    #[command(hide = true)]
-    Wave {
-        #[command(subcommand)]
-        cmd: WaveCommand,
     },
     /// Direct a Session or the Sessions on selected Work
     ///
@@ -1244,7 +1232,6 @@ impl Commands {
         match self {
             Self::Run(_) => unreachable!("Run syntax is resolved by Cli::checked"),
             Self::Task { cmd } => cmd.changes_work(),
-            Self::Wave { cmd } => matches!(cmd, WaveCommand::Sync { .. }),
             Self::Memory { cmd } => cmd.changes_work(),
             Self::Session { cmd } => cmd.changes_work(),
             Self::Graph { cmd } => cmd.changes_work(),
@@ -2128,95 +2115,6 @@ pub enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
-}
-
-#[derive(Subcommand, Debug)]
-pub enum WaveCommand {
-    /// Alias for `lf work list --named`
-    List {
-        #[arg(long)]
-        json: bool,
-        #[arg(short = 's', long)]
-        subscribe: bool,
-        #[command(flatten)]
-        selection: Selection,
-    },
-    /// Alias for `lf work status`
-    Status {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-        #[arg(long)]
-        json: bool,
-        #[arg(short = 's', long)]
-        subscribe: bool,
-        #[command(flatten)]
-        selection: Selection,
-    },
-    /// Alias for `lf work show`
-    Show {
-        #[arg(value_name = "WORK")]
-        issue: String,
-        #[arg(long)]
-        json: bool,
-        #[arg(short = 's', long)]
-        subscribe: bool,
-        #[command(flatten)]
-        selection: Selection,
-    },
-    /// Alias for `lf work sync`
-    Sync {
-        #[arg(value_name = "WORK")]
-        issue: Option<String>,
-    },
-}
-
-impl From<WaveCommand> for TaskCommand {
-    fn from(command: WaveCommand) -> Self {
-        match command {
-            WaveCommand::List {
-                json,
-                subscribe,
-                selection,
-            } => Self::List(TaskListArgs {
-                query: None,
-                named: true,
-                pinned: false,
-                work: None,
-                project: None,
-                state: None,
-                json,
-                closed: false,
-                since: None,
-                after: None,
-                limit: commands::work::CLOSED_TASK_PAGE,
-                subscribe,
-                selection,
-            }),
-            WaveCommand::Status {
-                issue,
-                json,
-                subscribe,
-                selection,
-            } => Self::Status {
-                issue,
-                json,
-                subscribe,
-                selection,
-            },
-            WaveCommand::Show {
-                issue,
-                json,
-                subscribe,
-                selection,
-            } => Self::Show {
-                issue,
-                json,
-                subscribe,
-                selection,
-            },
-            WaveCommand::Sync { issue } => Self::Sync { issue },
-        }
-    }
 }
 
 #[derive(Args, Debug)]

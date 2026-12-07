@@ -9429,8 +9429,6 @@ fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
     for line in [
         "At breakpoint after-demo.",
         "manual  Checkout conversation  closed",
-        "parent: LOO-1",
-        "child: LOO-3  Route incoming mail  active at after-demo",
     ] {
         assert!(text.contains(line), "{text}");
     }

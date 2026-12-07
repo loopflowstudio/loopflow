@@ -129,12 +129,21 @@ pub fn explain(
     };
     let resolved = crate::config::resolved(repo.as_deref(), wave)?;
     let preference = preference.join(".");
-    Ok(match skill.as_ref() {
+    let mut explained = match skill.as_ref() {
         Some(skill) => {
             settings::resolve(&resolved.config, Some(skill))?.explain(&preference, Some(skill))?
         }
         None => resolved.explain(&preference, None)?,
-    })
+    };
+    if matches!(preference.as_str(), "machine.tasks" | "machine.session") {
+        if let Some(reference) = explained.value.as_ref().and_then(serde_json::Value::as_str) {
+            // The layers still show the literal declarations. The effective
+            // destination is the durable ID, exactly as placement reads it.
+            let id = crate::config::placement::machine_id(&home, reference)?;
+            explained.value = Some(serde_json::Value::String(id.to_string()));
+        }
+    }
+    Ok(explained)
 }
 
 /// The same theme declaration read by the phone, with its exact slot for Desktop edits.

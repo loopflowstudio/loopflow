@@ -58,7 +58,7 @@ status. Other clients handle model-specific authentication when they start.
 
 Each retry after a wait restarts at the first entry of `agents` using whatever
 native login is active on the Machine, so renewing usage or signing in picks up
-automatically. `lf work status <ID>` shows the wait and next retry time.
+automatically. `lf work show <ID>` shows the wait on the Machine running the Work.
 
 ## Sign in on any Machine
 

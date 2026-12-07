@@ -70,7 +70,8 @@ unsure whether it's one Task or several, propose the split and ask.
 
 ```bash
 lf work list                          # open Tasks
-lf work status <ID> --json            # its run, its PR, what it's waiting on
+lf work show <ID> --json              # saved brief and Work ID
+lf machine state --json               # primary Run, Workspaces and Sessions here
 lf steer <ID> '<direction>'           # redirect running Sessions on the Task
 lf work report <ID> '<progress>'      # post progress without steering
 lf work wait <ID>                     # wait for progress; never a sleep loop
@@ -80,15 +81,15 @@ lf land                               # only when asked to land
 lf work complete <ID>                 # mark delivered after merge
 ```
 
-- Read `lf work status <ID>` before starting more work; leave a live Graph
-  running (one run per Task at a time).
-- A stopped Graph is history: inspect `lf graph show <RUN_ID> --json`, fix the
-  cause, and continue with `lf work run <ID>`.
+- Read `lf work show <ID>` before starting more work. Check Machine state on
+  the Machine that runs it and leave a live Run alone.
+- A stopped Run is history. Inspect `lf run status <RUN_ID> --json`, fix the
+  cause, and continue with `lf run <ID>`.
 - Publishing (`lf publish`), submitting (`lf submit`), merging
   (`lf land`), and completing (`lf work complete`) are separate facts;
   report what actually happened.
 - A failed read is unknown, not an empty plan.
-- Stack dependent Tasks with `lf work run <ID> --stack-on <parent-ID>` or
+- Stack dependent Tasks with `lf run <ID> --stack-on <parent-ID>` or
   `lf sync <parent-ID>`; never `git merge` a Task's branch or `gh pr edit --base`.
 
 ## Notes and rules

@@ -929,7 +929,6 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
     if let Some(branch) = &detail.branch {
         println!("  branch: {branch}");
     }
-    detail.plan.print(task);
     if let Some(graph) = &detail.evidence.position {
         match &graph.step {
             Some(step) => println!("Graph: {} · {step}", graph.name),
@@ -947,10 +946,6 @@ fn print_remote_detail(runs_on: &TaskRunsOn, detail: &TaskDetail) {
             session.state.label()
         );
     }
-    if let Some(parent) = &detail.parent {
-        println!("  parent: {}", parent.work.identifier);
-    }
-    print_task_children(&detail.children);
     if let Some(pr) = &detail.evidence.pr {
         println!("PR #{}: {}", pr.number, pr.url);
     }
@@ -1067,30 +1062,6 @@ impl WorkPlan {
             links: store.work_links(&id)?,
             spend_usd: store.work_cost(&id)?,
         })
-    }
-
-    pub fn print(&self, task: &TaskRow) {
-        if let Some(spend) = self.spend_usd {
-            println!("Recorded spend: ${spend:.2}");
-        }
-        if let Some(reason) = &task.end_reason {
-            println!("Ended: {reason}");
-        }
-        if let Some(description) = task
-            .description
-            .as_ref()
-            .filter(|text| !text.is_empty() && text.trim() != task.title.trim())
-        {
-            println!("{description}");
-        }
-        for link in &self.links {
-            println!(
-                "{}:{} {}",
-                link.provider,
-                link.kind,
-                link.url.as_deref().unwrap_or(&link.external_id)
-            );
-        }
     }
 }
 
@@ -1315,40 +1286,6 @@ pub(crate) fn task_completed(
         children: join(&completion.children, &mut rows)?,
         task: completion.task,
     })
-}
-
-pub fn print_work_plan(task: &Task) -> Result<()> {
-    loopflow_execution::runtime::block_on(async {
-        let store = loopflow_execution::store::read_existing_registry()?
-            .map(Arc::new)
-            .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-        let family = task_with_family(&store, task).await?;
-        if let Some(parent) = family.parent {
-            println!("  parent: {}", parent.work.identifier);
-        }
-        print_task_children(&family.children);
-        WorkPlan::read(&store.sqlite, task)?.print(&family.roadmap.task.work);
-        Ok(())
-    })
-}
-
-fn print_task_children(children: &[RelatedWork]) {
-    let width = |text: fn(&TaskRow) -> &str| {
-        children
-            .iter()
-            .map(|row| text(&row.work).chars().count())
-            .max()
-            .unwrap_or(0)
-    };
-    let (identifier, title) = (width(|row| &row.identifier), width(|row| &row.title));
-    for child in children {
-        println!(
-            "  child: {:identifier$}  {:title$}  {}",
-            child.work.identifier,
-            child.work.title,
-            child.evidence.standing()
-        );
-    }
 }
 
 /// `lf task status --json`.

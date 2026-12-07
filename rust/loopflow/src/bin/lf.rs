@@ -1014,9 +1014,6 @@ fn run_work_status(
             },
             None => {}
         }
-        if let Some(task) = &status.task {
-            loopflow::lf::commands::waves::print_work_plan(task)?;
-        }
     }
     Ok(())
 }
@@ -3313,7 +3310,6 @@ fn execute_command(
             }
         }
 
-        Some(Commands::Wave { .. }) => unreachable!("Wave aliases are normalized at parsing"),
         // Local document access owns no Run lifecycle. Placement and the recorded
         // Git base come from the Task registry inside these operations.
         Some(Commands::Task {

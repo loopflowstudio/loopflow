@@ -50,3 +50,9 @@ The `lf work ls --json` array keeps planning fields under `task`. The
 Read the last shared publication from `pr`, and a local hold from `held`.
 The previous roadmap-only fields are no longer part of the inventory. A claim on
 another Machine is visible in `runs_on` without implying its Run was observed.
+
+The `lf wave` command is gone. Use `lf work ls --named`, `lf work show WORK`,
+and `lf work sync`. For scheduled jobs, check the Work's destination with
+`lf --work WORK config explain machine.tasks --json`. The effective `value`
+is the Machine ID or `null` if no Machine is configured. The layers still
+show the declared alias. This is a placement preference, not a Task claim.

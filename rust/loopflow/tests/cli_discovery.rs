@@ -337,7 +337,6 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         &["--chrome", "invalid"][..],
         &["task", "diff", "INF-123", "--files", "--draft"],
         &["wt", "list", "--full"],
-        &["wave", "status", "--no-sync"],
         &["wt", "list", "--format", "json"],
         &["-M", "unused", "skill", "solo"],
         &["-C", "skill", "solo"],
@@ -871,7 +870,6 @@ fn moved_commands_have_one_owner_and_keep_their_short_names() {
     for (old, path) in [
         (vec!["planning"], vec!["repo", "tracker"]),
         (vec!["desktop", "task"], vec!["task", "pane"]),
-        (vec!["wave", "status", "--sync"], vec!["wave", "sync"]),
         (
             vec!["desktop", "view", "--plan"],
             vec!["desktop", "view", "show"],
@@ -1070,6 +1068,7 @@ fn wave_catalog_reads_imported_definitions_and_keeps_empty_goals() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["name"], "parent");
     assert_eq!(rows[1]["name"], "parent/child");
+    assert_eq!(rows[0]["invocation"], "lf work show parent");
     assert_eq!(rows[0]["description"], "Keep exports reliable.");
     assert_eq!(rows[1]["description"], "No brief saved");
 }

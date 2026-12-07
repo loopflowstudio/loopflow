@@ -1116,10 +1116,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let platform = json(&["work", "create", "--name", "platform", "--json"]);
     assert_eq!(platform["task"]["status"], "unstarted");
     let area = json(&["work", "status", "platform", "--json"]);
-    assert_eq!(
-        json(&["wave", "status", "platform", "--json"])["task"],
-        area["task"]
-    );
+    let saved_area = json(&["work", "show", "platform", "--json"]);
+    assert_eq!(saved_area["work"]["id"], area["task"]["id"]);
+    assert_eq!(saved_area["work"]["parent_id"], area["task"]["parent_id"]);
     assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
     let root = json(&[
         "work",
@@ -1425,19 +1424,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(
         json(&["work", "list", "--pinned", "--json"]),
         serde_json::json!([])
-    );
-    assert_eq!(run(&["wave", "list"]), run(&["work", "list", "--named"]));
-    let planning_records = |args: &[&str]| {
-        json(args)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["task"].clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        planning_records(&["wave", "list", "--json"]),
-        planning_records(&["work", "list", "--named", "--json"]),
     );
     assert!(!fixture.run(&["work", "list", "--tree"]).status.success());
     let failed = fixture.run(&["work", "complete", "platform"]);

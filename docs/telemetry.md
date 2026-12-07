@@ -56,9 +56,8 @@ totals and a completeness label beside `cost_usd`:
 
 Averages cover tasks with recorded turns in the selected period. Unpriced
 (`null`-cost) tasks do not contribute to the average, and the measured count
-is shown alongside the total. `lf work status <selector>`
-shows subtree spend and leaves `spend_usd` as `null` when no turn recorded a
-cost.
+is shown alongside the total. `lf work spend <selector> --json` reports
+subtree spend with `cost_usd: null` for Machines where no turn recorded a cost.
 
 When a rental disappears, its inputs and provider turns still appear under
 their original Work and date. An input counts the turns recorded for the
@@ -84,18 +83,12 @@ rows.
 steers, carried conversation, and tool output. Check or adjust your authoring
 targets with `lf context` ([Context budgets](config.md#context-budgets-and-assembly)).
 
-## Task summaries
+## Finished work
 
-```bash
-lf work status LOO-12 --json | jq .summary
-```
-
-Once a Task completes or is abandoned, its `summary` records how and when it
-ended, the Graph it ran, how many times each loop iterated (`loop_passes`),
-whether auto was on or off at the end (`auto`, `null` if never set), wall time from its first Graph run, and the
-headline from its last `reflect` step. Every run in `lf session usage --json`
-also carries `skill_version` (SHA-256 of the skill text) so you can compare
-runs across skill edits.
+`lf work ls --closed --json` lists completed and abandoned Tasks with their saved
+end time and reason. Use `lf run ls <ID> --json` for the attempts and
+`lf session usage --work <ID> --json` for recorded usage. Each run in Session usage
+also carries `skill_version` (SHA-256 of the skill text).
 
 ## Conversation history and transcripts
 

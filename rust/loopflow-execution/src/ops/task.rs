@@ -1077,7 +1077,7 @@ pub(super) fn select_task_run_at<'a>(
             .is_some_and(|(_, carrier)| crate::store::task_work::carrier_may_run(carrier))
         {
             return Err(task_error(format!(
-                "Task {issue} is running graph {} from {}; read `lf work status {issue}`, or `lf work interrupt {issue}` to stop it",
+                "Task {issue} is running graph {} from {}; read `lf work show {issue}`, or `lf run pause {issue} --stop` to stop it",
                 row.graph.name, row.step
             )));
         }

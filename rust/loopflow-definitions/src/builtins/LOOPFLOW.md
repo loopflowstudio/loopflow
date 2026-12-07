@@ -26,7 +26,7 @@ lf --wt auth-probe -b implement 'prototype token refresh'
 # 3. Tracked sub-outcome with its own Graph, checkout, and PR
 lf work create 'Add token refresh endpoint' --parent <ID> --run
 lf work wait <child-ID> --until submitted     # never a sleep loop
-lf work status <child-ID> --json
+lf work show <child-ID>
 lf steer <child-ID> 'keep existing session keys valid during rotation'
 ```
 
@@ -36,9 +36,10 @@ Inside a Task or Graph step, do that step's work in this checkout: keep other pe
 
 ```bash
 lf work create '<outcome>'        # file new work; --run starts it
-lf work run <ID>                  # run its Graph to the next breakpoint
-lf work run <ID> --from <step>    # jump back or forward
-lf work status <ID> --json        # source of truth — never infer from PIDs/worktrees
+lf run <ID>                       # advance its Run to the next checkpoint
+lf run <ID> --from <step>         # jump back or forward
+lf work show <ID> --json          # saved brief, comments and Work ID
+lf machine state --json           # primary Run, Workspaces and Sessions on this Machine
 lf steer <ID> '<direction>'       # redirect a live or paused Task
 lf work wait <ID>                 # block for a state change (never poll/sleep)
 lf work complete <ID>             # mark outcome delivered after merge
@@ -48,10 +49,10 @@ lf open --work <ID> --link --format markdown
 In a conversation with no Task, handle questions, reading, and small fixes directly; turn larger multi-file changes into a Task and return its link.
 
 **Lifecycle invariants:**
-- Read fresh `lf work status <ID> --json` before acting; a failed read is `unknown`, never an empty plan or idle state.
-- **Never start a second live Graph.** A position with `running: true` is live — leave it alone. A stopped Graph is history: read its log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
+- Read fresh Work and Machine state before acting. Match the Work ID from `lf work show` to `machine state` on the Machine that runs it. A failed read is unknown, never an empty plan or idle state.
+- **Never start a second live Run.** Leave a running primary Run alone. If it stopped, check `lf run status <run-id>` and its step log, fix the cause, and launch only what remains (`--reason '<what changed>'`).
 - **Publishing, merging, and completing are separate facts.** A merged PR does not complete a Task; verify the outcome holds and run `lf work complete <ID>`.
-- **Auto & landing:** `lf work auto on` and `lf -b work run` follow the worker’s proposed continuation at breakpoints and may merge the PR — use them only when asked to ship or land, and never turn `auto` back on after someone turned it off.
+- **Auto & landing:** `lf work auto on` and `lf -b run` follow the worker’s proposed continuation at breakpoints and may merge the PR — use them only when asked to ship or land, and never turn `auto` back on after someone turned it off.
 - **Stacking & syncing:** `lf sync <other-ID>` builds on another open Task; `lf sync main` undoes it. Never `git merge` a Task branch or run `gh pr edit --base`.
 - **Reporting status:** say plainly where each Task actually stands (paused, running, waiting on a person's review/merge, blocked on a named dependency, or unknown from a failed read) instead of vague labels like `"ready"`.
 

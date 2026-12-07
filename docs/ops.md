@@ -271,10 +271,13 @@ lf machine hub --clear                           # use this Machine as its own h
 `lf open` is the exception: it always opens here and attaches to the
 conversation on the other Machine
 ([Open a Task that runs on another Machine](workspaces.md#open-a-task-that-runs-on-another-machine)).
-A Task that runs on mini needs no `--machine` to inspect or edit:
-`lf work status`, `lf work files`, `file`, `changes`, `diff` and `save` read
+A Task that runs on mini needs no `--machine` to inspect or edit its files:
+`lf work files`, `file`, `changes`, `diff` and `save` read
 and write mini's checkout, and Desktop and the phone read its files, changes,
-shells and Sessions from mini through your local server. Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
+shells and Sessions from mini through your local server. `lf work show` reads
+the saved plan and execution on the Machine answering. Use
+`lf --machine mini machine state --json` to see mini's Run and Sessions.
+Moving a Task (`lf work move LOO-12 --machine mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 (up to 2,000 entries, rejecting symlinks), pending Work steers, `open`/pause
 state, and the frozen Run with its waiting checkpoint while leaving

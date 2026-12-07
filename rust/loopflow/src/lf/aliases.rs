@@ -62,7 +62,6 @@ pub const MOVED: &[Moved] = &[
     ),
     moved(&["task", "diff"], &["--files"], &["task", "changes"]),
     moved(&["desktop", "sessions"], &[], &["session", "list"]),
-    moved(&["wave", "status"], &["--sync"], &["wave", "sync"]),
     moved(&["desktop", "plan"], &[], &["plan", "list"]),
     moved(&["planning"], &[], &["repo", "tracker"]),
     moved(&["planning"], &["list"], &["plan", "list"]),

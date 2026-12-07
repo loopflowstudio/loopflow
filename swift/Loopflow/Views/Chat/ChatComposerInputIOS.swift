@@ -7,14 +7,16 @@ struct ChatComposerControls: View {
     let actions: SessionChatActions
     let canSend: Bool
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.palette) private var palette
     @Environment(\.hardwareKeyboardConnected) private var hardwareKeyboardConnected
     @FocusState private var focused: Bool
 
     var body: some View {
-        ChatComposerField(title: model.submitLabel(), enabled: canSend && model.canSubmit, focused: focused,
-                          submit: submit,
-                          shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil) {
-            TextField("Message", text: $model.draft, prompt: Text("Steer session"), axis: .vertical)
+        ChatComposerCard(model: model, title: model.submitLabel(), enabled: canSend && model.canSubmit, focused: focused,
+                         submit: submit,
+                         shortcut: hardwareKeyboardConnected && focused ? .init(.return, modifiers: .command) : nil) {
+            TextField("Message", text: $model.draft,
+                      prompt: Text("Steer session").foregroundStyle(palette.textSecondary), axis: .vertical)
                 .accessibilityLabel("Message")
                 .textFieldStyle(.plain)
                 .font(Typography.text)
@@ -31,7 +33,8 @@ struct ChatComposerControls: View {
                         return true
                     }) ? .handled : .ignored
                 }
-                .padding(Spacing.sm)
+        } feedback: {
+            if model.isBusy { Text(model.submitLabel()) }
         }
         .onChange(of: model.composeFocus) { _, _ in if enabled { focused = true } }
         .onChange(of: enabled) { _, enabled in if !enabled { focused = false } }

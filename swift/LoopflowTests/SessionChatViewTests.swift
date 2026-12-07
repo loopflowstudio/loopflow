@@ -650,6 +650,7 @@ struct SessionChatViewTests {
         model.toggleStash()
         let view = SessionChatView(model: model, actions: actions())
         try view.inspect().find(button: "Restore stash").tap()
+        #expect(throws: InspectionError.self) { try view.inspect().find(button: "Restore stash") }
         _ = try view.inspect().find(button: "An agent reply")
         let remove = try view.inspect().find(ViewType.Button.self, where: {
             (try? $0.accessibilityLabel().string()) == "Remove attachment"
@@ -704,7 +705,7 @@ struct SessionChatViewTests {
             height > 0 && element("Send", in: window) != nil
         }
         let resting = height
-        #expect((44...52).contains(resting), "Empty composer was \(resting) pt")
+        #expect((56...72).contains(resting), "Empty composer was \(resting) pt")
         let editor = try #require(descendants(window.contentView, ChatComposerInputMac.Editor.self).first)
         #expect(editor.accessibilityLabel() == "Message")
         let scroll = try #require(editor.enclosingScrollView)
@@ -726,6 +727,21 @@ struct SessionChatViewTests {
         #expect(height == full)
         model.draft = ""
         try await settle(window, "clearing the draft restores the resting height") { height == resting }
+    }
+
+    @Test func composerAdvertisesLocalCapabilitiesAndKeepsRemotePlaceholderShort() throws {
+        let model = SessionChatModel()
+        let remote = SessionChatView(model: model, actions: actions(completions: { _ in ChatCompletions([]) }))
+        let remoteInput = try remote.inspect().find(ChatComposerInputMac.self)
+        _ = try remoteInput.overlay().find(text: "Steer session")
+        #expect(try remote.inspect().find(button: "Send").isDisabled())
+
+        let local = SessionChatView(model: model, actions: actions(
+            completions: { _ in ChatCompletions([]) },
+            runShell: { _ in throw CancellationError() }
+        ))
+        let localInput = try local.inspect().find(ChatComposerInputMac.self)
+        _ = try localInput.overlay().find(text: "Steer session · @ files, # work, $ skills, ! shell")
     }
 
     @Test func nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() async throws {
@@ -867,6 +883,26 @@ struct SessionChatViewTests {
         #expect(model.draft.isEmpty)
         #expect(model.submissions.isEmpty)
         _ = try local.inspect().find(text: "printf ok · Exit 0")
+    }
+
+    @Test func runningShellOffersCancelAndKeepsTheCommandDraft() async throws {
+        let model = SessionChatModel()
+        model.apply(.available(ChatTranscript(source: .read)))
+        model.draft = "!printf ok"
+        var started = false
+        let chat = SessionChatView(model: model, actions: actions(runShell: { _ in
+            started = true
+            try await Task.sleep(for: .seconds(60))
+            throw CancellationError()
+        }))
+        try chat.inspect().find(button: "Run").tap()
+        try await eventually("shell started", timeout: .seconds(3)) { started }
+        _ = try chat.inspect().find(text: "Running command…")
+        try chat.inspect().find(button: "Cancel").tap()
+        try await eventually("shell cancelled", timeout: .seconds(3)) { !model.isRunningShell }
+        #expect(model.draft == "!printf ok")
+        #expect(model.composerDraft.attachments.isEmpty)
+        _ = try chat.inspect().find(button: "Run")
     }
 
     @Test func nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() async throws {

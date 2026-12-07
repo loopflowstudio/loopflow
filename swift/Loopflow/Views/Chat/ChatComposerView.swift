@@ -10,7 +10,7 @@ struct ChatComposerView: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
             if !isReadOnly, let draft = model.remoteDraft {
                 ChatDraftStrip(model: model, draft: draft)
                     .id(draft.holder.id)
@@ -29,7 +29,7 @@ struct ChatComposerView: View {
                     .font(Typography.meta)
                     .foregroundStyle(palette.textSecondary)
             } else {
-                if model.stash != nil || !model.composerDraft.attachments.isEmpty {
+                if !model.composerDraft.attachments.isEmpty {
                     attachments
                 }
                 #if os(iOS)
@@ -40,18 +40,24 @@ struct ChatComposerView: View {
             }
         }
         .padding(.horizontal, Spacing.md)
-        .padding(.vertical, isReadOnly ? Spacing.md : Spacing.xxs)
+        .padding(.top, isReadOnly ? Spacing.md : Self.topMargin)
+        .padding(.bottom, isReadOnly ? Spacing.md : Self.bottomMargin)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.background)
     }
 
+    #if os(iOS)
+    // The submit control's full touch target fits within the resting budget.
+    private static let topMargin: CGFloat = 0
+    private static let bottomMargin = Spacing.xxs
+    #else
+    private static let topMargin = Spacing.xs
+    private static let bottomMargin = Spacing.sm
+    #endif
+
     private var attachments: some View {
         ScrollView(.horizontal) {
             HStack(spacing: Spacing.xs) {
-                if model.stash != nil {
-                    Button("Restore stash", action: model.toggleStash)
-                        .buttonStyle(LoopflowButtonStyle())
-                }
                 ForEach(Array(model.composerDraft.attachments.enumerated()), id: \.offset) { index, attachment in
                     ChatAttachmentChip(
                         attachment: attachment, canJumpToQuote: model.canJumpToQuote, jumpToQuote: jumpToQuote,
@@ -111,8 +117,7 @@ struct ChatComposerView: View {
         }
         .font(Typography.meta)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.sm)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .padding(.horizontal, Spacing.sm)
     }
 }
 
@@ -153,32 +158,87 @@ private struct ChatDraftStrip: View {
     }
 }
 
-struct ChatComposerField<Input: View>: View {
+struct ChatComposerCard<Input: View, Feedback: View>: View {
+    let model: SessionChatModel
     let title: String
     let enabled: Bool
     let focused: Bool
     let submit: () -> Void
+    var symbol = "arrow.up"
     var shortcut: KeyboardShortcut?
     @ViewBuilder let input: () -> Input
+    @ViewBuilder let feedback: () -> Feedback
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let outline = RoundedRectangle(cornerRadius: CornerRadius.control)
-        HStack(alignment: .bottom, spacing: Spacing.xs) {
+        let outline = RoundedRectangle(cornerRadius: CornerRadius.floating)
+        VStack(alignment: .leading, spacing: 0) {
             input()
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(title, action: submit)
-                .buttonStyle(LoopflowButtonStyle(.accent))
-                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, Spacing.md)
+            HStack(spacing: Spacing.xs) {
+                if model.stash != nil {
+                    Button(action: model.toggleStash) {
+                        Label("Restore stash", systemImage: "archivebox")
+                            .labelStyle(.iconOnly)
+                            .font(Typography.text)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: Self.buttonTarget, height: Self.buttonTarget)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Restore stash")
+                }
+                Spacer(minLength: 0)
+                feedback()
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .multilineTextAlignment(.trailing)
+                Button(action: submit) {
+                    Label(title, systemImage: symbol)
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(SubmitStyle())
                 .keyboardShortcut(shortcut)
                 .disabled(!enabled)
-                .padding([.bottom, .trailing], Spacing.xs)
+            }
+            .padding(.horizontal, Spacing.xs)
         }
-        .frame(minHeight: HitTarget.touch)
+        .padding(.top, Self.topInset)
+        .padding(.bottom, Self.bottomInset)
         .background(palette.surface, in: outline)
         .overlay {
-            outline.strokeBorder(focused ? palette.keyboardFocus : palette.borderStrong)
+            outline.strokeBorder(focused ? palette.keyboardFocus : palette.border)
                 .allowsHitTesting(false)
+        }
+    }
+
+    #if os(iOS)
+    private static var buttonTarget: CGFloat { HitTarget.touch }
+    private static var topInset: CGFloat { Spacing.xxs }
+    private static var bottomInset: CGFloat { 0 }
+    #else
+    private static var buttonTarget: CGFloat { HitTarget.comfortable }
+    private static var topInset: CGFloat { Spacing.sm }
+    private static var bottomInset: CGFloat { Spacing.xxs }
+    #endif
+
+    private struct SubmitStyle: ButtonStyle {
+        @Environment(\.palette) private var palette
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+
+        func makeBody(configuration: Configuration) -> some View {
+            let diameter = HitTarget.comfortable - Spacing.xs
+            configuration.label
+                .font(Typography.textStrong)
+                .foregroundStyle(enabled ? palette.accentText : palette.textSecondary)
+                .frame(width: diameter, height: diameter)
+                .background(enabled ? (configuration.isPressed ? palette.accentPressed : palette.accent)
+                            : palette.surfaceElement, in: Circle())
+                .keyboardFocusRing(focused, cornerRadius: CornerRadius.floating)
+                .frame(width: ChatComposerCard.buttonTarget, height: ChatComposerCard.buttonTarget)
+                .contentShape(Rectangle())
         }
     }
 }

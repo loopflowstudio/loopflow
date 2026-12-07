@@ -275,9 +275,10 @@ configured busy-send mode: **Steer** by default (delivers after a tool call or
 at the next turn) or **Queue** (waits until the current turn finishes). Press
 `⌥↩` (`Option+Enter`) to send with the alternate mode for that message; the
 composer shows a quiet hint (`↩ Steer · ⌥↩ Queue`, or the reverse when
-**Queue** is the default). Change the default in **Settings → General**
-(**⌘,**). In an idle interactive Session, `Enter` is **Send**. `Shift+Enter`
-inserts a newline. For example, type `Compare @README.md with #LOO-12 using $debug`.
+**Queue** is the default). Click the hint or open **Settings → General**
+(**⌘,**) to change the default. In an idle interactive Session, `Enter` is
+**Send**. `Shift+Enter` inserts a newline. For example, type
+`Compare @README.md with #LOO-12 using $debug`.
 Each completed reference stays editable at the caret and travels as typed.
 
 - **Complete a reference.** `@` searches files in a local or remote Task checkout

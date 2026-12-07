@@ -176,7 +176,7 @@ lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
 
-`lf machine ready` shows Work waiting on your checkpoint answer or a blocked
+`lf machine ready` shows Work with a checkpoint you can answer or a blocked
 PR landing on one of its live Workspaces. Watched Work appears too. Paused Work
 has `held` status until resumed. Active provider waits appear under the Machine
 that reported them. Open the Task's conversation to read the finished step's

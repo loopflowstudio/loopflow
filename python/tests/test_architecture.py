@@ -647,7 +647,7 @@ def test_contract_ratchet_expires_when_production_adopts_the_type(
     assert "stale unproduced-contract entry: Draft" in _errors(repo)
 
 
-@pytest.mark.parametrize("name", ["WorkRecord", "MachineReading", "RunAdmitResponse"])
+@pytest.mark.parametrize("name", ["WorkRecord", "RunAdmitResponse"])
 def test_contract_types_reject_filler_suffixes(
     repo: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:

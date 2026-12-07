@@ -3,6 +3,7 @@
 -- leaving: tasks.repository_id LOO-1279
 ALTER TABLE tasks ADD COLUMN sync_channel TEXT REFERENCES repository_plans(id);
 UPDATE tasks SET sync_channel=repository_id WHERE repository_id IS NOT NULL;
+CREATE INDEX idx_tasks_sync_channel ON tasks(sync_channel);
 
 CREATE TRIGGER task_sync_channel_insert AFTER INSERT ON tasks
 WHEN NEW.sync_channel IS NULL AND NEW.repository_id IS NOT NULL

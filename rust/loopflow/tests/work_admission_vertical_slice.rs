@@ -153,10 +153,9 @@ fn work_show_matches_work_get_without_local_history() {
     let [machine] = served["spend"]["machines"].as_array().unwrap().as_slice() else {
         panic!("one answering Machine");
     };
-    assert_eq!(machine["kind"], "live");
-    assert_eq!(machine["value"]["completeness"], "unavailable");
-    for field in ["input_tokens", "output_tokens", "cost_usd"] {
-        assert_eq!(machine["value"].get(field), Some(&Value::Null));
+    assert_eq!(machine["completeness"], "unavailable");
+    for field in ["synced_at", "input_tokens", "output_tokens", "cost_usd"] {
+        assert_eq!(machine.get(field), Some(&Value::Null));
     }
     let error = peer.request(operation("missing")).unwrap_err();
     assert_eq!(

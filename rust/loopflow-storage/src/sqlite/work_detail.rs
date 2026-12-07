@@ -503,7 +503,7 @@ mod tests {
         let pruned = store.planning_tree(Some(&area), None, false).unwrap();
         assert!(!pruned.works.iter().any(|work| work.id == descendant));
         let explicit = store.planning_tree(Some(&ended), None, false).unwrap();
-        assert_eq!(explicit.works, [ended_work.clone()]);
+        assert_eq!(explicit.works.as_slice(), std::slice::from_ref(ended_work));
         let root_only = store.planning_tree(Some(&area), Some(0), true).unwrap();
         assert_eq!(root_only.works.len(), 1);
     }

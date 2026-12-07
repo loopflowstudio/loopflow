@@ -643,10 +643,10 @@ mod tests {
     fn plan_pages_require_a_cursor_key_and_reject_unknown_fields() {
         let mut request = json!({
             "protocol_version": PLAN_PROTOCOL_VERSION,
-            "scope": {"kind": "repository", "repository_id": "repo_33333333333333333333333333333333"},
+            "scope": {"kind": "repository", "work_id": "repo_33333333333333333333333333333333"},
             "since": null
         });
-        assert!(serde_json::from_value::<PlanChangesRequest>(request.clone()).is_ok());
+        serde_json::from_value::<PlanChangesRequest>(request.clone()).unwrap();
         request.as_object_mut().unwrap().remove("since");
         assert!(serde_json::from_value::<PlanChangesRequest>(request).is_err());
 

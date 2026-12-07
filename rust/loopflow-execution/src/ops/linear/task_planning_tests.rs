@@ -1781,6 +1781,11 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
             let issue_work = sqlite.work_at(path, issue.id.as_str()).unwrap().unwrap();
             assert_eq!(issue_work.parent_id.as_ref(), Some(&id));
             assert!(issue.project_id.is_none());
+            assert!(sqlite
+                .work_links(&issue_work.id)
+                .unwrap()
+                .iter()
+                .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             crate::ops::tracker::unlink_work_project(&fixture.store, repo, &id, Linear)
                 .await
                 .unwrap();
@@ -1790,7 +1795,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .await
                 .unwrap();
             let links = sqlite.work_links(&issue_work.id).unwrap();
-            assert!(links
+            assert!(!links
                 .iter()
                 .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             assert!(links

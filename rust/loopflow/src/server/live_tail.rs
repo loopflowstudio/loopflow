@@ -1,12 +1,236 @@
-//! Extract the uncommitted portion of a held terminal's visible screen.
+//! Share an ephemeral preview of the uncommitted portion of a held screen.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Bound::{Included, Unbounded};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 
-use loopflow_execution::transport::registry::ObservedScreen;
+use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::observe::{Cache, FactWatcher};
+use loopflow_execution::transport::registry::{ObservedScreen, Registry, ScreenWatch};
+use loopflow_model::contract::{SessionLiveTail, TranscriptItemContent, TranscriptTurn};
+use loopflow_model::id::LfSessionId;
 use regex::Regex;
+use tokio::sync::{watch, Notify};
+
+use super::service::{lock, unavailable};
+
+type Reading = Option<Result<SessionLiveTail, Error>>;
+
+#[derive(Default)]
+pub(super) struct LiveTailStore {
+    entries: Mutex<HashMap<LfSessionId, Arc<watch::Sender<Reading>>>>,
+}
+
+impl std::fmt::Debug for LiveTailStore {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LiveTailStore")
+            .field("sessions", &lock(&self.entries).len())
+            .finish()
+    }
+}
+
+impl LiveTailStore {
+    pub(super) fn subscribe(
+        self: &Arc<Self>,
+        session: LfSessionId,
+        terminals: Option<Arc<Registry>>,
+    ) -> watch::Receiver<Reading> {
+        let mut entries = lock(&self.entries);
+        if let Some(sender) = entries.get(&session).filter(|tx| tx.receiver_count() != 0) {
+            return sender.subscribe();
+        }
+        let (sender, receiver) = watch::channel(None);
+        let sender = Arc::new(sender);
+        entries.insert(session.clone(), sender.clone());
+        let entries = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let result = tokio::select! {
+                biased;
+                _ = sender.closed() => Ok(()),
+                result = observe(&session, terminals.as_deref(), &sender) => result,
+            };
+            if let Err(error) = result {
+                sender.send_replace(Some(Err(unavailable(error))));
+            }
+            if let Some(store) = entries.upgrade() {
+                let mut entries = lock(&store.entries);
+                if entries
+                    .get(&session)
+                    .is_some_and(|tx| Arc::ptr_eq(tx, &sender))
+                {
+                    entries.remove(&session);
+                }
+            }
+        });
+        receiver
+    }
+
+    pub(super) fn read(
+        &self,
+        session: LfSessionId,
+        terminals: Option<&Registry>,
+    ) -> Result<SessionLiveTail, Error> {
+        let current = lock(&self.entries)
+            .get(&session)
+            .filter(|sender| sender.receiver_count() != 0)
+            .and_then(|sender| sender.borrow().clone());
+        if let Some(current) = current {
+            return current;
+        }
+        let lines = match (read_turn(&session)?, terminals) {
+            (Some(_), Some(registry)) => tokio::runtime::Handle::current()
+                .block_on(registry.observe_session(&session))
+                .map_err(unavailable)?
+                .snapshot()
+                .map(|_| Vec::new()),
+            _ => None,
+        };
+        Ok(SessionLiveTail {
+            session_id: session,
+            lines,
+        })
+    }
+}
+
+async fn observe(
+    session: &LfSessionId,
+    terminals: Option<&Registry>,
+    sender: &watch::Sender<Reading>,
+) -> anyhow::Result<()> {
+    use loopflow_execution::store::database_path_from_env;
+
+    let mut revisions = tokio::task::spawn_blocking(move || {
+        Ok::<_, anyhow::Error>(loopflow_execution::read_stream::watch_revisions(
+            &database_path_from_env()?,
+        ))
+    })
+    .await??;
+    let wake = Arc::new(Notify::new());
+    let watcher: Arc<dyn FactWatcher> = wake.clone();
+    let cache = Cache::shared();
+    let mut screen = match terminals {
+        Some(registry) => Some(registry.observe_session(session).await?),
+        None => None,
+    };
+    let mut preview = Preview::default();
+    loop {
+        let id = session.clone();
+        let cache = cache.clone();
+        let watcher = Arc::downgrade(&watcher);
+        let (turn, dependencies) = tokio::task::spawn_blocking(move || {
+            loopflow_execution::journal::request::isolate(|| {
+                cache.capture_for(watcher, || read_turn(&id))
+            })
+        })
+        .await?;
+        match turn {
+            Ok(turn) => preview.set_turn(turn),
+            Err(error) if sender.borrow().is_none() || error.code == ErrorCode::NotFound => {
+                sender.send_replace(Some(Err(error)));
+                return Ok(());
+            }
+            Err(error) => {
+                tracing::warn!(%session, code = %error.code, "Could not refresh live tail turn");
+                preview.set_turn(None);
+            }
+        }
+        loop {
+            if dependencies.changed() || revisions.has_changed()? {
+                revisions.borrow_and_update();
+                break;
+            }
+            let lines = preview.lines(screen.as_mut().and_then(ScreenWatch::snapshot));
+            sender.send_if_modified(|previous| {
+                if matches!(previous, Some(Ok(tail)) if tail.lines == lines) {
+                    return false;
+                }
+                *previous = Some(Ok(SessionLiveTail {
+                    session_id: session.clone(),
+                    lines,
+                }));
+                true
+            });
+            tokio::select! {
+                biased;
+                changed = revisions.changed() => { changed?; break; }
+                _ = wake.notified() => break,
+                changed = async {
+                    match &mut screen {
+                        Some(screen) => screen.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => { changed?; }
+            }
+        }
+    }
+}
+
+fn read_turn(session: &LfSessionId) -> Result<Option<TranscriptTurn>, Error> {
+    use loopflow_execution::store::read_existing_registry;
+    use loopflow_execution::transcript::session_running_turn;
+
+    let store = read_existing_registry()
+        .map_err(unavailable)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::NotFound,
+                "No record of this Session on this Machine",
+            )
+        })?;
+    let _snapshot = store.sqlite.read_snapshot().map_err(unavailable)?;
+    session_running_turn(&store.sqlite, session.as_str()).map_err(unavailable)
+}
+
+#[derive(Default)]
+struct Preview {
+    turn: Option<TranscriptTurn>,
+    baseline: Option<Arc<ObservedScreen>>,
+    committed: Vec<String>,
+}
+
+impl Preview {
+    fn set_turn(&mut self, turn: Option<TranscriptTurn>) {
+        if self.turn == turn {
+            return;
+        }
+        self.baseline = None;
+        self.committed = turn
+            .iter()
+            .flat_map(|turn| &turn.items)
+            .filter_map(|item| {
+                let text = match &item.content {
+                    TranscriptItemContent::Request { body, .. }
+                    | TranscriptItemContent::Message { body, .. }
+                    | TranscriptItemContent::Thought { body } => Some(body),
+                    TranscriptItemContent::Tool { output, .. } => output.as_ref(),
+                    _ => None,
+                }?;
+                Some(normalize_whitespace(&text.text))
+            })
+            .collect();
+        self.turn = turn;
+    }
+
+    fn lines(&mut self, screen: Option<Arc<ObservedScreen>>) -> Option<Vec<String>> {
+        let Some(screen) = screen.filter(|_| self.turn.is_some()) else {
+            self.baseline = None;
+            return None;
+        };
+        let Some(baseline) = self.baseline.as_ref().filter(|baseline| {
+            baseline.terminal == screen.terminal && baseline.size == screen.size
+        }) else {
+            self.baseline = Some(screen);
+            return Some(Vec::new());
+        };
+        Some(new_screen_lines(baseline, &screen, &self.committed))
+    }
+}
+
+fn normalize_whitespace(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 const MAX_LINES: usize = 8;
 const MAX_LINE_BYTES: usize = 512;
@@ -40,7 +264,11 @@ fn status_cells(row: &str) -> Option<(&str, &str)> {
 
 /// Rows new since `baseline`, which is the screen at the last commit or the
 /// first one seen in a turn. A different grid or terminal starts with no tail.
-pub fn new_screen_lines(baseline: &ObservedScreen, screen: &ObservedScreen) -> Vec<String> {
+fn new_screen_lines(
+    baseline: &ObservedScreen,
+    screen: &ObservedScreen,
+    committed: &[String],
+) -> Vec<String> {
     if baseline.terminal != screen.terminal || baseline.size != screen.size {
         return Vec::new();
     }
@@ -70,6 +298,15 @@ pub fn new_screen_lines(baseline: &ObservedScreen, screen: &ObservedScreen) -> V
             || status_cells(&content).is_some_and(|cells| previous_status.contains(&cells))
         {
             continue;
+        }
+        // The provider can flush before the PTY delivers (or finishes
+        // drawing) those rows. Match visible fragments against the bounded
+        // canonical turn so a late repaint cannot revive the committed prose.
+        if !committed.is_empty() {
+            let fragment = normalize_whitespace(&content);
+            if committed.iter().any(|body| body.contains(&fragment)) {
+                continue;
+            }
         }
         let clipped = if row.len() > MAX_LINE_BYTES {
             const MORE: &str = "…";
@@ -136,14 +373,17 @@ mod tests {
             let tool_repaint = screen("tool_repaint");
             let tool_finished = screen("tool_finished");
 
-            let prose = new_screen_lines(&before_prose, &streaming);
+            let prose = new_screen_lines(&before_prose, &streaming, &[]);
             assert_eq!(prose.len(), prose_lines, "{prose:?}");
             assert!(prose[0].contains("A sundial uses a shadow"));
             assert!(prose.iter().all(|row| row.chars().count() > 30));
-            assert_eq!(new_screen_lines(&committed, &tool_started), tool);
-            assert!(new_screen_lines(&tool_started, &tool_started).is_empty());
-            assert!(new_screen_lines(&tool_started, &tool_repaint).is_empty());
-            assert_eq!(new_screen_lines(&tool_started, &tool_finished), finished);
+            assert_eq!(new_screen_lines(&committed, &tool_started, &[]), tool);
+            assert!(new_screen_lines(&tool_started, &tool_started, &[]).is_empty());
+            assert!(new_screen_lines(&tool_started, &tool_repaint, &[]).is_empty());
+            assert_eq!(
+                new_screen_lines(&tool_started, &tool_finished, &[]),
+                finished
+            );
         }
     }
 
@@ -160,11 +400,11 @@ mod tests {
             size: baseline.size,
             rows: vec!["footer".to_owned(), "Already comm\u{1b}".to_owned()],
         };
-        assert!(new_screen_lines(&baseline, &screen).is_empty());
+        assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
         screen
             .rows
             .extend((0..10).map(|n| format!("{n}\u{1b} new")));
-        let lines = new_screen_lines(&baseline, &screen);
+        let lines = new_screen_lines(&baseline, &screen, &[]);
         assert_eq!(lines.len(), MAX_LINES);
         assert_eq!(lines[0], "2 new");
         assert_eq!(lines[7], "9 new");
@@ -172,7 +412,7 @@ mod tests {
         screen.rows = (0..10)
             .map(|n| format!("{n}{}", "🍃".repeat(180)))
             .collect();
-        let lines = new_screen_lines(&baseline, &screen);
+        let lines = new_screen_lines(&baseline, &screen, &[]);
         assert_eq!(lines.len(), 4);
         assert!(lines[0].starts_with('6'));
         assert!(lines
@@ -181,9 +421,9 @@ mod tests {
         assert!(lines.iter().map(String::len).sum::<usize>() <= MAX_TOTAL_BYTES);
 
         screen.size = (40, 400);
-        assert!(new_screen_lines(&baseline, &screen).is_empty());
+        assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
         screen.size = baseline.size;
         screen.terminal = TerminalId::new();
-        assert!(new_screen_lines(&baseline, &screen).is_empty());
+        assert!(new_screen_lines(&baseline, &screen, &[]).is_empty());
     }
 }

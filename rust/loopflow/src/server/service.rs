@@ -150,7 +150,6 @@ pub(super) struct Server {
     peers: Arc<PeerPool>,
     pub(super) tickets: Arc<Tickets>,
     subscriptions: Arc<Subscriptions>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
     terminals: Option<Arc<Registry>>,
     pub(super) stop: CancellationToken,
     pub(super) sessions: TaskTracker,
@@ -162,15 +161,10 @@ impl Server {
         executable_sha256: String,
         terminals: Option<Arc<Registry>>,
     ) -> Arc<Self> {
-        let continuity = Arc::default();
         Arc::new(Self {
             instance,
             executable_sha256,
-            subscriptions: Arc::new(Subscriptions::new(
-                terminals.clone(),
-                Arc::clone(&continuity),
-            )),
-            continuity,
+            subscriptions: Arc::new(Subscriptions::new(terminals.clone())),
             terminals,
             identity: Identity::default(),
             slots: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
@@ -977,7 +971,6 @@ pub(super) async fn session<C: Carrier>(
         tickets,
         terminals,
         subscriptions,
-        continuity,
         stop,
         sessions,
         ..
@@ -1565,7 +1558,7 @@ pub(super) async fn session<C: Carrier>(
                 );
                 let uploaded_reservation = uploaded_reservation.take();
                 let terminals = terminals.clone();
-                let continuity = Arc::clone(continuity);
+                let subscriptions = Arc::clone(subscriptions);
                 let task = tasks.spawn(async move {
                     let Some(reservation) =
                         reserve_answer(&outgoing, uploaded_reservation, (slot, write)).await
@@ -1583,7 +1576,7 @@ pub(super) async fn session<C: Carrier>(
                         reservation,
                         local_authority,
                         terminals,
-                        continuity,
+                        subscriptions,
                     )
                     .await;
                 });
@@ -2253,7 +2246,7 @@ async fn request(
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
     terminals: Option<Arc<Registry>>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
+    subscriptions: Arc<Subscriptions>,
 ) {
     #[cfg(test)]
     let completion = tests::take_request_completion(&id);
@@ -2276,7 +2269,7 @@ async fn request(
                 reservation.clone(),
                 local_authority,
                 terminals,
-                continuity,
+                subscriptions,
             )
             .await
         }
@@ -2344,7 +2337,7 @@ async fn operate(
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
     terminals: Option<Arc<Registry>>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
+    subscriptions: Arc<Subscriptions>,
 ) -> Answer {
     use crate::lf::commands::write::Write;
 
@@ -2437,7 +2430,7 @@ async fn operate(
             reservation,
             local_authority,
             terminals,
-            continuity,
+            subscriptions,
         )
         .await,
     )
@@ -2451,7 +2444,7 @@ async fn served(
     reservation: Arc<Reservation>,
     local_authority: Option<LocalAuthority>,
     terminals: Option<Arc<Registry>>,
-    continuity: Arc<super::continuity::SessionContinuityStore>,
+    resident: Arc<Subscriptions>,
 ) -> Result<serde_json::Value, Error> {
     match operation {
         Operation::Server(ServerOperation::MobileStatus) => {
@@ -2526,14 +2519,14 @@ async fn served(
                                 } else {
                                     query.read_with(
                                         steering,
-                                        Some(&continuity),
+                                        Some(&resident),
                                         &|| requester.strong_count() == 0,
                                         |machine, sender, read| peers.query(machine, sender, read),
                                     )
                                 }
                             }
                             Origin::Machine(_) | Origin::ResidentPeer => {
-                                query.read_here_until(steering, Some(&continuity), &|| {
+                                query.read_here_until(steering, Some(&resident), &|| {
                                     requester.strong_count() == 0
                                 })
                             }
@@ -2564,7 +2557,7 @@ async fn served(
             | ServerOperation::SessionReadingHandoff { .. }),
         ) => loopflow_execution::journal::request::spawn_blocking(move || {
             let _held = reservation;
-            continuity_operation(operation, origin, &continuity)
+            continuity_operation(operation, origin, &resident.continuity)
         })
         .await
         .map_err(unavailable)?

@@ -4,7 +4,7 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    public static let revision = 22
+    public static let revision = 23
     /// Combines steer.get receipts with required-nullable transcript tool subjects.
     public static let minRevision = 22
     /// The largest control-connection message; larger ones travel by ticket.

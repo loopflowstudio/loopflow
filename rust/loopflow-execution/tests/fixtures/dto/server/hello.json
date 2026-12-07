@@ -1,6 +1,6 @@
 {
   "type": "hello",
-  "revision": 22,
+  "revision": 23,
   "min_revision": 22,
   "client": {
     "kind": "desktop",

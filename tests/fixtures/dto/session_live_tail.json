@@ -1,0 +1,14 @@
+{
+  "active": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": ["• Checking the build", "  └ Still running"]
+  },
+  "waiting": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": []
+  },
+  "inactive": {
+    "session_id": "session_00000000000000000000000000000001",
+    "lines": null
+  }
+}

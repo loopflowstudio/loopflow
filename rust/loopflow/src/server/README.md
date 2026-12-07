@@ -143,9 +143,12 @@ canonical transcript last advanced.
   `not_found`.
 - **Payload semantics.** `lines` is `null` when the Session is idle, ended,
   headless, or has no held terminal on the answering Machine; `[]` when a turn
-  is running (including when first observed mid-turn) with no new screen lines
-  since the last baseline; and otherwise up to 8 non-empty trailing lines (each
-  capped at 512 bytes, 2,048 UTF-8 bytes total, oldest dropped first).
+  is running with no new screen lines since the last baseline; and otherwise
+  up to 8 non-empty trailing lines (each capped at 512 bytes, 2,048 UTF-8 bytes
+  total, oldest dropped first). The first observer mid-turn establishes a
+  baseline. Other observers of the same Session share its current reading.
+  A transcript advance resets that baseline. New screen rows that repeat
+  text from the bounded canonical turn are skipped if the display repaints late.
 - **Passive observation & lifecycle.** The owning Machine keeps one shared
   observer per watched Session (leading-edge immediate snapshot, 60 ms trailing
   coalesce, zero work when unwatched) and tears it down as soon as the last

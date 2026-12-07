@@ -7976,6 +7976,47 @@
         },
         {
           "additionalProperties": false,
+          "examples": [
+            {
+              "kind": "session.live_tail",
+              "session": "session_00000000000000000000000000000001",
+              "task": null
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "session.live_tail",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/LfSessionId"
+            },
+            "task": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "session",
+            "task"
+          ],
+          "type": "object",
+          "x-result": {
+            "$ref": "#/$defs/SessionLiveTail"
+          },
+          "x-result-example": {
+            "lines": [
+              "• Checking the build",
+              "  └ Still running"
+            ],
+            "session_id": "session_00000000000000000000000000000001"
+          }
+        },
+        {
+          "additionalProperties": false,
           "description": "A saved steer and its delivery. Null when the answering Machine never saved it.",
           "examples": [
             {
@@ -14449,6 +14490,29 @@
         "harness",
         "model",
         "surface"
+      ],
+      "type": "object"
+    },
+    "SessionLiveTail": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "description": "Null without a running turn on a held terminal. Empty while waiting for new rows.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "session_id": {
+          "$ref": "#/$defs/LfSessionId"
+        }
+      },
+      "required": [
+        "session_id",
+        "lines"
       ],
       "type": "object"
     },
@@ -25490,7 +25554,7 @@
   ],
   "title": "Loopflow server protocol",
   "x-min-revision": 22,
-  "x-revision": 22,
+  "x-revision": 23,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

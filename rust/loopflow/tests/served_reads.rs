@@ -734,6 +734,319 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 }
 
 #[test]
+fn session_live_tail_tracks_canonical_flushes_on_either_side_of_a_repaint() {
+    use std::io::Write;
+
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_execution::terminal_holder::wire::Launch;
+    use loopflow_execution::transport::registry::{Registry, Start};
+    use loopflow_harness::HarnessKind;
+    use loopflow_model::id::LfSessionId;
+    use serde_json::json;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let session = LfSessionId::from("session_00000000000040008000000000000001");
+    let native = "0199a213-81c0-7800-8a8b-bbab2a035a53";
+    let db = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&db).unwrap();
+    store.test_session(
+        session.as_str(),
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    let ledger = rusqlite::Connection::open(&db).unwrap();
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET provider='claude', provider_thread=?1 WHERE id=?2",
+            [native, session.as_str()],
+        )
+        .unwrap();
+
+    let path = home
+        .path()
+        .join(format!(".claude/projects/-fixture/{native}.jsonl"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let append = |record: Value| {
+        let mut source = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(source, "{record}").unwrap();
+    };
+    append(json!({"type":"system","subtype":"init"}));
+    let fifo = home.path().join("screen");
+    assert!(std::process::Command::new("/usr/bin/mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
+    struct Holder(std::process::Child);
+    impl Drop for Holder {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut holder = Holder(isolated_lf(repo.path(), home.path(), &["holder", "run"]));
+    let mut ready = String::new();
+    BufReader::new(holder.0.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    let build = ready
+        .split_whitespace()
+        .nth(1)
+        .expect("holder reports its build");
+    let registry = Registry::open(build, Default::default()).unwrap();
+    registry
+        .start(Start {
+            session: Some(session.clone()),
+            request: "live-tail-test".into(),
+            launch: Launch {
+                command: loopflow_execution::os_process::ProviderLaunch {
+                    argv: vec![
+                        "/bin/sh".into(),
+                        "-c".into(),
+                        r#"stty raw -echo
+printf 'Working (1s)\r\ncomposer\r\nfooter'
+while IFS= read -r frame; do printf '\033[2J\033[H%b' "$frame"; done < "$1""#
+                            .into(),
+                        "screen".into(),
+                        fifo.to_string_lossy().into_owned(),
+                    ],
+                    cwd: home.path().to_owned(),
+                    env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                    ..Default::default()
+                },
+                placement: None,
+            },
+            rows: 24,
+            cols: 80,
+        })
+        .unwrap();
+    let mut screen = fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+    registry.close();
+
+    let _server = Server::start(repo.path(), home.path());
+    let connect = || {
+        let connection = Connection::open().unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        connection
+    };
+    let mut mac = connect();
+    let mut phone = connect();
+    let query = Read::SessionLiveTail {
+        session: session.clone(),
+        task: None,
+    };
+    let mac_id = mac.subscribe(&query, None).unwrap();
+    let phone_id = phone.subscribe(&query, None).unwrap();
+    let lines = |client: &mut Connection, id: &str, expected: &Value| {
+        let frame = client
+            .reading(id)
+            .unwrap_or_else(|error| panic!("expected {expected} from {id}: {error:#}"))
+            .unwrap();
+        assert!(frame["unavailable"].is_null(), "{frame}");
+        assert_eq!(frame["body"]["session_id"], session.as_str());
+        frame["body"]["lines"].clone()
+    };
+    let mut both = |expected: Value| {
+        assert_eq!(lines(&mut mac, &mac_id, &expected), expected);
+        assert_eq!(lines(&mut phone, &phone_id, &expected), expected);
+    };
+    both(Value::Null);
+    let unbound = Read::SessionLiveTail {
+        session: LfSessionId::from("session_unknown_live_tail"),
+        task: None,
+    };
+    let mut one_shot = connect();
+    let missing = one_shot.query(unbound).unwrap_err();
+    assert_eq!(
+        missing.downcast::<Error>().unwrap().code,
+        ErrorCode::NotFound
+    );
+    let transcript = Read::SessionTranscript {
+        id: session.to_string(),
+        task: None,
+        before: None,
+    };
+    let mut last_message = || {
+        let page = one_shot.query(&transcript).unwrap().result;
+        page["conversation"]["content"]["turns"][0]["items"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["content"]["body"]["text"]
+            .clone()
+    };
+
+    append(
+        json!({"type":"user","userType":"external","uuid":"u","message":{"content":"show the timing"}}),
+    );
+    both(json!([]));
+    let mut paint = |rows: &str| {
+        writeln!(screen, r"Working (2s)\r\n{rows}\r\ncomposer\r\nfooter").unwrap();
+    };
+    let flush = |id: &str, body: &str| {
+        append(
+            json!({"type":"assistant","uuid":id,"message":{"id":id,"content":[{"type":"text","text":body}]}}),
+        );
+    };
+
+    // Screen first. The published prose disappears at the canonical advance.
+    paint("• The first block is here");
+    both(json!(["• The first block is here"]));
+    assert_eq!(
+        connect().query(&query).unwrap().result["lines"],
+        json!(["• The first block is here"])
+    );
+    flush("first", "The first block is here");
+    both(json!([]));
+    assert_eq!(last_message(), "The first block is here");
+    paint(r"• The first block is here\r\n• Running a tool");
+    both(json!(["• Running a tool"]));
+
+    // Disk first. The next screen brings the committed block in wrapped rows
+    // together with fresh output, so taking the whole repaint as a baseline
+    // would hide the fresh row along with the duplicate.
+    flush(
+        "second",
+        "This block is on disk before it reaches the screen",
+    );
+    both(json!([]));
+    assert_eq!(
+        last_message(),
+        "This block is on disk before it reaches the screen"
+    );
+    paint(
+        r"• The first block is here\r\n• This block is on disk\r\n  before it reaches the screen\r\n• A tool finished",
+    );
+    both(json!(["• A tool finished"]));
+
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+            [session.as_str()],
+        )
+        .unwrap();
+    both(Value::Null);
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET interactive=1 WHERE id=?1",
+            [session.as_str()],
+        )
+        .unwrap();
+    both(json!([]));
+    append(
+        json!({"type":"assistant","uuid":"end","message":{"id":"end","stop_reason":"end_turn","content":[{"type":"text","text":"Finished"}]}}),
+    );
+    both(Value::Null);
+    append(
+        json!({"type":"user","userType":"external","uuid":"next","message":{"content":"start another turn"}}),
+    );
+    both(json!([]));
+    paint("• Preview before leaving");
+    both(json!(["• Preview before leaving"]));
+    drop(mac);
+    drop(phone);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while one_shot.query(&query).unwrap().result["lines"] != json!([]) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the preview was retained after both clients left"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut rejoined = connect();
+    let id = rejoined.subscribe(&query, None).unwrap();
+    assert_eq!(lines(&mut rejoined, &id, &json!([])), json!([]));
+    let write_rows = |path: &Path, rows: &[Value]| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut file = fs::File::create(path).unwrap();
+        for row in rows {
+            writeln!(file, "{row}").unwrap();
+        }
+    };
+    for harness in HarnessKind::ALL {
+        let name = harness.as_str();
+        let thread = match harness {
+            HarnessKind::Claude => native.to_owned(),
+            HarnessKind::Codex => {
+                let path = home.path().join(format!(
+                    ".codex/sessions/2026/12/07/rollout-2026-12-07T12-00-00-{native}.jsonl"
+                ));
+                write_rows(
+                    &path,
+                    &[
+                        json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"test"}}),
+                        json!({"type":"response_item","payload":{"type":"message","role":"user","content":"go"}}),
+                    ],
+                );
+                native.to_owned()
+            }
+            HarnessKind::Antigravity => {
+                let dir = home.path().join(".gemini/antigravity-cli");
+                let path = loopflow_harness::transcript::antigravity::file(&dir, native);
+                write_rows(
+                    &path,
+                    &[json!({"type":"USER_INPUT","step_index":1,"content":"go"})],
+                );
+                native.to_owned()
+            }
+            HarnessKind::OpenCode => {
+                let dir = home.path().join(".local/share/opencode");
+                fs::create_dir_all(&dir).unwrap();
+                let db = rusqlite::Connection::open(dir.join("opencode.db")).unwrap();
+                db.execute_batch(
+                    "CREATE TABLE session_message(id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
+                        type TEXT NOT NULL, seq INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
+                     CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);",
+                ).unwrap();
+                db.execute(
+                    "INSERT INTO session_message VALUES('user','thread','user',0,1000,?1)",
+                    [json!({"text":"go","time":{"created":1000}}).to_string()],
+                )
+                .unwrap();
+                "thread".to_owned()
+            }
+            HarnessKind::Pi => {
+                let path = home.path().join("pi.jsonl");
+                write_rows(
+                    &path,
+                    &[
+                        json!({"type":"message","id":"u","parentId":null,"message":{"role":"user","content":"go"}}),
+                    ],
+                );
+                path.to_string_lossy().into_owned()
+            }
+        };
+        ledger.execute(
+            "UPDATE agent_sessions SET provider=?1,provider_thread=?2,interactive=0 WHERE id=?3",
+            [name, thread.as_str(), session.as_str()],
+        ).unwrap();
+        assert_eq!(lines(&mut rejoined, &id, &Value::Null), Value::Null);
+        ledger
+            .execute(
+                "UPDATE agent_sessions SET interactive=1 WHERE id=?1",
+                [session.as_str()],
+            )
+            .unwrap();
+        assert_eq!(lines(&mut rejoined, &id, &json!([])), json!([]), "{name}");
+        let row = format!("• {name} output");
+        paint(&row);
+        assert_eq!(lines(&mut rejoined, &id, &json!([row])), json!([row]));
+    }
+    drop(screen);
+    assert_eq!(lines(&mut rejoined, &id, &Value::Null), Value::Null);
+}
+
+#[test]
 fn session_continuity_transfers_only_on_claim_and_leaves_no_durable_answer() {
     use loopflow::lf::commands::read::Read;
     use loopflow::server::wire::ServerOperation;
@@ -2303,7 +2616,9 @@ fn server_operations_match_their_lf_commands() {
         ),
         Read::SteerGet { .. } => unreachable!("steer.get is exercised over the wire"),
         Read::UsageReport { .. } => unreachable!("the Work sync fixture reads usage over the wire"),
-        Read::SessionContinuity { .. } => unreachable!("continuity is exercised over the wire"),
+        Read::SessionContinuity { .. } | Read::SessionLiveTail { .. } => {
+            unreachable!("ephemeral Session state is exercised over the wire")
+        }
         Read::WaveList | Read::WavePlan { .. } | Read::WaveGraph { .. } => {
             unreachable!("Desktop-only reads are exercised over the wire below")
         }

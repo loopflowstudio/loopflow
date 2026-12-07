@@ -18,7 +18,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The newest revision this build speaks.
-pub const REVISION: u32 = 22;
+pub const REVISION: u32 = 23;
 /// Revision 22 combines steer.get receipts with required-nullable transcript tool subjects.
 pub const MIN_REVISION: u32 = 22;
 /// The largest message a control connection carries, so a reading never waits
